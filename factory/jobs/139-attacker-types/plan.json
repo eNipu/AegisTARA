@@ -1,0 +1,98 @@
+{
+  "job": "139-attacker-types",
+  "slices": [
+    {
+      "id": "139a",
+      "title": "Attacker types in methodology packs",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-model/src/methodology/mod.rs",
+        "crates/aegis-model/src/methodology/pack.rs",
+        "crates/aegis-model/src/error.rs",
+        "crates/aegis-model/src/store/mod.rs",
+        "crates/aegis-model/src/lib.rs",
+        "crates/aegis-model/packs/iso21434-r155.json",
+        "crates/aegis-model/tests/*"
+      ],
+      "max_lines": 320,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-model"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-model --test attacker_types --test builtin_pack --test pack --test pack_limits --test pack_properties"
+      ]
+    },
+    {
+      "id": "139b",
+      "title": "One attacker type per step and shared step",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-model/src/op.rs",
+        "crates/aegis-model/src/blocks.rs",
+        "crates/aegis-model/src/project.rs",
+        "crates/aegis-model/src/store/wire.rs",
+        "crates/aegis-model/src/store/snapshot.rs",
+        "crates/aegis-model/src/store/op_log.rs",
+        "crates/aegis-model/tests/*"
+      ],
+      "max_lines": 520,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-model"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-model --test attacker_types --test ops_properties --test store_properties --test workspace_properties --test store --test workspace --test shared_steps"
+      ]
+    },
+    {
+      "id": "139c",
+      "title": "Attacker profile excludes attacker types",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-model/src/applicability.rs",
+        "crates/aegis-model/src/methodology/mod.rs",
+        "crates/aegis-model/src/project.rs",
+        "crates/aegis-model/src/store/wire.rs",
+        "crates/aegis-model/tests/*"
+      ],
+      "max_lines": 340,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-model"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-model --test attacker_types --test attacker_profile --test applicability_cache --test ops_properties",
+        "cargo bench --locked -p aegis-model --bench applicability -- --test"
+      ]
+    },
+    {
+      "id": "139d",
+      "title": "Attacker types in the client and the report",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/tree_diff.rs",
+        "crates/aegis-client/src/fragments.rs",
+        "crates/aegis-client/src/undo_label.rs",
+        "crates/aegis-client/src/exclusion.rs",
+        "crates/aegis-client/src/view.rs",
+        "crates/aegis-client/src/inspector.rs",
+        "crates/aegis-client/src/attacker_profile.rs",
+        "crates/aegis-client/src/report/doc.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/*"
+      ],
+      "max_lines": 500,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-client --test attacker_types --test undo_every_op --test attacker_profile --test shared_steps --test shared_fragments"
+      ]
+    }
+  ]
+}
