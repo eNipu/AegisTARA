@@ -1,6 +1,15 @@
-//! Attacker types in methodology packs (APL-07, slice 139a).
+//! Attacker types in methodology packs (APL-07, slice 139a) and on attack
+//! steps and shared steps (slice 139b).
 
-use aegis_model::{Limit, MAX_ATTACKER_TYPES, Methodology, MethodologyError, PackError};
+mod common;
+
+use std::sync::Arc;
+
+use aegis_model::{
+    AttackTree, AttackerType, GateKind, Limit, MAX_ATTACKER_TYPES, Methodology, MethodologyError,
+    ModelError, Node, NodeId, Op, OpLogReader, OpLogWriter, PackError, Project, Provenance,
+    SharedStepId, StepTarget, StoreError, TreeId, TreeRole, VocabKind,
+};
 
 /// A minimal valid pack; `{extra}` is spliced in before `"properties"`.
 fn pack(extra: &str) -> String {
@@ -151,4 +160,412 @@ fn the_builtin_iso_pack_ships_four_attacker_types() {
         assert_eq!(m.attacker_type_label(t), Some(en));
         assert_eq!(m.attacker_type_label_for_lang(t, "ja"), Some(ja));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Attacker types on steps and shared steps (slice 139b)
+// ---------------------------------------------------------------------------
+
+fn iso() -> Arc<Methodology> {
+    Arc::new(Methodology::iso21434_r155().expect("built-in"))
+}
+
+fn who() -> Provenance {
+    Provenance::human("alice", 7)
+}
+
+/// A project with tree `tree` (an OR gate `gate` over the bare step `step`),
+/// a second tree whose only step `linked` uses the shared step `shared`, and
+/// an unused fragment tree `fragment`.
+struct Fx {
+    project: Project,
+    tree: TreeId,
+    gate: NodeId,
+    step: NodeId,
+    shared: SharedStepId,
+    linked_tree: TreeId,
+    linked: NodeId,
+    fragment: TreeId,
+}
+
+fn fixture() -> Fx {
+    let mut project = Project::new(iso());
+    let (tree, gate, step) = (TreeId::new_v7(), NodeId::new_v7(), NodeId::new_v7());
+    let (linked_tree, linked) = (TreeId::new_v7(), NodeId::new_v7());
+    let (fragment, shared) = (TreeId::new_v7(), SharedStepId::new_v7());
+    let mut t = AttackTree::new(gate, Node::gate(GateKind::Or, "Goal")).expect("tree");
+    t.add_child(t.root(), step, Node::step("Open the debug port"))
+        .expect("step");
+    for op in [
+        Op::AddAttackTree {
+            role: Default::default(),
+            id: tree,
+            tree: t,
+            step_feasibility: vec![],
+            provenance: who(),
+        },
+        Op::AddSharedStep {
+            id: shared,
+            name: "Inject frame".into(),
+            provenance: who(),
+        },
+        Op::AddAttackTree {
+            role: Default::default(),
+            id: linked_tree,
+            tree: AttackTree::new(linked, Node::step("Linked")).expect("tree"),
+            step_feasibility: vec![],
+            provenance: who(),
+        },
+        Op::UseSharedStep {
+            tree: linked_tree,
+            node: linked,
+            step: shared,
+            provenance: who(),
+        },
+        Op::AddAttackTree {
+            role: TreeRole::Fragment,
+            id: fragment,
+            tree: AttackTree::new(NodeId::new_v7(), Node::step("Frag")).expect("tree"),
+            step_feasibility: vec![],
+            provenance: who(),
+        },
+    ] {
+        project.apply(op).expect("setup");
+    }
+    Fx {
+        project,
+        tree,
+        gate,
+        step,
+        shared,
+        linked_tree,
+        linked,
+        fragment,
+    }
+}
+
+fn key(m: &Methodology, k: &str) -> AttackerType {
+    m.attacker_type(k).expect("declared attacker type")
+}
+
+fn set(target: StepTarget, attacker_type: Option<AttackerType>) -> Op {
+    Op::SetStepAttackerType {
+        target,
+        attacker_type,
+        provenance: Provenance::human("bob", 9),
+    }
+}
+
+/// The attacker type of `node` in `tree`, read through the public API.
+fn read_step(p: &Project, tree: TreeId, node: NodeId) -> Option<AttackerType> {
+    let t = p.attack_tree_idx(&tree).expect("tree");
+    let n = p
+        .attack_tree(t)
+        .and_then(|a| a.idx_of(&node))
+        .expect("node");
+    p.step_attacker_type(t, n)
+}
+
+fn read_shared(p: &Project, id: SharedStepId) -> Option<AttackerType> {
+    let idx = p.shared_step_idx(&id).expect("shared");
+    p.shared_step(idx).and_then(|s| s.attacker_type())
+}
+
+#[test]
+fn a_tree_step_attacker_type_is_set_cleared_and_undone_exactly() {
+    let mut fx = fixture();
+    let m = iso();
+    let target = StepTarget::Step(fx.tree, fx.step);
+    let before = fx.project.clone();
+    let undo = fx
+        .project
+        .apply(set(target, Some(key(&m, "insider"))))
+        .expect("set");
+    assert_eq!(
+        read_step(&fx.project, fx.tree, fx.step),
+        Some(key(&m, "insider"))
+    );
+    assert_eq!(undo, set(target, None).with_provenance(who()));
+    let mid = fx.project.clone();
+    let undo_clear = fx.project.apply(set(target, None)).expect("clear");
+    assert_eq!(read_step(&fx.project, fx.tree, fx.step), None);
+    fx.project.apply(undo_clear).expect("undo clear");
+    assert_eq!(fx.project, mid);
+    fx.project.apply(undo).expect("undo set");
+    assert_eq!(fx.project, before);
+}
+
+#[test]
+fn a_shared_step_attacker_type_is_read_through_links_and_undone_exactly() {
+    let mut fx = fixture();
+    let m = iso();
+    let target = StepTarget::Shared(fx.shared);
+    let before = fx.project.clone();
+    let remote = key(&m, "remote-hacker");
+    let undo = fx.project.apply(set(target, Some(remote))).expect("set");
+    assert_eq!(read_shared(&fx.project, fx.shared), Some(remote));
+    assert_eq!(
+        read_step(&fx.project, fx.linked_tree, fx.linked),
+        Some(remote)
+    );
+    let mid = fx.project.clone();
+    let undo_clear = fx.project.apply(set(target, None)).expect("clear");
+    assert_eq!(read_shared(&fx.project, fx.shared), None);
+    fx.project.apply(undo_clear).expect("undo clear");
+    assert_eq!(fx.project, mid);
+    fx.project.apply(undo).expect("undo set");
+    assert_eq!(fx.project, before);
+}
+
+#[test]
+fn gates_linked_nodes_and_types_past_the_pack_are_refused() {
+    let mut fx = fixture();
+    let m = iso();
+    let insider = Some(key(&m, "insider"));
+    assert_eq!(
+        fx.project
+            .apply(set(StepTarget::Step(fx.tree, fx.gate), insider)),
+        Err(ModelError::NotAStep {
+            tree: fx.tree,
+            node: fx.gate,
+        })
+    );
+    assert_eq!(
+        fx.project
+            .apply(set(StepTarget::Step(fx.linked_tree, fx.linked), insider)),
+        Err(ModelError::NodeUsesSharedStep {
+            tree: fx.linked_tree,
+            node: fx.linked,
+            shared_step: fx.shared,
+        })
+    );
+    // A pack with five attacker types; the ISO pack has four.
+    let five = read(&pack(
+        r#""attacker_types": [{"key": "a", "label": "A"}, {"key": "b", "label": "B"}, {"key": "c", "label": "C"}, {"key": "d", "label": "D"}, {"key": "e", "label": "E"}],"#,
+    ))
+    .expect("valid");
+    let far = five.attacker_types().nth(4).expect("fifth");
+    for target in [
+        StepTarget::Step(fx.tree, fx.step),
+        StepTarget::Shared(fx.shared),
+    ] {
+        let before = fx.project.clone();
+        assert_eq!(
+            fx.project.apply(set(target, Some(far))),
+            Err(ModelError::UnknownAttackerType(far))
+        );
+        assert_eq!(fx.project, before);
+    }
+}
+
+#[test]
+fn a_step_with_an_attacker_type_keeps_its_settings_until_cleared() {
+    let mut fx = fixture();
+    let m = iso();
+    let (tree, step) = (fx.tree, fx.step);
+    fx.project
+        .apply(set(StepTarget::Step(tree, step), Some(key(&m, "insider"))))
+        .expect("set");
+    let refused = [
+        (
+            Op::RemoveTreeNode {
+                tree,
+                id: step,
+                provenance: who(),
+            },
+            ModelError::NodeIsRated(step),
+        ),
+        (
+            Op::UseSharedStep {
+                tree,
+                node: step,
+                step: fx.shared,
+                provenance: who(),
+            },
+            ModelError::StepIsRated { tree, node: step },
+        ),
+        (
+            Op::UseFragment {
+                tree,
+                node: step,
+                fragment: fx.fragment,
+                provenance: who(),
+            },
+            ModelError::StepIsRated { tree, node: step },
+        ),
+        (
+            Op::SetTreeNodeKind {
+                tree,
+                id: step,
+                gate: Some(GateKind::And),
+                provenance: who(),
+            },
+            ModelError::BareTreeNodeRequired { tree, node: step },
+        ),
+    ];
+    for (op, want) in &refused {
+        assert_eq!(fx.project.clone().apply(op.clone()), Err(want.clone()));
+    }
+    assert!(matches!(
+        fx.project.clone().apply(Op::RemoveAttackTree { id: tree }),
+        Err(ModelError::AttackTreeHasStepLinks { steps: 1, .. })
+    ));
+    let mut cleared = fx.project.clone();
+    cleared
+        .apply(set(StepTarget::Step(tree, step), None))
+        .expect("clear");
+    for (op, _) in refused {
+        cleared.clone().apply(op).expect("free after clearing");
+    }
+
+    // The shared step: unlink its only user, then its type blocks removal.
+    fx.project
+        .apply(Op::UnuseSharedStep {
+            tree: fx.linked_tree,
+            node: fx.linked,
+            provenance: who(),
+        })
+        .expect("unlink");
+    fx.project
+        .apply(set(StepTarget::Shared(fx.shared), Some(key(&m, "insider"))))
+        .expect("set shared");
+    assert_eq!(
+        fx.project
+            .clone()
+            .apply(Op::RemoveSharedStep { id: fx.shared }),
+        Err(ModelError::SharedStepIsRated(fx.shared))
+    );
+    fx.project
+        .apply(set(StepTarget::Shared(fx.shared), None))
+        .expect("clear shared");
+    fx.project
+        .apply(Op::RemoveSharedStep { id: fx.shared })
+        .expect("free after clearing");
+}
+
+/// `RemoveAttackTree`, refused above, succeeds once the step is cleared.
+#[test]
+fn a_tree_whose_step_is_cleared_can_be_removed() {
+    let mut fx = fixture();
+    let m = iso();
+    let target = StepTarget::Step(fx.tree, fx.step);
+    fx.project
+        .apply(set(target, Some(key(&m, "insider"))))
+        .expect("set");
+    fx.project.apply(set(target, None)).expect("clear");
+    fx.project
+        .apply(Op::RemoveAttackTree { id: fx.tree })
+        .expect("free after clearing");
+}
+
+/// The fixture with an attacker type on the tree step and on the shared step.
+fn typed() -> (Fx, Vec<Op>) {
+    let mut fx = fixture();
+    let m = iso();
+    let ops = vec![
+        set(
+            StepTarget::Step(fx.tree, fx.step),
+            Some(key(&m, "organised-crime")),
+        ),
+        set(StepTarget::Shared(fx.shared), Some(key(&m, "insider"))),
+    ];
+    for op in &ops {
+        fx.project.apply(op.clone()).expect("set");
+    }
+    (fx, ops)
+}
+
+#[test]
+fn snapshots_keep_both_kinds_and_write_nothing_when_unset() {
+    let plain = String::from_utf8(common::save(&fixture().project)).expect("utf8");
+    assert!(!plain.contains("attacker_type"), "{plain}");
+    let (fx, _) = typed();
+    let bytes = common::save(&fx.project);
+    let text = String::from_utf8(bytes.clone()).expect("utf8");
+    assert!(text.contains("\"step_attacker_type\"") && text.contains("\"attacker_type\""));
+    let loaded = Project::load(bytes.as_slice(), iso()).expect("load");
+    assert_eq!(loaded, fx.project);
+    assert_eq!(
+        read_step(&loaded, fx.linked_tree, fx.linked),
+        Some(key(&iso(), "insider"))
+    );
+}
+
+#[test]
+fn op_logs_keep_both_kinds() {
+    let (fx, ops) = typed();
+    let mut bytes = Vec::new();
+    let mut log = OpLogWriter::create(&mut bytes, iso()).expect("header");
+    for op in &ops {
+        log.append(op).expect("append");
+    }
+    drop(log);
+    let text = String::from_utf8(bytes.clone()).expect("utf8");
+    assert!(text.contains("\"set_step_attacker_type\""), "{text}");
+    let read: Vec<Op> = OpLogReader::open(bytes.as_slice(), iso())
+        .expect("open")
+        .map(|r| r.expect("record").op)
+        .collect();
+    assert_eq!(read, ops);
+    // Replay over the same project with both types cleared.
+    let mut base = fx.project.clone();
+    for op in &ops {
+        base.apply(set(op_target(op), None)).expect("clear");
+    }
+    assert_ne!(base, fx.project);
+    for op in read {
+        base.apply(op).expect("replay");
+    }
+    assert_eq!(base, fx.project);
+}
+
+fn op_target(op: &Op) -> StepTarget {
+    match op {
+        Op::SetStepAttackerType { target, .. } => *target,
+        _ => panic!("not an attacker type op"),
+    }
+}
+
+#[test]
+fn workspace_files_keep_both_kinds() {
+    let (fx, _) = typed();
+    let files = fx.project.to_workspace_files().expect("files");
+    let back = Project::from_workspace_files(
+        files.iter().map(|f| (f.path.as_str(), f.bytes.as_slice())),
+        iso(),
+    )
+    .expect("read back");
+    assert_eq!(back, fx.project);
+}
+
+#[test]
+fn an_alien_attacker_type_key_is_refused_by_snapshots_and_op_logs() {
+    let (fx, ops) = typed();
+    let text = String::from_utf8(common::save(&fx.project)).expect("utf8");
+    for from in ["\"organised-crime\"", "\"insider\""] {
+        assert!(text.contains(from), "{from}");
+        let bad = text.replacen(from, "\"alien\"", 1);
+        let err = Project::load(bad.as_bytes(), iso()).err();
+        assert!(
+            matches!(&err, Some(StoreError::UnknownKey { kind: VocabKind::AttackerType, key }) if &**key == "alien"),
+            "{from}: {err:?}"
+        );
+    }
+    let mut bytes = Vec::new();
+    let mut log = OpLogWriter::create(&mut bytes, iso()).expect("header");
+    for op in &ops {
+        log.append(op).expect("append");
+    }
+    drop(log);
+    let bad =
+        String::from_utf8(bytes)
+            .expect("utf8")
+            .replacen("\"organised-crime\"", "\"alien\"", 1);
+    let err = OpLogReader::open(bad.as_bytes(), iso())
+        .expect("open")
+        .find_map(Result::err);
+    assert!(
+        matches!(&err, Some(StoreError::UnknownKey { kind: VocabKind::AttackerType, key }) if &**key == "alien"),
+        "{err:?}"
+    );
 }

@@ -63,9 +63,10 @@ use crate::id::{
 };
 use crate::item::ItemRef;
 use crate::methodology::{
-    AttackType, CatalogRef, CatalogScheme, ControlKind, FactorLevel, FeasibilityFactor,
-    FeasibilityLevel, ImpactCategory, InterfaceKind, Level, MAX_FEASIBILITY_FACTORS,
-    MAX_IMPACT_CATEGORIES, MAX_LEVELS, MAX_PROPERTIES, Methodology, Property, ThreatCategory,
+    AttackType, AttackerType, CatalogRef, CatalogScheme, ControlKind, FactorLevel,
+    FeasibilityFactor, FeasibilityLevel, ImpactCategory, InterfaceKind, Level,
+    MAX_FEASIBILITY_FACTORS, MAX_IMPACT_CATEGORIES, MAX_LEVELS, MAX_PROPERTIES, Methodology,
+    Property, ThreatCategory,
 };
 use crate::provenance::{Provenance, ProvenanceSource};
 use crate::tree::{AttackTree, GateKind, MAX_ATTACK_TREE_NODES, Node, WireNodeParts};
@@ -648,6 +649,22 @@ impl<'de> Deserialize<'de> for AttackTypeKey {
                 .attack_type(s)
                 .map(AttackTypeKey)
                 .ok_or_else(|| unknown_key(VocabKind::AttackType, s))
+        })
+        .deserialize(d)
+    }
+}
+
+/// An attacker type key, resolved as it is read (APL-07).
+pub(super) struct AttackerTypeKey(pub(super) AttackerType);
+
+impl<'de> Deserialize<'de> for AttackerTypeKey {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        WithStr::new(|s: &str| {
+            check_key_len(s)?;
+            context()?
+                .attacker_type(s)
+                .map(AttackerTypeKey)
+                .ok_or_else(|| unknown_key(VocabKind::AttackerType, s))
         })
         .deserialize(d)
     }
@@ -1806,6 +1823,8 @@ pub(super) struct SharedStepWire {
     pub(super) via: Option<ItemWire>,
     #[serde(default)]
     pub(super) attack_type: Option<AttackTypeKey>,
+    #[serde(default)]
+    pub(super) attacker_type: Option<AttackerTypeKey>,
     #[serde(default, deserialize_with = "some")]
     pub(super) provenance: Option<ProvenanceWire>,
 }
@@ -2306,6 +2325,8 @@ pub(super) struct TreeWire {
     pub(super) step_via: Option<Box<StepValues<ItemWire>>>,
     #[serde(default, deserialize_with = "some")]
     pub(super) step_attack_type: Option<Box<StepValues<AttackTypeKey>>>,
+    #[serde(default, deserialize_with = "some")]
+    pub(super) step_attacker_type: Option<Box<StepValues<AttackerTypeKey>>>,
     #[serde(default)]
     pub(super) step_shared: BoundedVec<StepSharedEntry, AttackTreeNodesCap>,
     #[serde(default)]
@@ -2830,6 +2851,18 @@ pub(super) enum OpWire {
         shared_step: Option<WireId<SharedStepId>>,
         #[serde(deserialize_with = "Option::deserialize")]
         attack_type: Option<AttackTypeKey>,
+        #[serde(default, deserialize_with = "some")]
+        provenance: Option<ProvenanceWire>,
+    },
+    SetStepAttackerType {
+        #[serde(default)]
+        tree: Option<WireId<TreeId>>,
+        #[serde(default)]
+        node: Option<WireId<NodeId>>,
+        #[serde(default)]
+        shared_step: Option<WireId<SharedStepId>>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        attacker_type: Option<AttackerTypeKey>,
         #[serde(default, deserialize_with = "some")]
         provenance: Option<ProvenanceWire>,
     },
@@ -4084,6 +4117,37 @@ impl Serialize for StepAttackTypeByNode<'_> {
         for (node_idx, node_id, _) in self.tree.iter() {
             if let Some(t) = self.project.own_step_attack_type(self.tree_idx, node_idx) {
                 map.serialize_entry(&Text(node_id), &Required(m.attack_type_key(t)))?;
+            }
+        }
+        map.end()
+    }
+}
+
+/// A stored attack tree's step attacker types in arena order, steps without
+/// one left out, as an object mapping node ID to the attacker type key. O(V).
+pub(super) struct StepAttackerTypeByNode<'a> {
+    pub(super) project: &'a crate::project::Project,
+    pub(super) tree_idx: TreeIdx,
+    pub(super) tree: &'a AttackTree,
+}
+
+impl StepAttackerTypeByNode<'_> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.tree.iter().all(|(n, _, _)| {
+            self.project
+                .own_step_attacker_type(self.tree_idx, n)
+                .is_none()
+        })
+    }
+}
+
+impl Serialize for StepAttackerTypeByNode<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let m = self.project.methodology();
+        let mut map = s.serialize_map(None)?;
+        for (node_idx, node_id, _) in self.tree.iter() {
+            if let Some(t) = self.project.own_step_attacker_type(self.tree_idx, node_idx) {
+                map.serialize_entry(&Text(node_id), &Required(m.attacker_type_key(t)))?;
             }
         }
         map.end()

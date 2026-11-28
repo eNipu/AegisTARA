@@ -11,9 +11,9 @@ use super::wire::{
     self, AttackFilterView, CappedReader, CatalogRefsByKey, ControlRulesByKey,
     ControlTargetsByItem, FORMAT_VERSION, ImpactsByKey, ItemView, KeyOrder, MethodologyView,
     NodesView, PropertyKeys, ProvenanceView, Required, RiskTreatmentWire, SnapshotWire,
-    StepAttackTypeByNode, StepFactorsByNode, StepFactorsForNode, StepFeasibilityByNode,
-    StepFragmentsByNode, StepMitigationsByNode, StepSharedByNode, StepViaByNode, TargetView, Text,
-    VisualDisplay,
+    StepAttackTypeByNode, StepAttackerTypeByNode, StepFactorsByNode, StepFactorsForNode,
+    StepFeasibilityByNode, StepFragmentsByNode, StepMitigationsByNode, StepSharedByNode,
+    StepViaByNode, TargetView, Text, VisualDisplay,
 };
 use crate::applicability::{MAX_ASSUMPTION_EXCLUDES, StepRef};
 use crate::element::{AttrValue, ElementKind};
@@ -231,6 +231,8 @@ struct SharedStepView<'a> {
     via: Option<ItemView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     attack_type: Option<Required<&'a str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attacker_type: Option<Required<&'a str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<ProvenanceView<'a>>,
 }
@@ -536,6 +538,8 @@ struct TreeView<'a> {
     step_via: StepViaByNode<'a>,
     #[serde(skip_serializing_if = "StepAttackTypeByNode::is_empty")]
     step_attack_type: StepAttackTypeByNode<'a>,
+    #[serde(skip_serializing_if = "StepAttackerTypeByNode::is_empty")]
+    step_attacker_type: StepAttackerTypeByNode<'a>,
     #[serde(skip_serializing_if = "StepSharedByNode::is_empty")]
     step_shared: StepSharedByNode<'a>,
     #[serde(skip_serializing_if = "StepFragmentsByNode::is_empty")]
@@ -845,6 +849,11 @@ impl Serialize for Trees<'_> {
                         tree,
                     },
                     step_attack_type: StepAttackTypeByNode {
+                        project: p,
+                        tree_idx,
+                        tree,
+                    },
+                    step_attacker_type: StepAttackerTypeByNode {
                         project: p,
                         tree_idx,
                         tree,
@@ -1250,6 +1259,9 @@ impl Project {
                     attack_type: step
                         .attack_type()
                         .map(|kind| Required(m.attack_type_key(kind))),
+                    attacker_type: step
+                        .attacker_type()
+                        .map(|t| Required(m.attacker_type_key(t))),
                     provenance: ProvenanceView::of(step.provenance()),
                 })
                 .collect(),
@@ -1498,6 +1510,13 @@ impl Project {
                 project.apply(Op::SetStepAttackType {
                     target: StepTarget::Shared(id),
                     attack_type: Some(attack_type.0),
+                    provenance: provenance.clone(),
+                })?;
+            }
+            if let Some(attacker_type) = step.attacker_type {
+                project.apply(Op::SetStepAttackerType {
+                    target: StepTarget::Shared(id),
+                    attacker_type: Some(attacker_type.0),
                     provenance,
                 })?;
             }
@@ -1703,6 +1722,13 @@ impl Project {
                 project.apply(Op::SetStepAttackType {
                     target: StepTarget::Step(id, node),
                     attack_type: Some(attack_type.0),
+                    provenance: provenance.clone(),
+                })?;
+            }
+            for (node, attacker_type) in tr.step_attacker_type.into_iter().flat_map(|v| v.0) {
+                project.apply(Op::SetStepAttackerType {
+                    target: StepTarget::Step(id, node),
+                    attacker_type: Some(attacker_type.0),
                     provenance: provenance.clone(),
                 })?;
             }

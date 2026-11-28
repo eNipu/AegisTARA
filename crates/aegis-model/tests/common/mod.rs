@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use aegis_model::{
-    AssetId, AttackPotentialDef, AttackTree, AttackType, CatalogRef, CatalogScheme,
+    AssetId, AttackPotentialDef, AttackTree, AttackType, AttackerType, CatalogRef, CatalogScheme,
     CatalogSchemeDef, CatalogSyntax, ClaimId, ComponentId, ConditionId, ControlId, DamageId,
     ElementId, ElementRef, FactorDef, FactorLevel, FactorLevelDef, FeasibilityFactor,
     FeasibilityLevel, GateKind, GoalId, ImpactCategory, ImpactCategoryDef, InterfaceId, ItemRef,
@@ -364,7 +364,15 @@ pub fn wide() -> Methodology {
         key: "wide".into(),
         version: "1".into(),
         label: "Wide".into(),
-        element_names: aegis_model::ElementNamesDef::default(),
+        element_names: aegis_model::ElementNamesDef {
+            attacker_types: (0..8)
+                .map(|i| LevelDef {
+                    key: s(format!("at{i}")),
+                    label: s(format!("at{i}")),
+                })
+                .collect(),
+            ..aegis_model::ElementNamesDef::default()
+        },
         impact_categories: (0..8)
             .map(|i| ImpactCategoryDef {
                 key: s(format!("c{i}")),
@@ -519,6 +527,7 @@ pub fn linked_shared_project() -> (Project, SharedStepId, TreeId, NodeId) {
     let factor = m.feasibility_factors().next().expect("factor");
     let level = m.factor_levels(factor).last().expect("factor level");
     let attack_type = m.attack_types().next().expect("attack type");
+    let attacker_type = m.attacker_types().next().expect("attacker type");
     let ops = [
         Op::AddSharedStep {
             id: shared,
@@ -557,6 +566,11 @@ pub fn linked_shared_project() -> (Project, SharedStepId, TreeId, NodeId) {
         Op::SetStepAttackType {
             target: StepTarget::Shared(shared),
             attack_type: Some(attack_type),
+            provenance: provenance.clone(),
+        },
+        Op::SetStepAttackerType {
+            target: StepTarget::Shared(shared),
+            attacker_type: Some(attacker_type),
             provenance: provenance.clone(),
         },
         Op::AddAttackTree {
@@ -675,7 +689,7 @@ impl Seed {
 /// One seed.
 pub fn seed() -> impl Strategy<Value = Seed> {
     (
-        0u8..93,
+        0u8..94,
         any::<u16>(),
         any::<u16>(),
         any::<u16>(),
@@ -845,6 +859,22 @@ impl Gen {
             .expect("attack type")
     }
 
+    /// An attacker type: mostly one `m` declares or `None`, and one past
+    /// `m`'s list (from `wide`) when `sel % 16 == 0`.
+    fn attacker_type(&self, sel: u16) -> Option<AttackerType> {
+        let n = self.m.attacker_type_count();
+        if sel.is_multiple_of(16) {
+            let extra = self.wide.attacker_type_count() - n;
+            self.wide
+                .attacker_types()
+                .nth(n + usize::from(sel / 16) % extra)
+        } else if n > 0 && !sel.is_multiple_of(5) {
+            self.m.attacker_types().nth(usize::from(sel) % n)
+        } else {
+            None
+        }
+    }
+
     /// A tree and a node in it: mostly a step, sometimes the root or a
     /// stranger.
     fn step_node(&mut self, p: &Project, tree_sel: u16, node_sel: u16) -> (TreeId, NodeId) {
@@ -937,6 +967,7 @@ impl Gen {
                     && p.step_factors(*t, *n).next().is_none()
                     && p.step_via(*t, *n).is_none()
                     && p.step_attack_type(*t, *n).is_none()
+                    && p.step_attacker_type(*t, *n).is_none()
             })
             .map(|(_, tree, _, node)| (tree, node))
             .collect()
@@ -971,6 +1002,7 @@ impl Gen {
                     && p.step_factors(*t, *n).next().is_none()
                     && p.step_via(*t, *n).is_none()
                     && p.step_attack_type(*t, *n).is_none()
+                    && p.step_attacker_type(*t, *n).is_none()
             })
             .map(|(_, tree, _, node)| (tree, node))
             .collect()
@@ -2444,6 +2476,7 @@ impl Gen {
                             && p.step_mitigations(t_idx, n_idx).is_empty()
                             && p.step_via(t_idx, n_idx).is_none()
                             && p.step_attack_type(t_idx, n_idx).is_none()
+                            && p.step_attacker_type(t_idx, n_idx).is_none()
                             && p.step_shared(t_idx, n_idx).is_none()
                             && p.step_fragment(t_idx, n_idx).is_none()
                             && p.step_condition_link_ids(t_id, n_id).is_empty()
@@ -2486,6 +2519,14 @@ impl Gen {
                     tree,
                     id,
                     gate,
+                    provenance,
+                }
+            }
+            92 => {
+                let (tree, node) = self.step_node(p, s.a, s.b);
+                Op::SetStepAttackerType {
+                    target: self.rating_target(p, s.c, tree, node),
+                    attacker_type: self.attacker_type(s.b),
                     provenance,
                 }
             }

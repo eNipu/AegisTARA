@@ -585,12 +585,13 @@ fn ops_generator_covers_every_op_and_most_errors() {
         // has no interface to add or remove and no control rule to set.
         // Job 133 adds the eight condition ops; job 137 adds SetAttackFilter;
         // job 141a adds the three shared-step lifecycle ops; 141c adds link/unlink;
-        // 142c adds the two fragment reference ops.
-        let kinds = if m.interface_kind_count() > 0 { 83 } else { 80 };
+        // 142c adds the two fragment reference ops; job 139b adds SetStepAttackerType.
+        let kinds = if m.interface_kind_count() > 0 { 84 } else { 81 };
         assert_eq!(stats.ok_kinds.len(), kinds, "{:?}", stats.ok_kinds);
         for kind in [
             "SetStepVia",
             "SetStepAttackType",
+            "SetStepAttackerType",
             "SetControlBypass",
             "UnneedCondition",
             "UnneedStepCondition",
