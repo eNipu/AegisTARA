@@ -127,6 +127,13 @@ service Aegis {
   // The latest accepted changes of a project, newest first (who, when,
   // what kind of change).
   rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse);
+  // Adds to a project's review record (REV-01): a note that starts a thread
+  // or replies to one, or the resolving or reopening of a thread. Reviewer
+  // and above; no edit lease. Never part of the op log or a baseline.
+  rpc AddReviewEntry(AddReviewEntryRequest) returns (ReviewEntry);
+  // Lists a project's review record in order and says whether its hash chain
+  // is intact.
+  rpc ListReviewEntries(ListReviewEntriesRequest) returns (ListReviewEntriesResponse);
   // Records that the caller exported a report, so exports are audited
   // (direction section 6).
   rpc RecordExport(RecordExportRequest) returns (RecordExportResponse);
@@ -601,6 +608,54 @@ message VerifyAuditResponse {
   // Hash of the last verified op. Export it to a system the database admin
   // cannot write, to detect a full rewrite of the history.
   bytes head_hash = 4;
+  // Place of the first broken entry of the review record, 0 if intact.
+  uint64 first_bad_review_entry = 5;
+}
+
+enum ReviewKind {
+  REVIEW_KIND_UNSPECIFIED = 0;
+  // A note: the first of a thread, or a reply.
+  REVIEW_KIND_NOTE = 1;
+  // The thread is dealt with.
+  REVIEW_KIND_RESOLVE = 2;
+  // The thread is open again.
+  REVIEW_KIND_REOPEN = 3;
+}
+
+message AddReviewEntryRequest {
+  string project_id = 1;
+  ReviewKind kind = 2;
+  // The thread to add to; empty starts one with a note.
+  string thread_id = 3;
+  // The element a new thread is about, such as "threat:<uuid>" or "project".
+  string target = 4;
+  // The project sequence number the caller was looking at.
+  uint64 op_seq = 5;
+  // The note; empty to resolve or reopen.
+  string text = 6;
+}
+
+message ReviewEntry {
+  // Place in the project's record, from 1.
+  uint64 ordinal = 1;
+  string entry_id = 2;
+  // The thread's first note.
+  string thread_id = 3;
+  ReviewKind kind = 4;
+  string target = 5;
+  uint64 op_seq = 6;
+  string author = 7;
+  uint64 created_ms = 8;
+  string text = 9;
+}
+
+message ListReviewEntriesRequest {
+  string project_id = 1;
+}
+
+message ListReviewEntriesResponse {
+  repeated ReviewEntry entries = 1;
+  bool intact = 2;
 }
 
 message GetServerSettingsRequest {}

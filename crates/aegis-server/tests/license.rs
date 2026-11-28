@@ -254,3 +254,36 @@ async fn an_expired_license_keeps_reading_but_refuses_editing() {
     assert_eq!(info.state(), State::Expired);
     server.stop().await;
 }
+
+#[tokio::test]
+async fn an_expired_license_refuses_review_notes_but_still_lists_them() {
+    let clock = Clock::at(START + DAY);
+    let server = TestServer::start_licensed(fast_config(), gate(1, 0, &clock)).await;
+    let mut alice = server.client("alice").await;
+    let project = create_project(&mut alice, "Brake").await;
+    let note = pb::AddReviewEntryRequest {
+        project_id: project.clone(),
+        kind: pb::ReviewKind::Note.into(),
+        thread_id: String::new(),
+        target: "project".into(),
+        op_seq: 0,
+        text: "Check the scope.".into(),
+    };
+    alice
+        .add_review_entry(note.clone())
+        .await
+        .expect("while licensed");
+
+    clock.set(START + 200 * DAY);
+    let refused = alice.add_review_entry(note).await.expect_err("expired");
+    assert_eq!(error_code(&refused).await, "license_expired");
+    let record = alice
+        .list_review_entries(pb::ListReviewEntriesRequest {
+            project_id: project,
+        })
+        .await
+        .expect("reading is never gated")
+        .into_inner();
+    assert_eq!(record.entries.len(), 1);
+    server.stop().await;
+}

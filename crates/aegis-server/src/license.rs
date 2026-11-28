@@ -88,6 +88,21 @@ impl LicenseGate {
         self.license.state((self.clock_secs)())
     }
 
+    /// May anything be added at all? For writes that take no seat, such as a
+    /// review note.
+    ///
+    /// # Errors
+    ///
+    /// [`ServerError::LicenseExpired`] when the license is over (or not yet
+    /// valid).
+    pub fn allows_writing(&self) -> Result<(), ServerError> {
+        if self.state().allows_editing() {
+            Ok(())
+        } else {
+            Err(ServerError::LicenseExpired)
+        }
+    }
+
     /// May `subject` start editing? Takes a seat if they do not have one.
     /// Called before the lease is granted. Time O(1) amortised.
     ///

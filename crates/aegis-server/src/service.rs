@@ -13,6 +13,8 @@ use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
 use crate::accounts::service::{no_event_log, password_login_off, user_info};
+use crate::store::review::first_broken;
+use crate::store::{ReviewDraft, ReviewEntry, ReviewKind, StoreFault};
 
 /// Events returned when the request names no limit.
 const DEFAULT_EVENTS: usize = 200;
@@ -270,6 +272,26 @@ fn baseline_info(b: &BaselineMeta) -> pb::BaselineInfo {
         methodology_key: b.methodology_key.clone(),
         methodology_version: b.methodology_version.clone(),
         methodology_digest: b.methodology_digest.clone(),
+    }
+}
+
+fn review_entry(stored: &ReviewEntry) -> pb::ReviewEntry {
+    let e = &stored.entry;
+    pb::ReviewEntry {
+        ordinal: stored.ordinal,
+        entry_id: e.id.to_string(),
+        thread_id: e.thread.to_string(),
+        kind: match e.kind {
+            ReviewKind::Note => pb::ReviewKind::Note,
+            ReviewKind::Resolve => pb::ReviewKind::Resolve,
+            ReviewKind::Reopen => pb::ReviewKind::Reopen,
+        }
+        .into(),
+        target: e.target.clone(),
+        op_seq: e.op_seq,
+        author: e.author.clone(),
+        created_ms: e.created_ms,
+        text: e.text.clone(),
     }
 }
 
@@ -607,11 +629,19 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
                 verified_ops: report.verified,
                 first_bad_seq: report.first_bad.unwrap_or(0),
                 head_hash: Bytes::copy_from_slice(&report.head),
+                first_bad_review_entry: 0,
             }));
         }
         let id = project_id(raw_id)?;
         let report = self.registry.verify_audit(id).await?;
-        let mut intact = report.is_intact();
+        let notes = self
+            .registry
+            .store()
+            .review_entries(id)
+            .await
+            .map_err(|e| missing(e, id))?;
+        let bad_note = first_broken(id, &notes);
+        let mut intact = report.is_intact() && bad_note.is_none();
         let mut first_bad_seq = report.first_bad.unwrap_or(0);
         if let Some(events) = &self.events {
             let event_report = events.verify_chain().await.map_err(ServerError::from)?;
@@ -627,6 +657,7 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             verified_ops: report.verified,
             first_bad_seq,
             head_hash: Bytes::copy_from_slice(&report.head),
+            first_bad_review_entry: bad_note.unwrap_or(0),
         }))
     }
 
@@ -1106,6 +1137,79 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
                     kind: op_kind(&o.op),
                 })
                 .collect(),
+        }))
+    }
+
+    async fn add_review_entry(
+        &self,
+        request: Request<pb::AddReviewEntryRequest>,
+    ) -> Result<Response<pb::ReviewEntry>, Status> {
+        self.require_compatible_write(&request)?;
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Review)?;
+        if let Some(gate) = self.registry.license() {
+            gate.allows_writing()?;
+        }
+        let req = request.into_inner();
+        let kind = match pb::ReviewKind::try_from(req.kind) {
+            Ok(pb::ReviewKind::Note) => ReviewKind::Note,
+            Ok(pb::ReviewKind::Resolve) => ReviewKind::Resolve,
+            Ok(pb::ReviewKind::Reopen) => ReviewKind::Reopen,
+            _ => return Err(ServerError::InvalidRequest("review kind").into()),
+        };
+        let entry_id = uuid::Uuid::now_v7();
+        let thread = if req.thread_id.is_empty() {
+            entry_id
+        } else {
+            uuid::Uuid::parse_str(&req.thread_id)
+                .map_err(|_| ServerError::InvalidRequest("thread id"))?
+        };
+        let status = self
+            .registry
+            .with(id, |h| async move { h.status().await })
+            .await?;
+        if req.op_seq > status.last_seq {
+            return Err(ServerError::InvalidRequest("op sequence").into());
+        }
+        let draft = ReviewDraft {
+            project: id,
+            id: entry_id,
+            thread,
+            kind,
+            target: req.target,
+            op_seq: req.op_seq,
+            author: who.subject.to_string(),
+            created_ms: (self.registry.config().wall_clock)(),
+            text: req.text.replace("\r\n", "\n"),
+        };
+        let stored =
+            self.registry
+                .store()
+                .append_review(draft)
+                .await
+                .map_err(|fault| match fault {
+                    StoreFault::Invalid(_) => ServerError::InvalidRequest("review entry"),
+                    StoreFault::QuotaExceeded(why) => ServerError::QuotaExceeded(why),
+                    other => missing(other, id),
+                })?;
+        Ok(Response::new(review_entry(&stored)))
+    }
+
+    async fn list_review_entries(
+        &self,
+        request: Request<pb::ListReviewEntriesRequest>,
+    ) -> Result<Response<pb::ListReviewEntriesResponse>, Status> {
+        let id = project_id(&request.get_ref().project_id)?;
+        self.require_access(&request, id, Permission::Read)?;
+        let record = self
+            .registry
+            .store()
+            .review_entries(id)
+            .await
+            .map_err(|e| missing(e, id))?;
+        Ok(Response::new(pb::ListReviewEntriesResponse {
+            intact: first_broken(id, &record).is_none(),
+            entries: record.iter().map(review_entry).collect(),
         }))
     }
 
