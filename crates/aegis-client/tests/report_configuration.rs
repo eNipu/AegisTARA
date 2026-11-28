@@ -709,3 +709,65 @@ fn xlsx_formula_guard_on_condition_name_and_excluded_reason() {
         "unexpected reason cell: {reason}"
     );
 }
+
+#[test]
+fn the_summary_lists_responsible_parties_and_exclusion_counts() {
+    let mut f = build_fixture();
+    let (goal, party) = (
+        aegis_model::GoalId::new_v7(),
+        aegis_model::PartyId::new_v7(),
+    );
+    run(
+        &mut f.ws,
+        &Edit::AddGoal {
+            id: goal,
+            name: "Sign firmware".into(),
+        },
+    );
+    f.ws.apply(
+        vec![aegis_model::Op::AddParty {
+            id: party,
+            name: "Bosch".into(),
+            kind: aegis_model::PartyKind::Supplier,
+            provenance: aegis_model::Provenance::default(),
+        }],
+        Origin::Edit,
+    )
+    .expect("party");
+    run(
+        &mut f.ws,
+        &Edit::LinkGoalParty {
+            goal,
+            party,
+            linked: true,
+        },
+    );
+
+    let doc = report_doc(&f.ws, &context());
+    let after = |title: &str| {
+        let at = doc
+            .blocks
+            .iter()
+            .position(|b| matches!(b, Block::Heading(3, t) if t == title))
+            .unwrap_or_else(|| panic!("no heading {title}"));
+        match &doc.blocks[at + 1] {
+            Block::Table { rows, .. } => rows,
+            _ => panic!("no table after {title}"),
+        }
+    };
+    assert_eq!(
+        after("Goals and claims by party"),
+        &[vec![
+            "P00 — Bosch".to_owned(),
+            "G00".to_owned(),
+            String::new()
+        ]]
+    );
+    let counts = after("Excluded by reason");
+    let total: usize = counts.iter().map(|r| r[1].parse::<usize>().unwrap()).sum();
+    assert_eq!(
+        total,
+        aegis_client::exclusion::excluded_entries(f.ws.project()).len()
+    );
+    assert!(total > 0);
+}
