@@ -607,6 +607,74 @@ fn column_chooser_toggle_column_persists_without_double_lease(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn the_column_chooser_hides_reorders_sizes_and_resets_by_keyboard(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("aegis-table-keys-{}", ElementId::new_v7()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let settings_path = Settings::path_in(&dir);
+    let (_catalog, wb, vcx) = open_workbench(cx, Some(settings_path.clone()));
+    let key = ExplorerKey::Folder(Owner::Project, Folder::Assets);
+    wb.update_in(vcx, |w, window, cx| {
+        w.open(key, window, cx);
+    });
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.table_tab(key))
+        .expect("Assets TableTab opens");
+    let keys = |vcx: &mut VisualTestContext| -> Vec<&'static str> {
+        vcx.read_entity(&tab, |t, _| {
+            t.visible_columns().iter().map(|c| c.key).collect()
+        })
+    };
+    let default = keys(vcx);
+    let name_width = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&tab, |t, _| {
+            let name = t.visible_columns().iter().find(|c| c.key == "name");
+            t.width_of(name.expect("name is shown"))
+        })
+    };
+    let width = name_width(vcx);
+    // Focus a cell, then open the chooser with its shortcut.
+    tab.update_in(vcx, |t, window, cx| {
+        t.open_chooser_with_keys(window, cx);
+        t.toggle_chooser(cx);
+    });
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let open = if cfg!(target_os = "macos") {
+        "cmd-shift-l"
+    } else {
+        "ctrl-shift-l"
+    };
+    vcx.simulate_keystrokes(open);
+    vcx.read_entity(&tab, |t, _| assert_eq!(t.cursor_column(), Some("id")));
+
+    // Pick `name`, move it right, widen it twice and narrow it once.
+    vcx.simulate_keystrokes("right shift-right = = -");
+    let mut moved = default.clone();
+    moved.swap(1, 2);
+    assert_eq!(keys(vcx), moved);
+    vcx.read_entity(&tab, |t, _| assert_eq!(t.cursor_column(), Some("name")));
+    assert_eq!(name_width(vcx), width + 20);
+    let stored = Settings::load(&settings_path);
+    assert_eq!(stored.visible_columns(TableId::Assets).len(), moved.len());
+    assert_eq!(stored.table_widths.len(), 1);
+
+    // Hide it and show it again.
+    vcx.simulate_keystrokes("space");
+    assert!(!keys(vcx).contains(&"name"));
+    vcx.simulate_keystrokes("space");
+    assert!(keys(vcx).contains(&"name"));
+
+    vcx.simulate_keystrokes("delete");
+    assert_eq!(keys(vcx), default);
+    assert_eq!(name_width(vcx), width);
+    let stored = Settings::load(&settings_path);
+    assert!(stored.table_columns.is_empty() && stored.table_widths.is_empty());
+
+    vcx.simulate_keystrokes("escape");
+    vcx.read_entity(&tab, |t, _| assert_eq!(t.cursor_column(), None));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
 fn column_filters_switch_without_clobber_handle_blanks_and_hidden_columns(cx: &mut TestAppContext) {
     let (_catalog, wb, vcx) = open_workbench(cx, None);
     let mut project = workbench_sample().project().clone();

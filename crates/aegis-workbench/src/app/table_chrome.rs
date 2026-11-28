@@ -3,9 +3,10 @@
 
 use aegis_client::command_table::command;
 use aegis_client::explorer::{ExplorerKey, Folder};
+use aegis_client::settings::Settings;
 use aegis_client::table::table_source_json;
 use aegis_client::table_filter::{ColumnFilter, TableFilters};
-use aegis_client::view::{ColumnKind, TableId};
+use aegis_client::view::{ColumnKind, ColumnSpec, TableId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
@@ -21,6 +22,9 @@ use gpui_component::{
 
 use super::icons::icon;
 use super::table_tab::TableTab;
+
+/// The change of one width key press, in logical pixels.
+const WIDTH_STEP: u16 = 20;
 
 fn folder_for_table(table: TableId) -> Folder {
     match table {
@@ -112,21 +116,131 @@ impl TableTab {
     /// and refreshes sibling tabs and `self` without double-leasing `self`.
     pub fn toggle_column(&mut self, key: &str, cx: &mut Context<Self>) {
         let visible = self.visible_cols.iter().any(|c| c.key == key);
+        let table = self.table;
+        self.edit_columns(|s| s.set_column_visible(table, key, !visible), cx);
+    }
+
+    /// Moves column `key` one place to the right or the left.
+    pub fn move_column(&mut self, key: &str, right: bool, cx: &mut Context<Self>) {
+        let table = self.table;
+        self.edit_columns(|s| s.move_column(table, key, right), cx);
+    }
+
+    /// Widens or narrows column `key` by one step.
+    pub fn resize_column(&mut self, key: &str, wider: bool, cx: &mut Context<Self>) {
+        let table = self.table;
+        let Some(col) = table.columns().iter().find(|c| c.key == key) else {
+            return;
+        };
+        let now = self.width_of(col);
+        let next = if wider {
+            now.saturating_add(WIDTH_STEP)
+        } else {
+            now.saturating_sub(WIDTH_STEP)
+        };
+        self.edit_columns(|s| s.set_column_width(table, key, next), cx);
+    }
+
+    /// Returns the table to the columns, order and widths of its spec.
+    pub fn reset_columns(&mut self, cx: &mut Context<Self>) {
+        let table = self.table;
+        self.edit_columns(|s| s.reset_columns(table), cx);
+    }
+
+    fn edit_columns(&mut self, edit: impl Fn(&mut Settings), cx: &mut Context<Self>) {
         let Some(wb) = self.workbench.upgrade() else {
             return;
         };
+        let cursor = self.cursor_column();
+        // A column edit moves cells, so an open cell editor would point at
+        // the wrong one.
+        self.editor = None;
         let my_id = cx.entity_id();
         wb.update(cx, |w, cx| {
-            w.set_table_column_visible_skipping(self.table, key, !visible, Some(my_id), cx);
+            w.edit_columns_skipping(self.table, edit, Some(my_id), cx);
         });
         {
             let w = wb.read(cx);
             let tab_key = ExplorerKey::Folder(self.owner, folder_for_table(self.table));
             let title = w.table_title(tab_key, self.table);
             let cols = w.visible_columns_for(self.table);
+            self.widths = w.column_widths_for(self.table);
             self.apply_refresh(title, w.workspace(), cols, w.developer_source_view());
         }
+        // The cursor stays on its column when the column changes place.
+        if let Some(key) = cursor
+            && let Some(at) = self.chooser_columns().iter().position(|c| c.key == key)
+        {
+            self.chooser_cursor = at;
+        }
         cx.notify();
+    }
+
+    /// Opens or closes the column chooser.
+    pub fn toggle_chooser(&mut self, cx: &mut Context<Self>) {
+        self.chooser_open = !self.chooser_open;
+        self.chooser_cursor = 0;
+        cx.notify();
+    }
+
+    /// Opens or closes the chooser and gives the table the keys.
+    pub fn open_chooser_with_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
+        self.toggle_chooser(cx);
+    }
+
+    /// The chooser's list: the shown columns in order, then the hidden ones.
+    fn chooser_columns(&self) -> Vec<&'static ColumnSpec> {
+        let hidden = self
+            .table
+            .columns()
+            .iter()
+            .filter(|c| !self.visible_cols.iter().any(|v| v.key == c.key));
+        self.visible_cols.iter().copied().chain(hidden).collect()
+    }
+
+    /// The key of the column the chooser's keys act on, while it is open.
+    #[must_use]
+    pub fn cursor_column(&self) -> Option<&'static str> {
+        if !self.chooser_open {
+            return None;
+        }
+        self.chooser_columns()
+            .get(self.chooser_cursor)
+            .map(|c| c.key)
+    }
+
+    /// The chooser's keys: arrows pick a column, with shift they move it,
+    /// space shows or hides it, `-` and `=` (or `+`) size it, delete resets
+    /// the table and escape closes. Returns whether the key was one of them.
+    pub(super) fn handle_chooser_key(
+        &mut self,
+        key: &str,
+        shift: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(column) = self.cursor_column() else {
+            return false;
+        };
+        match key {
+            "left" | "right" if shift => self.move_column(column, key == "right", cx),
+            "left" => {
+                self.chooser_cursor = self.chooser_cursor.saturating_sub(1);
+                cx.notify();
+            }
+            "right" => {
+                let last = self.table.columns().len().saturating_sub(1);
+                self.chooser_cursor = (self.chooser_cursor + 1).min(last);
+                cx.notify();
+            }
+            "space" => self.toggle_column(column, cx),
+            "-" => self.resize_column(column, false, cx),
+            "=" | "+" => self.resize_column(column, true, cx),
+            "delete" | "backspace" => self.reset_columns(cx),
+            "escape" => self.toggle_chooser(cx),
+            _ => return false,
+        }
+        true
     }
 
     /// Sets the substring filter query for column `key` and recomputes matches.
@@ -294,10 +408,7 @@ impl TableTab {
                 ghost_btn("table-columns")
                     .icon(IconName::Settings2)
                     .label(self.catalog.tr("grid-columns"))
-                    .on_click(cx.listener(|t, _, _, cx| {
-                        t.chooser_open = !t.chooser_open;
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|t, _, w, cx| t.open_chooser_with_keys(w, cx))),
             )
             .when(self.developer_source_enabled, |bar| {
                 bar.child(
@@ -317,35 +428,71 @@ impl TableTab {
         let (bg_on, bg_off, fg_on, fg_off) =
             (th.background, th.title_bar, th.primary, th.muted_foreground);
         let items = self
-            .table
-            .columns()
-            .iter()
-            .zip(&self.all_headings)
+            .chooser_columns()
+            .into_iter()
             .enumerate()
-            .map(|(ix, (col, heading))| {
+            .map(|(ix, col)| {
+                let heading = self
+                    .table
+                    .columns()
+                    .iter()
+                    .position(|c| c.key == col.key)
+                    .and_then(|i| self.all_headings.get(i))
+                    .cloned()
+                    .unwrap_or_default();
                 let visible = self.visible_cols.iter().any(|c| c.key == col.key);
                 let locked = col.kind == ColumnKind::Id;
+                let border = if ix == self.chooser_cursor {
+                    th.primary
+                } else {
+                    th.border
+                };
                 let key = col.key;
-                chip_box(if visible { bg_on } else { bg_off }, th.border)
+                chip_box(if visible { bg_on } else { bg_off }, border)
                     .id(("table-col-opt", ix))
+                    .cursor_pointer()
                     .when(locked, |d| d.text_color(fg_off))
-                    .when(!locked, |d| {
-                        d.cursor_pointer()
-                            .on_click(cx.listener(move |t, _, _, cx| t.toggle_column(key, cx)))
-                    })
+                    .on_click(cx.listener(move |t, _, _, cx| {
+                        t.chooser_cursor = ix;
+                        t.toggle_column(key, cx);
+                        cx.notify();
+                    }))
                     .child(check_mark(visible, if locked { fg_off } else { fg_on }))
-                    .child(heading.clone())
+                    .child(heading)
             });
+        let act = |id: &'static str, label: &str, key: &'static str, shift: bool| {
+            ghost_btn(id)
+                .label(SharedString::from(label.to_owned()))
+                .on_click(cx.listener(move |t, _, _, cx| {
+                    t.handle_chooser_key(key, shift, cx);
+                }))
+        };
+        let tools = [
+            act("table-col-left", "\u{2190}", "left", true),
+            act("table-col-right", "\u{2192}", "right", true),
+            act("table-col-narrow", "\u{2212}", "-", false),
+            act("table-col-wide", "+", "+", false),
+            act(
+                "table-col-reset",
+                &self.catalog.tr("grid-columns-reset"),
+                "delete",
+                false,
+            ),
+        ];
         let close = ghost_btn("table-chooser-close")
             .icon(IconName::Close)
-            .on_click(cx.listener(|t, _, _, cx| {
-                t.chooser_open = false;
-                cx.notify();
-            }));
+            .on_click(cx.listener(|t, _, _, cx| t.toggle_chooser(cx)));
         let bar = bar_box(&th)
             .children(items)
             .child(div().flex_1())
-            .child(close);
+            .children(tools)
+            .child(close)
+            .child(
+                div()
+                    .w_full()
+                    .text_xs()
+                    .child(self.catalog.tr("grid-columns-keys")),
+            );
         Some(bar.into_any_element())
     }
 

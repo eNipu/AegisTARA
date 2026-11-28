@@ -236,6 +236,8 @@ cmd-grid-delete-rows = ⟦Délété rôws␣⟧
 cmd-grid-delete-rows-tip = ⟦Rémôvé thé séléctéd rôws frôm thé tâblé.␣⟧
 cmd-grid-fill-down = ⟦Fîll dôwn␣⟧
 cmd-grid-fill-down-tip = ⟦Côpý thé tôp céll vâlûé dôwn întô thé séléctéd rôws.␣⟧
+cmd-grid-columns = ⟦Côlûmns␣⟧
+cmd-grid-columns-tip = ⟦Chôôšé, môvé ând šîzé thé côlûmns ôf thé tâblé.␣⟧
 cmd-grid-copy = ⟦Côpý célls␣⟧
 cmd-grid-copy-tip = ⟦Côpý thé séléctéd tâblé célls âs tâb-sépârâtéd téxt.␣⟧
 cmd-grid-paste = ⟦Pâsté célls␣⟧
@@ -343,6 +345,8 @@ workbench-read-only-server-held = ⟦Réâd-ônlý: thé sâvéd vérsîôn ôn 
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = ⟦Côlûmns␣⟧
+grid-columns-reset = ⟦Réšét côlûmns␣␣⟧
+grid-columns-keys = ⟦Léft/Rîght pîck â côlûmn, Špâcé šhôwš ôr hîdéš ît, Šhîft+Léft/Rîght môvéš ît, -/+ šîzéš ît, Délété réšétš, Éšc clôšéš␣␣␣␣␣␣␣␣⟧
 grid-filters = ⟦Fîltérs␣⟧
 grid-clear-filters = ⟦Cléâr fîltérs␣⟧
 grid-source = ⟦Sôûrcé␣⟧

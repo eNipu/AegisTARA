@@ -235,6 +235,8 @@ cmd-grid-delete-rows = 行を削除
 cmd-grid-delete-rows-tip = 選択した行をテーブルから削除します。
 cmd-grid-fill-down = 下方向へコピー
 cmd-grid-fill-down-tip = 先頭セルの値を選択した行に下方向へコピーします。
+cmd-grid-columns = 列
+cmd-grid-columns-tip = 表の列を選択し、移動して、幅を変更します。
 cmd-grid-copy = セルをコピー
 cmd-grid-copy-tip = 選択したセルをタブ区切りテキストとしてコピーします。
 cmd-grid-paste = セルを貼り付け
@@ -342,6 +344,8 @@ workbench-read-only-server-held = 読み取り専用: { $server } に保存さ�
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = 列
+grid-columns-reset = 列をリセット
+grid-columns-keys = 左右キーで列を選択、Space で表示切替、Shift+左右で移動、-/+ で幅変更、Delete でリセット、Esc で閉じる
 grid-filters = フィルター
 grid-clear-filters = フィルターをクリア
 grid-source = ソース

@@ -9,7 +9,7 @@ use aegis_client::explorer::{Folder, Owner};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::pages::{self, Vocabulary};
 use aegis_client::relations;
-use aegis_client::settings::Settings;
+use aegis_client::settings::{MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, Settings};
 use aegis_client::table::{
     table_for_folder, table_key, table_rows, table_rows_for_owner, table_source_json,
 };
@@ -830,6 +830,56 @@ fn settings_column_chooser_and_developer_source_view_round_trip() {
         .map(|c| c.key)
         .collect();
     assert_eq!(manual_keys, vec!["id", "name"]);
+}
+
+#[test]
+fn columns_are_reordered_sized_and_reset() {
+    let table = TableId::Assets;
+    let keys =
+        |s: &Settings| -> Vec<&str> { s.visible_columns(table).iter().map(|c| c.key).collect() };
+    let spec = keys(&Settings::default());
+    let name = table
+        .columns()
+        .iter()
+        .find(|c| c.key == "name")
+        .expect("name column");
+
+    let mut s = Settings::default();
+    s.move_column(table, "name", false);
+    s.move_column(table, "id", true);
+    s.move_column(table, "component", true);
+    s.move_column(table, "no-such-column", true);
+    assert_eq!(keys(&s), spec, "the ID stays first and hidden columns stay");
+    s.move_column(table, "name", true);
+    let mut swapped = spec.clone();
+    swapped.swap(1, 2);
+    assert_eq!(keys(&s), swapped);
+    // The user's order survives hiding and showing another column.
+    s.set_column_visible(table, "component", true);
+    s.set_column_visible(table, "component", false);
+    assert_eq!(keys(&s), swapped);
+    for _ in 0..table.columns().len() {
+        s.move_column(table, "name", true);
+    }
+    assert_eq!(keys(&s).last(), Some(&"name"));
+
+    s.set_column_width(table, "name", 1);
+    assert_eq!(s.column_width(table, name), MIN_COLUMN_WIDTH);
+    s.set_column_width(table, "name", u16::MAX);
+    assert_eq!(s.column_width(table, name), MAX_COLUMN_WIDTH);
+    s.set_column_width(table, "no-such-column", 100);
+    assert_eq!(s.table_widths.len(), 1);
+    // A hand-edited file is held to the same limits.
+    let manual: Settings = serde_json::from_str(
+        r#"{"table_widths":{"assets":{"name":65535}},"table_columns":{"assets":["name","name","x"]}}"#,
+    )
+    .expect("parse");
+    assert_eq!(manual.column_width(table, name), MAX_COLUMN_WIDTH);
+    assert_eq!(keys(&manual), ["id", "name"]);
+
+    s.reset_columns(table);
+    assert_eq!(s, Settings::default());
+    assert_eq!(s.column_width(table, name), name.width);
 }
 
 #[test]

@@ -228,7 +228,7 @@ Outputs:
 
 Later:
 
-- [ ] Column chooser (UI-14, C): per table, which columns, their order and width, remembered per user (settings, not an op), reset to the page's `ColumnSpec`; tests: hide, reorder, reset, keyboard only; after 129 (129b-column-chooser)
+- [x] Column chooser (UI-14, C): per table, which columns, their order and width, remembered per user (settings, not an op), reset to the page's `ColumnSpec`; tests: hide, reorder, reset, keyboard only; after 129 (129b-column-chooser)
 - [ ] Attacker types (APL-07): an optional pack `attacker_types` list with ja labels, one per step and shared step, a subset in the attacker profile; tests: pack decode, profile excludes by type; after 137 (139-attacker-types)
 - [ ] What-if preview (APL-08): change a condition, an assumption, a control status or the attacker profile inside a suggestion branch (089) and show the risk changes before applying or discarding; tests: discard leaves the project unchanged, apply is one undo step; after 135 and 140 (157-what-if)
 

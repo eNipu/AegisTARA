@@ -112,7 +112,7 @@ macro_rules! command_table {
     };
 }
 
-static COMMANDS: [CommandSpec; 33] = command_table! {
+static COMMANDS: [CommandSpec; 34] = command_table! {
     "palette"            General  "search"           -          "cmd-k"          -        false;
     "open-folder"        File     "folder-open"      -          "cmd-o"          -        true;
     "save"               File     "hard-drive"       -          "cmd-s"          -        true;
@@ -144,6 +144,7 @@ static COMMANDS: [CommandSpec; 33] = command_table! {
     "grid-fill-down"          Edit "arrow-down"      "Grid"     "cmd-d"          -             false;
     "grid-copy"               Edit "copy"            "Grid"     "cmd-c"          -             false;
     "grid-paste"              Edit "replace"         "Grid"     "cmd-v"          -             false;
+    "grid-columns"            View "settings-2"      "Grid"     "cmd-shift-l"    -             false;
     "toggle-developer-source" View "square-terminal" -          -                -             true;
     "go-to-cause"             Navigate "external-link" -        "cmd-alt-g"      -             true;
 };
