@@ -18,7 +18,7 @@ use aegis_model::{ElementKind, ElementRef, ItemRef, Project, ThreatId, TreeId};
 
 use crate::commands::TREATMENTS;
 use crate::i18n::{Catalog, Language};
-use crate::outline::to_outline;
+use crate::outline::to_outline_referenced;
 use crate::pages::{self, RiskRow, treatment_label};
 use crate::relations::{self, RelationKey};
 use crate::systems::Scope;
@@ -1268,11 +1268,11 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             if let Some(figure) = tree_figure(ws, row.id, &catalog) {
                 b.push(Block::Figure(figure));
             }
-            if let Some(tree) = project
+            if let Some(outline) = project
                 .attack_tree_idx(&row.id)
-                .and_then(|i| project.attack_tree(i))
+                .and_then(|i| to_outline_referenced(project, i))
             {
-                b.push(Block::Preformatted(to_outline(tree)));
+                b.push(Block::Preformatted(outline));
             }
             // The steps that name what they go through or an attack type
             // (job 122c), so a client reads which ratings depend on which
@@ -1302,6 +1302,49 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
                 ));
             }
             push_target_figures(&mut b, &profile.figures, ElementRef::Tree(row.id));
+        }
+
+        // Shared building blocks and where each is used (BLK-05).
+        let feasibility = |level: Option<aegis_model::FeasibilityLevel>| {
+            level
+                .and_then(|level| m.feasibility_levels().position(|(l, _, _)| l == level))
+                .and_then(|i| vocab.feasibility.get(i))
+                .cloned()
+                .unwrap_or_else(|| "—".to_owned())
+        };
+        let block_row = |id: &str, name: &str, level, used_in: &str| {
+            let used_in = if used_in.is_empty() {
+                catalog.tr("none-lowercase")
+            } else {
+                used_in.to_owned()
+            };
+            vec![format!("{id} · {name}"), feasibility(level), used_in]
+        };
+        let shared: Vec<Vec<String>> = pages::shared_step_blocks(ws)
+            .iter()
+            .filter(|s| scope.shows(|u| Some(u.shared_step(s.idx))))
+            .map(|s| block_row(&s.visual_id, &s.name, s.feasibility, &s.used_in))
+            .collect();
+        let fragments: Vec<Vec<String>> = pages::fragment_blocks(ws)
+            .iter()
+            .filter(|f| scope.shows(|u| Some(u.tree(f.idx))))
+            .map(|f| block_row(&f.visual_id, &f.name, f.feasibility, &f.used_in))
+            .collect();
+        for (title, column, rows) in [
+            ("folder-shared-steps", "shared-step", shared),
+            ("folder-fragments", "fragment", fragments),
+        ] {
+            if !rows.is_empty() {
+                b.push(Heading(3, catalog.tr(title)));
+                b.push(table(
+                    &[
+                        catalog.tr(column),
+                        catalog.tr("feasibility"),
+                        catalog.tr("inspector-used-in"),
+                    ],
+                    rows,
+                ));
+            }
         }
     }
 

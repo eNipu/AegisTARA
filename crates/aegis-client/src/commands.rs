@@ -21,7 +21,7 @@ use aegis_model::{
     SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole, TrustBoundaryId,
 };
 
-use crate::outline::{OutlineError, ResolvedNote, parse_outline_annotated, resolve_notes};
+use crate::outline::{Block, OutlineError, ResolvedNote, parse_outline_annotated, resolve_notes};
 use crate::view::Selection;
 
 /// The treatment decisions, in the order the view offers them.
@@ -1865,23 +1865,70 @@ fn note_ops(
     ops: &mut Vec<Op>,
 ) {
     let t_idx = project.attack_tree_idx(&tree);
-    for (node, via, attack_type) in notes {
+    for (node, via, attack_type, uses) in notes {
         let was = old
             .idx_of(node)
             .filter(|&i| old.get(i).is_some_and(|n| n.gate_kind().is_none()))
             .zip(t_idx);
-        let (cur_via, cur_type) = was.map_or((None, None), |(i, t)| {
-            (project.step_via(t, i), project.step_attack_type(t, i))
+        let (cur_via, cur_type, cur_uses) = was.map_or((None, None, None), |(i, t)| {
+            let used = match project.step_shared_id(t, i) {
+                Some(step) => Some(Block::Step(step)),
+                None => project.step_fragment_id(t, i).map(Block::Fragment),
+            };
+            (project.step_via(t, i), project.step_attack_type(t, i), used)
         });
-        let target = step_op_target(project, tree, *node);
-        if cur_via != *via {
+        // A line without a mark leaves the link as it is.
+        let uses = uses.unwrap_or(cur_uses);
+        // A new link replaces the step's values with the block's, so only
+        // values written on the line are set. A step that has values of its
+        // own cannot be linked: the model refuses rather than drop them.
+        let linked = uses != cur_uses && uses.is_some();
+        if uses != cur_uses {
+            match cur_uses {
+                // Unlinking without a new block keeps the values on the step.
+                Some(Block::Step(_)) if uses.is_none() => {
+                    ops.extend(unshare_step_ops(project, tree, *node, p));
+                }
+                Some(Block::Step(_)) => ops.push(Op::UnuseSharedStep {
+                    tree,
+                    node: *node,
+                    provenance: p.clone(),
+                }),
+                Some(Block::Fragment(_)) => ops.push(Op::UnuseFragment {
+                    tree,
+                    node: *node,
+                    provenance: p.clone(),
+                }),
+                None => {}
+            }
+            match uses {
+                Some(Block::Step(step)) => ops.push(Op::UseSharedStep {
+                    tree,
+                    node: *node,
+                    step,
+                    provenance: p.clone(),
+                }),
+                Some(Block::Fragment(fragment)) => ops.push(Op::UseFragment {
+                    tree,
+                    node: *node,
+                    fragment,
+                    provenance: p.clone(),
+                }),
+                None => {}
+            }
+        }
+        let target = match uses {
+            Some(Block::Step(step)) => StepTarget::Shared(step),
+            _ => StepTarget::Step(tree, *node),
+        };
+        if cur_via != *via && !(linked && via.is_none()) {
             ops.push(Op::SetStepVia {
                 target,
                 via: *via,
                 provenance: p.clone(),
             });
         }
-        if cur_type != *attack_type {
+        if cur_type != *attack_type && !(linked && attack_type.is_none()) {
             ops.push(Op::SetStepAttackType {
                 target,
                 attack_type: *attack_type,

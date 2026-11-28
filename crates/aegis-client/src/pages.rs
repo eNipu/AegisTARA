@@ -1949,6 +1949,76 @@ pub fn tree_rows(ws: &Workspace) -> Vec<TreeRow> {
         .collect()
 }
 
+/// One shared step or fragment and where it is used (BLK-05).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockRow<I> {
+    /// Arena index.
+    pub idx: I,
+    /// `L00` or `TT00`.
+    pub visual_id: String,
+    /// The step's name, or the fragment root's label.
+    pub name: String,
+    /// Its feasibility, if rated.
+    pub feasibility: Option<aegis_model::FeasibilityLevel>,
+    /// The visual IDs of the trees that use it, in tree order.
+    pub used_in: String,
+}
+
+/// The visual IDs of the trees with a node `uses` accepts. Time O(nodes).
+fn trees_using(
+    project: &Project,
+    uses: impl Fn(aegis_model::TreeIdx, aegis_model::NodeIdx) -> bool,
+) -> String {
+    let ids: Vec<String> = project
+        .attack_trees()
+        .filter(|(t, _, tree)| tree.iter().any(|(n, _, _)| uses(*t, n)))
+        .filter_map(|(t, _, _)| project.attack_tree_visual_id(t))
+        .collect();
+    ids.join(", ")
+}
+
+/// Every shared step with the trees that use it. Time O(steps x nodes).
+#[must_use]
+pub fn shared_step_blocks(ws: &Workspace) -> Vec<BlockRow<aegis_model::SharedStepIdx>> {
+    let project = ws.project();
+    project
+        .shared_steps()
+        .map(|(idx, _, step)| BlockRow {
+            idx,
+            visual_id: project.shared_step_visual_id(idx).unwrap_or_default(),
+            name: step.name().to_owned(),
+            feasibility: step.feasibility(),
+            used_in: trees_using(project, |t, n| project.step_shared(t, n) == Some(idx)),
+        })
+        .collect()
+}
+
+/// Every fragment with the trees that use it. Time O(fragments x nodes).
+#[must_use]
+pub fn fragment_blocks(ws: &Workspace) -> Vec<BlockRow<aegis_model::TreeIdx>> {
+    let project = ws.project();
+    project
+        .attack_trees()
+        .filter(|(idx, _, _)| {
+            project.attack_tree_role(*idx) == Some(aegis_model::TreeRole::Fragment)
+        })
+        .map(|(idx, id, tree)| BlockRow {
+            idx,
+            visual_id: project.attack_tree_visual_id(idx).unwrap_or_default(),
+            name: tree
+                .get(tree.root())
+                .map(|n| n.label().to_owned())
+                .unwrap_or_default(),
+            feasibility: ws
+                .cache()
+                .evaluate_tree(project, id)
+                .ok()
+                .and_then(|e| e.get(tree.root()).copied()),
+            used_in: trees_using(project, |t, n| project.step_fragment(t, n) == Some(idx)),
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Controls, goals, claims.
 // ---------------------------------------------------------------------------

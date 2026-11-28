@@ -829,6 +829,57 @@ pub fn report_workbook_xlsx_in(
         name: sheet_name(&names.attack_tree.plural),
         rows: trees,
     });
+    // Shared building blocks and where each is used (BLK-05).
+    let head = |name: &str| {
+        let mut rows = vec![vec![
+            "ID".to_owned(),
+            name.to_owned(),
+            "Feasibility".to_owned(),
+            "Used in".to_owned(),
+        ]];
+        sys.head(&mut rows);
+        rows
+    };
+    let level = |level: Option<aegis_model::FeasibilityLevel>| {
+        level
+            .and_then(|level| {
+                let m = p.methodology();
+                m.feasibility_levels().position(|(l, _, _)| l == level)
+            })
+            .and_then(|i| vocab.feasibility.get(i))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let shared = pages::shared_step_blocks(ws);
+    if !shared.is_empty() {
+        let mut rows = head("Shared step");
+        for s in shared {
+            let Some(cell) = sys.cell(|u| Some(u.shared_step(s.idx))) else {
+                continue;
+            };
+            rows.push(vec![s.visual_id, s.name, level(s.feasibility), s.used_in]);
+            end_row(&mut rows, cell);
+        }
+        sheets.push(Sheet {
+            name: "Shared steps".to_owned(),
+            rows,
+        });
+    }
+    let fragments = pages::fragment_blocks(ws);
+    if !fragments.is_empty() {
+        let mut rows = head("Fragment");
+        for f in fragments {
+            let Some(cell) = sys.cell(|u| Some(u.tree(f.idx))) else {
+                continue;
+            };
+            rows.push(vec![f.visual_id, f.name, level(f.feasibility), f.used_in]);
+            end_row(&mut rows, cell);
+        }
+        sheets.push(Sheet {
+            name: "Fragments".to_owned(),
+            rows,
+        });
+    }
 
     // Attack steps, with what each goes through and its attack type (122c).
     let mut steps = vec![vec![
