@@ -51,6 +51,7 @@ pub mod style;
 pub mod svg;
 pub mod text;
 pub mod tiles;
+pub mod trace_graph;
 pub mod viewport;
 
 pub use display::{Align, DisplayList, Item};
@@ -60,4 +61,5 @@ pub use scene::{Direction, Edge, LayoutConfig, NodeKind, NodeStyle, Scene};
 pub use style::{Paint, Stroke, Tone};
 pub use svg::{SvgOptions, SvgTheme, scene_to_svg, to_svg};
 pub use tiles::{Tile, TileLimits, TilePlan, plan as plan_tiles};
+pub use trace_graph::{GraphConfig, TraceGraph};
 pub use viewport::Viewport;
