@@ -40,6 +40,7 @@ pub mod table;
 pub mod table_filter;
 pub mod time;
 pub mod top_paths;
+pub mod traceability;
 pub mod transport;
 mod tree_diff;
 pub mod undo_label;

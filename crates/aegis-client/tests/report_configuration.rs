@@ -898,3 +898,37 @@ fn glossary_and_documents_reach_the_report_and_workbook_and_survive_a_save() {
     .expect("loads");
     assert_eq!(&loaded, ws.project());
 }
+
+#[test]
+fn traceability_counts_what_each_threat_links_to() {
+    let f = build_fixture();
+    let trace = aegis_client::traceability::traceability(&f.ws, &|_| true);
+    let project = f.ws.project();
+    assert_eq!(trace.rows.len(), project.threat_scenario_count());
+    let [damage, tree, answered, reached, _] = trace.coverage;
+    assert_eq!(damage.total, project.threat_scenario_count());
+    assert_eq!(
+        tree.covered,
+        project
+            .threat_scenarios()
+            .filter(|(_, _, t)| t.attack_tree().is_some())
+            .count()
+    );
+    assert_eq!(
+        answered.covered,
+        trace
+            .rows
+            .iter()
+            .filter(|r| !r.goals.is_empty() || !r.claim.is_empty())
+            .count()
+    );
+    assert!(reached.covered <= reached.total);
+    let doc = report_doc(&f.ws, &context());
+    assert!(
+        doc.blocks
+            .iter()
+            .any(|b| matches!(b, Block::Heading(2, t) if t == "Traceability"))
+    );
+    let book = read_workbook(&report_workbook_xlsx(&f.ws)).expect("reads");
+    assert_eq!(sheet(&book, "Traceability").rows.len(), trace.rows.len());
+}
