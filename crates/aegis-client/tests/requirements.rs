@@ -8,8 +8,8 @@ use aegis_client::pages;
 use aegis_client::report::{Block, ReportContext, report_doc, report_workbook_xlsx};
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
-    AttrValue, ComponentId, ControlId, ElementId, ElementKind, GoalId, LinkTarget, Methodology,
-    ModelError, Op, Project, Provenance,
+    AttrValue, ComponentId, ConditionId, ControlId, ElementId, ElementKind, ElementRef, GoalId,
+    LinkTarget, Methodology, ModelError, Op, Project, Provenance,
 };
 
 fn methodology() -> Arc<Methodology> {
@@ -77,7 +77,11 @@ fn fixture() -> Fixture {
                 provenance: who(),
             },
             add(requirement, ElementKind::Requirement, "Verify signatures"),
-            set(requirement, "text", "The gateway shall verify every image."),
+            Op::SetDescription {
+                target: ElementRef::Element(requirement),
+                text: "The gateway shall verify every image.".into(),
+                provenance: who(),
+            },
             add(loose, ElementKind::Requirement, "Unplaced"),
             add(verification, ElementKind::Verification, "Penetration test"),
             set(verification, "method", "test"),
@@ -201,4 +205,54 @@ fn removing_a_linked_goal_or_control_unlinks_it_and_undo_restores_the_link() {
     f.ws.undo().expect("undo control");
     f.ws.undo().expect("undo goal");
     assert_eq!(f.ws.project(), &before);
+}
+
+#[test]
+fn a_requirement_has_a_description_and_references_but_no_conditions() {
+    let mut f = fixture();
+    let target = ElementRef::Element(f.requirement);
+    run(
+        &mut f.ws,
+        &Edit::SetExternalRefs {
+            target,
+            refs: vec![aegis_model::ExternalRef {
+                system: aegis_model::ExternalSystem::Polarion,
+                key: "REQ-9".into(),
+                title: "".into(),
+                url: "".into(),
+                synced_ms: None,
+            }],
+        },
+    );
+    let project = f.ws.project();
+    let refused = project
+        .clone()
+        .apply(Op::RemoveElement { id: f.requirement });
+    assert!(refused.is_err());
+
+    let condition = ConditionId::new_v7();
+    let mut copy = project.clone();
+    copy.apply(Op::AddCondition {
+        id: condition,
+        name: "Fitted".into(),
+        description: "".into(),
+        present: true,
+        provenance: who(),
+    })
+    .expect("condition");
+    assert!(matches!(
+        copy.apply(Op::NeedCondition {
+            element: target,
+            condition,
+            provenance: who(),
+        }),
+        Err(ModelError::UnsupportedConditionTarget { .. })
+    ));
+
+    let mut bytes = Vec::new();
+    project.save(&mut bytes).expect("saves");
+    let loaded = Project::load(bytes.as_slice(), methodology()).expect("loads");
+    assert_eq!(&loaded, project);
+    assert_eq!(loaded.external_refs(target).len(), 1);
+    assert!(loaded.description(target).is_some());
 }

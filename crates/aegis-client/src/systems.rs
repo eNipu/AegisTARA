@@ -459,7 +459,7 @@ fn element_selection(r: aegis_model::ElementRef) -> Option<Selection> {
         R::Goal(id) => Some(Selection::Goal(id)),
         R::Claim(id) => Some(Selection::Claim(id)),
         R::SharedStep(id) => Some(Selection::SharedStep(id)),
-        R::Project | R::ItemDescription | R::ItemScope | R::Assumption(_) => None,
+        R::Project | R::ItemDescription | R::ItemScope | R::Assumption(_) | R::Element(_) => None,
     }
 }
 

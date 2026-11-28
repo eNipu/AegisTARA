@@ -699,6 +699,7 @@ fn name_of(p: &Project, e: &ElementRef) -> Option<String> {
         ElementRef::TrustBoundary(id) => p.trust_boundary(p.trust_boundary_idx(id)?)?.name(),
         ElementRef::Assumption(id) => p.assumption(p.assumption_idx(id)?)?.name(),
         ElementRef::SharedStep(id) => p.shared_step(p.shared_step_idx(id)?)?.name(),
+        ElementRef::Element(id) => p.element(*id)?.name(),
         _ => return None,
     };
     Some(name.to_owned())

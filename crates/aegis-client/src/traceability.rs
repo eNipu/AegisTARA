@@ -153,8 +153,9 @@ pub fn requirement_rows(
     all: bool,
     shows: &dyn Fn(Selection) -> bool,
     catalog: &crate::i18n::Catalog,
+    lang: crate::i18n::Language,
 ) -> Vec<Vec<String>> {
-    use aegis_model::{AttrValue, ElementKind, LinkTarget};
+    use aegis_model::{AttrValue, ElementKind, ElementRef, LinkTarget};
     let project = ws.project();
     let text = |value: Option<&AttrValue>| match value {
         Some(AttrValue::Text(v) | AttrValue::Choice(v) | AttrValue::Level(v)) => v.to_string(),
@@ -209,7 +210,8 @@ pub fn requirement_rows(
                     project.element_visual_id(id).unwrap_or_default(),
                     requirement.name()
                 ),
-                text(requirement.attribute("text")),
+                crate::report::doc::description_of(ws, ElementRef::Element(id), lang)
+                    .unwrap_or_default(),
                 goals.join(", "),
                 controls.join(", "),
                 allocated.join(", "),
@@ -237,11 +239,16 @@ pub fn requirement_headers(
 
 /// Every external reference (TRC-01) of the elements `shows` accepts, one row
 /// each: element, system, key, title and address. References of the project
-/// and the item definition are always listed.
+/// and the item definition are always listed; those of a requirement or other
+/// generic element when `all` is true or it links something shown.
 /// Time O(references x log n).
 #[must_use]
-pub fn external_ref_rows(ws: &Workspace, shows: &dyn Fn(Selection) -> bool) -> Vec<Vec<String>> {
-    use aegis_model::{ElementRef, Reason};
+pub fn external_ref_rows(
+    ws: &Workspace,
+    all: bool,
+    shows: &dyn Fn(Selection) -> bool,
+) -> Vec<Vec<String>> {
+    use aegis_model::{ElementRef, LinkTarget, Reason};
     let project = ws.project();
     let mut out = Vec::new();
     for (target, refs, _) in project.all_external_refs() {
@@ -253,11 +260,30 @@ pub fn external_ref_rows(ws: &Workspace, shows: &dyn Fn(Selection) -> bool) -> V
                 table::selection_label(project, s)
             ),
             None => match target {
-                ElementRef::ItemDescription => "Item description",
-                ElementRef::ItemScope => "Item scope",
-                _ => "Project",
-            }
-            .to_owned(),
+                ElementRef::Element(id) => {
+                    let Some(e) = project.element(id) else {
+                        continue;
+                    };
+                    let linked = e.links().iter().any(|&link| match link {
+                        LinkTarget::Goal(g) => shows(Selection::Goal(g)),
+                        LinkTarget::Control(c) => shows(Selection::Control(c)),
+                        LinkTarget::Component(c) => shows(Selection::Component(c)),
+                        LinkTarget::Threat(t) => shows(Selection::Threat(t)),
+                        _ => false,
+                    });
+                    if !all && !linked {
+                        continue;
+                    }
+                    format!(
+                        "{} · {}",
+                        project.element_visual_id(id).unwrap_or_default(),
+                        e.name()
+                    )
+                }
+                ElementRef::ItemDescription => "Item description".to_owned(),
+                ElementRef::ItemScope => "Item scope".to_owned(),
+                _ => "Project".to_owned(),
+            },
         };
         out.extend(refs.iter().map(|r| {
             vec![

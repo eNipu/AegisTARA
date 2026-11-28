@@ -1557,6 +1557,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             !scope.is_on(),
             &|s| scope.shows(|u| crate::systems::selection_systems(project, u, s)),
             &catalog,
+            lang,
         );
         if !rows.is_empty() {
             b.push(Heading(2, catalog.tr("requirements")));
@@ -1589,7 +1590,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
 
     // ---- external references (TRC-01) ----
     if sections.goals_claims {
-        let rows = crate::traceability::external_ref_rows(ws, &|s| {
+        let rows = crate::traceability::external_ref_rows(ws, !scope.is_on(), &|s| {
             scope.shows(|u| crate::systems::selection_systems(project, u, s))
         });
         if !rows.is_empty() {
