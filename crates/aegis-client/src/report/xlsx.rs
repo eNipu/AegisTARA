@@ -1112,7 +1112,7 @@ pub fn report_workbook_xlsx_in(
         }
     }
 
-    let external = crate::traceability::external_ref_rows(ws, &|s| {
+    let external = crate::traceability::external_ref_rows(ws, !sys.scope.is_on(), &|s| {
         sys.shows(|u| crate::systems::selection_systems(p, u, s))
     });
     if !external.is_empty() {
@@ -1132,6 +1132,7 @@ pub fn report_workbook_xlsx_in(
             !sys.scope.is_on(),
             &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
             &english,
+            crate::i18n::Language::En,
         );
         if !body.is_empty() {
             let mut rows = vec![crate::traceability::requirement_headers(names, &english)];

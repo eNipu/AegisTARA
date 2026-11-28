@@ -1672,6 +1672,7 @@ fn clear_descriptions_before_removal(
             Op::RemoveCybersecurityClaim { id } => Some(E::Claim(*id)),
             Op::RemoveAssumption { id } => Some(E::Assumption(*id)),
             Op::RemoveSharedStep { id } => Some(E::SharedStep(*id)),
+            Op::RemoveElement { id } => Some(E::Element(*id)),
             _ => None,
         };
         // Condition links block removal (the inverse cannot restore them), so

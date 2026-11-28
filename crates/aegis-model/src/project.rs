@@ -3795,6 +3795,7 @@ impl Project {
             ElementRef::TrustBoundary(id) => self
                 .trust_boundary_idx(&id)
                 .and_then(|idx| self.trust_boundary_visual_id(idx)),
+            ElementRef::Element(id) => self.element_visual_id(id),
         }
     }
 
@@ -7216,6 +7217,7 @@ impl Project {
         let (mut controls, mut goals, mut claims, mut assumptions) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut shared_steps = Vec::new();
+        let mut elements = Vec::new();
         let (mut components, mut interfaces, mut data_flows, mut trust_boundaries) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for target in changed {
@@ -7237,6 +7239,7 @@ impl Project {
                 ElementRef::Interface(id) => interfaces.push(id),
                 ElementRef::DataFlow(id) => data_flows.push(id),
                 ElementRef::TrustBoundary(id) => trust_boundaries.push(id),
+                ElementRef::Element(id) => elements.push(id),
             }
         }
         merge_modified(&mut diff.assets, assets);
@@ -7252,6 +7255,7 @@ impl Project {
         merge_modified(&mut diff.interfaces, interfaces);
         merge_modified(&mut diff.data_flows, data_flows);
         merge_modified(&mut diff.trust_boundaries, trust_boundaries);
+        merge_modified(&mut diff.elements, elements);
     }
 
     /// Condition links as public IDs, so raw indices never reach `eq`/diff.
@@ -7311,6 +7315,7 @@ impl Project {
                 | ElementRef::DataFlow(_)
                 | ElementRef::TrustBoundary(_)
                 | ElementRef::SharedStep(_)
+                | ElementRef::Element(_)
                 | ElementRef::ItemDescription
                 | ElementRef::ItemScope => {}
             }
@@ -9874,6 +9879,10 @@ impl Project {
             ElementRef::Interface(id) => self.live_interface(id).map(|_| ()),
             ElementRef::DataFlow(id) => self.live_data_flow(id).map(|_| ()),
             ElementRef::TrustBoundary(id) => self.live_trust_boundary(id).map(|_| ()),
+            ElementRef::Element(id) => self
+                .element(id)
+                .map(|_| ())
+                .ok_or(ModelError::UnknownElement(id)),
         }
     }
 
@@ -9969,7 +9978,7 @@ impl Project {
         Ok(())
     }
 
-    fn require_no_attachments(
+    pub(crate) fn require_no_attachments(
         &self,
         target: ElementRef,
         kind: EntityKind,

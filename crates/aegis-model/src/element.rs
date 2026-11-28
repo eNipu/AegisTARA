@@ -45,7 +45,8 @@ pub enum ElementKind {
     Document,
     /// A cybersecurity requirement (`RQ00`, ...) refining goals, implemented
     /// by controls and allocated to components, or to the item with the
-    /// attribute `allocated-item` = `yes`; attribute `text` (TRC-03, TRC-06).
+    /// attribute `allocated-item` = `yes`. Its text is its description
+    /// (TRC-03, TRC-06).
     Requirement,
     /// A verification (`VR00`, ...) of requirements; attributes `method` and
     /// `result` (TRC-03).
@@ -687,6 +688,7 @@ impl Project {
             return Err(ModelError::ElementHasLinks { element: id, count });
         }
         self.require_unlinked(LinkTarget::Requirement(id), EntityKind::Element)?;
+        self.require_no_attachments(crate::ElementRef::Element(id), EntityKind::Element)?;
         if e.kind == ElementKind::System {
             let components = self
                 .components()

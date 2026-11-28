@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use crate::error::ModelError;
 use crate::id::{
-    AssetId, AssumptionId, ClaimId, ComponentId, ControlId, DamageId, DataFlowId, GoalId,
-    InterfaceId, SharedStepId, ThreatId, TreeId, TrustBoundaryId,
+    AssetId, AssumptionId, ClaimId, ComponentId, ControlId, DamageId, DataFlowId, ElementId,
+    GoalId, InterfaceId, SharedStepId, ThreatId, TreeId, TrustBoundaryId,
 };
 use crate::provenance::Provenance;
 
@@ -95,6 +95,8 @@ pub enum ElementRef {
     /// The item definition's scope: what the analysis covers and leaves out
     /// (ARC-05).
     ItemScope,
+    /// A generic element, for example a requirement.
+    Element(ElementId),
 }
 
 impl ElementRef {

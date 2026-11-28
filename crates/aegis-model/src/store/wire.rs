@@ -1944,6 +1944,7 @@ pub(super) enum TargetWire {
     TrustBoundary { id: WireId<TrustBoundaryId> },
     ItemDescription,
     ItemScope,
+    Element { id: WireId<ElementId> },
 }
 
 impl TargetWire {
@@ -1966,6 +1967,7 @@ impl TargetWire {
             Self::TrustBoundary { id } => E::TrustBoundary(id.0),
             Self::ItemDescription => E::ItemDescription,
             Self::ItemScope => E::ItemScope,
+            Self::Element { id } => E::Element(id.0),
         }
     }
 }
@@ -1990,6 +1992,7 @@ pub(super) enum TargetView {
     TrustBoundary { id: Text<TrustBoundaryId> },
     ItemDescription,
     ItemScope,
+    Element { id: Text<ElementId> },
 }
 
 impl From<crate::description::ElementRef> for TargetView {
@@ -2012,6 +2015,7 @@ impl From<crate::description::ElementRef> for TargetView {
             E::TrustBoundary(id) => Self::TrustBoundary { id: Text(id) },
             E::ItemDescription => Self::ItemDescription,
             E::ItemScope => Self::ItemScope,
+            E::Element(id) => Self::Element { id: Text(id) },
         }
     }
 }
