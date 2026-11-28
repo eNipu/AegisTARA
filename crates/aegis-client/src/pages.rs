@@ -1993,6 +1993,52 @@ pub fn shared_step_blocks(ws: &Workspace) -> Vec<BlockRow<aegis_model::SharedSte
         .collect()
 }
 
+/// The glossary (FND-11) or the related documents (FND-12): column message IDs
+/// and one row per element, led by the term or title. Other kinds have no
+/// columns beyond the name. Time O(elements × attributes).
+#[must_use]
+pub fn project_list(
+    ws: &Workspace,
+    kind: aegis_model::ElementKind,
+) -> ([&'static str; 4], Vec<Vec<String>>) {
+    use aegis_model::{AttrValue, ElementKind};
+    let (headers, keys): ([&str; 4], [&str; 3]) = if kind == ElementKind::Term {
+        (
+            ["term", "term-description", "term-japanese", "id"],
+            ["description", "ja", ""],
+        )
+    } else {
+        (
+            [
+                "document-title",
+                "document-id",
+                "document-version",
+                "document-link",
+            ],
+            ["document-id", "version", "link"],
+        )
+    };
+    let project = ws.project();
+    let rows = project
+        .elements(kind)
+        .map(|(id, e)| {
+            let value = |key: &str| match e.attribute(key) {
+                Some(AttrValue::Text(v) | AttrValue::Choice(v) | AttrValue::Level(v)) => {
+                    v.to_string()
+                }
+                _ => String::new(),
+            };
+            let mut row = vec![e.name().to_owned()];
+            row.extend(keys.iter().filter(|k| !k.is_empty()).map(|k| value(k)));
+            if kind == ElementKind::Term {
+                row.push(project.element_visual_id(id).unwrap_or_default());
+            }
+            row
+        })
+        .collect();
+    (headers, rows)
+}
+
 /// Every misuse case (FND-13) as `visual id · name`, with the threats it links
 /// to. Time O(misuse cases × links).
 #[must_use]

@@ -822,6 +822,19 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         desc_blocks(&mut b, &notes);
     }
 
+    if sections.notes {
+        for (kind, heading) in [
+            (ElementKind::Term, "section-glossary"),
+            (ElementKind::Document, "section-documents"),
+        ] {
+            let (headers, rows) = pages::project_list(ws, kind);
+            if !rows.is_empty() {
+                b.push(Heading(2, catalog.tr(heading)));
+                b.push(table(&headers.map(|id| catalog.tr(id)), rows));
+            }
+        }
+    }
+
     let figures: Vec<&FigureAttachment> = profile
         .figures
         .iter()

@@ -38,6 +38,11 @@ pub enum ElementKind {
     System,
     /// A function of the item (`F00`, ...) implemented by components (ARC-06).
     Function,
+    /// A glossary term (`GL00`, ...); attributes `description` and `ja` (FND-11).
+    Term,
+    /// A related document (`DOC00`, ...), named by its title; attributes
+    /// `document-id`, `version` and `link` (FND-12).
+    Document,
 }
 
 /// The kind of thing an element may link to.
@@ -145,8 +150,30 @@ const FUNCTION: KindDef = KindDef {
     max_links: MAX_ELEMENT_LINKS,
 };
 
+const TERM: KindDef = KindDef {
+    kind: ElementKind::Term,
+    key: "term",
+    prefix: "GL",
+    file_stem: "glossary",
+    label: "term",
+    targets: &[],
+    max_elements: MAX_ELEMENTS_PER_KIND,
+    max_links: 0,
+};
+
+const DOCUMENT: KindDef = KindDef {
+    kind: ElementKind::Document,
+    key: "document",
+    prefix: "DOC",
+    file_stem: "documents",
+    label: "document",
+    targets: &[],
+    max_elements: MAX_ELEMENTS_PER_KIND,
+    max_links: 0,
+};
+
 /// The kernel kind table, in [`ElementKind`] order.
-pub const KINDS: &[KindDef] = &[MISUSE_CASE, SYSTEM, FUNCTION];
+pub const KINDS: &[KindDef] = &[MISUSE_CASE, SYSTEM, FUNCTION, TERM, DOCUMENT];
 
 impl ElementKind {
     /// Every kind, in table order.
@@ -154,6 +181,8 @@ impl ElementKind {
         ElementKind::MisuseCase,
         ElementKind::System,
         ElementKind::Function,
+        ElementKind::Term,
+        ElementKind::Document,
     ];
 
     /// The table row of this kind. Time O(1).
@@ -169,6 +198,8 @@ impl ElementKind {
             Self::MisuseCase => &MISUSE_CASE,
             Self::System => &SYSTEM,
             Self::Function => &FUNCTION,
+            Self::Term => &TERM,
+            Self::Document => &DOCUMENT,
         }
     }
 
