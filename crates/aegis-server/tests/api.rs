@@ -129,6 +129,46 @@ async fn projects_are_created_listed_and_opened_empty() {
     server.stop().await;
 }
 
+// D42: the methodology is chosen at creation; no call changes it afterwards.
+#[tokio::test]
+async fn a_project_keeps_the_methodology_chosen_at_creation() {
+    let server = TestServer::start(fast_config()).await;
+    let mut alice = server.client("alice").await;
+    let created = alice
+        .create_project(pb::CreateProjectRequest {
+            name: "p".into(),
+            methodology_key: "eu-cra".into(),
+        })
+        .await
+        .expect("create")
+        .into_inner()
+        .project
+        .expect("summary");
+    assert_eq!(created.methodology_key, "eu-cra");
+
+    let lease = lock(&mut alice, &created.project_id).await;
+    let renamed = alice
+        .rename_project(pb::RenameProjectRequest {
+            project_id: created.project_id.clone(),
+            lock_token: lease.token,
+            name: "q".into(),
+        })
+        .await
+        .expect("rename")
+        .into_inner();
+    let listed = alice
+        .list_projects(pb::ListProjectsRequest {})
+        .await
+        .expect("list")
+        .into_inner()
+        .projects;
+    for summary in [&renamed, &listed[0]] {
+        assert_eq!(summary.methodology_key, created.methodology_key);
+        assert_eq!(summary.methodology_version, created.methodology_version);
+    }
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn ops_are_applied_stored_and_visible_to_every_client() {
     let server = TestServer::start(fast_config()).await;
