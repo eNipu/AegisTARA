@@ -1087,6 +1087,26 @@ pub fn report_workbook_xlsx_in(
         });
     }
 
+    let shows =
+        |t: aegis_model::ThreatId| sys.shows(|u| Some(u.threat(p.threat_scenario_idx(&t)?)));
+    let mut misuse = vec![vec![
+        "Misuse case".to_owned(),
+        names.threat_scenario.plural.to_string(),
+    ]];
+    for (name, mut threats) in pages::misuse_rows(ws) {
+        let linked_here = threats.iter().any(|&t| shows(t));
+        if !sys.scope.is_on() || linked_here {
+            threats.retain(|&t| shows(t));
+            misuse.push(vec![name, pages::threat_ids_text(p, &threats)]);
+        }
+    }
+    if misuse.len() > 1 {
+        sheets.push(Sheet {
+            name: "Misuse cases".to_owned(),
+            rows: misuse,
+        });
+    }
+
     let figures: Vec<&super::profile::FigureAttachment> = figures
         .iter()
         .filter(|f| crate::systems::figure_shows(p, &sys.scope, &f.target))

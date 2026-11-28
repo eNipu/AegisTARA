@@ -771,3 +771,59 @@ fn the_summary_lists_responsible_parties_and_exclusion_counts() {
     );
     assert!(total > 0);
 }
+
+#[test]
+fn misuse_cases_reach_the_report_and_the_workbook_only_when_present() {
+    let mut f = build_fixture();
+    let ctx = context();
+    let headers = ["Misuse case".to_owned(), "Threat scenarios".to_owned()];
+    let table = |doc: &ReportDoc| {
+        doc.blocks.iter().find_map(|b| match b {
+            Block::Table { headers: h, rows } if h.as_slice() == headers => Some(rows.clone()),
+            _ => None,
+        })
+    };
+    assert!(table(&report_doc(&f.ws, &ctx)).is_none());
+
+    let id = aegis_model::ElementId::new_v7();
+    let provenance = aegis_model::Provenance::default();
+    f.ws.apply(
+        vec![
+            aegis_model::Op::AddElement {
+                id,
+                kind: aegis_model::ElementKind::MisuseCase,
+                name: "Relay the key".into(),
+                provenance: provenance.clone(),
+            },
+            aegis_model::Op::LinkElement {
+                id,
+                target: aegis_model::LinkTarget::Threat(f.threat_brake),
+                provenance,
+            },
+        ],
+        Origin::Edit,
+    )
+    .expect("misuse case");
+
+    let visual =
+        f.ws.project()
+            .threat_scenario_visual_id(
+                f.ws.project()
+                    .threat_scenario_idx(&f.threat_brake)
+                    .expect("threat"),
+            )
+            .expect("visual");
+    let rows = table(&report_doc(&f.ws, &ctx)).expect("misuse table");
+    assert_eq!(
+        rows,
+        [vec!["MU00 · Relay the key".to_owned(), visual.clone()]]
+    );
+
+    let book = read_workbook(&report_workbook_xlsx(&f.ws)).expect("reads");
+    let s = sheet(&book, "Misuse cases");
+    assert_eq!(
+        find_row(s, 0, "MU00 · Relay the key")[1],
+        visual,
+        "linked threat"
+    );
+}
