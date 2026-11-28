@@ -1,7 +1,7 @@
 //! The dock panels of the skeleton. They only show what `aegis-client` and
 //! the project already computed.
 
-use aegis_client::explorer::{ExplorerKey, ExplorerRow, Folder, Mark};
+use aegis_client::explorer::{ExplorerKey, ExplorerMode, ExplorerRow, Folder, Mark};
 use aegis_client::view::Selection;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -10,7 +10,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex};
 
 use super::color;
 use super::icons::icon;
@@ -51,6 +51,7 @@ pub struct ExplorerPanel {
     focus_handle: FocusHandle,
     title: SharedString,
     filter: Entity<InputState>,
+    mode: ExplorerMode,
     rows: Vec<ExplorerRow>,
     selected: Option<ExplorerKey>,
     workbench: WeakEntity<Workbench>,
@@ -69,6 +70,7 @@ impl ExplorerPanel {
             focus_handle: cx.focus_handle(),
             title,
             filter,
+            mode: ExplorerMode::Project,
             rows: Vec::new(),
             selected: None,
             workbench,
@@ -77,13 +79,15 @@ impl ExplorerPanel {
         }
     }
 
-    /// Shows `rows` with `selected` highlighted.
+    /// Shows `rows` with `selected` highlighted in `mode`.
     pub fn set_rows(
         &mut self,
+        mode: ExplorerMode,
         rows: Vec<ExplorerRow>,
         selected: Option<ExplorerKey>,
         cx: &mut Context<Self>,
     ) {
+        self.mode = mode;
         self.rows = rows;
         self.selected = selected;
         cx.notify();
@@ -253,6 +257,45 @@ impl Render for ExplorerPanel {
                 }
             })
             .children(rows);
+        let mode_btn = |id: &'static str, label: &'static str, target: ExplorerMode| {
+            let active = self.mode == target;
+            let wb = self.workbench.clone();
+            let accent = color(&t.accent);
+            let surface = color(&t.surface);
+            let ink = color(&t.ink);
+            div()
+                .id(id)
+                .flex_1()
+                .py_0p5()
+                .text_center()
+                .text_xs()
+                .cursor_pointer()
+                .when(active, |d| {
+                    d.bg(accent).text_color(gpui::white()).font_semibold()
+                })
+                .when(!active, |d| d.bg(surface).text_color(ink))
+                .on_click(move |_, window, cx| {
+                    on_workbench(&wb, window, cx, |w, _, cx| w.set_explorer_mode(target, cx));
+                })
+                .child(label)
+        };
+        let mode_bar = h_flex()
+            .mx_1()
+            .mt_1()
+            .rounded_md()
+            .overflow_hidden()
+            .border_1()
+            .border_color(color(&t.line_strong))
+            .child(mode_btn(
+                "explorer-mode-project",
+                "Project",
+                ExplorerMode::Project,
+            ))
+            .child(mode_btn(
+                "explorer-mode-tara",
+                "TARA steps",
+                ExplorerMode::TaraSteps,
+            ));
         div()
             .size_full()
             .flex()
@@ -260,6 +303,7 @@ impl Render for ExplorerPanel {
             .text_sm()
             .bg(cx.theme().sidebar)
             .text_color(cx.theme().sidebar_foreground)
+            .child(mode_bar)
             .child(div().p_1().child(Input::new(&self.filter).small()))
             .child(tree)
     }
@@ -360,20 +404,12 @@ macro_rules! text_panel {
 }
 
 text_panel!(
-    /// The Overview tab: the project name and its element counts.
-    OverviewTab
-);
-text_panel!(
     /// A folder's elements, or every problem, one line each (read-only).
     ListTab
 );
 text_panel!(
     /// One element: visual ID, name and kind (read-only).
     ElementTab
-);
-text_panel!(
-    /// The bottom dock; problems and changes arrive in later jobs.
-    BottomPanel
 );
 
 fn text_body(heading: Option<SharedString>, lines: &[SharedString], cx: &gpui::App) -> gpui::Div {

@@ -9,72 +9,25 @@ pub use aegis_client::inspector::{
 };
 use aegis_client::picker::MultiLinkPicker;
 use aegis_client::relations::{self, ElementKind, RelationKey};
-use aegis_client::table::Tone;
 use aegis_client::view::Selection;
 use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, Context, Div, Entity, EntityId, FocusHandle, Hsla, InteractiveElement as _,
+    AppContext as _, Context, Div, Entity, EntityId, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, Theme, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 
-use super::color;
 use super::panels::dock_panel;
 use super::picker_view::MultiLinkPickerView;
+use super::widgets::{chip_box, pill_box, section_heading, tone_pill_colors};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
-
-fn chip_box(theme: &Theme) -> Div {
-    h_flex()
-        .gap_1()
-        .px_2()
-        .py_0p5()
-        .rounded_sm()
-        .bg(theme.title_bar)
-        .border_1()
-        .border_color(theme.border)
-        .text_xs()
-}
-
-fn pill_box(bg: Hsla, fg: Hsla) -> Div {
-    div()
-        .px_1p5()
-        .py_0p5()
-        .rounded_sm()
-        .bg(bg)
-        .text_xs()
-        .text_color(fg)
-}
-
-fn tone_pill_colors(tone: Tone, dark_mode: bool, tokens: &Tokens) -> (Hsla, Hsla) {
-    let (bg, fg) = match (tone, dark_mode) {
-        (Tone::VeryLow, false) => ("#E1F5EE", "#005A40"),
-        (Tone::Low, false) => ("#E3F2FD", "#0B4F7A"),
-        (Tone::Medium, false) => ("#FEF3D6", "#7A4D00"),
-        (Tone::High, false) => ("#FDE6DC", "#8F2D00"),
-        (Tone::VeryLow, true) => ("#0E3329", "#72DFBD"),
-        (Tone::Low, true) => ("#123047", "#8BD0F7"),
-        (Tone::Medium, true) => ("#3D2B08", "#F5C451"),
-        (Tone::High, true) => ("#451C0C", "#FF9E75"),
-        (Tone::Unrated, _) => (tokens.raised.as_str(), tokens.ink_muted.as_str()),
-    };
-    (color(bg), color(fg))
-}
-
-fn section_heading(text: String, muted: Hsla) -> Div {
-    div()
-        .text_xs()
-        .font_semibold()
-        .text_color(muted)
-        .child(text)
-}
 
 /// Relation-backed inspector dock panel driven by [`inspector_view`] (WBX-06, UI-15).
 pub struct InspectorPanel {

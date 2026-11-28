@@ -1,0 +1,462 @@
+//! Slotted live operational status bar, dismissible notice strip, and v3 top bar
+//! chrome for [`Workbench`](super::workbench::Workbench).
+//!
+//! Every risk count, diagnostic total, and attacker-profile exclusion count comes
+//! directly from `aegis-client` (`overview` and `attacker_profile_view`).
+
+use aegis_client::attacker_profile::attacker_profile_view;
+use aegis_client::command_table::{command, shortcut_label};
+use aegis_client::explorer::{ExplorerKey, Folder, Owner};
+use aegis_client::i18n::Catalog;
+use aegis_client::pages::overview;
+use aegis_client::table::Tone;
+use aegis_client::workspace::Workspace;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex};
+
+use super::color;
+use super::widgets::{bar_sep, hazard_pill, pill_box, tone_pill_colors};
+use super::workbench::Workbench;
+use crate::theme::Tokens;
+
+/// Active grid telemetry reported by the focused [`TableTab`](super::table_tab::TableTab).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TableTelemetry {
+    /// Number of selected rows in the active grid.
+    pub selected_rows: usize,
+    /// Number of rows currently visible after column filters.
+    pub shown_rows: usize,
+    /// Total number of rows before column filters.
+    pub total_rows: usize,
+    /// Whether any column filter is active.
+    pub filtered: bool,
+}
+
+/// One clickable residual-risk bucket displayed in the status bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RiskPill {
+    /// Methodology label for this risk level (e.g. `"High"`).
+    pub label: String,
+    /// Current threat count at this residual risk level.
+    pub count: usize,
+    /// Signed change since the previous snapshot (`0` when unchanged).
+    pub delta: isize,
+    /// Color bucket from `aegis-client`.
+    pub tone: Tone,
+}
+
+/// Pure, inspectable view model for the lower operational status bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusSnapshot {
+    /// Workspace location / save state summary (left slot).
+    pub location: String,
+    /// Active methodology label.
+    pub methodology: String,
+    /// Whether the workspace has unsaved edits or an open cell draft.
+    pub unsaved: bool,
+    /// Persistent read-only reason, if editing is disabled (never hidden by notes).
+    pub read_only: Option<String>,
+    /// Number of steps/threats excluded by a non-default attacker profile (`0` when default).
+    pub attacker_excluded: usize,
+    /// True when the attacker profile differs from the default even if 0 items are currently excluded.
+    pub attacker_filtered: bool,
+    /// Keyboard pick-up guidance while moving a component.
+    pub picked_hint: Option<String>,
+    /// Residual risk distribution pills (highest first, omitting unrated unless non-empty).
+    pub risk_pills: Vec<RiskPill>,
+    /// Linter error count.
+    pub errors: usize,
+    /// Linter warning count.
+    pub warnings: usize,
+    /// Active table row selection and filter counts, if a table tab is focused.
+    pub table: Option<TableTelemetry>,
+    /// Active attack-tree zoom percentage (`100` for 1:1), if a tree tab is focused.
+    pub tree_zoom: Option<u32>,
+}
+
+impl StatusSnapshot {
+    /// Builds a live status snapshot from `workspace` and workbench UI state.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn build(
+        workspace: &Workspace,
+        catalog: &Catalog,
+        folder_label: Option<String>,
+        unsaved: bool,
+        read_only: Option<String>,
+        picked_hint: Option<String>,
+        table: Option<TableTelemetry>,
+        tree_zoom: Option<u32>,
+        previous_risks: &[RiskPill],
+    ) -> Self {
+        let project = workspace.project();
+        let methodology = project.methodology().label().to_owned();
+        let location = match folder_label {
+            None => catalog.tr("workbench-status-unsaved"),
+            Some(path) => {
+                let state = if unsaved {
+                    "workbench-status-changed"
+                } else {
+                    "workbench-status-saved"
+                };
+                format!("{path} · {}", catalog.tr(state))
+            }
+        };
+        let ov = overview(workspace);
+        let ap = attacker_profile_view(workspace, catalog);
+        let risk_pills = ov
+            .residual
+            .into_iter()
+            .filter(|c| c.tone != Tone::Unrated || c.count > 0)
+            .map(|c| {
+                let prev = previous_risks
+                    .iter()
+                    .find(|p| p.label == c.label && p.tone == c.tone)
+                    .map_or(c.count, |p| p.count);
+                let delta = isize::try_from(c.count)
+                    .unwrap_or(isize::MAX)
+                    .saturating_sub(isize::try_from(prev).unwrap_or(isize::MAX));
+                RiskPill {
+                    label: c.label,
+                    count: c.count,
+                    delta,
+                    tone: c.tone,
+                }
+            })
+            .collect();
+
+        Self {
+            location,
+            methodology,
+            unsaved,
+            read_only,
+            attacker_excluded: ap.excluded_total,
+            attacker_filtered: !ap.is_default,
+            picked_hint,
+            risk_pills,
+            errors: ov.errors,
+            warnings: ov.warnings,
+            table,
+            tree_zoom,
+        }
+    }
+}
+
+/// Renders the v3 single-row top bar: brand, project chip, methodology badge,
+/// persistent read-only pill (when locked), clickable `Go to anything` search
+/// pill, and toolbar action buttons.
+pub(super) fn render_top_bar(
+    name: &str,
+    snap: &StatusSnapshot,
+    tools: Vec<Button>,
+    tokens: &Tokens,
+    dark_mode: bool,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let title_bar_bg = cx.theme().title_bar;
+    let ink = color(&tokens.ink);
+    let muted = color(&tokens.ink_muted);
+    let line = color(&tokens.line);
+    let line_strong = color(&tokens.line_strong);
+    let surface = color(&tokens.surface);
+    let mac = cfg!(target_os = "macos");
+    let palette_keys = command("palette")
+        .and_then(|c| c.keys_for(mac))
+        .map(|k| shortcut_label(&k, mac))
+        .unwrap_or_default();
+
+    let project_label = if snap.unsaved {
+        format!("{name} •")
+    } else {
+        name.to_owned()
+    };
+
+    let search_pill = h_flex()
+        .id("top-bar-palette")
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .min_w(px(200.))
+        .px_2p5()
+        .py_0p5()
+        .rounded_md()
+        .bg(surface)
+        .border_1()
+        .border_color(line_strong)
+        .text_xs()
+        .text_color(muted)
+        .cursor_pointer()
+        .on_click(cx.listener(|w, _, window, cx| w.run("palette", window, cx)))
+        .child("Go to anything")
+        .when(!palette_keys.is_empty(), |d| {
+            d.child(div().text_color(muted).child(palette_keys))
+        });
+
+    h_flex()
+        .id("workbench-top-bar")
+        .h(px(40.))
+        .px_3()
+        .gap_2()
+        .bg(title_bar_bg)
+        .border_b_1()
+        .border_color(line)
+        .items_center()
+        .child(
+            div()
+                .text_sm()
+                .font_semibold()
+                .text_color(ink)
+                .child("AegisTARA"),
+        )
+        .child(bar_sep(line))
+        .child(
+            div()
+                .id("top-bar-project")
+                .px_2()
+                .py_0p5()
+                .rounded_md()
+                .bg(surface)
+                .border_1()
+                .border_color(line)
+                .text_xs()
+                .font_semibold()
+                .text_color(ink)
+                .child(project_label),
+        )
+        .child(
+            div()
+                .px_1p5()
+                .py_0p5()
+                .rounded_sm()
+                .text_xs()
+                .text_color(muted)
+                .child(snap.methodology.clone()),
+        )
+        .when_some(snap.read_only.as_deref(), |d, reason| {
+            let tip = SharedString::from(reason.to_owned());
+            d.child(
+                div()
+                    .id("top-bar-read-only")
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(hazard_pill("Read-only", true, dark_mode)),
+            )
+        })
+        .child(search_pill)
+        .child(div().flex_1())
+        .children(tools)
+}
+
+/// Renders the dismissible transient notice bar above the status bar whenever
+/// `note` is present, keeping persistent status telemetry untouched.
+pub(super) fn render_notice_bar(
+    note: &str,
+    tokens: &Tokens,
+    dark_mode: bool,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let (bg, fg) = if dark_mode {
+        (color("#3D2B08"), color("#F5C451"))
+    } else {
+        (color("#FEF3D6"), color("#7A4D00"))
+    };
+    h_flex()
+        .id("workbench-notice-bar")
+        .w_full()
+        .px_3()
+        .py_1()
+        .gap_2()
+        .items_center()
+        .bg(bg)
+        .border_t_1()
+        .border_color(color(&tokens.line))
+        .text_xs()
+        .text_color(fg)
+        .child(Icon::new(IconName::TriangleAlert).xsmall())
+        .child(div().flex_1().truncate().child(note.to_owned()))
+        .child(
+            Button::new("dismiss-notice")
+                .ghost()
+                .xsmall()
+                .icon(IconName::Close)
+                .on_click(cx.listener(|w, _, _, cx| w.set_note(None, cx))),
+        )
+}
+
+/// Renders the slotted live operational status bar at the bottom of the window.
+pub(super) fn render_status_bar(
+    snap: &StatusSnapshot,
+    tokens: &Tokens,
+    dark_mode: bool,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let status_bg = cx.theme().status_bar;
+    let muted = color(&tokens.ink_muted);
+    let line = color(&tokens.line);
+    let err_col = color(&tokens.error);
+    let warn_col = color(&tokens.warning);
+
+    let risk_pills: Vec<_> = snap
+        .risk_pills
+        .iter()
+        .enumerate()
+        .map(|(ix, pill)| {
+            let (bg, fg) = tone_pill_colors(pill.tone, dark_mode, tokens);
+            let text = if pill.delta > 0 {
+                format!("{} {} (+{})", pill.label, pill.count, pill.delta)
+            } else if pill.delta < 0 {
+                format!("{} {} ({})", pill.label, pill.count, pill.delta)
+            } else {
+                format!("{} {}", pill.label, pill.count)
+            };
+            let tip = SharedString::from(format!("Open risks ({}: {})", pill.label, pill.count));
+            div()
+                .id(("status-risk-pill", ix))
+                .cursor_pointer()
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_click(cx.listener(|w, _, window, cx| {
+                    w.open(
+                        ExplorerKey::Folder(Owner::Project, Folder::Risks),
+                        window,
+                        cx,
+                    );
+                }))
+                .child(pill_box(bg, fg).child(text))
+        })
+        .collect();
+
+    let diag_text = format!("{} errors · {} warnings", snap.errors, snap.warnings);
+    let diag_color = if snap.errors > 0 {
+        err_col
+    } else if snap.warnings > 0 {
+        warn_col
+    } else {
+        muted
+    };
+
+    let diagnostics = h_flex()
+        .id("status-diagnostics")
+        .items_center()
+        .gap_1()
+        .px_1p5()
+        .py_0p5()
+        .rounded_sm()
+        .cursor_pointer()
+        .text_color(diag_color)
+        .tooltip(|window, cx| Tooltip::new("Open Problems in bottom dock").build(window, cx))
+        .on_click(cx.listener(|w, _, window, cx| w.open_bottom_problems(window, cx)))
+        .child(
+            Icon::new(if snap.errors > 0 {
+                IconName::CircleX
+            } else if snap.warnings > 0 {
+                IconName::TriangleAlert
+            } else {
+                IconName::Check
+            })
+            .xsmall(),
+        )
+        .child(diag_text);
+
+    let table_info = snap.table.map(|t| {
+        let rows = if t.filtered {
+            format!("{}/{} rows", t.shown_rows, t.total_rows)
+        } else {
+            format!("{} rows", t.total_rows)
+        };
+        let label = if t.selected_rows > 0 {
+            format!("{} selected · {rows}", t.selected_rows)
+        } else {
+            rows
+        };
+        div()
+            .id("status-table-telemetry")
+            .text_color(muted)
+            .child(label)
+    });
+
+    let theme_label = if dark_mode { "Dark" } else { "Light" };
+
+    h_flex()
+        .id("workbench-status-bar")
+        .h(px(28.))
+        .px_3()
+        .gap_2()
+        .items_center()
+        .bg(status_bg)
+        .border_t_1()
+        .border_color(line)
+        .text_xs()
+        .text_color(muted)
+        // Left: location, read-only hazard, attacker filter hazard, pick-up hint
+        .child(div().truncate().child(snap.location.clone()))
+        .when_some(snap.read_only.as_ref(), |d, reason| {
+            let tip = SharedString::from(reason.clone());
+            d.child(bar_sep(line)).child(
+                div()
+                    .id("status-read-only")
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(hazard_pill("Read-only", true, dark_mode)),
+            )
+        })
+        .when(snap.attacker_filtered, |d| {
+            let text = if snap.attacker_excluded > 0 {
+                format!("Attacker filter: -{}", snap.attacker_excluded)
+            } else {
+                "Attacker filter active".to_owned()
+            };
+            d.child(bar_sep(line)).child(
+                div()
+                    .id("status-attacker-filter")
+                    .child(hazard_pill(text, false, dark_mode)),
+            )
+        })
+        .when_some(snap.picked_hint.as_ref(), |d, hint| {
+            d.child(bar_sep(line))
+                .child(div().text_color(color(&tokens.accent)).child(hint.clone()))
+        })
+        // Center: live risk pills + clickable diagnostics
+        .when(!snap.risk_pills.is_empty(), |d| {
+            d.child(bar_sep(line))
+                .child(h_flex().items_center().gap_1().children(risk_pills))
+        })
+        .child(bar_sep(line))
+        .child(diagnostics)
+        // Spacer
+        .child(div().flex_1())
+        // Right: active table selection/filter count, tree zoom, dock toggle, theme toggle
+        .children(table_info)
+        .when(snap.table.is_some(), |d| d.child(bar_sep(line)))
+        .when_some(snap.tree_zoom, |d, pct| {
+            d.child(
+                div()
+                    .id("status-tree-zoom")
+                    .text_color(muted)
+                    .child(format!("Zoom {pct}%")),
+            )
+            .child(bar_sep(line))
+        })
+        .child(
+            div()
+                .id("status-toggle-dock")
+                .cursor_pointer()
+                .px_1()
+                .rounded_sm()
+                .on_click(cx.listener(|w, _, window, cx| w.run("toggle-bottom-dock", window, cx)))
+                .child("Dock"),
+        )
+        .child(bar_sep(line))
+        .child(
+            div()
+                .id("status-toggle-theme")
+                .cursor_pointer()
+                .px_1()
+                .rounded_sm()
+                .on_click(cx.listener(|w, _, window, cx| w.run("toggle-theme", window, cx)))
+                .child(theme_label),
+        )
+}

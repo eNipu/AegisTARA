@@ -1,19 +1,27 @@
 //! The GPUI window: theme set-up, the `Workbench` view and its panels.
 
+mod bottom_dock;
 mod commands;
 mod files;
 mod icons;
 mod inspector;
+mod item_tab;
 mod layout;
+mod overview_tab;
 mod panels;
 mod picker_view;
+mod reports_tab;
 mod server;
+mod settings_tab;
 mod shell;
 mod start;
+mod status_bar;
 mod table_chrome;
 mod table_edit;
 mod table_popovers;
 mod table_tab;
+mod tree_tab;
+mod widgets;
 mod workbench;
 
 use std::path::PathBuf;
@@ -32,15 +40,22 @@ use gpui_component::{Root, Theme, ThemeMode};
 
 use crate::theme::{Tokens, dark, light, parse_hex};
 
+pub use bottom_dock::{BottomPanel, BottomTab, ChangesSnapshot, ProblemFilter};
 pub use commands::{bind_all, bindings, dispatch_id};
 pub use files::Leave;
 pub use icons::icon;
 pub use inspector::{InspectorPanel, InspectorRelationRow};
+pub use item_tab::ItemTab;
+pub use overview_tab::OverviewTab;
 pub use picker_view::MultiLinkPickerView;
+pub use reports_tab::ReportsTab;
 pub use server::{METHODOLOGIES, ServerEvent, ServerPane};
+pub use settings_tab::{SettingsTab, SettingsViews};
 pub use shell::{Screen, Shell};
 pub use start::{ServerSetup, StartConfig, StartEvent, StartScreen};
+pub use status_bar::{RiskPill, StatusSnapshot, TableTelemetry};
 pub use table_tab::TableTab;
+pub use tree_tab::TreeTab;
 pub use workbench::{Workbench, WorkbenchEvent};
 
 /// Opens the window on the start screen, opening the project folder

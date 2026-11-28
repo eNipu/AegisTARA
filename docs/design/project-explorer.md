@@ -284,7 +284,7 @@ Typeface: Atkinson Hyperlegible (chosen for legibility; already used), with Noto
 
 ## 9a. The combined workbench (v3, owner 2026-11-18)
 
-The owner liked the v2 explorer and asked to blend it with the v1 screens. The canvas page "v3 Combined workbench" shows the result.
+The owner liked the v2 explorer and asked to blend it with the v1 screens. The canvas page "v3 Combined workbench" (`docs/design/mockups/`, S1 to S16) shows the result. For the 2026-11-28 UI/UX refinements (live operational status bar, toast separation, scope-hazard badges, shared UI primitives, and `gpui-kit` component mapping), see [gpui-v3-refinements.md](gpui-v3-refinements.md).
 
 | Part | From | How it is combined |
 |---|---|---|

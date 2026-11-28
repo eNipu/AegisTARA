@@ -1,0 +1,129 @@
+//! A summary of a report for the workbench's Reports tab: the section
+//! switches of a profile and, per section the report would print, how many
+//! blocks and table rows it holds. GUI toolkits draw it; they add no logic.
+
+use super::ReportContext;
+use super::doc::{Block, report_doc_with_options};
+use super::profile::{ReportOptions, ReportSections};
+use crate::workspace::Workspace;
+
+/// The section switches of a profile: key, label.
+pub const SECTION_SWITCHES: [(&str, &str); 13] = [
+    ("cover", "Cover page"),
+    ("notes", "Project notes"),
+    ("executive_summary", "Executive summary"),
+    ("item_definition", "Item definition"),
+    ("figures", "Figures"),
+    ("assets", "Assets"),
+    ("damage", "Damage scenarios"),
+    ("threats", "Threat scenarios"),
+    ("attack_trees", "Attack trees"),
+    ("risks", "Risk register"),
+    ("controls", "Security controls"),
+    ("goals_claims", "Goals and claims"),
+    ("problems", "Open problems"),
+];
+
+/// Whether the section `key` is on, or `None` for an unknown key.
+#[must_use]
+pub fn section_enabled(s: &ReportSections, key: &str) -> Option<bool> {
+    Some(*section_slot(&mut s.clone(), key)?)
+}
+
+/// Turns the section `key` on or off. Returns false for an unknown key.
+pub fn set_section(s: &mut ReportSections, key: &str, on: bool) -> bool {
+    match section_slot(s, key) {
+        Some(slot) => {
+            *slot = on;
+            true
+        }
+        None => false,
+    }
+}
+
+fn section_slot<'a>(s: &'a mut ReportSections, key: &str) -> Option<&'a mut bool> {
+    Some(match key {
+        "cover" => &mut s.cover,
+        "notes" => &mut s.notes,
+        "executive_summary" => &mut s.executive_summary,
+        "item_definition" => &mut s.item_definition,
+        "figures" => &mut s.figures,
+        "assets" => &mut s.assets,
+        "damage" => &mut s.damage,
+        "threats" => &mut s.threats,
+        "attack_trees" => &mut s.attack_trees,
+        "risks" => &mut s.risks,
+        "controls" => &mut s.controls,
+        "goals_claims" => &mut s.goals_claims,
+        "problems" => &mut s.problems,
+        _ => return None,
+    })
+}
+
+/// One printed section: its heading, blocks and table rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreviewSection {
+    /// The level-2 heading.
+    pub title: String,
+    /// Blocks under the heading.
+    pub blocks: usize,
+    /// Table rows under the heading.
+    pub rows: usize,
+}
+
+/// What the report would print.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportPreview {
+    /// The document title.
+    pub title: String,
+    /// The footer mark.
+    pub watermark: String,
+    /// The sections, in print order.
+    pub sections: Vec<PreviewSection>,
+}
+
+/// Builds the report and summarizes it. Time O(report size).
+#[must_use]
+pub fn report_preview(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions) -> ReportPreview {
+    let doc = report_doc_with_options(ws, ctx, opts);
+    let mut sections: Vec<PreviewSection> = Vec::new();
+    for block in &doc.blocks {
+        match block {
+            Block::Heading(2, title) => sections.push(PreviewSection {
+                title: title.clone(),
+                blocks: 0,
+                rows: 0,
+            }),
+            other => {
+                if let Some(s) = sections.last_mut() {
+                    s.blocks += 1;
+                    if let Block::Table { rows, .. } = other {
+                        s.rows += rows.len();
+                    }
+                }
+            }
+        }
+    }
+    ReportPreview {
+        title: doc.title,
+        watermark: doc.watermark,
+        sections,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switches_round_trip_and_reject_unknown_keys() {
+        let mut s = ReportSections::default();
+        for (key, _) in SECTION_SWITCHES {
+            assert_eq!(section_enabled(&s, key), Some(true), "{key}");
+            assert!(set_section(&mut s, key, false));
+            assert_eq!(section_enabled(&s, key), Some(false), "{key}");
+        }
+        assert!(!set_section(&mut s, "nope", true));
+        assert_eq!(section_enabled(&s, "nope"), None);
+    }
+}

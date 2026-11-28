@@ -1,0 +1,688 @@
+//! Headless GPUI tests for the v3 workbench UI upgrades:
+//! - Slotted live status bar, separate notice bar, and scope-hazard badges
+//! - Interactive Bottom Dock (`Problems` filter & keyboard navigation + `Changes` tab, job 191)
+//! - v3 `OverviewTab` (Process Map, initial/residual risk bars, top risks)
+//! - Per-tab v3 Breadcrumbs and active table selection/filter telemetry
+#![cfg(any(target_os = "macos", target_os = "windows"))]
+
+use std::rc::Rc;
+
+use aegis_canvas::Item;
+use aegis_client::attacker_profile::toggle_attacker_type_edit;
+use aegis_client::commands::Edit;
+use aegis_client::explorer::{ExplorerKey, ExplorerMode, Folder, Owner};
+use aegis_client::i18n::{Catalog, Language};
+use aegis_client::pages::{overview, problems, process_map};
+use aegis_client::palette::{PaletteSection, PaletteTarget, entries as palette_entries, search};
+use aegis_client::settings::Appearance;
+use aegis_client::systems::system_rows;
+use aegis_client::view::{Selection, TableId};
+use aegis_model::AssetId;
+use aegis_workbench::app::{BottomTab, ProblemFilter, Workbench, apply_appearance, bind_all};
+use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+
+fn open_workbench(
+    cx: &mut TestAppContext,
+    appearance: Appearance,
+) -> (Entity<Workbench>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        bind_all(cx);
+    });
+    let catalog = Rc::new(Catalog::load(Language::En));
+    cx.add_window_view(|window, cx| {
+        apply_appearance(appearance, window, cx);
+        Workbench::new(catalog, appearance, None, window, cx)
+    })
+}
+
+#[gpui::test]
+fn status_bar_tracks_risks_diagnostics_read_only_and_attacker_filter_without_note_clobber(
+    cx: &mut TestAppContext,
+) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    let (snap, expected_ov) = vcx.update(|_, cx| {
+        let w = wb.read(cx);
+        (w.status_snapshot(cx), overview(w.workspace()))
+    });
+    assert_eq!(snap.errors, expected_ov.errors);
+    assert_eq!(snap.warnings, expected_ov.warnings);
+    assert!(!snap.risk_pills.is_empty());
+    assert!(!snap.attacker_filtered);
+    assert_eq!(snap.read_only, None);
+
+    // Excluding an attacker type activates the scope-hazard badge in the status bar.
+    let first_attacker_type = vcx.read_entity(&wb, |w, _| {
+        w.workspace()
+            .project()
+            .methodology()
+            .attacker_types()
+            .next()
+    });
+    if let Some(attacker_type) = first_attacker_type {
+        let edit = vcx.read_entity(&wb, |w, _| {
+            toggle_attacker_type_edit(w.workspace().project(), attacker_type)
+        });
+        assert!(wb.update(vcx, |w, cx| w.apply_edit(&edit, cx)));
+        vcx.run_until_parked();
+
+        let filtered_snap = vcx.update(|_, cx| wb.read(cx).status_snapshot(cx));
+        assert!(
+            filtered_snap.attacker_filtered,
+            "excluding an attacker type must activate attacker_filtered hazard"
+        );
+
+        // Undo restores default attacker profile.
+        vcx.update(|window, cx| {
+            wb.update(cx, |w, cx| w.run("undo", window, cx));
+        });
+        vcx.run_until_parked();
+        let restored = vcx.update(|_, cx| wb.read(cx).status_snapshot(cx));
+        assert!(!restored.attacker_filtered);
+    }
+
+    // Setting read-only and triggering a transient note keeps read-only visible
+    // in StatusSnapshot while the note renders separately in the notice bar.
+    wb.update(vcx, |w, cx| {
+        w.set_read_only(Some("Locked by K. Sato".into()), cx);
+    });
+    let refused = wb.update(vcx, |w, cx| {
+        w.apply_edit(
+            &Edit::RenameAsset {
+                asset: AssetId::new_v7(),
+                name: "Blocked".into(),
+            },
+            cx,
+        )
+    });
+    assert!(!refused);
+    vcx.run_until_parked();
+
+    let (snap_after, note_after) = vcx.update(|_, cx| {
+        let w = wb.read(cx);
+        (w.status_snapshot(cx), w.note().map(str::to_owned))
+    });
+    assert_eq!(snap_after.read_only.as_deref(), Some("Locked by K. Sato"));
+    assert_eq!(note_after.as_deref(), Some("Locked by K. Sato"));
+}
+
+#[gpui::test]
+fn bottom_dock_problems_filter_and_keyboard_navigation_opens_target(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    let bottom = vcx.read_entity(&wb, |w, _| w.bottom_panel());
+
+    // Open bottom dock directly onto Problems tab and focus it.
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.open_bottom_problems(window, cx));
+    });
+    vcx.run_until_parked();
+
+    let (expected_problems, loaded_problems, active_tab) = vcx.update(|_, cx| {
+        let expected = problems(wb.read(cx).workspace());
+        let b = bottom.read(cx);
+        (expected, b.problems().to_vec(), b.active_tab())
+    });
+    assert_eq!(active_tab, BottomTab::Problems);
+    assert_eq!(loaded_problems.len(), expected_problems.len());
+
+    // Verify severity filters partition all problems cleanly.
+    bottom.update(vcx, |b, cx| b.set_filter(ProblemFilter::Errors, cx));
+    let err_count = vcx.read_entity(&bottom, |b, _| b.visible_problems().len());
+    bottom.update(vcx, |b, cx| b.set_filter(ProblemFilter::Warnings, cx));
+    let warn_count = vcx.read_entity(&bottom, |b, _| b.visible_problems().len());
+    assert_eq!(err_count + warn_count, expected_problems.len());
+
+    bottom.update(vcx, |b, cx| b.set_filter(ProblemFilter::All, cx));
+    vcx.run_until_parked();
+
+    // If there is a problem with a target, keyboard Down + Enter navigates to it.
+    if let Some((ix, expected_target)) = expected_problems
+        .iter()
+        .enumerate()
+        .find_map(|(i, p)| p.target.map(|t| (i, t)))
+    {
+        vcx.update(|window, cx| {
+            window.focus(&bottom.read(cx).focus_handle(cx), cx);
+        });
+        for _ in 0..=ix {
+            vcx.simulate_keystrokes("down");
+        }
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.read_entity(&bottom, |b, _| b.selected_problem()),
+            Some(ix)
+        );
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        let inspector_sel = vcx.update(|_, cx| wb.read(cx).inspector().read(cx).selection());
+        assert_eq!(inspector_sel, Some(expected_target));
+    }
+}
+
+#[gpui::test]
+fn bottom_dock_changes_tab_tracks_edits_undo_and_read_only(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Dark);
+    let bottom = vcx.read_entity(&wb, |w, _| w.bottom_panel());
+
+    bottom.update(vcx, |b, cx| b.set_tab(BottomTab::Changes, cx));
+    vcx.run_until_parked();
+
+    let init = vcx.read_entity(&bottom, |b, _| b.changes().clone());
+    assert!(!init.unsaved);
+    assert!(!init.can_undo);
+    assert_eq!(init.current_seq, init.saved_seq);
+
+    // Apply an edit: add a new asset.
+    let edit = Edit::AddAsset {
+        id: AssetId::new_v7(),
+        name: "Session key".into(),
+        properties: vec![0],
+    };
+    assert!(wb.update(vcx, |w, cx| w.apply_edit(&edit, cx)));
+    vcx.run_until_parked();
+
+    let after_edit = vcx.read_entity(&bottom, |b, _| b.changes().clone());
+    assert!(after_edit.unsaved);
+    assert!(after_edit.can_undo);
+    assert!(after_edit.current_seq > after_edit.saved_seq);
+
+    // Undo updates redo availability in the Changes tab.
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.run("undo", window, cx));
+    });
+    vcx.run_until_parked();
+    let after_undo = vcx.read_entity(&bottom, |b, _| b.changes().clone());
+    assert!(after_undo.can_redo);
+
+    // Read-only propagates into Changes tab.
+    wb.update(vcx, |w, cx| {
+        w.set_read_only(Some("Expired license".into()), cx);
+    });
+    vcx.run_until_parked();
+    let after_ro = vcx.read_entity(&bottom, |b, _| b.changes().clone());
+    assert_eq!(after_ro.read_only.as_deref(), Some("Expired license"));
+}
+
+#[gpui::test]
+fn overview_tab_renders_process_map_risks_and_refreshes_on_edit(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    let ov_tab = vcx
+        .read_entity(&wb, |w, _| w.overview_tab())
+        .expect("overview tab is open at start");
+
+    let (expected_ov, expected_pm, tab_ov, tab_pm) = vcx.update(|_, cx| {
+        let ws = wb.read(cx).workspace();
+        let tab = ov_tab.read(cx);
+        (
+            overview(ws),
+            process_map(ws, 0),
+            tab.overview().clone(),
+            tab.process_boxes().to_vec(),
+        )
+    });
+    assert_eq!(tab_ov, expected_ov);
+    assert_eq!(tab_pm, expected_pm);
+    assert!(!tab_pm.is_empty());
+
+    // Switch to dark theme and verify rendering stays clean.
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.run("toggle-theme", window, cx));
+    });
+    vcx.run_until_parked();
+
+    // Add an asset and confirm OverviewTab refreshes its counts live.
+    let before_assets = vcx.read_entity(&wb, |w, _| w.workspace().project().asset_count());
+    assert!(wb.update(vcx, |w, cx| {
+        w.apply_edit(
+            &Edit::AddAsset {
+                id: AssetId::new_v7(),
+                name: "Telemetry token".into(),
+                properties: vec![0],
+            },
+            cx,
+        )
+    }));
+    vcx.run_until_parked();
+
+    let updated_ov = vcx.update(|_, cx| {
+        assert_eq!(
+            wb.read(cx).workspace().project().asset_count(),
+            before_assets + 1
+        );
+        (
+            overview(wb.read(cx).workspace()),
+            ov_tab.read(cx).overview().clone(),
+        )
+    });
+    assert_eq!(updated_ov.0, updated_ov.1);
+}
+
+#[gpui::test]
+fn table_tab_shows_v3_breadcrumb_and_reports_selection_filter_telemetry(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    // Open project-level Damage scenarios table.
+    let damage_key = ExplorerKey::Folder(Owner::Project, Folder::Damage);
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.open(damage_key, window, cx));
+    });
+    vcx.run_until_parked();
+
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.table_tab(damage_key))
+        .expect("damage table tab opened");
+    let crumbs: Vec<String> = vcx.read_entity(&tab, |t, _| {
+        t.breadcrumb().iter().map(ToString::to_string).collect()
+    });
+    assert_eq!(
+        crumbs.len(),
+        3,
+        "expected [Project, Scope, Table]: {crumbs:?}"
+    );
+
+    // Status bar telemetry reflects active table row count.
+    let snap = vcx.update(|_, cx| wb.read(cx).status_snapshot(cx));
+    let telem = snap.table.expect("active table telemetry");
+    assert!(telem.total_rows > 0);
+    assert_eq!(telem.shown_rows, telem.total_rows);
+    assert!(!telem.filtered);
+
+    // Focus table and press Down to select row 0 -> selected_rows becomes 1.
+    vcx.update(|window, cx| {
+        window.focus(&tab.read(cx).focus_handle(cx), cx);
+    });
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    let snap_sel = vcx.update(|_, cx| wb.read(cx).status_snapshot(cx));
+    assert_eq!(snap_sel.table.expect("telemetry").selected_rows, 1);
+
+    // Filtering by an unmatched string flips filtered == true and shown_rows == 0.
+    let name_col = TableId::Damage
+        .columns()
+        .iter()
+        .find(|c| c.key == "name")
+        .expect("damage name column")
+        .key;
+    tab.update(vcx, |t, cx| {
+        t.set_column_filter_query(name_col, "zzz-no-match-zzz", cx);
+    });
+    vcx.run_until_parked();
+    let snap_flt = vcx.update(|_, cx| wb.read(cx).status_snapshot(cx));
+    let flt = snap_flt.table.expect("telemetry");
+    assert!(flt.filtered);
+    assert_eq!(flt.shown_rows, 0);
+
+    // Also open a system-scoped Assets table and check its breadcrumb names the system.
+    let sys_id = vcx
+        .read_entity(&wb, |w, _| system_rows(w.workspace()).first().map(|r| r.id))
+        .expect("sample has systems");
+    let sys_assets = ExplorerKey::Folder(Owner::System(sys_id), Folder::Assets);
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.open(sys_assets, window, cx));
+    });
+    vcx.run_until_parked();
+
+    let sys_tab = vcx
+        .read_entity(&wb, |w, _| w.table_tab(sys_assets))
+        .expect("system assets tab opened");
+    let sys_crumbs: Vec<String> = vcx.read_entity(&sys_tab, |t, _| {
+        t.breadcrumb().iter().map(ToString::to_string).collect()
+    });
+    assert_eq!(sys_crumbs.len(), 3);
+    assert_ne!(sys_crumbs[1], crumbs[1]);
+}
+
+#[gpui::test]
+fn explorer_dual_mode_switches_between_project_and_tara_steps(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    assert_eq!(
+        vcx.read_entity(&wb, |w, _| w.explorer_mode()),
+        ExplorerMode::Project
+    );
+
+    // Switch to TARA steps mode and confirm step folders appear in process order.
+    wb.update(vcx, |w, cx| {
+        w.set_explorer_mode(ExplorerMode::TaraSteps, cx);
+    });
+    vcx.run_until_parked();
+
+    assert_eq!(
+        vcx.read_entity(&wb, |w, _| w.explorer_mode()),
+        ExplorerMode::TaraSteps
+    );
+    let tara_rows = vcx.read_entity(&wb, |w, cx| w.explorer_row_count(cx));
+    assert!(
+        tara_rows >= 8,
+        "TARA steps mode must list root + TARA process step folders (got {tara_rows})"
+    );
+
+    // Switch back to Project mode and confirm it still renders cleanly.
+    wb.update(vcx, |w, cx| {
+        w.set_explorer_mode(ExplorerMode::Project, cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_entity(&wb, |w, _| w.explorer_mode()),
+        ExplorerMode::Project
+    );
+}
+
+#[gpui::test]
+fn command_palette_v3_supports_commands_only_prefix_and_sections(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    let all = vcx.read_entity(&wb, |w, _| {
+        let cat = Catalog::load(Language::En);
+        palette_entries(Some(w.workspace()), &cat, cfg!(target_os = "macos"))
+    });
+    assert!(all.iter().any(|e| e.section() == PaletteSection::Elements));
+    assert!(all.iter().any(|e| e.section() == PaletteSection::Commands));
+
+    let cmds = search(&all, ">", 20);
+    assert!(!cmds.is_empty());
+    assert!(cmds.iter().all(|e| {
+        matches!(e.target, PaletteTarget::Command(_)) && e.section() == PaletteSection::Commands
+    }));
+
+    let save_cmds = search(&all, ">save", 10);
+    assert!(!save_cmds.is_empty());
+    assert!(
+        save_cmds
+            .iter()
+            .all(|e| matches!(e.target, PaletteTarget::Command(_)))
+    );
+}
+
+#[gpui::test]
+fn tree_tab_renders_canvas_display_list_syncs_inspector_zoom_and_edits(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    let (tree_id, root_id) = vcx
+        .read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .attack_trees()
+                .next()
+                .and_then(|(_, tid, tree)| Some((tid, tree.id_of(tree.root())?)))
+        })
+        .expect("sample project has an attack tree");
+
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_target(Selection::Tree(tree_id), window, cx);
+        });
+    });
+    vcx.run_until_parked();
+
+    let tree_tab = vcx
+        .read_entity(&wb, |w, cx| w.active_tree_tab(cx))
+        .expect("opening Selection::Tree activates TreeTab");
+
+    let (initial_nodes, list, initial_zoom) = vcx.read_entity(&tree_tab, |t, _| {
+        (t.node_count(), t.display_list(), t.zoom_percent())
+    });
+    assert!(initial_nodes >= 2);
+    assert!(
+        list.items
+            .iter()
+            .any(|i| matches!(i, Item::Rect { node: Some(_), .. })),
+        "display list must contain laid-out node rects"
+    );
+    assert!(
+        list.items.iter().any(|i| matches!(i, Item::Curve { .. })),
+        "display list must contain cubic Bezier edges"
+    );
+
+    // Status bar reports live zoom percentage when TreeTab is active.
+    let snap = vcx.read_entity(&wb, |w, cx| w.status_snapshot(cx));
+    assert_eq!(snap.tree_zoom, Some(initial_zoom));
+
+    // Zooming updates both TreeTab and StatusSnapshot.
+    tree_tab.update(vcx, |t, cx| t.zoom_in(cx));
+    vcx.run_until_parked();
+    let zoomed = vcx.read_entity(&tree_tab, |t, _| t.zoom_percent());
+    assert!(zoomed > initial_zoom);
+    assert_eq!(
+        vcx.read_entity(&wb, |w, cx| w.status_snapshot(cx))
+            .tree_zoom,
+        Some(zoomed)
+    );
+
+    // Selecting a node on the canvas syncs the Inspector to Selection::TreeNode.
+    tree_tab.update(vcx, |t, cx| t.select_node(root_id, cx));
+    vcx.run_until_parked();
+    let insp_sel = vcx.read_entity(&wb, |w, cx| w.inspector().read(cx).selection());
+    assert_eq!(insp_sel, Some(Selection::TreeNode(tree_id, root_id)));
+
+    // Adding a child step updates the scene live, and Undo reverts it cleanly.
+    tree_tab.update(vcx, |t, cx| {
+        t.add_child(None, "Inject diagnostic frame", cx)
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_entity(&tree_tab, |t, _| t.node_count()),
+        initial_nodes + 1
+    );
+
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.run("undo", window, cx));
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_entity(&tree_tab, |t, _| t.node_count()),
+        initial_nodes
+    );
+}
+
+#[gpui::test]
+fn tree_tab_keyboard_navigation_moves_selection_and_pans(cx: &mut TestAppContext) {
+    use aegis_canvas::Direction;
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let tree_id = vcx
+        .read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .attack_trees()
+                .next()
+                .map(|(_, id, _)| id)
+        })
+        .expect("sample has a tree");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_target(Selection::Tree(tree_id), window, cx)
+        });
+    });
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, cx| w.active_tree_tab(cx))
+        .expect("tree tab");
+    tab.update(vcx, |t, cx| t.navigate(Direction::Right, cx));
+    vcx.run_until_parked();
+    let first = vcx.read_entity(&tab, |t, _| t.selected_node());
+    assert!(first.is_some());
+    tab.update(vcx, |t, cx| t.navigate(Direction::Left, cx));
+    vcx.run_until_parked();
+    let back = vcx.read_entity(&tab, |t, _| t.selected_node());
+    assert_ne!(first, back);
+    let z = vcx.read_entity(&tab, |t, _| t.zoom_percent());
+    tab.update(vcx, |t, cx| t.zoom_out(cx));
+    assert!(vcx.read_entity(&tab, |t, _| t.zoom_percent()) < z);
+}
+
+#[gpui::test]
+fn tree_tab_sibling_insert_and_reorder_undo(cx: &mut TestAppContext) {
+    use aegis_canvas::Direction;
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let tree_id = vcx
+        .read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .attack_trees()
+                .next()
+                .map(|(_, id, _)| id)
+        })
+        .expect("tree");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_target(Selection::Tree(tree_id), window, cx)
+        });
+    });
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, cx| w.active_tree_tab(cx))
+        .expect("tab");
+    tab.update(vcx, |t, cx| t.navigate(Direction::Right, cx));
+    let n = vcx.read_entity(&tab, |t, _| t.node_count());
+    tab.update(vcx, |t, cx| t.add_sibling("Sibling step", cx));
+    vcx.run_until_parked();
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), n + 1);
+    tab.update(vcx, |t, cx| t.move_selected(1, cx));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.run("undo", window, cx);
+            w.run("undo", window, cx);
+        });
+    });
+    vcx.run_until_parked();
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), n);
+}
+
+#[gpui::test]
+fn reports_tab_form_drives_the_live_preview(cx: &mut TestAppContext) {
+    use aegis_client::report::{Classification, ReportLanguage};
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    assert!(vcx.read_entity(&wb, |w, _| w.reports_tab().is_none()));
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-reports", window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.reports_tab().cloned())
+        .expect("reports tab");
+    let titles = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&tab, |t, _| {
+            t.preview()
+                .sections
+                .iter()
+                .map(|s| s.title.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    let all = titles(vcx);
+    assert!(all.len() > 3, "{all:?}");
+    let risk_rows = vcx.read_entity(&tab, |t, _| {
+        t.preview().sections.iter().map(|s| s.rows).sum::<usize>()
+    });
+    assert!(risk_rows > 0);
+
+    tab.update(vcx, |t, cx| t.set_section("risks", false, cx));
+    tab.update(vcx, |t, cx| t.set_section("attack_trees", false, cx));
+    let fewer = titles(vcx);
+    assert!(fewer.len() < all.len(), "{fewer:?} vs {all:?}");
+
+    tab.update(vcx, |t, cx| {
+        t.set_language(ReportLanguage::Japanese, cx);
+        t.set_classification(Classification::Secret, cx);
+    });
+    let (lang, mark) = vcx.read_entity(&tab, |t, _| {
+        (t.profile().language, t.profile().branding.classification)
+    });
+    assert_eq!(lang, ReportLanguage::Japanese);
+    assert_eq!(mark, Classification::Secret);
+    assert_ne!(titles(vcx), fewer, "language changes the headings");
+
+    // Showing the tab again reuses it; closing it forgets it.
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-reports", window, cx)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("close-tab", window, cx)));
+    vcx.run_until_parked();
+    assert!(vcx.read_entity(&wb, |w, _| w.reports_tab().is_none()));
+}
+
+#[gpui::test]
+fn settings_tab_edits_attacker_profile_and_conditions_with_undo(cx: &mut TestAppContext) {
+    use aegis_client::attacker_profile::{reset_edit, toggle_attacker_type_edit};
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.settings_tab().cloned())
+        .expect("settings tab");
+    let (ty, was) = vcx.read_entity(&tab, |t, _| {
+        let c = &t.views().attacker.attacker_types[0];
+        (c.attacker_type, c.included)
+    });
+    tab.update(vcx, |t, cx| t.run(|p| toggle_attacker_type_edit(p, ty), cx));
+    vcx.run_until_parked();
+    let now = vcx.read_entity(&tab, |t, _| t.views().attacker.attacker_types[0].included);
+    assert_ne!(now, was);
+    assert!(!vcx.read_entity(&tab, |t, _| t.views().attacker.is_default));
+
+    // Undo from the workbench refreshes the tab it did not skip.
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    let undone = vcx.read_entity(&tab, |t, _| t.views().attacker.attacker_types[0].included);
+    assert_eq!(undone, was);
+
+    tab.update(vcx, |t, cx| t.run(|_| reset_edit(), cx));
+    assert!(vcx.read_entity(&tab, |t, _| t.views().attacker.is_default));
+
+    if let Some((id, present)) = vcx.read_entity(&tab, |t, _| {
+        t.views()
+            .configuration
+            .rows
+            .first()
+            .map(|r| (r.id, r.present))
+    }) {
+        tab.update(vcx, |t, cx| t.set_condition(id, !present, cx));
+        let after = vcx.read_entity(&tab, |t, _| t.views().configuration.rows[0].present);
+        assert_eq!(after, !present);
+    }
+}
+
+#[gpui::test]
+fn item_definition_folder_opens_the_schematic_and_it_follows_edits(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let key = ExplorerKey::Folder(Owner::Project, Folder::ItemDefinition);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.open(key, window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.item_tab(key).cloned())
+        .expect("item tab");
+    let (parts, flows, items) = vcx.read_entity(&tab, |t, _| {
+        let d = t.diagram().expect("the sample has components");
+        (d.components, d.flows, d.list.len())
+    });
+    assert!(parts > 0 && items > parts, "{parts} {items}");
+    let expected = vcx.read_entity(&wb, |w, _| w.workspace().project().components().count());
+    assert_eq!(parts, expected);
+
+    vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            let id = aegis_model::ComponentId::new_v7();
+            let edit = Edit::AddComponent {
+                id,
+                name: "Gateway".into(),
+                parent: None,
+            };
+            assert!(w.apply_edit(&edit, cx));
+        })
+    });
+    vcx.run_until_parked();
+    let after = vcx.read_entity(&tab, |t, _| t.diagram().map(|d| (d.components, d.flows)));
+    assert_eq!(after, Some((parts + 1, flows)));
+}

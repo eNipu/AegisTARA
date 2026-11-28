@@ -22,6 +22,29 @@ pub enum PaletteTarget {
     Element(Selection),
 }
 
+/// Grouping section shown in the v3 command palette (`Palette3.dc.html`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PaletteSection {
+    /// Project elements (assets, threats, damage scenarios, controls, systems, trees).
+    Elements,
+    /// Workbench commands (`>` mode filters to this section).
+    Commands,
+    /// Shared reusable steps and base library blocks.
+    BaseLibrary,
+}
+
+impl PaletteSection {
+    /// Human-readable heading for the palette group.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            PaletteSection::Elements => "Elements",
+            PaletteSection::Commands => "Commands",
+            PaletteSection::BaseLibrary => "Base library",
+        }
+    }
+}
+
 /// One row of the palette.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaletteEntry {
@@ -37,6 +60,18 @@ pub struct PaletteEntry {
     pub keys: String,
     /// What picking the entry does.
     pub target: PaletteTarget,
+}
+
+impl PaletteEntry {
+    /// Which v3 palette section this entry belongs to.
+    #[must_use]
+    pub fn section(&self) -> PaletteSection {
+        match self.target {
+            PaletteTarget::Command(_) => PaletteSection::Commands,
+            PaletteTarget::Element(Selection::SharedStep(_)) => PaletteSection::BaseLibrary,
+            PaletteTarget::Element(_) => PaletteSection::Elements,
+        }
+    }
 }
 
 /// The palette entries: the palette commands in table order, then every
@@ -133,6 +168,7 @@ fn tier(entry: &PaletteEntry, q: &str) -> Option<u8> {
 
 /// Finds entries for `query`, best match first, at most `limit`.
 ///
+/// Prefixing `query` with `>` filters to commands only (`Palette3.dc.html`).
 /// Tiers (lowest wins): 0 visual ID equals the query; 1 visual ID starts
 /// with it; 2 a catalog ID's ref or whole text starts with it; 3 title starts
 /// with it; 4 a title word starts with it; 5 title, detail or visual ID
@@ -140,14 +176,20 @@ fn tier(entry: &PaletteEntry, q: &str) -> Option<u8> {
 /// `limit` entries. Time O(entries x query length) plus the sort.
 #[must_use]
 pub fn search<'a>(entries: &'a [PaletteEntry], query: &str, limit: usize) -> Vec<&'a PaletteEntry> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return entries.iter().take(limit).collect();
-    }
-    let mut hits: Vec<(u8, &PaletteEntry)> = entries
+    let trimmed = query.trim();
+    let (commands_only, raw) = match trimmed.strip_prefix('>') {
+        Some(rest) => (true, rest.trim()),
+        None => (false, trimmed),
+    };
+    let q = raw.to_lowercase();
+    let pool = entries
         .iter()
-        .filter_map(|e| tier(e, &q).map(|t| (t, e)))
-        .collect();
+        .filter(|e| !commands_only || matches!(e.target, PaletteTarget::Command(_)));
+    if q.is_empty() {
+        return pool.take(limit).collect();
+    }
+    let mut hits: Vec<(u8, &PaletteEntry)> =
+        pool.filter_map(|e| tier(e, &q).map(|t| (t, e))).collect();
     hits.sort_by_key(|(t, _)| *t);
     hits.into_iter().take(limit).map(|(_, e)| e).collect()
 }

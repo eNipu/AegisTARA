@@ -15,6 +15,7 @@ name = "aegis-workbench"
 path = "src/main.rs"
 
 [dependencies]
+aegis-canvas.workspace = true
 aegis-client = { workspace = true, features = ["os-keychain"] }
 aegis-license.workspace = true
 aegis-model.workspace = true

@@ -9,18 +9,20 @@ use std::sync::Arc;
 
 use aegis_client::command_table::{command, commands, shortcut_label};
 use aegis_client::explorer::{
-    ExplorerIndex, ExplorerKey, ExplorerRow, ExplorerState, Folder, Owner, drop_edit,
+    ExplorerIndex, ExplorerKey, ExplorerMode, ExplorerRow, ExplorerState, Folder, Owner, drop_edit,
 };
 use aegis_client::folder::WorkspaceFolder;
 use aegis_client::i18n::Catalog;
 use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{problems, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search};
+use aegis_client::report::preview::ReportPreview;
+use aegis_client::report::{ReportContext, ReportOptions};
 use aegis_client::settings::{Appearance, Settings, WorkbenchLayout};
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
-use aegis_model::{ElementNamesDef, Methodology, Project};
+use aegis_model::{ElementNamesDef, Methodology};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
@@ -36,17 +38,24 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _};
 
 use super::apply_appearance;
+use super::bottom_dock::{BottomPanel, BottomTab, ChangesSnapshot};
 use super::commands::{dispatch_id, on_every_command};
 use super::files::Leave;
 use super::icons::icon;
 use super::inspector::InspectorPanel;
 use super::layout::{apply_layout, default_layout, read_layout};
-use super::panels::{
-    BottomPanel, ElementTab, ExplorerPanel, ListTab, OverviewTab, ShortcutGroup, ShortcutsTab,
+use super::overview_tab::OverviewTab;
+use super::panels::{ElementTab, ExplorerPanel, ListTab, ShortcutGroup, ShortcutsTab};
+use super::reports_tab::ReportsTab;
+use super::settings_tab::{SettingsTab, SettingsViews};
+use super::status_bar::{
+    RiskPill, StatusSnapshot, render_notice_bar, render_status_bar, render_top_bar,
 };
 use super::table_tab::TableTab;
+use super::tree_tab::TreeTab;
 use crate::local;
 use crate::sample::{SAMPLE_KEY, SAMPLE_NAME, workbench_sample};
+use crate::theme::{Tokens, dark, light};
 
 /// The tab Root, Overview and Systems open.
 pub(super) const OVERVIEW: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::Overview);
@@ -70,6 +79,8 @@ pub(super) enum Body {
     Overview(Entity<OverviewTab>),
     List(Entity<ListTab>),
     Table(Entity<TableTab>),
+    Tree(Entity<TreeTab>),
+    Item(Entity<super::item_tab::ItemTab>),
     Element(Entity<ElementTab>),
 }
 
@@ -97,15 +108,22 @@ pub struct Workbench {
     actor: String,
     explorer: Entity<ExplorerPanel>,
     inspector: Entity<InspectorPanel>,
+    bottom: Entity<BottomPanel>,
     filter: Entity<InputState>,
     pub(super) area: Entity<DockArea>,
     pub(super) tabs: HashMap<ExplorerKey, Tab>,
     shortcuts: Option<Entity<ShortcutsTab>>,
+    reports: Option<Entity<ReportsTab>>,
+    project_settings: Option<Entity<SettingsTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
     pub(super) picked: Option<(ExplorerKey, String)>,
     pub(super) last_tree_selection: Option<Selection>,
     pub(super) note: Option<String>,
+    /// Residual risk pills from the prior workspace state, for delta indicators.
+    pub(super) prev_risks: Vec<RiskPill>,
+    light: Tokens,
+    dark: Tokens,
     /// The open project folder; `None` for the in-memory sample.
     pub(super) folder: Option<WorkspaceFolder>,
     /// The confirmed sequence of the workspace when it was last saved.
@@ -183,18 +201,6 @@ fn kind(names: &ElementNamesDef, sel: Selection) -> Option<String> {
     Some(n.singular.to_string())
 }
 
-/// The Overview lines: how many assets, threats, trees and controls.
-pub(super) fn overview_lines(project: &Project, names: &ElementNamesDef) -> Vec<SharedString> {
-    [
-        (&names.asset, project.asset_count()),
-        (&names.threat_scenario, project.threat_scenario_count()),
-        (&names.attack_tree, project.attack_tree_count()),
-        (&names.security_control, project.security_control_count()),
-    ]
-    .map(|(n, count)| SharedString::from(format!("{}: {count}", n.plural)))
-    .into()
-}
-
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -218,10 +224,16 @@ impl Workbench {
         let index = ExplorerIndex::build(&workspace, &names, &catalog, SAMPLE_NAME);
         let tr = |id: &str| SharedString::from(catalog.tr(id));
 
-        let counts = overview_lines(project, &names);
-        let heading = Some(SharedString::from(SAMPLE_NAME));
-        let overview = cx.new(|cx| OverviewTab::new(tr("workbench-overview"), heading, counts, cx));
         let me = cx.weak_entity();
+        let overview = cx.new(|cx| {
+            OverviewTab::new(
+                tr("workbench-overview"),
+                SharedString::from(SAMPLE_NAME),
+                &workspace,
+                me.clone(),
+                cx,
+            )
+        });
         let placeholder = tr("cmd-filter-explorer");
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let filtered = cx.subscribe(&filter, |this, input, ev: &InputEvent, cx| {
@@ -232,10 +244,28 @@ impl Workbench {
         });
         let explorer = cx
             .new(|cx| ExplorerPanel::new(tr("workbench-explorer"), filter.clone(), me.clone(), cx));
-        let inspector = cx
-            .new(|cx| InspectorPanel::new(tr("workbench-inspector"), Rc::clone(&catalog), me, cx));
-        let bottom_text = vec![tr("workbench-bottom-empty")];
-        let bottom = cx.new(|cx| BottomPanel::new(tr("workbench-bottom"), None, bottom_text, cx));
+        let inspector = cx.new(|cx| {
+            InspectorPanel::new(
+                tr("workbench-inspector"),
+                Rc::clone(&catalog),
+                me.clone(),
+                cx,
+            )
+        });
+        let saved_seq = workspace.confirmed_seq();
+        let init_changes = ChangesSnapshot {
+            project_name: SAMPLE_NAME.to_owned(),
+            folder_path: None,
+            current_seq: saved_seq,
+            saved_seq,
+            editor_dirty: false,
+            unsaved: false,
+            can_undo: workspace.can_undo(),
+            can_redo: workspace.can_redo(),
+            read_only: None,
+        };
+        let bottom =
+            cx.new(|cx| BottomPanel::new(tr("workbench-bottom"), &workspace, init_changes, me, cx));
 
         let settings = settings_path
             .as_deref()
@@ -248,7 +278,7 @@ impl Workbench {
         let center = DockLayout::tabs().panel_view(panel_handle(overview.clone()), cx);
         let left = DockLayout::tabs().panel_view(panel_handle(explorer.clone()), cx);
         let right = DockLayout::tabs().panel_view(panel_handle(inspector.clone()), cx);
-        let below = DockLayout::tabs().panel_view(panel_handle(bottom), cx);
+        let below = DockLayout::tabs().panel_view(panel_handle(bottom.clone()), cx);
         let saved = area.update(cx, |area, cx| {
             area.set_center(center, window, cx);
             area.set_dock(DockPlacement::Left, left, window, cx);
@@ -269,7 +299,17 @@ impl Workbench {
         });
 
         let methodology = Arc::clone(project.methodology());
-        let saved_seq = workspace.confirmed_seq();
+        let init_status = StatusSnapshot::build(
+            &workspace,
+            &catalog,
+            None,
+            false,
+            None,
+            None,
+            None,
+            None,
+            &[],
+        );
         let follow = cx.observe_window_appearance(window, |this, window, cx| {
             if this.appearance == Appearance::System {
                 apply_appearance(this.appearance, window, cx);
@@ -289,15 +329,21 @@ impl Workbench {
             actor: local::actor(),
             explorer,
             inspector,
+            bottom,
             filter,
             area,
             tabs: HashMap::from([(OVERVIEW, overview)]),
             shortcuts: None,
+            reports: None,
+            project_settings: None,
             palette: None,
             appearance,
             picked: None,
             last_tree_selection: None,
             note: None,
+            prev_risks: init_status.risk_pills,
+            light: light(),
+            dark: dark(),
             folder: None,
             saved_seq,
             editor_dirty: false,
@@ -315,6 +361,96 @@ impl Workbench {
         };
         wb.show_rows(cx);
         wb
+    }
+
+    /// The bottom dock panel (`Problems` and `Changes`).
+    pub fn bottom_panel(&self) -> Entity<BottomPanel> {
+        self.bottom.clone()
+    }
+
+    /// The open Overview tab, if present.
+    pub fn overview_tab(&self) -> Option<Entity<OverviewTab>> {
+        match self.tabs.get(&OVERVIEW).map(|t| &t.body) {
+            Some(Body::Overview(e)) => Some(e.clone()),
+            _ => None,
+        }
+    }
+
+    /// Opens the bottom dock, selects the Problems tab, and focuses it.
+    pub fn open_bottom_problems(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_dock(DockPlacement::Bottom, window, cx);
+        self.bottom
+            .update(cx, |b, cx| b.set_tab(BottomTab::Problems, cx));
+        window.focus(&gpui::Focusable::focus_handle(&self.bottom, cx), cx);
+    }
+
+    /// Builds a [`ChangesSnapshot`] for the bottom dock Changes tab.
+    pub(super) fn changes_snapshot(&self) -> ChangesSnapshot {
+        ChangesSnapshot {
+            project_name: self.name.clone(),
+            folder_path: self.folder.as_ref().map(|f| f.root().display().to_string()),
+            current_seq: self.workspace.confirmed_seq(),
+            saved_seq: self.saved_seq,
+            editor_dirty: self.editor_dirty,
+            unsaved: self.has_unsaved_changes(),
+            can_undo: self.workspace.can_undo(),
+            can_redo: self.workspace.can_redo(),
+            read_only: self.read_only.clone(),
+        }
+    }
+
+    /// Refreshes the bottom dock panel from the current workspace and state.
+    pub(super) fn refresh_bottom(&self, cx: &mut Context<Self>) {
+        let changes = self.changes_snapshot();
+        self.bottom
+            .update(cx, |b, cx| b.refresh(&self.workspace, changes, cx));
+    }
+
+    /// Refreshes the Overview tab from the current workspace and project name.
+    pub(super) fn refresh_overview(&self, cx: &mut Context<Self>) {
+        if let Some(Body::Overview(e)) = self.tabs.get(&OVERVIEW).map(|t| &t.body) {
+            let title = SharedString::from(self.catalog.tr("workbench-overview"));
+            let name = SharedString::from(self.name.clone());
+            e.update(cx, |t, cx| t.refresh(title, name, &self.workspace, cx));
+        }
+    }
+
+    /// Computes breadcrumb segments and optional system colour slot for a table tab.
+    pub(super) fn table_breadcrumb(
+        &self,
+        key: ExplorerKey,
+        title: &SharedString,
+    ) -> (Vec<SharedString>, Option<u8>) {
+        let project = SharedString::from(self.name.clone());
+        match key {
+            ExplorerKey::Folder(Owner::System(sys_id), _)
+            | ExplorerKey::Element(Owner::System(sys_id), _, _) => {
+                let row = self.row(ExplorerKey::System(sys_id));
+                let sys_name = row
+                    .as_ref()
+                    .map(|r| SharedString::from(r.label.clone()))
+                    .unwrap_or_else(|| SharedString::from("System"));
+                let slot = row.and_then(|r| r.system_slot);
+                (vec![project, sys_name, title.clone()], slot)
+            }
+            ExplorerKey::Folder(Owner::Unassigned, _)
+            | ExplorerKey::Element(Owner::Unassigned, _, _) => (
+                vec![
+                    project,
+                    SharedString::from(self.catalog.tr("explorer-not-in-system")),
+                    title.clone(),
+                ],
+                None,
+            ),
+            _ => (
+                vec![
+                    project,
+                    SharedString::from(self.catalog.tr("explorer-shared-analysis")),
+                    title.clone(),
+                ],
+                None,
+            ),
+        }
     }
 
     /// The number of rows the explorer dock shows.
@@ -356,14 +492,16 @@ impl Workbench {
                     }
                     let title = self.table_title(k, tbl);
                     let cols = self.visible_columns_for(tbl);
-                    Some((e.clone(), title, cols, self.column_widths_for(tbl)))
+                    let crumb = self.table_breadcrumb(k, &title);
+                    Some((e.clone(), title, cols, self.column_widths_for(tbl), crumb))
                 }
                 _ => None,
             })
             .collect();
-        for (e, title, cols, widths) in updates {
+        for (e, title, cols, widths, (segments, slot)) in updates {
             e.update(cx, |t, cx| {
                 t.widths = widths;
+                t.set_breadcrumb(segments, slot);
                 t.refresh(title, &self.workspace, cols, dev_source, skip, cx)
             });
         }
@@ -540,9 +678,25 @@ impl Workbench {
     fn show_rows(&mut self, cx: &mut Context<Self>) {
         let rows = self.index.rows(&self.state);
         let selected = self.state.selected;
+        let mode = self.state.mode;
         self.explorer
-            .update(cx, |p, cx| p.set_rows(rows, selected, cx));
+            .update(cx, |p, cx| p.set_rows(mode, rows, selected, cx));
         cx.notify();
+    }
+
+    /// Switches the explorer between `Project` hierarchy and `TARA steps` order,
+    /// preserving the current selection.
+    pub fn set_explorer_mode(&mut self, mode: ExplorerMode, cx: &mut Context<Self>) {
+        if self.state.mode != mode {
+            self.state.mode = mode;
+            self.show_rows(cx);
+        }
+    }
+
+    /// The active explorer mode.
+    #[must_use]
+    pub fn explorer_mode(&self) -> ExplorerMode {
+        self.state.mode
     }
 
     /// Selects `key`.
@@ -579,6 +733,7 @@ impl Workbench {
             && let Some(table_id) = table_for_folder(folder)
         {
             let title = self.table_title(key, table_id);
+            let (segments, slot) = self.table_breadcrumb(key, &title);
             let cols = self.visible_columns_for(table_id);
             let dev_source = self.developer_source_view();
             let (cat, wb, ws) = (Rc::clone(&self.catalog), cx.weak_entity(), &self.workspace);
@@ -588,13 +743,65 @@ impl Workbench {
                 )
             });
             let widths = self.column_widths_for(table_id);
-            t.update(cx, |t, _| t.widths = widths);
+            t.update(cx, |t, _| {
+                t.widths = widths;
+                t.set_breadcrumb(segments, slot);
+            });
             let handle = panel_handle(t.clone());
             self.tabs.insert(
                 key,
                 Tab {
                     handle,
                     body: Body::Table(t),
+                },
+            );
+        }
+        if !self.tabs.contains_key(&key)
+            && let ExplorerKey::Element(
+                _,
+                Folder::Trees,
+                sel @ (Selection::Tree(_) | Selection::TreeNode(_, _)),
+            ) = key
+        {
+            let (tree_id, sel_node) = match sel {
+                Selection::Tree(id) => (id, None),
+                Selection::TreeNode(id, n) => (id, Some(n)),
+                _ => unreachable!(),
+            };
+            let title = self
+                .content(key)
+                .map(|(t, _)| t)
+                .unwrap_or_else(|| SharedString::from("Attack tree"));
+            let (segments, slot) = self.table_breadcrumb(key, &title);
+            let wb = cx.weak_entity();
+            let ws = &self.workspace;
+            let read_only = self.read_only.is_some();
+            let tree_tab =
+                cx.new(|cx| TreeTab::new(tree_id, segments, slot, sel_node, ws, read_only, wb, cx));
+            let handle = panel_handle(tree_tab.clone());
+            self.tabs.insert(
+                key,
+                Tab {
+                    handle,
+                    body: Body::Tree(tree_tab),
+                },
+            );
+        }
+        if !self.tabs.contains_key(&key)
+            && let ExplorerKey::Folder(_, Folder::ItemDefinition) = key
+        {
+            let title = self
+                .content(key)
+                .map(|(t, _)| t)
+                .unwrap_or_else(|| SharedString::from("Item definition"));
+            let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
+            let e = cx.new(|cx| super::item_tab::ItemTab::new(title, diagram, cx));
+            let handle = panel_handle(e.clone());
+            self.tabs.insert(
+                key,
+                Tab {
+                    handle,
+                    body: Body::Item(e),
                 },
             );
         }
@@ -698,7 +905,8 @@ impl Workbench {
             .collect();
         for ((title, lines), body) in updates {
             match body {
-                Body::Overview(_) | Body::Table(_) => {}
+                Body::Overview(_) | Body::Table(_) | Body::Tree(_) => {}
+                Body::Item(_) => {}
                 Body::List(e) if skip != Some(e.entity_id()) => {
                     e.update(cx, |t, cx| t.set(title, None, lines, cx));
                 }
@@ -708,7 +916,36 @@ impl Workbench {
                 Body::List(_) | Body::Element(_) => {}
             }
         }
+        let items: Vec<_> = self
+            .tabs
+            .values()
+            .filter_map(|t| match &t.body {
+                Body::Item(e) if skip != Some(e.entity_id()) => Some(e.clone()),
+                _ => None,
+            })
+            .collect();
+        for e in items {
+            let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
+            e.update(cx, |t, cx| t.set_diagram(diagram, cx));
+        }
         self.refresh_tables(None, skip, cx);
+        self.refresh_trees(skip, cx);
+        if let Some(tab) = self.project_settings.clone()
+            && skip != Some(tab.entity_id())
+        {
+            let views = self.settings_views();
+            tab.update(cx, |t, cx| t.set_views(views, cx));
+        }
+        if let Some(tab) = self.reports.clone() {
+            let opts = ReportOptions {
+                profile: tab.read(cx).profile().clone(),
+                ..ReportOptions::default()
+            };
+            let preview = self.report_preview(&opts);
+            tab.update(cx, |t, cx| t.set_preview(preview, cx));
+        }
+        self.refresh_overview(cx);
+        self.refresh_bottom(cx);
         if skip != Some(self.explorer.entity_id()) {
             self.show_rows(cx);
         }
@@ -725,6 +962,21 @@ impl Workbench {
         self.changed_skipping(res, None, cx);
     }
 
+    fn capture_prev_risks(&mut self) {
+        self.prev_risks = StatusSnapshot::build(
+            &self.workspace,
+            &self.catalog,
+            None,
+            false,
+            None,
+            None,
+            None,
+            None,
+            &[],
+        )
+        .risk_pills;
+    }
+
     /// Applies `edit` to the workspace and refreshes open views, skipping
     /// any child entity whose id matches `skip`.
     pub fn apply_edit_skipping(
@@ -736,6 +988,7 @@ impl Workbench {
         if self.refuse_read_only(cx) {
             return false;
         }
+        self.capture_prev_risks();
         let res = local::apply_edit(&mut self.workspace, edit, &self.actor, now_ms());
         let ok = res.is_ok();
         self.changed_skipping(res, skip, cx);
@@ -808,6 +1061,7 @@ impl Workbench {
         let Some(edit) = drop_edit(self.workspace.project(), &dragged, &target) else {
             return;
         };
+        self.capture_prev_risks();
         let res = local::apply_edit(&mut self.workspace, &edit, &self.actor, now_ms());
         if res.is_ok() {
             self.picked = None;
@@ -862,6 +1116,7 @@ impl Workbench {
             "palette" => self.toggle_palette(window, cx),
             "undo" | "redo" if self.refuse_read_only(cx) => {}
             "undo" | "redo" => {
+                self.capture_prev_risks();
                 let step = if id == "undo" {
                     local::undo
                 } else {
@@ -921,6 +1176,8 @@ impl Workbench {
                 self.save_layout(cx);
             }
             "show-shortcuts" => self.show_shortcuts(window, cx),
+            "show-reports" => self.show_reports(window, cx),
+            "show-settings" => self.show_settings(window, cx),
             "open-folder" => self.prompt_open(window, cx),
             "save" if self.folder.is_some() => {
                 let res = self.save(cx);
@@ -1062,11 +1319,25 @@ impl Workbench {
         {
             return remove(area, e, window, cx);
         }
+        if let Some(e) = self.project_settings.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.project_settings = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.reports.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.reports = None;
+            return remove(&self.area, &e, window, cx);
+        }
         let tab = self.tabs.values().find(|t| t.handle.panel_id(cx) == id);
         match tab.map(|t| &t.body) {
             Some(Body::Overview(e)) => remove(area, e, window, cx),
             Some(Body::List(e)) => remove(area, e, window, cx),
             Some(Body::Table(e)) => remove(area, e, window, cx),
+            Some(Body::Tree(e)) => remove(area, e, window, cx),
+            Some(Body::Item(e)) => remove(area, e, window, cx),
             Some(Body::Element(e)) => remove(area, e, window, cx),
             None => {}
         }
@@ -1139,6 +1410,78 @@ impl Workbench {
         self.show_tab(panel_handle(entity), window, cx);
     }
 
+    /// What the report of `opts` would print, for the Reports tab.
+    #[must_use]
+    pub fn report_preview(&self, opts: &ReportOptions) -> ReportPreview {
+        let ctx = ReportContext {
+            project: self.project_name().to_owned(),
+            user: self.actor.clone(),
+            now_ms: now_ms(),
+            seq: 0,
+            unsaved: false,
+        };
+        aegis_client::report::preview::report_preview(&self.workspace, &ctx, opts)
+    }
+
+    /// The attacker profile and conditions, for the settings tab.
+    #[must_use]
+    pub fn settings_views(&self) -> SettingsViews {
+        SettingsViews::build(&self.workspace, &self.catalog)
+    }
+
+    /// The settings tab, when it is open.
+    #[must_use]
+    pub fn settings_tab(&self) -> Option<&Entity<SettingsTab>> {
+        self.project_settings.as_ref()
+    }
+
+    /// Opens (or shows) the project settings tab.
+    fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.project_settings {
+            Some(e) => e.clone(),
+            None => {
+                let views = self.settings_views();
+                let title = self.catalog.tr("cmd-show-settings").into();
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| SettingsTab::new(title, views, wb, cx));
+                self.project_settings = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
+    /// The item definition schematic tab opened for `key`, if any.
+    #[must_use]
+    pub fn item_tab(&self, key: ExplorerKey) -> Option<&Entity<super::item_tab::ItemTab>> {
+        match self.tabs.get(&key).map(|t| &t.body) {
+            Some(Body::Item(e)) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// The Reports tab, when it is open.
+    #[must_use]
+    pub fn reports_tab(&self) -> Option<&Entity<ReportsTab>> {
+        self.reports.as_ref()
+    }
+
+    /// Opens (or shows) the Reports tab.
+    fn show_reports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.reports {
+            Some(e) => e.clone(),
+            None => {
+                let preview = self.report_preview(&ReportOptions::default());
+                let title = self.catalog.tr("cmd-show-reports").into();
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| ReportsTab::new(title, preview, wb, cx));
+                self.reports = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
     /// Whether the palette is open.
     pub fn palette_open(&self) -> bool {
         self.palette.is_some()
@@ -1204,30 +1547,54 @@ impl Workbench {
     /// The palette over the window: the input and the best results.
     fn palette_layer(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let p = self.palette.as_ref()?;
+        let commands_only = p.query.trim_start().starts_with('>');
         let items = search(&p.entries, &p.query, PALETTE_LIMIT)
             .into_iter()
             .map(|e| {
+                let section = SharedString::from(e.section().label());
                 let cells = [&e.visual_id, &e.title, &e.detail, &e.keys]
                     .map(|t| SharedString::from(t.clone()));
                 CommandItem::new()
                     .label(cells[1].clone())
                     .child(move |_, cx| {
-                        let muted = cx.theme().muted_foreground;
+                        let theme = cx.theme();
+                        let muted = theme.muted_foreground;
                         div()
                             .flex()
+                            .items_center()
                             .w_full()
                             .gap_2()
-                            .child(div().w(px(48.)).child(cells[0].clone()))
+                            .child(
+                                div()
+                                    .w(px(52.))
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(cells[0].clone()),
+                            )
                             .child(div().flex_1().truncate().child(cells[1].clone()))
-                            .child(div().text_color(muted).child(cells[2].clone()))
-                            .child(div().text_color(muted).child(cells[3].clone()))
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(theme.title_bar)
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(section.clone()),
+                            )
+                            .child(div().text_xs().text_color(muted).child(cells[2].clone()))
+                            .child(div().text_xs().text_color(muted).child(cells[3].clone()))
                     })
             });
         let (on_query, on_pick, on_cancel) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
-        let tip = self.catalog.tr("cmd-palette-tip");
+        let tip = if commands_only {
+            "Commands only (> ...)"
+        } else {
+            &self.catalog.tr("cmd-palette-tip")
+        };
         let command = Command::new(&p.state)
             .filterable(false)
-            .placeholder(tip)
+            .placeholder(tip.to_owned())
             .items(items)
             .on_query(move |q, _, cx| {
                 let _ = on_query.update(cx, |w, cx| {
@@ -1244,14 +1611,31 @@ impl Workbench {
                 let _ = on_cancel.update(cx, |w, cx| w.close_palette(window, cx));
             });
         let theme = cx.theme();
+        let footer = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_3()
+            .py_1p5()
+            .border_t_1()
+            .border_color(theme.border)
+            .bg(theme.title_bar)
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .child("↑↓ move")
+            .child("Enter open")
+            .child("> commands only")
+            .child("Esc close");
         let panel = div()
-            .w(px(600.))
+            .w(px(660.))
             .bg(theme.background)
             .border_1()
             .border_color(theme.border)
             .rounded_md()
             .shadow_lg()
-            .child(command.bordered(false));
+            .overflow_hidden()
+            .child(command.bordered(false))
+            .child(footer);
         Some(
             div()
                 .absolute()
@@ -1290,34 +1674,69 @@ impl Workbench {
             .collect()
     }
 
-    fn status_text(&self) -> SharedString {
-        if let Some(note) = &self.note {
-            return note.clone().into();
+    /// Builds the live status-bar snapshot for rendering and headless tests.
+    #[must_use]
+    pub fn status_snapshot(&self, cx: &App) -> StatusSnapshot {
+        let folder_label = self.folder.as_ref().map(|f| f.root().display().to_string());
+        let picked_hint = self.picked.as_ref().map(|(_, name)| {
+            let mac = cfg!(target_os = "macos");
+            let keys = command("drop-here")
+                .and_then(|c| c.keys_for(mac))
+                .map(|k| shortcut_label(&k, mac))
+                .unwrap_or_default();
+            let args = [("name", name.as_str()), ("keys", keys.as_str())];
+            self.catalog.tr_with("workbench-picked", &args)
+        });
+        let table = self.active_table_tab(cx).map(|t| t.read(cx).telemetry());
+        let tree_zoom = self.active_tree_tab(cx).map(|t| t.read(cx).zoom_percent());
+        StatusSnapshot::build(
+            &self.workspace,
+            &self.catalog,
+            folder_label,
+            self.has_unsaved_changes(),
+            self.read_only.clone(),
+            picked_hint,
+            table,
+            tree_zoom,
+            &self.prev_risks,
+        )
+    }
+
+    /// The attack-tree canvas tab currently shown in the center dock, if any.
+    pub fn active_tree_tab(&self, cx: &App) -> Option<Entity<TreeTab>> {
+        let (panels, at) = self.center_tabs(cx)?;
+        let id = *panels.get(at)?;
+        self.tabs
+            .values()
+            .find(|t| t.handle.panel_id(cx) == id)
+            .and_then(|t| match &t.body {
+                Body::Tree(e) => Some(e.clone()),
+                _ => None,
+            })
+    }
+
+    fn refresh_trees(&self, skip: Option<gpui::EntityId>, cx: &mut Context<Self>) {
+        let read_only = self.read_only.is_some();
+        let updates: Vec<_> = self
+            .tabs
+            .iter()
+            .filter_map(|(&k, t)| match &t.body {
+                Body::Tree(e) if skip != Some(e.entity_id()) => {
+                    let title = self
+                        .content(k)
+                        .map(|(t, _)| t)
+                        .unwrap_or_else(|| SharedString::from("Attack tree"));
+                    let crumb = self.table_breadcrumb(k, &title);
+                    Some((e.clone(), crumb))
+                }
+                _ => None,
+            })
+            .collect();
+        for (e, (segments, slot)) in updates {
+            e.update(cx, |t, cx| {
+                t.refresh(segments, slot, &self.workspace, read_only, cx);
+            });
         }
-        if let Some(reason) = &self.read_only {
-            return reason.clone().into();
-        }
-        let Some((_, name)) = &self.picked else {
-            let label = self.workspace.project().methodology().label();
-            let Some(folder) = &self.folder else {
-                let unsaved = self.catalog.tr("workbench-status-unsaved");
-                return format!("{label}  ·  {unsaved}").into();
-            };
-            let state = if self.has_unsaved_changes() {
-                "workbench-status-changed"
-            } else {
-                "workbench-status-saved"
-            };
-            let path = folder.root().display();
-            return format!("{label}  ·  {path}  ·  {}", self.catalog.tr(state)).into();
-        };
-        let mac = cfg!(target_os = "macos");
-        let keys = command("drop-here")
-            .and_then(|c| c.keys_for(mac))
-            .map(|k| shortcut_label(&k, mac))
-            .unwrap_or_default();
-        let args = [("name", name.as_str()), ("keys", keys.as_str())];
-        self.catalog.tr_with("workbench-picked", &args).into()
     }
 }
 
@@ -1345,42 +1764,35 @@ fn shared(key: ExplorerKey) -> ExplorerKey {
 
 impl Render for Workbench {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let status = self.status_text();
+        let snap = self.status_snapshot(cx);
         let tools = self.toolbar(cx);
         let layer = self.palette_layer(cx);
         let root = on_every_command(div().key_context("Workbench"), cx);
-        let theme = cx.theme();
-        let bar = || {
-            div()
-                .flex()
-                .items_center()
-                .px_3()
-                .bg(theme.title_bar)
-                .border_color(theme.border)
+        let (bg, fg, dark_mode) = {
+            let theme = cx.theme();
+            (theme.background, theme.foreground, theme.is_dark())
         };
+        let tokens = if dark_mode {
+            self.dark.clone()
+        } else {
+            self.light.clone()
+        };
+        let top = render_top_bar(&self.name, &snap, tools, &tokens, dark_mode, cx);
+        let notice = self
+            .note
+            .clone()
+            .map(|n| render_notice_bar(&n, &tokens, dark_mode, cx));
+        let status = render_status_bar(&snap, &tokens, dark_mode, cx);
         root.relative()
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.background)
-            .text_color(theme.foreground)
-            .child(
-                bar()
-                    .h(px(36.))
-                    .gap_1()
-                    .border_b_1()
-                    .child(div().flex_1().child(self.name.clone()))
-                    .children(tools),
-            )
+            .bg(bg)
+            .text_color(fg)
+            .child(top)
             .child(div().flex_1().min_h_0().child(self.area.clone()))
-            .child(
-                bar()
-                    .h(px(24.))
-                    .border_t_1()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(status),
-            )
+            .children(notice)
+            .child(status)
             .children(layer)
     }
 }

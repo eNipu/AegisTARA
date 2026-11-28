@@ -1,9 +1,9 @@
 # 207 GPUI spec: screens, backend features, test scale
 
 - Date: 2026-11-18
-- Status: draft for the owner. Builds start after the owner signs off the mockup (job 206), except the explicitly authorized jobs recorded in the backlog. Architecture-review acceptance update: 2026-11-22; no additional mockup approval is implied.
-- Mockup: https://claude.ai/artifact/XrQjbEY2w4tXkgiumEN89m (15 screens, clickable).
-- Reads with: `docs/design/workbench-breakdown.md` (group 5), `docs/design/workbench-gui-first.md`, ADR 0066 (toolkit).
+- Status: draft for the owner. Builds start after the owner signs off the mockup (job 206), except the explicitly authorized jobs recorded in the backlog. Architecture-review acceptance update: 2026-11-22; v3 combined-workbench verification and UI refinements addendum: 2026-11-28.
+- Mockup: `docs/design/mockups/` (`v3 Combined workbench`, 16 screens `S1`–`S16`, exported from https://claude.ai/artifact/XrQjbEY2w4tXkgiumEN89m).
+- Reads with: `docs/design/workbench-breakdown.md` (group 5), `docs/design/workbench-gui-first.md`, `docs/design/project-explorer.md`, `docs/design/gpui-v3-refinements.md`, ADR 0066 (toolkit).
 
 > **Update 2026-11-18 (owner review of the first mockup):** the navigation becomes a project explorer (one project; project definition, configurations, base library, shared analysis, systems with the same folders each). Each system has its own item definition, all text is Markdown, and systems inherit base attack trees through templates and integration properties. Outline and open questions: `docs/design/project-explorer.md`. New jobs 210 to 212 below; sections 1 and 3 are re-cut once the owner answers Q1 to Q6 there.
 
@@ -15,28 +15,30 @@
 - **Test scale** (section 4): core tests stay the bulk. Each screen gets keyboard-only headless tests in GPUI's test context, a parity list against the Slint tests it replaces, screenshots in light, dark, English, Japanese and pseudo-locale, and the four performance budgets on the `large` project.
 - Spec-driven development is what the factory already does (backlog line → `spec.md` → plan → slices → gate → review), so no outside spec tool is added.
 
-## 1. Screens
+## 1. Screens (v3 Combined workbench, `docs/design/mockups/`)
 
-| # | Screen | Job | Notes |
+| # | Screen (`docs/design/mockups/`) | Job | Notes |
 |---|---|---|---|
-| 1 | Sign in: company, password, on this computer | 208 | The five connection states of the Slint shell; the server picker; standalone folder and license |
-| 2 | Projects: list, lease holder, new project in three steps | 208, 204 | Methodology chosen once (D42) |
-| 3 | Overview: process map, risks by level, top risks, problems dock | 182, 191 | Process map data exists (131) |
-| 4 | Item definition: text sections, diagram, systems | 195, 194 | Systems data exists (119) |
-| 5 to 7, 9, 10 | Grids: assets, damage, threats and risks, controls, goals, claims, parties | 189 | `ColumnSpec` and `table_rows` exist (129, 129c) |
-| 8 | Attack tree canvas with the node menu | 187 | `aegis-canvas` display list exists |
-| — | Inspector with explain-why and go to cause | 188 | Explain-why exists in the model |
-| 11 | Versions: timeline, compare, baseline, restore | 203 | `Project::diff` exists; the store inside the app does not |
-| 12 | Reports: profile, scope, sections, language, checks, preview | 209 | Report builder exists (070 to 073, 121) |
-| 13 | Project settings; layered overrides later | 209; layers in 190 after 171/172 | Existing settings/report parity does not require the new configuration model |
-| 14 | Administration: users, roles, sign-in, tokens, license, audit (moves into App settings, 213) | 213 | Admin RPCs exist (049, 055); scoped tokens are 183 |
-| 15 | Command palette | 182 | Find exists (081, `find.rs`) |
+| S1 | Sign in (`SignIn3.dc.html`): company, password, on this computer | 208 | Built. Five connection states, server picker, standalone folder and license |
+| S2 | Projects (`Projects3.dc.html`): list, lease holder, new project in three steps | 208, 204 | Methodology chosen once (D42); 3-step `Stepper` creation flow in 204 |
+| S3 | Overview (`Overview3.dc.html`): process map, Initial → Residual risk bars, bottom dock (`Problems`, `Changes`, `Tasks`, `⌘J`) | 182, 191 | Process map data exists (131); Explorer starts in `TARA steps` mode |
+| S4 | Explorer (`Explorer.dc.html`): `Project` / `TARA steps` dual mode, shared analysis (`⇢`), systems with color squares, `↳` / `↳•` marks | 182, 210 | Tree hierarchy and counts; per-system folders and linked shared items in 210 |
+| S5 | System item definition (`SystemItem.dc.html`): live/source Markdown (`@` mentions) + typed Schematic with minimap | 195, 194 | Systems data exists (119); per-system text/diagram in 193–195 |
+| S6 | TOE configuration (`Template.dc.html`): template, integration properties, layers, what-if preview | 211 | Builds on applicability conditions (133–135) |
+| S7–S9, S11–S12 | Grids (`Assets3`, `Damage3`, `Threats3`, `Controls3`, `Goals3`): per-tab breadcrumb, column filters, bulk actions, inline rating popover, `Used in` squares, hatched not-applicable rows | 189 | Built on `ColumnSpec` and `table_rows` (129, 129c); per-system control status columns in 140 |
+| S10 | Inherited attack tree (`Inherited.dc.html`): canvas, node menu, Inspector + collapsible Library drawer | 187, 212 | `aegis-canvas` display list exists; base inheritance/override layer in 212 |
+| — | Inspector: single-column vertical layout, `Why residual risk` + `Go to cause`, `If switched off` what-if card | 188 | Built; explain-why exists in the model |
+| S13 | Versions (`Versions3.dc.html`): timeline, semantic compare, baseline, restore | 203 | `Project::diff` exists; embedded version store in 203 |
+| S14 | Reports (`Reports3.dc.html`): single-page split view (profile form left + live A4 preview right) | 209 | Report builder exists (070 to 073, 121); replaces old 5-step wizard |
+| S15 | Project settings (`ProjectSettings.dc.html`): 9-category left nav + form (never changes risk numbers) | 209; layers in 190 after 171/172 | Current project settings parity does not require the new configuration model |
+| S16 | Go to anything (`Palette3.dc.html`): grouped Elements / Commands / Base library, `>` commands only, `⌘Enter` open beside | 182 | Find exists (081, `find.rs`) |
+| Later | App settings window (`⌘,`): Appearance, Language, Keymap, Editor, Accounts/servers, License, Administration (admins only) | 213 | Admin RPCs exist (049, 055); scoped tokens are 183; Admin/Accounts/License required before 192 |
 
 ## 2. The shape of the GPUI app
 
-- New crate `aegis-workbench` (binary `aegis`), depending on `aegis-client`, `aegis-canvas`, `gpui-pre` and `gpui-component` at the versions the spike pinned. One window: top bar, project tree, a tab area, inspector, bottom dock and status bar.
+- Crate `aegis-workbench` (binary `aegis`), depending on `aegis-client`, `aegis-canvas`, `gpui-pre` and `gpui-component` at the versions the spike pinned (see `docs/design/gpui-v3-refinements.md` section 3 for the `gpui-kit` component adoption plan). One window: single 42 px top bar, dual-mode explorer, center tabs with breadcrumbs, vertical inspector, bottom dock (`⌘J`), toast/notification strip, and a slotted live status bar (connection/mode, scope hazards, clickable risk posture and diagnostic counts, evaluation time, active tab selection/zoom, compact language/theme toggle).
 - Hosted target: an adapter sends `Command`s to the shared `Session` and turns its view-model updates into GPUI entity updates (225). The current hosted pane downloads a read-only snapshot; it must not acquire a separate mutable copy that bypasses the session. Local mode keeps its `Workspace`/`WorkspaceFolder` path and shares domain commands, undo and presentation logic, not an artificial network hop.
-- Theme tokens from one file, light and dark; the colours in the mockup are the starting values.
+- Theme tokens from one file, light and dark; the colours in the mockup are the starting values. Shared risk/tone badges and chrome widgets live in one internal workbench module (`app/widgets.rs`).
 - i18n through the existing Fluent catalogs (`i18n.rs`); the `.slint` `@tr()` strings move into the same catalogs.
 
 ### 2.1 Runtime and saved-state contract (review 2026-11-22)
