@@ -30,6 +30,8 @@ tonic-web.workspace = true
 tower = { workspace = true, features = ["timeout", "util"] }
 # Find in page (UI-16): linear-time regular expressions, MIT or Apache-2.0 (D5).
 regex = "1"
+# ReqIF import (INT-01): a read-only XML tree, MIT or Apache-2.0 (D5).
+roxmltree = "0.21"
 
 tracing.workspace = true
 fluent-bundle.workspace = true
