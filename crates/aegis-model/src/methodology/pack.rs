@@ -30,8 +30,8 @@ use super::{
     MAX_ATTACKER_TYPES, MAX_CATALOG_SCHEMES, MAX_CONTROL_KINDS, MAX_FEASIBILITY_FACTORS,
     MAX_IMPACT_CATEGORIES, MAX_INTERFACE_KINDS, MAX_LEVELS, MAX_PACK_CLAUSE_REFS,
     MAX_PACK_TRANSLATIONS, MAX_PREFIX_LEN, MAX_PROPERTIES, MAX_SEGMENTS, MAX_THREAT_CATEGORIES,
-    Methodology, MethodologyDef, PackTranslationDef, PotentialBandDef, PropertyDef, SegmentDef,
-    ThreatCategoryDef,
+    MAX_VOCABULARY_ENTRIES, Methodology, MethodologyDef, PackTranslationDef, PotentialBandDef,
+    PropertyDef, SegmentDef, ThreatCategoryDef, Vocabularies,
 };
 use crate::error::PackError;
 use crate::store::wire::{
@@ -72,6 +72,7 @@ pack_caps! {
     SegmentsCap = MAX_SEGMENTS, Limit::CATALOG_SEGMENTS;
     InterfaceKindsCap = MAX_INTERFACE_KINDS, Limit::INTERFACE_KINDS;
     AttackTypesCap = MAX_ATTACK_TYPES, Limit::ATTACK_TYPES;
+    VocabularyCap = MAX_VOCABULARY_ENTRIES, Limit::VOCABULARY;
     AttackerTypesCap = MAX_ATTACKER_TYPES, Limit::ATTACKER_TYPES;
     ControlKindsCap = MAX_CONTROL_KINDS, Limit::CONTROL_KINDS;
     ControlKindConflictsCap = MAX_CONTROL_KINDS, Limit::CONTROL_KIND_CONFLICTS;
@@ -158,6 +159,12 @@ struct DefWire {
     #[serde(default)]
     attack_types: Option<BoundedVec<Object<EntryWire>, AttackTypesCap>>,
     #[serde(default)]
+    trace_relations: Option<BoundedVec<Object<EntryWire>, VocabularyCap>>,
+    #[serde(default)]
+    verification_methods: Option<BoundedVec<Object<EntryWire>, VocabularyCap>>,
+    #[serde(default)]
+    verification_results: Option<BoundedVec<Object<EntryWire>, VocabularyCap>>,
+    #[serde(default)]
     attacker_types: Option<BoundedVec<Object<EntryWire>, AttackerTypesCap>>,
     #[serde(default)]
     control_kinds: Option<BoundedVec<Object<ControlKindWire>, ControlKindsCap>>,
@@ -242,6 +249,12 @@ struct PackTranslationWire {
     interface_kinds: BoundedKeyMap<Label, InterfaceKindsCap>,
     #[serde(default)]
     attack_types: BoundedKeyMap<Label, AttackTypesCap>,
+    #[serde(default)]
+    trace_relations: BoundedKeyMap<Label, VocabularyCap>,
+    #[serde(default)]
+    verification_methods: BoundedKeyMap<Label, VocabularyCap>,
+    #[serde(default)]
+    verification_results: BoundedKeyMap<Label, VocabularyCap>,
     #[serde(default)]
     attacker_types: BoundedKeyMap<Label, AttackerTypesCap>,
     #[serde(default)]
@@ -423,6 +436,7 @@ impl From<ElementNamesWire> for ElementNamesDef {
             attack_types: Vec::new(),
             attacker_types: Vec::new(),
             control_kinds: Vec::new(),
+            vocabularies: Vocabularies::default(),
             translations: BTreeMap::new(),
         }
     }
@@ -450,6 +464,11 @@ impl From<PackTranslationWire> for PackTranslationDef {
             attack_types: unwrap_label_map(w.attack_types),
             attacker_types: unwrap_label_map(w.attacker_types),
             control_kinds: unwrap_label_map(w.control_kinds),
+            vocabularies: Vocabularies {
+                trace_relations: unwrap_label_map(w.trace_relations),
+                verification_methods: unwrap_label_map(w.verification_methods),
+                verification_results: unwrap_label_map(w.verification_results),
+            },
         }
     }
 }
@@ -486,6 +505,17 @@ impl From<DefWire> for MethodologyDef {
         }
         if let Some(types) = w.attacker_types {
             element_names.attacker_types = types.0.into_iter().map(entry).collect();
+        }
+        if let Some(list) = w.trace_relations {
+            element_names.vocabularies.trace_relations = list.0.into_iter().map(entry).collect();
+        }
+        if let Some(list) = w.verification_methods {
+            element_names.vocabularies.verification_methods =
+                list.0.into_iter().map(entry).collect();
+        }
+        if let Some(list) = w.verification_results {
+            element_names.vocabularies.verification_results =
+                list.0.into_iter().map(entry).collect();
         }
         if let Some(kinds) = w.control_kinds {
             element_names.control_kinds = kinds.0.into_iter().map(|Object(k)| k.into()).collect();
@@ -667,6 +697,30 @@ impl Serialize for View<'_, MethodologyDef> {
                 &View(d.element_names.attacker_types.as_slice()),
             )?;
         }
+        if d.element_names.vocabularies.trace_relations.is_empty() {
+            st.skip_field("trace_relations")?;
+        } else {
+            st.serialize_field(
+                "trace_relations",
+                &View(d.element_names.vocabularies.trace_relations.as_slice()),
+            )?;
+        }
+        if d.element_names.vocabularies.verification_methods.is_empty() {
+            st.skip_field("verification_methods")?;
+        } else {
+            st.serialize_field(
+                "verification_methods",
+                &View(d.element_names.vocabularies.verification_methods.as_slice()),
+            )?;
+        }
+        if d.element_names.vocabularies.verification_results.is_empty() {
+            st.skip_field("verification_results")?;
+        } else {
+            st.serialize_field(
+                "verification_results",
+                &View(d.element_names.vocabularies.verification_results.as_slice()),
+            )?;
+        }
         if d.element_names.control_kinds.is_empty() {
             st.skip_field("control_kinds")?;
         } else {
@@ -843,6 +897,27 @@ impl Serialize for View<'_, PackTranslationDef> {
             st.skip_field("attacker_types")?;
         } else {
             st.serialize_field("attacker_types", &View(&tr.attacker_types))?;
+        }
+        if tr.vocabularies.trace_relations.is_empty() {
+            st.skip_field("trace_relations")?;
+        } else {
+            st.serialize_field("trace_relations", &View(&tr.vocabularies.trace_relations))?;
+        }
+        if tr.vocabularies.verification_methods.is_empty() {
+            st.skip_field("verification_methods")?;
+        } else {
+            st.serialize_field(
+                "verification_methods",
+                &View(&tr.vocabularies.verification_methods),
+            )?;
+        }
+        if tr.vocabularies.verification_results.is_empty() {
+            st.skip_field("verification_results")?;
+        } else {
+            st.serialize_field(
+                "verification_results",
+                &View(&tr.vocabularies.verification_results),
+            )?;
         }
         if tr.control_kinds.is_empty() {
             st.skip_field("control_kinds")?;

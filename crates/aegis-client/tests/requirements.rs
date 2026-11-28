@@ -266,3 +266,70 @@ fn a_requirement_has_a_description_and_references_but_no_conditions() {
     assert_eq!(loaded.external_refs(target).len(), 1);
     assert!(loaded.description(target).is_some());
 }
+
+/// A minimal valid pack with `extra` before `"properties"`.
+fn pack(extra: &str) -> String {
+    format!(
+        r#"{{
+"format": "aegis-methodology-pack",
+"version": 1,
+"methodology": {{
+"key": "tiny", "version": "1", "label": "Tiny",
+"impact_categories": [{{"key": "harm", "label": "Harm", "levels": [{{"key": "low", "label": "Low"}}, {{"key": "high", "label": "High"}}], "risk_matrix": [["low", "high"], ["high", "high"]]}}],
+{extra}"properties": [{{"key": "i", "label": "I"}}],
+"threat_categories": [{{"key": "t", "label": "T", "violates": ["i"]}}],
+"catalog_schemes": [{{"key": "s", "label": "S", "syntax": {{"prefix": "", "required": 1, "segments": [{{"min": 1, "max": 9}}]}}}}], "feasibility_levels": [{{"key": "low", "label": "Low"}}, {{"key": "high", "label": "High"}}], "risk_levels": [{{"key": "low", "label": "Low"}}, {{"key": "high", "label": "High"}}]
+}}
+}}
+"#
+    )
+}
+
+#[test]
+fn the_report_shows_the_packs_labels_for_declared_values() {
+    let lists = r#""trace_relations": [{"key": "derived-from", "label": "Derived from"}],
+"verification_methods": [{"key": "pentest", "label": "Penetration test"}],"#;
+    let methodology = Arc::new(Methodology::read_pack(pack(lists).as_bytes()).expect("valid"));
+    let mut ws = Workspace::empty(methodology);
+    let (requirement, verification) = (ElementId::new_v7(), ElementId::new_v7());
+    let add = |id, kind, name: &str| Op::AddElement {
+        id,
+        kind,
+        name: name.into(),
+        provenance: who(),
+    };
+    ws.apply(
+        vec![
+            add(requirement, ElementKind::Requirement, "Sign"),
+            add(verification, ElementKind::Verification, "Attack it"),
+            Op::SetElementAttribute {
+                id: verification,
+                key: "method".into(),
+                value: Some(AttrValue::Choice("pentest".into())),
+                provenance: who(),
+            },
+            Op::LinkElement {
+                id: verification,
+                target: LinkTarget::Requirement(requirement),
+                provenance: who(),
+            },
+        ],
+        Origin::Edit,
+    )
+    .expect("applies");
+    run(
+        &mut ws,
+        &Edit::SetTraceLink {
+            from: ElementRef::Element(verification),
+            to: ElementRef::Element(requirement),
+            kind: Some("derived-from".into()),
+        },
+    );
+    let book = read_workbook(&report_workbook_xlsx(&ws)).expect("reads");
+    let cell = |name: &str, column: usize| {
+        let sheet = book.sheets.iter().find(|s| s.name == name).expect(name);
+        sheet.rows[0].1[column].clone()
+    };
+    assert_eq!(cell("Requirements", 5), "VR00 Attack it (Penetration test)");
+    assert_eq!(cell("Trace links", 1), "Derived from");
+}

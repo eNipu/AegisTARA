@@ -488,6 +488,12 @@ pub enum Limit {
         /// The cap, in items.
         max: usize,
     },
+    /// A pack word list has more than
+    /// [`MAX_VOCABULARY_ENTRIES`](crate::MAX_VOCABULARY_ENTRIES) entries.
+    VocabularyEntries {
+        /// The cap, in items.
+        max: usize,
+    },
     /// A pack declares more than [`MAX_ATTACK_TYPES`](crate::MAX_ATTACK_TYPES)
     /// attack types.
     AttackTypes {
@@ -664,6 +670,9 @@ impl Limit {
     pub(crate) const INTERFACE_KINDS: Limit = Limit::InterfaceKinds {
         max: MAX_INTERFACE_KINDS,
     };
+    pub(crate) const VOCABULARY: Limit = Limit::VocabularyEntries {
+        max: crate::methodology::MAX_VOCABULARY_ENTRIES,
+    };
     pub(crate) const ATTACK_TYPES: Limit = Limit::AttackTypes {
         max: MAX_ATTACK_TYPES,
     };
@@ -701,6 +710,8 @@ impl Limit {
 
 impl fmt::Display for Limit {
     /// Names the cap and its value, never the offending input.
+    // One arm per limit, so the length follows the number of limits.
+    #[allow(clippy::too_many_lines)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Limit::ProjectFileBytes { max } => write!(f, "project file is larger than {max} bytes"),
@@ -771,6 +782,9 @@ impl fmt::Display for Limit {
             }
             Limit::InterfaceKinds { max } => {
                 write!(f, "more than {max} interface kinds")
+            }
+            Limit::VocabularyEntries { max } => {
+                write!(f, "more than {max} word list entries")
             }
             Limit::AttackTypes { max } => {
                 write!(f, "more than {max} attack types")

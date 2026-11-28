@@ -155,7 +155,7 @@ pub fn requirement_rows(
     catalog: &crate::i18n::Catalog,
     lang: crate::i18n::Language,
 ) -> Vec<Vec<String>> {
-    use aegis_model::{AttrValue, ElementKind, ElementRef, LinkTarget};
+    use aegis_model::{AttrValue, ElementKind, ElementRef, LinkTarget, Vocabulary};
     let project = ws.project();
     let text = |value: Option<&AttrValue>| match value {
         Some(AttrValue::Text(v) | AttrValue::Choice(v) | AttrValue::Level(v)) => v.to_string(),
@@ -188,11 +188,20 @@ pub fn requirement_rows(
                 .elements(ElementKind::Verification)
                 .filter(|(_, v)| v.links().contains(&LinkTarget::Requirement(id)))
                 .map(|(v_id, v)| {
-                    let detail: Vec<String> = ["method", "result"]
-                        .iter()
-                        .map(|key| text(v.attribute(key)))
-                        .filter(|t| !t.is_empty())
-                        .collect();
+                    let detail: Vec<String> = [
+                        ("method", Vocabulary::VerificationMethod),
+                        ("result", Vocabulary::VerificationResult),
+                    ]
+                    .iter()
+                    .map(|&(key, list)| {
+                        let value = text(v.attribute(key));
+                        project
+                            .methodology()
+                            .vocabulary_label(list, &value, lang.code())
+                            .map_or(value, str::to_owned)
+                    })
+                    .filter(|t| !t.is_empty())
+                    .collect();
                     let mut out = format!(
                         "{} {}",
                         project.element_visual_id(v_id).unwrap_or_default(),
@@ -364,6 +373,7 @@ pub fn trace_link_rows(
     all: bool,
     shows: &dyn Fn(Selection) -> bool,
     catalog: &crate::i18n::Catalog,
+    lang: crate::i18n::Language,
 ) -> Vec<Vec<String>> {
     let project = ws.project();
     project
@@ -371,7 +381,15 @@ pub fn trace_link_rows(
         .filter_map(|(from, to, link, _)| {
             Some(vec![
                 element_label(project, from, all, shows)?,
-                link.kind.to_string(),
+                project
+                    .methodology()
+                    .vocabulary_label(
+                        aegis_model::Vocabulary::TraceRelation,
+                        &link.kind,
+                        lang.code(),
+                    )
+                    .unwrap_or(&link.kind)
+                    .to_owned(),
                 element_label(project, to, all, shows)?,
                 catalog.tr(if project.is_suspect(from, to) {
                     "trace-suspect"

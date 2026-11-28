@@ -2139,6 +2139,15 @@ pub enum MethodologyError {
     /// Two attack types share a key.
     #[error("attack type key {0:?} is declared twice")]
     DuplicateAttackType(Arc<str>),
+    /// A word list has more than `max` entries.
+    #[error("a word list has more than {max} entries")]
+    TooManyVocabularyEntries {
+        /// The limit.
+        max: usize,
+    },
+    /// A word list declares a key twice.
+    #[error("word list entry {0:?} is declared twice")]
+    DuplicateVocabularyEntry(Arc<str>),
     /// More than `max` attacker types are declared.
     #[error("more than {max} attacker types")]
     TooManyAttackerTypes {

@@ -316,6 +316,18 @@ pub enum LintCode {
         /// The element the link ends at.
         to: ElementRef,
     },
+    /// A verification's method or result is not in the pack's list (TRC-03).
+    UndeclaredVerificationValue {
+        /// The verification.
+        verification: ElementId,
+    },
+    /// A trace link's relation is not in the pack's list (TRC-02).
+    UndeclaredTraceRelation {
+        /// The source of the link.
+        from: ElementRef,
+        /// The element it ends at.
+        to: ElementRef,
+    },
     /// A requirement is allocated neither to the item nor to a component
     /// (TRC-06).
     RequirementNotAllocated {
@@ -388,6 +400,8 @@ impl LintCode {
             | Self::ComponentWithoutSystem { .. }
             | Self::FunctionWithoutComponents { .. }
             | Self::RequirementNotAllocated { .. }
+            | Self::UndeclaredVerificationValue { .. }
+            | Self::UndeclaredTraceRelation { .. }
             | Self::SuspectTraceLink { .. }
             | Self::SystemBoundaryFlowWithoutThreat { .. }
             | Self::SystemNameShared { .. }
@@ -543,6 +557,14 @@ impl fmt::Display for LintCode {
             Self::SuspectTraceLink { from, to } => write!(
                 f,
                 "the source of the trace link from {from:?} to {to:?} changed after it was confirmed"
+            ),
+            Self::UndeclaredVerificationValue { verification } => write!(
+                f,
+                "verification {verification} has a method or result the methodology does not declare"
+            ),
+            Self::UndeclaredTraceRelation { from, to } => write!(
+                f,
+                "the trace link from {from:?} to {to:?} has a relation the methodology does not declare"
             ),
             Self::RequirementNotAllocated { requirement } => write!(
                 f,

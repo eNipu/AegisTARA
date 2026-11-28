@@ -1151,6 +1151,7 @@ pub fn report_workbook_xlsx_in(
             !sys.scope.is_on(),
             &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
             &english,
+            crate::i18n::Language::En,
         );
         if !body.is_empty() {
             let mut rows = vec![crate::traceability::trace_link_headers(&english)];

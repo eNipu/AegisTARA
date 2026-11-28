@@ -253,6 +253,7 @@ fn ja_translation() -> PackTranslationDef {
             attack_types: Vec::new(),
             attacker_types: Vec::new(),
             control_kinds: Vec::new(),
+            vocabularies: Default::default(),
             translations: BTreeMap::new(),
         }),
         impact_categories: BTreeMap::from([
@@ -357,6 +358,7 @@ fn ja_translation() -> PackTranslationDef {
             .iter()
             .map(|&(key, _, _, _, ja)| (s(key), s(ja)))
             .collect(),
+        vocabularies: Default::default(),
     }
 }
 
@@ -422,6 +424,7 @@ fn expected() -> MethodologyDef {
                     conflicts_with: Vec::new(),
                 })
                 .collect(),
+            vocabularies: Default::default(),
             translations: BTreeMap::from([(s("ja"), ja_translation())]),
             ..ElementNamesDef::default()
         },

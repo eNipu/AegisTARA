@@ -3106,6 +3106,30 @@ pub fn problem(project: &Project, code: LintCode) -> ProblemRow {
                 target: crate::inspector::reason_target(aegis_model::Reason::OwnerExcluded(from)),
             };
         }
+        L::UndeclaredVerificationValue { verification } => {
+            let name = project.element(verification).map_or("?", |e| e.name());
+            return ProblemRow {
+                error: code.severity() == LintSeverity::Error,
+                visual_id: project.element_visual_id(verification).unwrap_or_default(),
+                text: format!(
+                    "Verification \"{name}\" has a method or result the methodology does not declare."
+                ),
+                target: None,
+            };
+        }
+        L::UndeclaredTraceRelation { from, to } => {
+            let name = |t| project.visual_id(t).unwrap_or_else(|| "project".to_owned());
+            return ProblemRow {
+                error: code.severity() == LintSeverity::Error,
+                visual_id: name(from),
+                text: format!(
+                    "The trace link from {} to {} has a relation the methodology does not declare.",
+                    name(from),
+                    name(to)
+                ),
+                target: crate::inspector::reason_target(aegis_model::Reason::OwnerExcluded(from)),
+            };
+        }
         L::RequirementNotAllocated { requirement } => {
             let name = project.element(requirement).map_or("?", |e| e.name());
             return ProblemRow {

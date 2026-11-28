@@ -43,6 +43,7 @@ use crate::item::{
     MAX_TRUST_BOUNDARY_MEMBERS, TrustBoundary,
 };
 use crate::lint::{LintCode, LintFinding};
+use crate::methodology::Vocabulary;
 use crate::methodology::{
     AttackPotential, AttackType, AttackerType, CatalogRef, ControlKind, FactorLevel,
     FeasibilityFactor, FeasibilityLevel, ImpactCategory, InterfaceKind, Level, Methodology,
@@ -7023,10 +7024,39 @@ impl Project {
             if self.is_suspect(from, to) {
                 findings.push(LintFinding::new(LintCode::SuspectTraceLink { from, to }));
             }
+            let declared = self.trace_link(from, to).is_none_or(|link| {
+                self.methodology
+                    .vocabulary_allows(Vocabulary::TraceRelation, &link.kind)
+            });
+            if !declared {
+                findings.push(LintFinding::new(LintCode::UndeclaredTraceRelation {
+                    from,
+                    to,
+                }));
+            }
         }
     }
 
     fn lint_requirements(&self, findings: &mut Vec<LintFinding>) {
+        use crate::element::AttrValue as V;
+        for (id, verification) in self.elements(ElementKind::Verification) {
+            let undeclared = [
+                ("method", Vocabulary::VerificationMethod),
+                ("result", Vocabulary::VerificationResult),
+            ]
+            .iter()
+            .any(|&(key, list)| {
+                verification.attribute(key).is_some_and(|value| {
+                    let (V::Text(v) | V::Choice(v) | V::Level(v)) = value;
+                    !self.methodology.vocabulary_allows(list, v)
+                })
+            });
+            if undeclared {
+                findings.push(LintFinding::new(LintCode::UndeclaredVerificationValue {
+                    verification: id,
+                }));
+            }
+        }
         for (id, r) in self.elements(ElementKind::Requirement) {
             let to_item = matches!(
                 r.attribute("allocated-item"),

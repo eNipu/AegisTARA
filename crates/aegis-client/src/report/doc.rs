@@ -1646,6 +1646,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             !scope.is_on(),
             &|s| scope.shows(|u| crate::systems::selection_systems(project, u, s)),
             &catalog,
+            lang,
         );
         if !rows.is_empty() {
             b.push(Heading(2, catalog.tr("section-trace-links")));
