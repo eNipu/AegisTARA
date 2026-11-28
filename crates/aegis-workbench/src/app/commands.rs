@@ -60,6 +60,8 @@ command_actions! {
     "toggle-theme" => ToggleTheme,
     "reset-layout" => ResetLayout,
     "show-shortcuts" => ShowShortcuts,
+    "show-reports" => ShowReports,
+    "show-settings" => ShowSettings,
     "quit" => Quit,
     "grid-add-row" => GridAddRow,
     "grid-delete-rows" => GridDeleteRows,

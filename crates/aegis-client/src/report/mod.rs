@@ -20,6 +20,7 @@ pub mod doc;
 pub mod headless;
 mod html;
 pub mod pdf;
+pub mod preview;
 pub mod profile;
 mod trace_figure;
 pub mod xlsx;

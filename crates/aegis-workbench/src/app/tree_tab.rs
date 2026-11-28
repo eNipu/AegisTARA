@@ -1,0 +1,809 @@
+//! Attack tree canvas tab (`187-tree-tab`, `Tree3.dc.html`).
+//!
+//! Renders an `aegis_canvas::Scene` + `DisplayList` inside GPUI: cubic Bézier
+//! edges are painted via `gpui::canvas` (`PathBuilder::cubic_bezier_to`) and
+//! laid-out node boxes are positioned interactively from the same display list.
+//! Every edit goes through `Workbench::apply_edit` so read-only guards, undo,
+//! and live evaluation stay in `aegis-client`.
+
+use aegis_canvas::{
+    Direction, DisplayList, Item, LayoutConfig, NodeKind, NodeStyle, Paint, Point, RenderOptions,
+    Scene, Size, Tone, Viewport, render as render_scene,
+};
+use aegis_client::commands::Edit;
+use aegis_client::table::Tone as ClientTone;
+use aegis_client::view::{Selection, tree_scene};
+use aegis_client::workspace::Workspace;
+use aegis_model::{GateKind, NodeId, TreeId};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Bounds, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, canvas, div, point, px,
+};
+use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
+
+use super::color;
+use super::panels::dock_panel;
+use super::widgets::{bar_sep, breadcrumb_bar, styled_chip, tone_pill_colors};
+use super::workbench::Workbench;
+use crate::theme::{Tokens, dark, light};
+
+/// Default canvas viewport dimensions before the first layout measurement.
+const DEFAULT_VIEW_W: f32 = 960.0;
+const DEFAULT_VIEW_H: f32 = 520.0;
+
+/// Interactive attack tree canvas view.
+pub struct TreeTab {
+    focus_handle: FocusHandle,
+    tree_id: TreeId,
+    title: SharedString,
+    breadcrumb: Vec<SharedString>,
+    system_slot: Option<u8>,
+    scene: Scene,
+    node_ids: Vec<NodeId>,
+    selected: Option<NodeId>,
+    viewport: Viewport,
+    read_only: bool,
+    workbench: WeakEntity<Workbench>,
+    light: Tokens,
+    dark: Tokens,
+}
+
+impl TreeTab {
+    /// Builds a tree canvas tab for `tree_id` from `ws`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        tree_id: TreeId,
+        breadcrumb: Vec<SharedString>,
+        system_slot: Option<u8>,
+        selected_node: Option<NodeId>,
+        ws: &Workspace,
+        read_only: bool,
+        workbench: WeakEntity<Workbench>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut tab = Self {
+            focus_handle: cx.focus_handle(),
+            tree_id,
+            title: SharedString::from("Attack tree"),
+            breadcrumb,
+            system_slot,
+            scene: Scene::from_tree(
+                &aegis_model::AttackTree::new(NodeId::new_v7(), aegis_model::Node::step("Empty"))
+                    .expect("empty fallback tree"),
+                LayoutConfig::default(),
+                |_| NodeStyle::default(),
+            ),
+            node_ids: Vec::new(),
+            selected: selected_node,
+            viewport: Viewport::new(Size::new(DEFAULT_VIEW_W, DEFAULT_VIEW_H)),
+            read_only,
+            workbench,
+            light: light(),
+            dark: dark(),
+        };
+        tab.rebuild(ws);
+        tab.fit_to_view();
+        tab
+    }
+
+    /// Rebuilds the laid-out `aegis_canvas::Scene` after a workspace change.
+    pub fn refresh(
+        &mut self,
+        breadcrumb: Vec<SharedString>,
+        system_slot: Option<u8>,
+        ws: &Workspace,
+        read_only: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.breadcrumb = breadcrumb;
+        self.system_slot = system_slot;
+        self.read_only = read_only;
+        self.rebuild(ws);
+        cx.notify();
+    }
+
+    /// Updates the highlighted node in the canvas without triggering a loop.
+    pub fn set_selected(&mut self, node: Option<NodeId>, cx: &mut Context<Self>) {
+        if self.selected != node {
+            self.selected = node;
+            cx.notify();
+        }
+    }
+
+    /// The tree displayed by this tab.
+    #[must_use]
+    pub fn tree_id(&self) -> TreeId {
+        self.tree_id
+    }
+
+    /// The currently selected node, if any.
+    #[must_use]
+    pub fn selected_node(&self) -> Option<NodeId> {
+        self.selected
+    }
+
+    /// Number of nodes laid out in the current scene.
+    #[must_use]
+    pub fn node_count(&self) -> usize {
+        self.scene.len()
+    }
+
+    /// Current zoom level as a percentage (e.g. `100` for 1:1).
+    #[must_use]
+    pub fn zoom_percent(&self) -> u32 {
+        (self.viewport.zoom * 100.0).round().max(1.0) as u32
+    }
+
+    /// Zooms in by 20% around the viewport centre.
+    pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        let c = Point::new(self.viewport.size.w / 2.0, self.viewport.size.h / 2.0);
+        self.viewport.zoom_at(c, 1.2);
+        cx.notify();
+    }
+
+    /// Zooms out by 20% around the viewport centre.
+    pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
+        let c = Point::new(self.viewport.size.w / 2.0, self.viewport.size.h / 2.0);
+        self.viewport.zoom_at(c, 1.0 / 1.2);
+        cx.notify();
+    }
+
+    /// Resets zoom to 100% and pans the tree origin cleanly into view.
+    pub fn zoom_reset(&mut self, cx: &mut Context<Self>) {
+        self.viewport.zoom = 1.0;
+        let b = self.scene.bounds();
+        self.viewport.origin = Point::new(b.origin.x - 24.0, b.origin.y - 24.0);
+        cx.notify();
+    }
+
+    /// Moves the selection one step in `dir` and scrolls it into view.
+    pub fn navigate(&mut self, dir: Direction, cx: &mut Context<Self>) {
+        let from = self
+            .selected
+            .and_then(|id| self.node_ids.iter().position(|n| *n == id))
+            .and_then(|p| self.scene.node_idx(p as u32))
+            .or_else(|| self.scene.root());
+        let Some(from) = from else {
+            return;
+        };
+        let Some(to) = self.scene.navigate(from, dir) else {
+            return;
+        };
+        if let Some(rect) = self.scene.node_rect(to) {
+            self.viewport.reveal(rect, 24.0);
+        }
+        if let Some(&id) = self.node_ids.get(to.index()) {
+            self.select_node(id, cx);
+        }
+    }
+
+    /// Pans by a screen distance.
+    pub fn pan(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        self.viewport.pan_by_screen(dx, dy);
+        cx.notify();
+    }
+
+    fn on_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        match key {
+            "left" => self.navigate(Direction::Left, cx),
+            "right" => self.navigate(Direction::Right, cx),
+            "up" => self.navigate(Direction::Up, cx),
+            "down" => self.navigate(Direction::Down, cx),
+            "+" | "=" => self.zoom_in(cx),
+            "-" => self.zoom_out(cx),
+            "0" => self.zoom_reset(cx),
+            "f" => self.fit(cx),
+            "delete" | "backspace" if !self.read_only => self.remove_selected_node(cx),
+            _ => {}
+        }
+    }
+
+    /// Fits the whole tree inside the current viewport.
+    pub fn fit_to_view(&mut self) {
+        if !self.scene.is_empty() {
+            self.viewport.fit(self.scene.bounds(), 32.0);
+        }
+    }
+
+    /// Fits the whole tree inside the current viewport and notifies GPUI.
+    pub fn fit(&mut self, cx: &mut Context<Self>) {
+        self.fit_to_view();
+        cx.notify();
+    }
+
+    /// Produces the current toolkit-neutral display list from `aegis-canvas`.
+    #[must_use]
+    pub fn display_list(&self) -> DisplayList {
+        let selected_idx = self
+            .selected
+            .and_then(|id| self.node_ids.iter().position(|n| *n == id))
+            .and_then(|pos| self.scene.node_idx(pos as u32));
+        render_scene(
+            &self.scene,
+            &self.viewport,
+            &RenderOptions {
+                selected: selected_idx,
+            },
+        )
+    }
+
+    /// Selects a node and propagates `Selection::TreeNode` to the workbench
+    /// inspector.
+    pub fn select_node(&mut self, node_id: NodeId, cx: &mut Context<Self>) {
+        self.selected = Some(node_id);
+        let tree_id = self.tree_id;
+        let wb = self.workbench.clone();
+        let _ = wb.update(cx, |w, cx| {
+            w.select_element_skipping(Some(Selection::TreeNode(tree_id, node_id)), None, cx);
+        });
+        cx.notify();
+    }
+
+    /// Applies an edit via the workbench without double-leasing `self`, then
+    /// rebuilds the local scene if the edit succeeded.
+    fn run_edit(&mut self, edit: Edit, cx: &mut Context<Self>) {
+        let me = cx.entity_id();
+        let wb = self.workbench.clone();
+        let applied = wb
+            .update(cx, |w, cx| w.apply_edit_skipping(&edit, Some(me), cx))
+            .unwrap_or(false);
+        if applied {
+            let _ = wb.read_with(cx, |w, _| {
+                self.rebuild(w.workspace());
+            });
+            cx.notify();
+        }
+    }
+
+    /// Adds a child step or gate under the selected node (or the root).
+    pub fn add_child(&mut self, gate: Option<GateKind>, label: &str, cx: &mut Context<Self>) {
+        let Some(parent) = self.selected.or_else(|| self.node_ids.first().copied()) else {
+            return;
+        };
+        let edit = Edit::AddTreeChild {
+            tree: self.tree_id,
+            parent,
+            id: NodeId::new_v7(),
+            gate,
+            label: label.to_owned(),
+        };
+        self.run_edit(edit, cx);
+    }
+
+    /// Cycles the gate logic (`OR` -> `AND` -> `SEQ`) on the selected gate node.
+    pub fn cycle_selected_gate(&mut self, cx: &mut Context<Self>) {
+        let Some(node) = self.selected else {
+            return;
+        };
+        let Some(pos) = self.node_ids.iter().position(|n| *n == node) else {
+            return;
+        };
+        let NodeKind::Gate(kind) = self.scene.kind(pos as u32) else {
+            return;
+        };
+        let next = match kind {
+            GateKind::Or => GateKind::And,
+            GateKind::And => GateKind::SeqAnd,
+            GateKind::SeqAnd => GateKind::Or,
+        };
+        let edit = Edit::SetTreeNodeGate {
+            tree: self.tree_id,
+            node,
+            gate: next,
+        };
+        self.run_edit(edit, cx);
+    }
+
+    fn selected_non_root(&self) -> Option<NodeId> {
+        let node = self.selected?;
+        let root = self
+            .scene
+            .root()
+            .and_then(|r| self.node_ids.get(r.index()).copied());
+        (Some(node) != root).then_some(node)
+    }
+
+    /// Adds a sibling step right after the selected non-root node.
+    pub fn add_sibling(&mut self, label: &str, cx: &mut Context<Self>) {
+        let Some(node) = self.selected_non_root() else {
+            return;
+        };
+        self.run_edit(
+            Edit::AddSiblingNode {
+                tree: self.tree_id,
+                node,
+                id: NodeId::new_v7(),
+                gate: None,
+                label: label.to_owned(),
+            },
+            cx,
+        );
+    }
+
+    /// Moves the selected non-root node up (`-1`) or down (`1`) among its siblings.
+    pub fn move_selected(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(node) = self.selected_non_root() else {
+            return;
+        };
+        self.run_edit(
+            Edit::MoveTreeNode {
+                tree: self.tree_id,
+                node,
+                delta,
+            },
+            cx,
+        );
+    }
+
+    /// Removes the selected non-root node via `Edit::RemoveTreeNode`.
+    pub fn remove_selected_node(&mut self, cx: &mut Context<Self>) {
+        let Some(node) = self.selected else {
+            return;
+        };
+        let root_id = self
+            .scene
+            .root()
+            .and_then(|r| self.node_ids.get(r.index()).copied());
+        if Some(node) == root_id {
+            return;
+        }
+        let edit = Edit::RemoveTreeNode {
+            tree: self.tree_id,
+            node,
+        };
+        self.run_edit(edit, cx);
+    }
+
+    fn rebuild(&mut self, ws: &Workspace) {
+        let project = ws.project();
+        let Some(tree_idx) = project.attack_tree_idx(&self.tree_id) else {
+            self.node_ids.clear();
+            return;
+        };
+        let Some(tree) = project.attack_tree(tree_idx) else {
+            self.node_ids.clear();
+            return;
+        };
+        let root_label = tree
+            .get(tree.root())
+            .map_or("Attack tree", |n| n.label())
+            .to_owned();
+        self.title = SharedString::from(root_label);
+
+        let mut ids = vec![NodeId::new_v7(); tree.len()];
+        for (idx, nid, _) in tree.iter() {
+            ids[idx.index()] = nid;
+        }
+        self.node_ids = ids;
+
+        let residual = ws
+            .cache()
+            .evaluate_residual_tree(project, self.tree_id)
+            .is_ok();
+        let Some(scene) = tree_scene(ws, self.tree_id, residual) else {
+            return;
+        };
+        self.scene = scene;
+        if let Some(sel) = self.selected
+            && !self.node_ids.contains(&sel)
+        {
+            self.selected = self
+                .scene
+                .root()
+                .and_then(|r| self.node_ids.get(r.index()).copied());
+        }
+    }
+
+    fn tokens(&self, cx: &Context<Self>) -> &Tokens {
+        if cx.theme().is_dark() {
+            &self.dark
+        } else {
+            &self.light
+        }
+    }
+}
+
+dock_panel!(TreeTab, "TreeTab");
+
+fn canvas_tone_to_client(tone: Tone) -> ClientTone {
+    match tone {
+        Tone::Unrated => ClientTone::Unrated,
+        Tone::VeryLow => ClientTone::VeryLow,
+        Tone::Low => ClientTone::Low,
+        Tone::Medium => ClientTone::Medium,
+        Tone::High => ClientTone::High,
+    }
+}
+
+fn paint_color(paint: Paint, t: &Tokens, dark_mode: bool) -> Hsla {
+    match paint {
+        Paint::Sheet => color(&t.sidebar),
+        Paint::Panel => color(&t.surface),
+        Paint::Ink => color(&t.ink),
+        Paint::Graphite => color(&t.ink_muted),
+        Paint::Rule => color(&t.line_strong),
+        Paint::Wash => color(&t.raised),
+        Paint::Accent => color(&t.accent),
+        Paint::AccentWash => color(&t.accent_wash),
+        Paint::Tone(tone) => tone_pill_colors(canvas_tone_to_client(tone), dark_mode, t).1,
+    }
+}
+
+fn gate_label(kind: NodeKind) -> &'static str {
+    match kind {
+        NodeKind::Step => "STEP",
+        NodeKind::Gate(GateKind::Or) => "OR",
+        NodeKind::Gate(GateKind::And) => "AND",
+        NodeKind::Gate(GateKind::SeqAnd) => "SEQ",
+    }
+}
+
+impl Render for TreeTab {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark_mode = cx.theme().is_dark();
+        let t = self.tokens(cx).clone();
+        let list = self.display_list();
+        let zoom_pct = self.zoom_percent();
+
+        let root_id = self
+            .scene
+            .root()
+            .and_then(|r| self.node_ids.get(r.index()).copied());
+        let selected_pos = self
+            .selected
+            .and_then(|id| self.node_ids.iter().position(|n| *n == id));
+        let is_selected_gate =
+            selected_pos.is_some_and(|p| matches!(self.scene.kind(p as u32), NodeKind::Gate(_)));
+        let can_delete = !self.read_only && self.selected.is_some() && self.selected != root_id;
+
+        let tool_btn = |id: &'static str, label: &'static str, enabled: bool| {
+            let mut el = div()
+                .id(id)
+                .px_2()
+                .py_0p5()
+                .rounded_sm()
+                .border_1()
+                .border_color(color(&t.line_strong))
+                .text_xs()
+                .child(label);
+            if enabled {
+                el = el
+                    .bg(color(&t.surface))
+                    .text_color(color(&t.ink))
+                    .cursor_pointer();
+            } else {
+                el = el.bg(color(&t.raised)).text_color(color(&t.ink_muted));
+            }
+            el
+        };
+
+        let toolbar = h_flex()
+            .w_full()
+            .gap_1p5()
+            .px_3()
+            .py_1p5()
+            .bg(color(&t.raised))
+            .border_b_1()
+            .border_color(color(&t.line))
+            .child(tool_btn("tree-add-step", "+ Step", !self.read_only).when(
+                !self.read_only,
+                |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| {
+                        this.add_child(None, "New attack step", cx);
+                    }))
+                },
+            ))
+            .child(
+                tool_btn("tree-add-or", "+ OR", !self.read_only).when(!self.read_only, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| {
+                        this.add_child(Some(GateKind::Or), "New OR gate", cx);
+                    }))
+                }),
+            )
+            .child(
+                tool_btn("tree-add-and", "+ AND", !self.read_only).when(!self.read_only, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| {
+                        this.add_child(Some(GateKind::And), "New AND gate", cx);
+                    }))
+                }),
+            )
+            .child(
+                tool_btn(
+                    "tree-toggle-gate",
+                    "Cycle gate",
+                    !self.read_only && is_selected_gate,
+                )
+                .when(!self.read_only && is_selected_gate, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| {
+                        this.cycle_selected_gate(cx);
+                    }))
+                }),
+            )
+            .child(
+                tool_btn("tree-add-sibling", "+ Sibling", can_delete).when(can_delete, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| {
+                        this.add_sibling("New attack step", cx);
+                    }))
+                }),
+            )
+            .child(
+                tool_btn("tree-move-up", "Up", can_delete).when(can_delete, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.move_selected(-1, cx)))
+                }),
+            )
+            .child(
+                tool_btn("tree-move-down", "Down", can_delete).when(can_delete, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.move_selected(1, cx)))
+                }),
+            )
+            .child(
+                tool_btn("tree-delete-node", "Delete", can_delete).when(can_delete, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| {
+                        this.remove_selected_node(cx);
+                    }))
+                }),
+            )
+            .child(bar_sep(color(&t.line_strong)))
+            .child(div().flex_1())
+            .child(
+                styled_chip(color(&t.surface), color(&t.line))
+                    .text_color(color(&t.ink_muted))
+                    .child(format!("{} nodes", self.scene.len())),
+            )
+            .child(
+                tool_btn("tree-zoom-out", "-", true).on_click(cx.listener(|this, _, _, cx| {
+                    this.zoom_out(cx);
+                })),
+            )
+            .child(
+                div()
+                    .id("tree-zoom-reset")
+                    .px_1p5()
+                    .py_0p5()
+                    .text_xs()
+                    .text_color(color(&t.ink))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.zoom_reset(cx);
+                    }))
+                    .child(format!("{zoom_pct}%")),
+            )
+            .child(
+                tool_btn("tree-zoom-in", "+", true).on_click(cx.listener(|this, _, _, cx| {
+                    this.zoom_in(cx);
+                })),
+            )
+            .child(tool_btn("tree-zoom-fit", "Fit", true).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.fit(cx);
+                },
+            )));
+
+        // Vector edge layer driven directly from `aegis_canvas::DisplayList`.
+        let curves: Vec<(Point, Point, Point, Point, Hsla, f32)> = list
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Curve {
+                    from,
+                    c1,
+                    c2,
+                    to,
+                    stroke,
+                } => Some((
+                    *from,
+                    *c1,
+                    *c2,
+                    *to,
+                    paint_color(stroke.paint, &t, dark_mode),
+                    stroke.width.max(1.0),
+                )),
+                _ => None,
+            })
+            .collect();
+
+        let edge_layer = canvas(
+            move |_, _, _| {},
+            move |bounds: Bounds<Pixels>, (), window, _cx| {
+                let ox = bounds.origin.x;
+                let oy = bounds.origin.y;
+                for &(from, c1, c2, to, stroke_color, width) in &curves {
+                    let mut pb = PathBuilder::stroke(px(width));
+                    pb.move_to(point(ox + px(from.x), oy + px(from.y)));
+                    pb.cubic_bezier_to(
+                        point(ox + px(to.x), oy + px(to.y)),
+                        point(ox + px(c1.x), oy + px(c1.y)),
+                        point(ox + px(c2.x), oy + px(c2.y)),
+                    );
+                    if let Ok(path) = pb.build() {
+                        window.paint_path(path, stroke_color);
+                    }
+                }
+            },
+        )
+        .size_full()
+        .absolute()
+        .top_0()
+        .left_0();
+
+        let (ex_bg, ex_fg) = tone_pill_colors(ClientTone::Medium, dark_mode, &t);
+
+        // Interactive node layer positioned from `DisplayList` rects.
+        let mut nodes_layer = div().size_full().relative().child(edge_layer);
+        for item in &list.items {
+            let Item::Rect {
+                rect,
+                node: Some(v),
+                ..
+            } = item
+            else {
+                continue;
+            };
+            let Some(&node_id) = self.node_ids.get(*v as usize) else {
+                continue;
+            };
+            let label = SharedString::from(self.scene.label(*v).to_owned());
+            let kind = self.scene.kind(*v);
+            let style = self.scene.style(*v);
+            let is_sel = self.selected == Some(node_id);
+            let is_critical = style.is_some_and(|s| s.critical);
+            let tone_color = style
+                .map(|s| paint_color(Paint::Tone(s.tone), &t, dark_mode))
+                .unwrap_or_else(|| color(&t.line_strong));
+            let score = style
+                .and_then(|s| s.score.clone())
+                .unwrap_or_else(|| "Unrated".to_owned());
+            let excluded = style.and_then(|s| s.excluded.clone());
+            let via = style.and_then(|s| s.via.clone());
+            let capped = style.and_then(|s| s.capped.clone());
+            let border = if is_sel {
+                color(&t.accent)
+            } else if is_critical {
+                color(&t.ink)
+            } else {
+                color(&t.line_strong)
+            };
+
+            let card = div()
+                .id(("tree-node", *v as usize))
+                .absolute()
+                .left(px(rect.origin.x))
+                .top(px(rect.origin.y))
+                .w(px(rect.size.w.max(120.0)))
+                .h(px(rect.size.h.max(44.0)))
+                .flex()
+                .rounded_md()
+                .overflow_hidden()
+                .bg(if is_sel {
+                    color(&t.accent_wash)
+                } else {
+                    color(&t.surface)
+                })
+                .border_1()
+                .border_color(border)
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.select_node(node_id, cx);
+                }))
+                .child(div().w(px(5.)).h_full().bg(tone_color))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .px_2()
+                        .py_1()
+                        .flex()
+                        .flex_col()
+                        .justify_between()
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(color(&t.ink))
+                                        .child(label),
+                                )
+                                .child(
+                                    div()
+                                        .px_1()
+                                        .rounded_sm()
+                                        .bg(color(&t.raised))
+                                        .text_xs()
+                                        .text_color(color(&t.ink_muted))
+                                        .child(gate_label(kind)),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .items_center()
+                                .child(div().text_xs().text_color(color(&t.ink_muted)).child(score))
+                                .when_some(via, |d, v| {
+                                    d.child(
+                                        div()
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(color(&t.raised))
+                                            .text_xs()
+                                            .text_color(color(&t.ink_muted))
+                                            .truncate()
+                                            .child(v),
+                                    )
+                                })
+                                .when_some(capped, |d, c| {
+                                    d.child(
+                                        div()
+                                            .id(("tree-capped", *v as usize))
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(color(&t.accent_wash))
+                                            .text_xs()
+                                            .text_color(color(&t.accent))
+                                            .child(format!("capped: {c}")),
+                                    )
+                                })
+                                .when_some(excluded, |d, _| {
+                                    d.child(
+                                        div()
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(ex_bg)
+                                            .text_xs()
+                                            .text_color(ex_fg)
+                                            .child("excluded"),
+                                    )
+                                }),
+                        ),
+                );
+            nodes_layer = nodes_layer.child(card);
+        }
+
+        let sys_color = self
+            .system_slot
+            .and_then(|s| t.systems.get(s.saturating_sub(1) as usize))
+            .map(|hex| color(hex));
+
+        div()
+            .id("tree-tab")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                this.on_key(ev.keystroke.key.as_str(), cx);
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(color(&t.sidebar))
+            .text_color(color(&t.ink))
+            .child(breadcrumb_bar(&self.breadcrumb, sys_color, &t))
+            .child(toolbar)
+            .child(
+                div()
+                    .id("tree-canvas-viewport")
+                    .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
+                        let d = ev.delta.pixel_delta(px(16.));
+                        if ev.modifiers.secondary(cx) {
+                            let c =
+                                Point::new(this.viewport.size.w / 2.0, this.viewport.size.h / 2.0);
+                            let f = if f32::from(d.y) > 0.0 { 1.1 } else { 1.0 / 1.1 };
+                            this.viewport.zoom_at(c, f);
+                            cx.notify();
+                        } else {
+                            this.pan(f32::from(d.x), f32::from(d.y), cx);
+                        }
+                    }))
+                    .flex_1()
+                    .w_full()
+                    .overflow_hidden()
+                    .bg(color(&t.sidebar))
+                    .child(nodes_layer),
+            )
+    }
+}

@@ -7,9 +7,7 @@ use aegis_client::explorer::Owner;
 use aegis_client::grid::GridSelection;
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::vocabulary_for_lang;
-use aegis_client::table::{
-    Cell, LinkChip, TableRow, Tone, table_rows_for_owner, table_source_json,
-};
+use aegis_client::table::{Cell, LinkChip, TableRow, table_rows_for_owner, table_source_json};
 use aegis_client::table_filter::{ColumnFilter, TableFilters};
 use aegis_client::view::{ColumnKind, ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
@@ -27,7 +25,9 @@ use gpui_component::{
 
 use super::color;
 use super::panels::dock_panel;
+use super::status_bar::TableTelemetry;
 use super::table_edit::ActiveEditor;
+use super::widgets::{breadcrumb_bar, pill_box, tone_pill_colors};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -56,37 +56,12 @@ fn cell_box(width: u16, border: Hsla) -> Div {
         .overflow_hidden()
 }
 
-fn pill_box(bg: Hsla, fg: Hsla) -> Div {
-    div()
-        .px_1p5()
-        .py_0p5()
-        .rounded_sm()
-        .bg(bg)
-        .text_xs()
-        .text_color(fg)
-}
-
 fn with_tip(el: Stateful<Div>, tip: &str) -> Stateful<Div> {
     if tip.is_empty() {
         return el;
     }
     let tip = SharedString::from(tip.to_owned());
     el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-}
-
-fn tone_pill_colors(tone: Tone, dark_mode: bool, tokens: &Tokens) -> (Hsla, Hsla) {
-    let (bg, fg) = match (tone, dark_mode) {
-        (Tone::VeryLow, false) => ("#E1F5EE", "#005A40"),
-        (Tone::Low, false) => ("#E3F2FD", "#0B4F7A"),
-        (Tone::Medium, false) => ("#FEF3D6", "#7A4D00"),
-        (Tone::High, false) => ("#FDE6DC", "#8F2D00"),
-        (Tone::VeryLow, true) => ("#0E3329", "#72DFBD"),
-        (Tone::Low, true) => ("#123047", "#8BD0F7"),
-        (Tone::Medium, true) => ("#3D2B08", "#F5C451"),
-        (Tone::High, true) => ("#451C0C", "#FF9E75"),
-        (Tone::Unrated, _) => (tokens.raised.as_str(), tokens.ink_muted.as_str()),
-    };
-    (color(bg), color(fg))
 }
 
 fn excluded_stripe(excluded: bool, tokens: &Tokens) -> Div {
@@ -138,6 +113,8 @@ pub struct TableTab {
     pub(super) developer_source_enabled: bool,
     pub(super) source_mode: bool,
     pub(super) source_text: SharedString,
+    pub(super) breadcrumb: Vec<SharedString>,
+    pub(super) system_slot: Option<u8>,
     pub(super) light: Tokens,
     pub(super) dark: Tokens,
 }
@@ -202,8 +179,34 @@ impl TableTab {
             developer_source_enabled,
             source_mode: false,
             source_text: SharedString::default(),
+            breadcrumb: Vec::new(),
+            system_slot: None,
             light: light(),
             dark: dark(),
+        }
+    }
+
+    /// Updates the v3 per-tab breadcrumb segments and optional system colour slot.
+    pub fn set_breadcrumb(&mut self, segments: Vec<SharedString>, system_slot: Option<u8>) {
+        self.breadcrumb = segments;
+        self.system_slot = system_slot;
+    }
+
+    /// Breadcrumb segments shown above the table toolbar.
+    #[must_use]
+    pub fn breadcrumb(&self) -> &[SharedString] {
+        &self.breadcrumb
+    }
+
+    /// Current row selection and filter counts for the workbench status bar.
+    #[must_use]
+    pub fn telemetry(&self) -> TableTelemetry {
+        let selected_rows = self.selection.map_or(0, |s| s.row_range().count());
+        TableTelemetry {
+            selected_rows,
+            shown_rows: self.filtered_indices.len(),
+            total_rows: self.rows.len(),
+            filtered: self.filters.is_active(),
         }
     }
 
@@ -625,6 +628,12 @@ impl Render for TableTab {
             &self.light
         };
         let muted = color(&t.ink_muted);
+        let sys_color = self
+            .system_slot
+            .and_then(|s| t.systems.get(usize::from(s).saturating_sub(1)))
+            .map(|hex| color(hex));
+        let crumb =
+            (!self.breadcrumb.is_empty()).then(|| breadcrumb_bar(&self.breadcrumb, sys_color, t));
         if self.is_source_mode() {
             return v_flex()
                 .id("table-tab")
@@ -633,6 +642,7 @@ impl Render for TableTab {
                 .bg(color(&t.surface))
                 .text_color(color(&t.ink))
                 .text_sm()
+                .children(crumb)
                 .child(self.render_toolbar(cx))
                 .children(self.render_chooser(cx))
                 .children(self.render_filter_panel(cx))
@@ -681,6 +691,7 @@ impl Render for TableTab {
             .bg(color(&t.surface))
             .text_color(color(&t.ink))
             .text_sm()
+            .children(crumb)
             .child(self.render_toolbar(cx))
             .children(self.render_chooser(cx))
             .children(self.render_filter_panel(cx))

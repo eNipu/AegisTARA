@@ -22,6 +22,7 @@ use gpui_component::{
 
 use super::icons::icon;
 use super::table_tab::TableTab;
+use super::widgets::styled_chip as chip_box;
 
 /// The change of one width key press, in logical pixels.
 const WIDTH_STEP: u16 = 20;
@@ -61,19 +62,6 @@ fn strip(el: Div, th: &Theme) -> Div {
 
 fn bar_box(th: &Theme) -> Div {
     strip(h_flex().flex_wrap().items_center().gap_1(), th)
-}
-
-fn chip_box(bg: Hsla, border: Hsla) -> Div {
-    h_flex()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_0p5()
-        .rounded_sm()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .text_xs()
 }
 
 fn check_mark(checked: bool, fg: Hsla) -> Div {

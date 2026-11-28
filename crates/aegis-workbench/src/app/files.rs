@@ -10,9 +10,10 @@ use aegis_client::license_file::LocalLicense;
 use aegis_client::settings::default_export_dir;
 use aegis_client::workspace::Workspace;
 use aegis_model::Project;
-use gpui::{Context, PathPromptOptions, PromptButton, PromptLevel, SharedString, Window};
+use gpui::{Context, PathPromptOptions, PromptButton, PromptLevel, Window};
 
-use super::workbench::{Body, OVERVIEW, Workbench, WorkbenchEvent, overview_lines, remove};
+use super::status_bar::StatusSnapshot;
+use super::workbench::{Body, OVERVIEW, Workbench, WorkbenchEvent, remove};
 use crate::convert::{convert_legacy, is_legacy};
 
 /// What happens once the project may be left.
@@ -33,6 +34,7 @@ impl Workbench {
     /// bar, or changeable again with `None`.
     pub fn set_read_only(&mut self, reason: Option<String>, cx: &mut Context<Self>) {
         self.read_only = reason;
+        self.refresh_bottom(cx);
         cx.notify();
     }
 
@@ -73,6 +75,7 @@ impl Workbench {
     ) {
         self.replace(project, name.to_owned(), None, window, cx);
         self.read_only = read_only;
+        self.refresh_bottom(cx);
         cx.notify();
     }
 
@@ -112,6 +115,7 @@ impl Workbench {
             });
         if self.editor_dirty != dirty {
             self.editor_dirty = dirty;
+            self.refresh_bottom(cx);
             cx.notify();
         }
     }
@@ -205,6 +209,7 @@ impl Workbench {
                 &[("customer", l.customer.as_str())],
             )
         });
+        self.refresh_bottom(cx);
         if converted {
             self.note = Some(self.catalog.tr("workbench-converted"));
         }
@@ -226,6 +231,18 @@ impl Workbench {
         self.workspace = Workspace::new(project, 0);
         self.saved_seq = 0;
         self.editor_dirty = false;
+        self.prev_risks = StatusSnapshot::build(
+            &self.workspace,
+            &self.catalog,
+            None,
+            false,
+            None,
+            None,
+            None,
+            None,
+            &[],
+        )
+        .risk_pills;
         self.name = name;
         self.folder = folder;
         self.picked = None;
@@ -242,6 +259,8 @@ impl Workbench {
                 Body::Overview(e) => remove(&self.area, e, window, cx),
                 Body::List(e) => remove(&self.area, e, window, cx),
                 Body::Table(e) => remove(&self.area, e, window, cx),
+                Body::Tree(e) => remove(&self.area, e, window, cx),
+                Body::Item(e) => remove(&self.area, e, window, cx),
                 Body::Element(e) => remove(&self.area, e, window, cx),
             }
         }
@@ -267,6 +286,7 @@ impl Workbench {
             .save(self.workspace.project())
             .map_err(|e| e.to_string())?;
         self.saved_seq = self.workspace.confirmed_seq();
+        self.refresh_bottom(cx);
         cx.notify();
         Ok(())
     }
@@ -415,12 +435,7 @@ impl Workbench {
     /// explorer after the folder changed.
     fn renamed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.set_window_title(&format!("{} — AegisTARA", self.name));
-        if let Some(Body::Overview(e)) = self.tabs.get(&OVERVIEW).map(|t| &t.body) {
-            let title = SharedString::from(self.catalog.tr("workbench-overview"));
-            let heading = Some(SharedString::from(self.name.clone()));
-            let lines = overview_lines(self.workspace.project(), &self.names);
-            e.update(cx, |t, cx| t.set(title, heading, lines, cx));
-        }
+        self.refresh_overview(cx);
         self.changed(Ok(()), cx);
     }
 

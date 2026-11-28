@@ -58,6 +58,18 @@ pub enum Folder {
     Problems,
 }
 
+/// How the explorer tree is organised (v3 combined workbench: Project hierarchy
+/// vs. TARA process order).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ExplorerMode {
+    /// Hierarchy: Project definition, Shared analysis, Systems with identical folders.
+    #[default]
+    Project,
+    /// TARA process order: Overview, Item definition, Assets, Damage, Threats,
+    /// Attack trees, Controls, Risk treatment, Goals, Claims, Problems.
+    TaraSteps,
+}
+
 /// One node of the explorer tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ExplorerKey {
@@ -496,11 +508,19 @@ impl ExplorerIndex {
     }
 
     /// The visible rows, depth first, children only under expanded nodes;
-    /// time O(visible rows). With a filter: the element rows whose visual
+    /// time O(visible rows). Dispatches on `state.mode` (`Project` hierarchy or
+    /// `TaraSteps` process order). With a filter: the element rows whose visual
     /// ID or name holds it (any case), their ancestors shown expanded, and
     /// the root always; time O(project).
     #[must_use]
     pub fn rows(&self, state: &ExplorerState) -> Vec<ExplorerRow> {
+        match state.mode {
+            ExplorerMode::Project => self.project_rows(state),
+            ExplorerMode::TaraSteps => self.tara_rows(state),
+        }
+    }
+
+    fn project_rows(&self, state: &ExplorerState) -> Vec<ExplorerRow> {
         let keep = (!state.filter.is_empty()).then(|| self.matching(&state.filter.to_lowercase()));
         let mut out = Vec::new();
         let mut stack = vec![ExplorerKey::Root];
@@ -528,6 +548,206 @@ impl ExplorerIndex {
             });
             if expanded {
                 stack.extend(node.children.iter().rev().filter(|c| shown(c)));
+            }
+        }
+        out
+    }
+
+    /// Renders the project in TARA process order (`Overview3.dc.html`), grouping
+    /// per-system folders under each TARA step while preserving `ExplorerKey`s.
+    fn tara_rows(&self, state: &ExplorerState) -> Vec<ExplorerRow> {
+        const STEPS: [Folder; 11] = [
+            F::Overview,
+            F::ItemDefinition,
+            F::Assets,
+            F::Damage,
+            F::Threats,
+            F::Trees,
+            F::Controls,
+            F::Risks,
+            F::Goals,
+            F::Claims,
+            F::Problems,
+        ];
+        let keep = (!state.filter.is_empty()).then(|| self.matching(&state.filter.to_lowercase()));
+        let Some(root) = self.nodes.get(&ExplorerKey::Root) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let root_expanded = keep.is_some() || state.expanded.contains(&ExplorerKey::Root);
+        out.push(ExplorerRow {
+            key: ExplorerKey::Root,
+            parent: None,
+            depth: 0,
+            label: root.label.clone(),
+            icon: icon(ExplorerKey::Root, root_expanded),
+            count: root.count,
+            mark: root.mark,
+            linked: false,
+            has_children: true,
+            expanded: root_expanded,
+            system_slot: None,
+        });
+        if !root_expanded {
+            return out;
+        }
+
+        let systems_key = ExplorerKey::Folder(Owner::Project, F::Systems);
+        let owners: Vec<(Owner, String, Option<u8>)> = self
+            .nodes
+            .get(&systems_key)
+            .map(|n| {
+                n.children
+                    .iter()
+                    .filter_map(|&k| {
+                        let node = self.nodes.get(&k)?;
+                        let owner = match k {
+                            ExplorerKey::System(id) => Owner::System(id),
+                            ExplorerKey::Unassigned => Owner::Unassigned,
+                            _ => return None,
+                        };
+                        Some((owner, node.label.clone(), node.system_slot))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        for step in STEPS {
+            let proj_key = ExplorerKey::Folder(Owner::Project, step);
+            if let Some(node) = self.nodes.get(&proj_key) {
+                if let Some(k) = &keep
+                    && !k.contains(&proj_key)
+                {
+                    continue;
+                }
+                let has_children = !node.children.is_empty();
+                let expanded = match &keep {
+                    Some(k) => node.children.iter().any(|c| k.contains(c)),
+                    None => has_children && state.expanded.contains(&proj_key),
+                };
+                out.push(ExplorerRow {
+                    key: proj_key,
+                    parent: Some(ExplorerKey::Root),
+                    depth: 1,
+                    label: node.label.clone(),
+                    icon: icon(proj_key, expanded),
+                    count: node.count,
+                    mark: node.mark,
+                    linked: false,
+                    has_children,
+                    expanded,
+                    system_slot: None,
+                });
+                if expanded {
+                    for &child in &node.children {
+                        if let Some(k) = &keep
+                            && !k.contains(&child)
+                        {
+                            continue;
+                        }
+                        if let Some(cn) = self.nodes.get(&child) {
+                            out.push(ExplorerRow {
+                                key: child,
+                                parent: Some(proj_key),
+                                depth: 2,
+                                label: cn.label.clone(),
+                                icon: icon(child, false),
+                                count: cn.count,
+                                mark: cn.mark,
+                                linked: cn.linked,
+                                has_children: false,
+                                expanded: false,
+                                system_slot: cn.system_slot,
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // Per-system step folder aggregated under `proj_key`.
+            let sys_folders: Vec<(ExplorerKey, &Node, &str, Option<u8>)> = owners
+                .iter()
+                .filter_map(|(owner, sys_name, slot)| {
+                    let fk = ExplorerKey::Folder(*owner, step);
+                    if let Some(k) = &keep
+                        && !k.contains(&fk)
+                    {
+                        return None;
+                    }
+                    let node = self.nodes.get(&fk)?;
+                    Some((fk, node, sys_name.as_str(), *slot))
+                })
+                .collect();
+            if sys_folders.is_empty() {
+                continue;
+            }
+            let step_label = sys_folders[0].1.label.clone();
+            let total_count: usize = sys_folders.iter().filter_map(|(_, n, _, _)| n.count).sum();
+            let worst_mark = sys_folders
+                .iter()
+                .map(|(_, n, _, _)| n.mark)
+                .max()
+                .unwrap_or(Mark::None);
+            let step_expanded = keep.is_some() || state.expanded.contains(&proj_key);
+            out.push(ExplorerRow {
+                key: proj_key,
+                parent: Some(ExplorerKey::Root),
+                depth: 1,
+                label: step_label,
+                icon: icon(proj_key, step_expanded),
+                count: Some(total_count),
+                mark: worst_mark,
+                linked: false,
+                has_children: true,
+                expanded: step_expanded,
+                system_slot: None,
+            });
+            if step_expanded {
+                for (fk, fnode, sys_name, slot) in sys_folders {
+                    let has_children = !fnode.children.is_empty();
+                    let f_expanded = match &keep {
+                        Some(k) => fnode.children.iter().any(|c| k.contains(c)),
+                        None => has_children && state.expanded.contains(&fk),
+                    };
+                    out.push(ExplorerRow {
+                        key: fk,
+                        parent: Some(proj_key),
+                        depth: 2,
+                        label: sys_name.to_owned(),
+                        icon: icon(fk, f_expanded),
+                        count: fnode.count,
+                        mark: fnode.mark,
+                        linked: fnode.linked,
+                        has_children,
+                        expanded: f_expanded,
+                        system_slot: slot,
+                    });
+                    if f_expanded {
+                        for &child in &fnode.children {
+                            if let Some(k) = &keep
+                                && !k.contains(&child)
+                            {
+                                continue;
+                            }
+                            if let Some(cn) = self.nodes.get(&child) {
+                                out.push(ExplorerRow {
+                                    key: child,
+                                    parent: Some(fk),
+                                    depth: 3,
+                                    label: cn.label.clone(),
+                                    icon: icon(child, false),
+                                    count: cn.count,
+                                    mark: cn.mark,
+                                    linked: cn.linked,
+                                    has_children: false,
+                                    expanded: false,
+                                    system_slot: cn.system_slot,
+                                });
+                            }
+                        }
+                    }
+                }
             }
         }
         out
@@ -596,6 +816,8 @@ pub struct ExplorerState {
     pub selected: Option<ExplorerKey>,
     /// The filter text; empty shows everything.
     pub filter: String,
+    /// Project hierarchy or TARA steps process order.
+    pub mode: ExplorerMode,
 }
 
 impl Default for ExplorerState {
@@ -611,6 +833,7 @@ impl Default for ExplorerState {
             .collect(),
             selected: Some(ExplorerKey::Root),
             filter: String::new(),
+            mode: ExplorerMode::Project,
         }
     }
 }
