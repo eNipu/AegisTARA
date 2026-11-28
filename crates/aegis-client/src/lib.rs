@@ -46,6 +46,7 @@ mod tree_diff;
 pub mod undo_label;
 pub mod updates;
 pub mod view;
+pub mod what_if;
 pub mod workspace;
 
 #[cfg(test)]

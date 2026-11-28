@@ -952,3 +952,24 @@ fn traceability_counts_what_each_threat_links_to() {
     let book = read_workbook(&report_workbook_xlsx(&f.ws)).expect("reads");
     assert_eq!(sheet(&book, "Traceability").rows.len(), trace.rows.len());
 }
+
+#[test]
+fn a_what_if_shows_risk_changes_without_making_them() {
+    let mut f = build_fixture();
+    let before = f.ws.project().clone();
+    let edit = Edit::SetConditionPresent {
+        condition: f.cond_eth,
+        present: true,
+    };
+    let preview = aegis_client::what_if::preview(&f.ws, &[edit], "mira", 1).expect("previews");
+    assert_eq!(f.ws.project(), &before, "discarding changes nothing");
+    assert!(!preview.changes.is_empty());
+    for c in &preview.changes {
+        assert!(c.inherent.0 != c.inherent.1 || c.residual.0 != c.residual.1);
+    }
+
+    f.ws.apply(preview.ops, Origin::Edit).expect("applies");
+    assert_ne!(f.ws.project(), &before);
+    f.ws.undo().expect("one step");
+    assert_eq!(f.ws.project(), &before);
+}
