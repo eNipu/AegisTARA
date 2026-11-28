@@ -237,23 +237,20 @@ pub fn requirement_headers(
     ]
 }
 
-/// Every external reference (TRC-01) of the elements `shows` accepts, one row
-/// each: element, system, key, title and address. References of the project
-/// and the item definition are always listed; those of a requirement or other
-/// generic element when `all` is true or it links something shown.
-/// Time O(references x log n).
-#[must_use]
-pub fn external_ref_rows(
-    ws: &Workspace,
+/// `visual id · name` of what `target` names, or `None` when the view does
+/// not show it. The project and the item texts are always shown; a
+/// requirement or other generic element when `all` is true or it links
+/// something shown.
+fn element_label(
+    project: &aegis_model::Project,
+    target: aegis_model::ElementRef,
     all: bool,
     shows: &dyn Fn(Selection) -> bool,
-) -> Vec<Vec<String>> {
+) -> Option<String> {
     use aegis_model::{ElementRef, LinkTarget, Reason};
-    let project = ws.project();
-    let mut out = Vec::new();
-    for (target, refs, _) in project.all_external_refs() {
-        let element = match crate::inspector::reason_target(Reason::OwnerExcluded(target)) {
-            Some(s) if !shows(s) => continue,
+    Some(
+        match crate::inspector::reason_target(Reason::OwnerExcluded(target)) {
+            Some(s) if !shows(s) => return None,
             Some(s) => format!(
                 "{} · {}",
                 pages::selection_visual_id(project, s),
@@ -261,9 +258,7 @@ pub fn external_ref_rows(
             ),
             None => match target {
                 ElementRef::Element(id) => {
-                    let Some(e) = project.element(id) else {
-                        continue;
-                    };
+                    let e = project.element(id)?;
                     let linked = e.links().iter().any(|&link| match link {
                         LinkTarget::Goal(g) => shows(Selection::Goal(g)),
                         LinkTarget::Control(c) => shows(Selection::Control(c)),
@@ -272,7 +267,7 @@ pub fn external_ref_rows(
                         _ => false,
                     });
                     if !all && !linked {
-                        continue;
+                        return None;
                     }
                     format!(
                         "{} · {}",
@@ -284,6 +279,25 @@ pub fn external_ref_rows(
                 ElementRef::ItemScope => "Item scope".to_owned(),
                 _ => "Project".to_owned(),
             },
+        },
+    )
+}
+
+/// Every external reference (TRC-01) of the elements the view shows, one row
+/// each: element, system, key, title and address. `all` and `shows` are the
+/// view: see [`trace_link_rows`].
+/// Time O(references x log n).
+#[must_use]
+pub fn external_ref_rows(
+    ws: &Workspace,
+    all: bool,
+    shows: &dyn Fn(Selection) -> bool,
+) -> Vec<Vec<String>> {
+    let project = ws.project();
+    let mut out = Vec::new();
+    for (target, refs, _) in project.all_external_refs() {
+        let Some(element) = element_label(project, target, all, shows) else {
+            continue;
         };
         out.extend(refs.iter().map(|r| {
             vec![
@@ -296,6 +310,48 @@ pub fn external_ref_rows(
         }));
     }
     out
+}
+
+/// Every trace link (TRC-02) whose two ends the view shows, one row each:
+/// source, relation, target, and whether the source changed since the link was
+/// confirmed. With `all` true the view shows everything; `shows` says which
+/// elements it shows otherwise. Time O(links x log n).
+#[must_use]
+pub fn trace_link_rows(
+    ws: &Workspace,
+    all: bool,
+    shows: &dyn Fn(Selection) -> bool,
+    catalog: &crate::i18n::Catalog,
+) -> Vec<Vec<String>> {
+    let project = ws.project();
+    project
+        .trace_links()
+        .filter_map(|(from, to, link, _)| {
+            Some(vec![
+                element_label(project, from, all, shows)?,
+                link.kind.to_string(),
+                element_label(project, to, all, shows)?,
+                catalog.tr(if project.is_suspect(from, to) {
+                    "trace-suspect"
+                } else {
+                    "trace-confirmed"
+                }),
+            ])
+        })
+        .collect()
+}
+
+/// The headers of [`trace_link_rows`].
+#[must_use]
+pub fn trace_link_headers(catalog: &crate::i18n::Catalog) -> Vec<String> {
+    [
+        "trace-source",
+        "trace-relation",
+        "trace-target",
+        "trace-status",
+    ]
+    .map(|id| catalog.tr(id))
+    .to_vec()
 }
 
 /// The headers of [`external_ref_rows`] with the message catalog.

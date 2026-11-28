@@ -58,6 +58,7 @@ use crate::sensitivity::{
 use crate::threat::{
     ImpactRisk, MAX_CATALOG_REFS, MAX_DAMAGE_LINKS, MAX_THREAT_GOALS, ThreatRisk, ThreatScenario,
 };
+use crate::trace::{MAX_TRACE_LINKS, SourceStamp, TraceLink};
 use crate::tree::{AttackTree, MAX_ATTACK_TREE_NODES, MAX_TREE_OP_NODES, Node};
 
 /// Longest entity name, in chars.
@@ -765,6 +766,10 @@ pub struct Project {
     external_refs: BTreeMap<ElementRef, Referenced>,
     /// Derived: how many references there are together (D10).
     external_ref_count: usize,
+    /// Trace links by source and target, with who last set each (TRC-02).
+    trace_links: BTreeMap<(ElementRef, ElementRef), (TraceLink, Provenance)>,
+    /// Derived: the same links by target and source (D10).
+    trace_targets: BTreeSet<(ElementRef, ElementRef)>,
     /// Steps whose rating came from a library item and awaits review
     /// (job 057), in ID order.
     review_marks: std::collections::BTreeSet<(TreeId, NodeId)>,
@@ -923,6 +928,8 @@ impl Project {
             descriptions: BTreeMap::new(),
             external_refs: BTreeMap::new(),
             external_ref_count: 0,
+            trace_links: BTreeMap::new(),
+            trace_targets: BTreeSet::new(),
             description_bytes: 0,
             review_marks: std::collections::BTreeSet::new(),
             languages: (Arc::from([]), Provenance::default()),
@@ -6581,6 +6588,7 @@ impl Project {
         self.lint_systems(&mut findings);
         self.lint_functions(&mut findings);
         self.lint_requirements(&mut findings);
+        self.lint_trace_links(&mut findings);
         findings.sort_unstable();
         findings
     }
@@ -6965,6 +6973,14 @@ impl Project {
         }
     }
 
+    fn lint_trace_links(&self, findings: &mut Vec<LintFinding>) {
+        for &(from, to) in self.trace_links.keys() {
+            if self.is_suspect(from, to) {
+                findings.push(LintFinding::new(LintCode::SuspectTraceLink { from, to }));
+            }
+        }
+    }
+
     fn lint_requirements(&self, findings: &mut Vec<LintFinding>) {
         for (id, r) in self.elements(ElementKind::Requirement) {
             let to_item = matches!(
@@ -7205,12 +7221,15 @@ impl Project {
             .chain(other.descriptions.keys())
             .chain(self.external_refs.keys())
             .chain(other.external_refs.keys())
+            .chain(self.trace_links.keys().map(|(from, _)| from))
+            .chain(other.trace_links.keys().map(|(from, _)| from))
             .copied()
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .filter(|t| {
                 self.description(*t) != other.description(*t)
                     || self.external_refs(*t) != other.external_refs(*t)
+                    || !self.trace_links_from(*t).eq(other.trace_links_from(*t))
             });
         let (mut assets, mut damages, mut threats, mut trees) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -7725,6 +7744,12 @@ impl Project {
                 refs,
                 provenance,
             } => return self.check_set_external_refs(*target, refs, provenance),
+            Op::SetTraceLink {
+                from,
+                to,
+                link,
+                provenance,
+            } => return self.check_set_trace_link(*from, *to, link.as_ref(), provenance),
             Op::SetDescriptionTranslation {
                 target,
                 lang,
@@ -8380,6 +8405,12 @@ impl Project {
                 refs,
                 provenance,
             } => Ok(self.commit_set_external_refs(target, refs, provenance)),
+            Op::SetTraceLink {
+                from,
+                to,
+                link,
+                provenance,
+            } => Ok(self.commit_set_trace_link(from, to, link, provenance)),
             Op::SetDescriptionTranslation {
                 target,
                 lang,
@@ -9886,6 +9917,181 @@ impl Project {
         }
     }
 
+    /// Whether a trace link starts or ends at `target`. Time O(log n).
+    fn is_traced(&self, target: ElementRef) -> bool {
+        // `ElementRef::Project` is the least value.
+        let from = (target, ElementRef::Project);
+        self.trace_links
+            .range(from..)
+            .next()
+            .is_some_and(|((source, _), _)| *source == target)
+            || self
+                .trace_targets
+                .range(from..)
+                .next()
+                .is_some_and(|(end, _)| *end == target)
+    }
+
+    /// Checks a trace link change. Time O(log n).
+    fn check_set_trace_link(
+        &self,
+        from: ElementRef,
+        to: ElementRef,
+        link: Option<&TraceLink>,
+        provenance: &Provenance,
+    ) -> Result<(), ModelError> {
+        check_provenance(provenance)?;
+        let Some(link) = link else {
+            return Ok(());
+        };
+        if from == to || !crate::element::is_key(&link.kind) {
+            return Err(ModelError::InvalidTraceLink);
+        }
+        self.live_target(from)?;
+        self.live_target(to)?;
+        check_provenance(&link.confirmed.element)?;
+        check_provenance(&link.confirmed.description)?;
+        if !self.trace_links.contains_key(&(from, to)) && self.trace_links.len() >= MAX_TRACE_LINKS
+        {
+            return Err(ModelError::TooManyTraceLinks {
+                max: MAX_TRACE_LINKS,
+            });
+        }
+        Ok(())
+    }
+
+    /// Stores or removes a trace link and returns the inverse. Time O(log n).
+    fn commit_set_trace_link(
+        &mut self,
+        from: ElementRef,
+        to: ElementRef,
+        link: Option<TraceLink>,
+        provenance: Provenance,
+    ) -> Op {
+        let old = if let Some(link) = link {
+            self.trace_targets.insert((to, from));
+            self.trace_links.insert((from, to), (link, provenance))
+        } else {
+            self.trace_targets.remove(&(to, from));
+            self.trace_links.remove(&(from, to))
+        };
+        let (link, provenance) = old.map_or_else(
+            || (None, Provenance::default()),
+            |(link, provenance)| (Some(link), provenance),
+        );
+        Op::SetTraceLink {
+            from,
+            to,
+            link,
+            provenance,
+        }
+    }
+
+    /// The trace link from `from` to `to`. Time O(log n).
+    #[must_use]
+    pub fn trace_link(&self, from: ElementRef, to: ElementRef) -> Option<&TraceLink> {
+        self.trace_links.get(&(from, to)).map(|(link, _)| link)
+    }
+
+    /// Every trace link by source then target, with who last set it.
+    pub fn trace_links(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (ElementRef, ElementRef, &TraceLink, &Provenance)> {
+        self.trace_links
+            .iter()
+            .map(|(&(from, to), (link, provenance))| (from, to, link, provenance))
+    }
+
+    /// The links that start at `from`, in target order. Time O(log n + k).
+    pub fn trace_links_from(
+        &self,
+        from: ElementRef,
+    ) -> impl Iterator<Item = (ElementRef, &TraceLink)> {
+        self.trace_links
+            .range((from, ElementRef::Project)..)
+            .take_while(move |((source, _), _)| *source == from)
+            .map(|(&(_, to), (link, _))| (to, link))
+    }
+
+    /// The sources of the links that end at `to`. Time O(log n + k).
+    pub fn trace_sources(&self, to: ElementRef) -> impl Iterator<Item = ElementRef> {
+        self.trace_targets
+            .range((to, ElementRef::Project)..)
+            .take_while(move |(end, _)| *end == to)
+            .map(|&(_, from)| from)
+    }
+
+    /// How `target` stands now: its last change and its description's. A link
+    /// from it is confirmed against this. Time O(log n).
+    #[must_use]
+    pub fn source_stamp(&self, target: ElementRef) -> SourceStamp {
+        SourceStamp {
+            element: self.element_provenance(target).cloned().unwrap_or_default(),
+            description: self
+                .description_provenance(target)
+                .cloned()
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Whether the source of the link from `from` to `to` changed after the
+    /// link was last confirmed; false without a link. Time O(log n).
+    #[must_use]
+    pub fn is_suspect(&self, from: ElementRef, to: ElementRef) -> bool {
+        self.trace_link(from, to)
+            .is_some_and(|link| link.confirmed != self.source_stamp(from))
+    }
+
+    /// The provenance of an element's own last change; `None` for the
+    /// project, the item texts and a missing element. Time O(log n).
+    fn element_provenance(&self, target: ElementRef) -> Option<&Provenance> {
+        match target {
+            ElementRef::Project | ElementRef::ItemDescription | ElementRef::ItemScope => None,
+            ElementRef::Asset(id) => Some(self.asset(self.asset_idx(&id)?)?.provenance()),
+            ElementRef::Damage(id) => Some(
+                self.damage_scenario(self.damage_scenario_idx(&id)?)?
+                    .provenance(),
+            ),
+            ElementRef::Threat(id) => Some(
+                self.threat_scenario(self.threat_scenario_idx(&id)?)?
+                    .provenance(),
+            ),
+            ElementRef::Tree(id) => self.attack_tree_provenance(self.attack_tree_idx(&id)?),
+            ElementRef::Control(id) => Some(
+                self.security_control(self.security_control_idx(&id)?)?
+                    .provenance(),
+            ),
+            ElementRef::Goal(id) => Some(
+                self.cybersecurity_goal(self.cybersecurity_goal_idx(&id)?)?
+                    .provenance(),
+            ),
+            ElementRef::Claim(id) => Some(
+                self.cybersecurity_claim(self.cybersecurity_claim_idx(&id)?)?
+                    .provenance(),
+            ),
+            ElementRef::Assumption(id) => {
+                Some(self.assumption(self.assumption_idx(&id)?)?.provenance())
+            }
+            ElementRef::SharedStep(id) => {
+                Some(self.shared_step(self.shared_step_idx(&id)?)?.provenance())
+            }
+            ElementRef::Component(id) => {
+                Some(self.component(self.component_idx(&id)?)?.provenance())
+            }
+            ElementRef::Interface(id) => {
+                Some(self.interface(self.interface_idx(&id)?)?.provenance())
+            }
+            ElementRef::DataFlow(id) => {
+                Some(self.data_flow(self.data_flow_idx(&id)?)?.provenance())
+            }
+            ElementRef::TrustBoundary(id) => Some(
+                self.trust_boundary(self.trust_boundary_idx(&id)?)?
+                    .provenance(),
+            ),
+            ElementRef::Element(id) => Some(self.element(id)?.provenance()),
+        }
+    }
+
     /// Checks a change of external references. Time O(log n + refs²).
     fn check_set_external_refs(
         &self,
@@ -9988,6 +10194,9 @@ impl Project {
         }
         if self.external_refs.contains_key(&target) {
             return Err(ModelError::ExternalRefsNotCleared { kind });
+        }
+        if self.is_traced(target) {
+            return Err(ModelError::TraceLinksNotRemoved { kind });
         }
         Ok(())
     }
@@ -14361,6 +14570,7 @@ impl PartialEq for Project {
         same_methodology
             && self.descriptions == other.descriptions
             && self.external_refs == other.external_refs
+            && self.trace_links == other.trace_links
             && self.review_marks == other.review_marks
             && self.languages() == other.languages()
             && self.attack_filter() == other.attack_filter()
@@ -15540,6 +15750,7 @@ const fn may_change_applicability(op: &Op, filter: &AttackFilter) -> bool {
         Op::SetReviewMark { .. }
         | Op::SetDescription { .. }
         | Op::SetExternalRefs { .. }
+        | Op::SetTraceLink { .. }
         | Op::SetDescriptionTranslation { .. }
         | Op::SetProjectLanguages { .. }
         | Op::RenameTreeNode { .. }
@@ -15993,6 +16204,7 @@ impl ProjectEvalCache {
         match op {
             Op::SetDescription { .. }
             | Op::SetExternalRefs { .. }
+            | Op::SetTraceLink { .. }
             | Op::SetDescriptionTranslation { .. }
             | Op::SetProjectLanguages { .. }
             | Op::SetAttackFilter { .. }

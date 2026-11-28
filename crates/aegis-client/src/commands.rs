@@ -70,6 +70,17 @@ pub enum Edit {
         /// The new list.
         refs: Vec<aegis_model::ExternalRef>,
     },
+    /// Makes or confirms the trace link from one element to another with the
+    /// relation `kind` (TRC-02), against the source as it is now; `None`
+    /// removes the link.
+    SetTraceLink {
+        /// The source.
+        from: aegis_model::ElementRef,
+        /// The target.
+        to: aegis_model::ElementRef,
+        /// The relation key, or `None`.
+        kind: Option<String>,
+    },
     /// Sets the languages the project keeps translations in; empty makes
     /// it single-language. Tags are trimmed.
     SetProjectLanguages {
@@ -1737,6 +1748,9 @@ fn clear_descriptions_before_removal(
             _ => {}
         }
         out.extend(unlink_requirement_links_ops(project, &op, provenance));
+        if let Some(target) = target {
+            out.extend(remove_trace_links_ops(project, target, provenance));
+        }
         if let Some(target) = target.filter(|t| !project.external_refs(*t).is_empty()) {
             out.push(Op::SetExternalRefs {
                 target,
@@ -1782,6 +1796,25 @@ fn unlink_requirement_links_ops(project: &Project, op: &Op, provenance: &Provena
         .map(|(id, _)| Op::UnlinkElement {
             id,
             target,
+            provenance: provenance.clone(),
+        })
+        .collect()
+}
+
+/// `SetTraceLink` ops that remove every link that starts or ends at `target`.
+fn remove_trace_links_ops(
+    project: &Project,
+    target: aegis_model::ElementRef,
+    provenance: &Provenance,
+) -> Vec<Op> {
+    project
+        .trace_links_from(target)
+        .map(|(to, _)| (target, to))
+        .chain(project.trace_sources(target).map(|from| (from, target)))
+        .map(|(from, to)| Op::SetTraceLink {
+            from,
+            to,
+            link: None,
             provenance: provenance.clone(),
         })
         .collect()
@@ -2088,6 +2121,15 @@ impl Edit {
                 });
                 ops
             }
+            Edit::SetTraceLink { from, to, kind } => vec![Op::SetTraceLink {
+                from: *from,
+                to: *to,
+                link: kind.as_ref().map(|kind| aegis_model::TraceLink {
+                    kind: kind.trim().into(),
+                    confirmed: project.source_stamp(*from),
+                }),
+                provenance: p,
+            }],
             Edit::SetExternalRefs { target, refs } => vec![Op::SetExternalRefs {
                 target: *target,
                 refs: trimmed_refs(refs).into(),
@@ -4218,6 +4260,13 @@ impl Edit {
             Edit::SetExternalRefs { target, refs } => {
                 project.external_refs(*target) == trimmed_refs(refs)
             }
+            Edit::SetTraceLink { from, to, kind } => match (project.trace_link(*from, *to), kind) {
+                (None, None) => true,
+                (Some(link), Some(kind)) => {
+                    *link.kind == *kind.trim() && !project.is_suspect(*from, *to)
+                }
+                _ => false,
+            },
             Edit::SetControlBypass { control, tree } => project
                 .security_control_idx(control)
                 .and_then(|i| project.security_control(i))

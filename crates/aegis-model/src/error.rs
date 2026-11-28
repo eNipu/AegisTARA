@@ -681,6 +681,22 @@ pub enum ModelError {
         /// Its place in the list.
         position: usize,
     },
+    /// An element that a trace link starts or ends at cannot be removed:
+    /// remove the links in the same batch first.
+    #[error("the {kind} still has trace links; remove them first")]
+    TraceLinksNotRemoved {
+        /// The kind of element.
+        kind: EntityKind,
+    },
+    /// A trace link joins an element to itself or has a bad relation key.
+    #[error("the trace link is not valid")]
+    InvalidTraceLink,
+    /// The project has too many trace links.
+    #[error("more than {max} trace links")]
+    TooManyTraceLinks {
+        /// The cap.
+        max: usize,
+    },
     /// An element or the project has too many external references.
     #[error("more than {max} external references")]
     TooManyExternalRefs {

@@ -11,6 +11,7 @@
 
 use std::fmt;
 
+use crate::description::ElementRef;
 use crate::id::{
     AssetId, AssumptionId, ClaimId, ComponentId, ControlId, DamageId, DataFlowId, ElementId,
     GoalId, NodeId, ThreatId, TreeId,
@@ -307,6 +308,14 @@ pub enum LintCode {
         /// The function with no implementing components.
         function: ElementId,
     },
+    /// The source of a trace link changed after the link was confirmed
+    /// (TRC-02).
+    SuspectTraceLink {
+        /// The source that changed.
+        from: ElementRef,
+        /// The element the link ends at.
+        to: ElementRef,
+    },
     /// A requirement is allocated neither to the item nor to a component
     /// (TRC-06).
     RequirementNotAllocated {
@@ -379,6 +388,7 @@ impl LintCode {
             | Self::ComponentWithoutSystem { .. }
             | Self::FunctionWithoutComponents { .. }
             | Self::RequirementNotAllocated { .. }
+            | Self::SuspectTraceLink { .. }
             | Self::SystemBoundaryFlowWithoutThreat { .. }
             | Self::SystemNameShared { .. }
             | Self::LibraryRatingNotReviewed { .. } => LintSeverity::Warning,
@@ -530,6 +540,10 @@ impl fmt::Display for LintCode {
             Self::ComponentWithoutSystem { component } => {
                 write!(f, "component {component} is in no system")
             }
+            Self::SuspectTraceLink { from, to } => write!(
+                f,
+                "the source of the trace link from {from:?} to {to:?} changed after it was confirmed"
+            ),
             Self::RequirementNotAllocated { requirement } => write!(
                 f,
                 "requirement {requirement} is not allocated to the item or a component"

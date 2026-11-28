@@ -255,6 +255,7 @@ mod system;
 mod testkit;
 mod threat;
 mod topo;
+mod trace;
 mod tree;
 
 /// Version of this crate, which is the engine version. A client and a server
@@ -350,4 +351,5 @@ pub use system::{SystemSet, SystemUse};
 pub use threat::{
     ImpactRisk, MAX_CATALOG_REFS, MAX_DAMAGE_LINKS, MAX_THREAT_GOALS, ThreatRisk, ThreatScenario,
 };
+pub use trace::{MAX_TRACE_LINKS, SourceStamp, TraceLink};
 pub use tree::{AttackTree, GateKind, MAX_ATTACK_TREE_NODES, MAX_TREE_OP_NODES, Node, RemovedNode};

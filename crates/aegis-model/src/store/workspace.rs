@@ -35,6 +35,7 @@ const LAYOUT: &[(&str, &str, &[&str])] = &[
     ("descriptions.json", "descriptions", &["descriptions"]),
     ("external-refs.json", "external-refs", &["external_refs"]),
     ("review-marks.json", "review-marks", &["review_marks"]),
+    ("trace-links.json", "trace-links", &["trace_links"]),
     ("shared/damage.json", "damage", &["damage_scenarios"]),
     ("shared/steps.json", "shared-steps", &["shared_steps"]),
     ("shared/controls.json", "controls", &["security_controls"]),
