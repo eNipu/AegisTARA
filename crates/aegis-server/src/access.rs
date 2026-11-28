@@ -70,6 +70,8 @@ pub fn is_role(role: &str) -> bool {
 pub enum Permission {
     /// Open and read the project.
     Read,
+    /// Add to the project's review record (REV-01). No edit lease.
+    Review,
     /// Change the project (take the lease, submit ops, rename, figures).
     Write,
     /// Change other members' roles on the project.
@@ -193,6 +195,10 @@ fn role_allows(role: &str, permission: Permission) -> bool {
     matches!(
         (role, permission),
         (_, Permission::Read)
+            | (
+                "reviewer" | "analyst" | "project_owner" | "methodology_owner" | "admin",
+                Permission::Review
+            )
             | ("admin", Permission::Write | Permission::Manage)
             | ("project_owner", Permission::Write | Permission::Manage)
             | ("analyst", Permission::Write)
