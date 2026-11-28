@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::audit::{ChainReport, ChainVerifier, Hash, genesis, link};
+use super::review::{ReviewDraft, ReviewEntry, ReviewKind, seal};
 use super::{
     BaselineMeta, FigureMeta, LoadedProject, MAX_FIGURE_BYTES, MAX_PROJECT_MEMBERSHIPS,
     ProjectMembership, ProjectMeta, ProjectStore, StoreFault, StoredOp, StoredSnapshot,
@@ -79,6 +80,52 @@ struct DiskProject {
     figures: Vec<DiskFigure>,
     #[serde(default)]
     memberships: Vec<DiskMembership>,
+    /// The review record, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    review: Vec<DiskReview>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiskReview {
+    id: String,
+    thread: String,
+    kind: String,
+    target: String,
+    op_seq: u64,
+    author: String,
+    created_ms: u64,
+    text: String,
+    hash: String,
+}
+
+fn review_entry(
+    project: ProjectId,
+    ordinal: u64,
+    r: &DiskReview,
+) -> Result<ReviewEntry, StoreFault> {
+    Ok(ReviewEntry {
+        ordinal,
+        entry: ReviewDraft {
+            project,
+            id: Uuid::parse_str(&r.id).map_err(corrupt)?,
+            thread: Uuid::parse_str(&r.thread).map_err(corrupt)?,
+            kind: ReviewKind::from_key(&r.kind).ok_or_else(|| corrupt("unknown review kind"))?,
+            target: r.target.clone(),
+            op_seq: r.op_seq,
+            author: r.author.clone(),
+            created_ms: r.created_ms,
+            text: r.text.clone(),
+        },
+        hash: decode_hash(&r.hash)?,
+    })
+}
+
+fn review_record(disk: &DiskProject, project: ProjectId) -> Result<Vec<ReviewEntry>, StoreFault> {
+    (1_u64..)
+        .zip(&disk.review)
+        .map(|(ordinal, r)| review_entry(project, ordinal, r))
+        .collect()
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -870,6 +917,7 @@ impl ProjectStore for FolderStore {
                 baselines: Vec::new(),
                 figures: Vec::new(),
                 memberships: Vec::new(),
+                review: Vec::new(),
             };
             let header = initial_log(&project)?;
             write_new(&inner.path(OPLOG), &header)?;
@@ -1317,6 +1365,37 @@ impl ProjectStore for FolderStore {
                 commit_state(&inner.root, Some(&disk))?;
             }
             Ok(removed)
+        })
+        .await
+    }
+
+    async fn append_review(&self, draft: ReviewDraft) -> Result<ReviewEntry, StoreFault> {
+        self.blocking(move |inner, _| {
+            let mut project = current(&inner.root, draft.project)?;
+            let record = review_record(&project, draft.project)?;
+            let sealed = seal(&record, draft)?;
+            let e = &sealed.entry;
+            project.review.push(DiskReview {
+                id: e.id.to_string(),
+                thread: e.thread.to_string(),
+                kind: e.kind.key().to_owned(),
+                target: e.target.clone(),
+                op_seq: e.op_seq,
+                author: e.author.clone(),
+                created_ms: e.created_ms,
+                text: e.text.clone(),
+                hash: hex(&sealed.hash),
+            });
+            commit_state(&inner.root, Some(&project))?;
+            Ok(sealed)
+        })
+        .await
+    }
+
+    async fn review_entries(&self, project: ProjectId) -> Result<Vec<ReviewEntry>, StoreFault> {
+        self.blocking(move |inner, _| {
+            let disk = current(&inner.root, project)?;
+            review_record(&disk, project)
         })
         .await
     }

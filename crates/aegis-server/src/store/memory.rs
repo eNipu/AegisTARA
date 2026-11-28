@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use super::audit::{ChainReport, ChainVerifier, Hash, genesis, link};
+use super::review::{ReviewDraft, ReviewEntry, seal};
 use super::{
     BaselineMeta, FigureMeta, LoadedProject, MAX_PROJECT_MEMBERSHIPS, ProjectMembership,
     ProjectMeta, ProjectStore, StoreFault, StoredOp, StoredSnapshot,
@@ -24,6 +25,8 @@ struct Entry {
     baselines: Vec<(BaselineMeta, Vec<u8>)>,
     /// Oldest first.
     figures: Vec<(FigureMeta, Vec<u8>)>,
+    /// The review record, in order.
+    review: Vec<ReviewEntry>,
     /// Ordered by stable member key.
     memberships: BTreeMap<String, ProjectMembership>,
 }
@@ -80,6 +83,7 @@ impl ProjectStore for MemoryStore {
                     head: genesis(meta.id),
                     baselines: Vec::new(),
                     figures: Vec::new(),
+                    review: Vec::new(),
                     memberships: BTreeMap::new(),
                 },
             );
@@ -287,6 +291,22 @@ impl ProjectStore for MemoryStore {
         self.with(|projects| {
             let entry = projects.get_mut(&project).ok_or(StoreFault::Missing)?;
             Ok(entry.memberships.remove(member).is_some())
+        })
+    }
+
+    async fn append_review(&self, draft: ReviewDraft) -> Result<ReviewEntry, StoreFault> {
+        self.with(|m| {
+            let entry = m.get_mut(&draft.project).ok_or(StoreFault::Missing)?;
+            let sealed = seal(&entry.review, draft)?;
+            entry.review.push(sealed.clone());
+            Ok(sealed)
+        })
+    }
+
+    async fn review_entries(&self, project: ProjectId) -> Result<Vec<ReviewEntry>, StoreFault> {
+        self.with(|m| {
+            let entry = m.get(&project).ok_or(StoreFault::Missing)?;
+            Ok(entry.review.clone())
         })
     }
 

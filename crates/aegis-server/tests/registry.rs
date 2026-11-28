@@ -13,6 +13,7 @@ use aegis_server::store::{
     BaselineMeta, ChainReport, FigureMeta, LoadedProject, ProjectMembership, ProjectMeta,
     ProjectStore, StoreFault, StoredOp, StoredSnapshot,
 };
+use aegis_server::store::{ReviewDraft, ReviewEntry};
 use aegis_server::{MemoryStore, ProjectId, Registry, ServerError};
 use tokio::sync::Notify;
 
@@ -79,6 +80,8 @@ impl ProjectStore for FaultStore {
         load_figure(project: ProjectId, id: uuid::Uuid) -> Result<Option<(FigureMeta, Vec<u8>)>, StoreFault>;
         update_figure(project: ProjectId, id: uuid::Uuid, caption: &str, target: &str) -> Result<Option<FigureMeta>, StoreFault>;
         delete_figure(project: ProjectId, id: uuid::Uuid) -> Result<bool, StoreFault>;
+        append_review(draft: ReviewDraft) -> Result<ReviewEntry, StoreFault>;
+        review_entries(project: ProjectId) -> Result<Vec<ReviewEntry>, StoreFault>;
     }
 
     async fn load(&self, id: ProjectId) -> Result<Option<LoadedProject>, StoreFault> {
