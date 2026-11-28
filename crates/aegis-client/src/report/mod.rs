@@ -14,6 +14,7 @@
 //! give the same bytes. Building a report is O(project size); it runs on the
 //! blocking pool (R5).
 
+mod arch_figure;
 mod csv;
 pub mod doc;
 pub mod headless;

@@ -971,6 +971,9 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         }
     }
     if sections.item_definition && item_elements {
+        if let Some(diagram) = super::arch_figure::arch_figure(project, &scope, &catalog) {
+            b.push(Block::Figure(diagram));
+        }
         b.push(Heading(3, names.component.plural.to_string()));
         let mut comp_rows = pages::component_rows(ws);
         comp_rows.retain(|r| scope.shows(|u| Some(u.component(project.component_idx(&r.id)?))));

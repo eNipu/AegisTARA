@@ -430,6 +430,7 @@ section-external-refs = ⟦Éxtérnâl référéncés␣⟧
 external-element = ⟦Élémént␣⟧
 external-system = ⟦Sýstém␣⟧
 external-key = ⟦Kéý␣⟧
+diagram-caption = ⟦Dâtâ-flôw dîâgrâm ({ $page } ôf { $pages })␣⟧
 misuse-cases = ⟦Mîsûsé câsés␣⟧
 misuse-case = ⟦Mîsûsé câsé␣⟧
 report-attacker-profile = ⟦Âttâckér prôfîlé␣⟧
