@@ -658,6 +658,26 @@ pub enum ModelError {
         /// The limit, in bytes.
         max: usize,
     },
+    /// An element with external references cannot be removed: clear them in
+    /// the same batch first.
+    #[error("the {kind} still has external references; clear them first")]
+    ExternalRefsNotCleared {
+        /// The kind of element.
+        kind: EntityKind,
+    },
+    /// An external reference has a bad or repeated key, a bad title, or an
+    /// address that is not `http` or `https`.
+    #[error("external reference {position} is not valid")]
+    InvalidExternalRef {
+        /// Its place in the list.
+        position: usize,
+    },
+    /// An element or the project has too many external references.
+    #[error("more than {max} external references")]
+    TooManyExternalRefs {
+        /// The cap.
+        max: usize,
+    },
     /// A {kind} with a description cannot be removed; clear the description
     /// first (in the same batch).
     #[error("the {kind} has a description; clear it before removing the {kind}")]

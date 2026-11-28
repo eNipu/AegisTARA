@@ -131,6 +131,57 @@ pub fn traceability(ws: &Workspace, shows: &dyn Fn(Selection) -> bool) -> Tracea
     }
 }
 
+/// Every external reference (TRC-01) of the elements `shows` accepts, one row
+/// each: element, system, key, title and address. References of the project
+/// and the item definition are always listed.
+/// Time O(references x log n).
+#[must_use]
+pub fn external_ref_rows(ws: &Workspace, shows: &dyn Fn(Selection) -> bool) -> Vec<Vec<String>> {
+    use aegis_model::{ElementRef, Reason};
+    let project = ws.project();
+    let mut out = Vec::new();
+    for (target, refs, _) in project.all_external_refs() {
+        let element = match crate::inspector::reason_target(Reason::OwnerExcluded(target)) {
+            Some(s) if !shows(s) => continue,
+            Some(s) => format!(
+                "{} · {}",
+                pages::selection_visual_id(project, s),
+                table::selection_label(project, s)
+            ),
+            None => match target {
+                ElementRef::ItemDescription => "Item description",
+                ElementRef::ItemScope => "Item scope",
+                _ => "Project",
+            }
+            .to_owned(),
+        };
+        out.extend(refs.iter().map(|r| {
+            vec![
+                element.clone(),
+                r.system.key().to_owned(),
+                r.key.to_string(),
+                r.title.to_string(),
+                r.url.to_string(),
+            ]
+        }));
+    }
+    out
+}
+
+/// The headers of [`external_ref_rows`] with the message catalog.
+#[must_use]
+pub fn external_ref_headers(catalog: &crate::i18n::Catalog) -> Vec<String> {
+    [
+        "external-element",
+        "external-system",
+        "external-key",
+        "document-title",
+        "document-link",
+    ]
+    .map(|id| catalog.tr(id))
+    .to_vec()
+}
+
 impl Traceability {
     /// The coverage table: headers, then one `covered / total` row each.
     #[must_use]

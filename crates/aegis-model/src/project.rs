@@ -30,6 +30,7 @@ use crate::diff::{EntityDiff, ProjectDiff, RiskDelta, RiskSnapshot, ThreatRiskDe
 use crate::element::ElementKind;
 use crate::error::{EntityKind, ModelError};
 use crate::eval::{Applicable, Evaluation, Lifted, MaxMin, TreeEvalCache, evaluate};
+use crate::external::{ExternalRef, MAX_EXTERNAL_REFS_TOTAL, Referenced, check_refs};
 use crate::id::{
     ArenaIndex, AssetId, AssetIdx, AssumptionId, AssumptionIdx, ClaimId, ClaimIdx, ComponentId,
     ComponentIdx, ConditionId, ConditionIdx, ControlId, ControlIdx, DamageId, DamageIdx,
@@ -760,6 +761,10 @@ pub struct Project {
     descriptions: BTreeMap<ElementRef, Described>,
     /// Derived: the bytes of all description texts together (D10).
     description_bytes: usize,
+    /// References to items in other tools, in ID order (TRC-01).
+    external_refs: BTreeMap<ElementRef, Referenced>,
+    /// Derived: how many references there are together (D10).
+    external_ref_count: usize,
     /// Steps whose rating came from a library item and awaits review
     /// (job 057), in ID order.
     review_marks: std::collections::BTreeSet<(TreeId, NodeId)>,
@@ -916,6 +921,8 @@ impl Project {
             trust_boundaries: Arena::new(),
             refs: RefCounts::default(),
             descriptions: BTreeMap::new(),
+            external_refs: BTreeMap::new(),
+            external_ref_count: 0,
             description_bytes: 0,
             review_marks: std::collections::BTreeSet::new(),
             languages: (Arc::from([]), Provenance::default()),
@@ -7176,10 +7183,15 @@ impl Project {
             .descriptions
             .keys()
             .chain(other.descriptions.keys())
+            .chain(self.external_refs.keys())
+            .chain(other.external_refs.keys())
             .copied()
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
-            .filter(|t| self.description(*t) != other.description(*t));
+            .filter(|t| {
+                self.description(*t) != other.description(*t)
+                    || self.external_refs(*t) != other.external_refs(*t)
+            });
         let (mut assets, mut damages, mut threats, mut trees) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (mut controls, mut goals, mut claims, mut assumptions) =
@@ -7684,6 +7696,11 @@ impl Project {
                 text,
                 provenance,
             } => return self.check_set_description(*target, text, provenance),
+            Op::SetExternalRefs {
+                target,
+                refs,
+                provenance,
+            } => return self.check_set_external_refs(*target, refs, provenance),
             Op::SetDescriptionTranslation {
                 target,
                 lang,
@@ -8334,6 +8351,11 @@ impl Project {
                 text,
                 provenance,
             } => Ok(self.commit_set_description(target, text, provenance)),
+            Op::SetExternalRefs {
+                target,
+                refs,
+                provenance,
+            } => Ok(self.commit_set_external_refs(target, refs, provenance)),
             Op::SetDescriptionTranslation {
                 target,
                 lang,
@@ -9833,6 +9855,65 @@ impl Project {
         }
     }
 
+    /// Checks a change of external references. Time O(log n + refs²).
+    fn check_set_external_refs(
+        &self,
+        target: ElementRef,
+        refs: &[ExternalRef],
+        provenance: &Provenance,
+    ) -> Result<(), ModelError> {
+        self.live_target(target)?;
+        check_refs(refs)?;
+        check_provenance(provenance)?;
+        let old = self.external_refs.get(&target).map_or(0, |r| r.refs.len());
+        if self.external_ref_count - old + refs.len() > MAX_EXTERNAL_REFS_TOTAL {
+            return Err(ModelError::TooManyExternalRefs {
+                max: MAX_EXTERNAL_REFS_TOTAL,
+            });
+        }
+        Ok(())
+    }
+
+    /// Stores or clears an element's references and returns the inverse.
+    fn commit_set_external_refs(
+        &mut self,
+        target: ElementRef,
+        refs: Arc<[ExternalRef]>,
+        provenance: Provenance,
+    ) -> Op {
+        let (old_refs, old_provenance) = self.external_refs.remove(&target).map_or_else(
+            || (Arc::from([]), Provenance::default()),
+            |r| (r.refs, r.provenance),
+        );
+        self.external_ref_count = self.external_ref_count - old_refs.len() + refs.len();
+        if !refs.is_empty() {
+            self.external_refs
+                .insert(target, Referenced { refs, provenance });
+        }
+        Op::SetExternalRefs {
+            target,
+            refs: old_refs,
+            provenance: old_provenance,
+        }
+    }
+
+    /// The references of an element to items in other tools, empty when it has
+    /// none. Time O(log n).
+    #[must_use]
+    pub fn external_refs(&self, target: ElementRef) -> &[ExternalRef] {
+        self.external_refs.get(&target).map_or(&[], |r| &r.refs)
+    }
+
+    /// Every element that has external references, in ID order, with the
+    /// provenance of their last change.
+    pub fn all_external_refs(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (ElementRef, &[ExternalRef], &Provenance)> {
+        self.external_refs
+            .iter()
+            .map(|(&target, r)| (target, &*r.refs, &r.provenance))
+    }
+
     /// Checks a description change. Time O(text length).
     fn check_set_description(
         &self,
@@ -9866,13 +9947,16 @@ impl Project {
         Ok(())
     }
 
-    fn require_no_description(
+    fn require_no_attachments(
         &self,
         target: ElementRef,
         kind: EntityKind,
     ) -> Result<(), ModelError> {
         if self.descriptions.contains_key(&target) {
             return Err(ModelError::DescriptionNotCleared { kind });
+        }
+        if self.external_refs.contains_key(&target) {
+            return Err(ModelError::ExternalRefsNotCleared { kind });
         }
         Ok(())
     }
@@ -10101,7 +10185,7 @@ impl Project {
     }
 
     fn check_remove_asset(&self, id: AssetId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::Asset(id), EntityKind::Asset)?;
+        self.require_no_attachments(ElementRef::Asset(id), EntityKind::Asset)?;
         self.require_no_conditions(ElementRef::Asset(id))?;
         let (idx, asset) = self.live_asset(id)?;
         if let Some(comp_idx) = asset.component {
@@ -10166,7 +10250,7 @@ impl Project {
     }
 
     fn check_remove_damage(&self, id: DamageId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::Damage(id), EntityKind::DamageScenario)?;
+        self.require_no_attachments(ElementRef::Damage(id), EntityKind::DamageScenario)?;
         let idx = self.live_damage(id)?;
         if self
             .damages
@@ -10340,7 +10424,7 @@ impl Project {
     }
 
     fn check_remove_threat(&self, id: ThreatId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::Threat(id), EntityKind::ThreatScenario)?;
+        self.require_no_attachments(ElementRef::Threat(id), EntityKind::ThreatScenario)?;
         self.require_no_conditions(ElementRef::Threat(id))?;
         let t = self.threat_ref(id)?;
         if let Some(tree_idx) = t.attack_tree {
@@ -10721,7 +10805,7 @@ impl Project {
                 max: MAX_TREE_OP_NODES,
             });
         }
-        self.require_no_description(ElementRef::Tree(id), EntityKind::AttackTree)?;
+        self.require_no_attachments(ElementRef::Tree(id), EntityKind::AttackTree)?;
         self.require_no_conditions(ElementRef::Tree(id))?;
         let (idx, entry) = self.live_tree(id)?;
         let bypass_users = self
@@ -10899,7 +10983,7 @@ impl Project {
     }
 
     fn check_remove_control(&self, id: ControlId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::Control(id), EntityKind::SecurityControl)?;
+        self.require_no_attachments(ElementRef::Control(id), EntityKind::SecurityControl)?;
         let idx = self.live_control(id)?;
         let steps = self.refs.controls.get(idx.index()).copied().unwrap_or(0);
         if steps > 0 {
@@ -11055,7 +11139,7 @@ impl Project {
     }
 
     fn check_remove_goal(&self, id: GoalId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::Goal(id), EntityKind::CybersecurityGoal)?;
+        self.require_no_attachments(ElementRef::Goal(id), EntityKind::CybersecurityGoal)?;
         self.require_no_conditions(ElementRef::Goal(id))?;
         let (idx, g) = self.live_goal(id)?;
         let threats = self.refs.goals.get(idx.index()).copied().unwrap_or(0);
@@ -11091,7 +11175,7 @@ impl Project {
     }
 
     fn check_remove_claim(&self, id: ClaimId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::Claim(id), EntityKind::CybersecurityClaim)?;
+        self.require_no_attachments(ElementRef::Claim(id), EntityKind::CybersecurityClaim)?;
         self.require_no_conditions(ElementRef::Claim(id))?;
         let idx = self.live_claim(id)?;
         let threats = self.refs.claims.get(idx.index()).copied().unwrap_or(0);
@@ -11218,7 +11302,7 @@ impl Project {
 
     fn check_remove_assumption(&self, id: AssumptionId) -> Result<(), ModelError> {
         let (idx, a) = self.live_assumption(id)?;
-        self.require_no_description(ElementRef::Assumption(id), EntityKind::Assumption)?;
+        self.require_no_attachments(ElementRef::Assumption(id), EntityKind::Assumption)?;
         self.require_no_conditions(ElementRef::Assumption(id))?;
         let claims = self
             .claims
@@ -11276,7 +11360,7 @@ impl Project {
 
     fn check_remove_shared_step(&self, id: SharedStepId) -> Result<(), ModelError> {
         let (idx, step) = self.live_shared_step(id)?;
-        self.require_no_description(ElementRef::SharedStep(id), EntityKind::SharedStep)?;
+        self.require_no_attachments(ElementRef::SharedStep(id), EntityKind::SharedStep)?;
         let users = self
             .refs
             .shared_step_users
@@ -11580,7 +11664,7 @@ impl Project {
     }
 
     fn check_remove_component(&self, id: ComponentId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::Component(id), EntityKind::Component)?;
+        self.require_no_attachments(ElementRef::Component(id), EntityKind::Component)?;
         self.require_no_conditions(ElementRef::Component(id))?;
         let (idx, c) = self.live_component(id)?;
         if c.system.is_some() {
@@ -11682,7 +11766,7 @@ impl Project {
     }
 
     fn check_remove_interface(&self, id: InterfaceId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::Interface(id), EntityKind::Interface)?;
+        self.require_no_attachments(ElementRef::Interface(id), EntityKind::Interface)?;
         self.require_no_conditions(ElementRef::Interface(id))?;
         let (idx, _) = self.live_interface(id)?;
         let flows = self.refs.interfaces.get(idx.index()).copied().unwrap_or(0);
@@ -11766,7 +11850,7 @@ impl Project {
     }
 
     fn check_remove_data_flow(&self, id: DataFlowId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::DataFlow(id), EntityKind::DataFlow)?;
+        self.require_no_attachments(ElementRef::DataFlow(id), EntityKind::DataFlow)?;
         self.live_data_flow(id)?;
         Ok(())
     }
@@ -11840,7 +11924,7 @@ impl Project {
     }
 
     fn check_remove_trust_boundary(&self, id: TrustBoundaryId) -> Result<(), ModelError> {
-        self.require_no_description(ElementRef::TrustBoundary(id), EntityKind::TrustBoundary)?;
+        self.require_no_attachments(ElementRef::TrustBoundary(id), EntityKind::TrustBoundary)?;
         self.live_trust_boundary(id)?;
         Ok(())
     }
@@ -14237,6 +14321,7 @@ impl PartialEq for Project {
             || *self.methodology == *other.methodology;
         same_methodology
             && self.descriptions == other.descriptions
+            && self.external_refs == other.external_refs
             && self.review_marks == other.review_marks
             && self.languages() == other.languages()
             && self.attack_filter() == other.attack_filter()
@@ -15415,6 +15500,7 @@ const fn may_change_applicability(op: &Op, filter: &AttackFilter) -> bool {
         Op::SetStepFactor { .. } => filter.has_excluded_levels(),
         Op::SetReviewMark { .. }
         | Op::SetDescription { .. }
+        | Op::SetExternalRefs { .. }
         | Op::SetDescriptionTranslation { .. }
         | Op::SetProjectLanguages { .. }
         | Op::RenameTreeNode { .. }
@@ -15867,6 +15953,7 @@ impl ProjectEvalCache {
         }
         match op {
             Op::SetDescription { .. }
+            | Op::SetExternalRefs { .. }
             | Op::SetDescriptionTranslation { .. }
             | Op::SetProjectLanguages { .. }
             | Op::SetAttackFilter { .. }

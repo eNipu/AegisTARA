@@ -409,24 +409,24 @@ fn target_of(op: &Op) -> Option<Selection> {
         Op::NeedStepCondition { tree, node, .. } | Op::UnneedStepCondition { tree, node, .. } => {
             Selection::TreeNode(*tree, *node)
         }
-        Op::SetDescription { target, .. } | Op::SetDescriptionTranslation { target, .. } => {
-            match target {
-                ElementRef::Asset(id) => Selection::Asset(*id),
-                ElementRef::Damage(id) => Selection::Damage(*id),
-                ElementRef::Threat(id) => Selection::Threat(*id),
-                ElementRef::Tree(id) => Selection::Tree(*id),
-                ElementRef::Control(id) => Selection::Control(*id),
-                ElementRef::Goal(id) => Selection::Goal(*id),
-                ElementRef::Claim(id) => Selection::Claim(*id),
-                ElementRef::Component(id) => Selection::Component(*id),
-                ElementRef::Interface(id) => Selection::Interface(*id),
-                ElementRef::DataFlow(id) => Selection::DataFlow(*id),
-                ElementRef::TrustBoundary(id) => Selection::TrustBoundary(*id),
-                ElementRef::Assumption(id) => Selection::Assumption(*id),
-                ElementRef::SharedStep(id) => Selection::SharedStep(*id),
-                _ => return None,
-            }
-        }
+        Op::SetDescription { target, .. }
+        | Op::SetExternalRefs { target, .. }
+        | Op::SetDescriptionTranslation { target, .. } => match target {
+            ElementRef::Asset(id) => Selection::Asset(*id),
+            ElementRef::Damage(id) => Selection::Damage(*id),
+            ElementRef::Threat(id) => Selection::Threat(*id),
+            ElementRef::Tree(id) => Selection::Tree(*id),
+            ElementRef::Control(id) => Selection::Control(*id),
+            ElementRef::Goal(id) => Selection::Goal(*id),
+            ElementRef::Claim(id) => Selection::Claim(*id),
+            ElementRef::Component(id) => Selection::Component(*id),
+            ElementRef::Interface(id) => Selection::Interface(*id),
+            ElementRef::DataFlow(id) => Selection::DataFlow(*id),
+            ElementRef::TrustBoundary(id) => Selection::TrustBoundary(*id),
+            ElementRef::Assumption(id) => Selection::Assumption(*id),
+            ElementRef::SharedStep(id) => Selection::SharedStep(*id),
+            _ => return None,
+        },
         _ => return None,
     })
 }
@@ -663,6 +663,9 @@ fn parts(op: &Op, p: &Project) -> Parts {
             ("clear", "condition on step", condition(c))
         }
         Op::SetDescription { target, .. } => ("change", "description of", name_of(p, target)),
+        Op::SetExternalRefs { target, .. } => {
+            ("change", "external references of", name_of(p, target))
+        }
         Op::SetDescriptionTranslation { target, .. } => {
             ("change", "description translation of", name_of(p, target))
         }

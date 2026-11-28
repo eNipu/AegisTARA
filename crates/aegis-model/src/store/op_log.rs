@@ -128,6 +128,12 @@ enum OpView<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<ProvenanceView<'a>>,
     },
+    SetExternalRefs {
+        target: TargetView,
+        refs: Vec<wire::ExternalRefView<'a>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<ProvenanceView<'a>>,
+    },
     SetDescriptionTranslation {
         target: TargetView,
         lang: &'a str,
@@ -851,6 +857,7 @@ fn within_caps(op: &Op) -> bool {
         | Op::SetImpactRationale { text, .. }
         | Op::SetFeasibilityRationale { text, .. }
         | Op::SetDamageLinkRationale { text, .. } => text.len() <= MAX_DESCRIPTION_BYTES,
+        Op::SetExternalRefs { refs, .. } => crate::external::check_refs(refs).is_ok(),
         Op::SetDescriptionTranslation { lang, text, .. } => {
             lang.len() <= crate::description::MAX_LANG_TAG_BYTES
                 && text.len() <= MAX_DESCRIPTION_BYTES
@@ -1054,6 +1061,15 @@ fn op_view<'a>(m: &'a Methodology, order: &'a KeyOrder, op: &'a Op) -> OpView<'a
         } => OpView::SetDescription {
             target: (*target).into(),
             text,
+            provenance: ProvenanceView::of(provenance),
+        },
+        Op::SetExternalRefs {
+            target,
+            refs,
+            provenance,
+        } => OpView::SetExternalRefs {
+            target: (*target).into(),
+            refs: refs.iter().map(wire::ExternalRefView::of).collect(),
             provenance: ProvenanceView::of(provenance),
         },
         Op::SetDescriptionTranslation {
@@ -2163,6 +2179,15 @@ fn op_from_wire(m: &Methodology, w: OpWire, line: u64) -> Result<Op, StoreError>
         } => Op::SetDescription {
             target: target.into_ref(),
             text: text.0,
+            provenance: wire::unwrap_provenance(provenance),
+        },
+        OpWire::SetExternalRefs {
+            target,
+            refs,
+            provenance,
+        } => Op::SetExternalRefs {
+            target: target.into_ref(),
+            refs: wire::external_refs(refs),
             provenance: wire::unwrap_provenance(provenance),
         },
         OpWire::SetDescriptionTranslation {

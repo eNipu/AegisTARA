@@ -33,6 +33,7 @@ const LAYOUT: &[(&str, &str, &[&str])] = &[
         &["methodology", "languages", "attack_filter"],
     ),
     ("descriptions.json", "descriptions", &["descriptions"]),
+    ("external-refs.json", "external-refs", &["external_refs"]),
     ("review-marks.json", "review-marks", &["review_marks"]),
     ("shared/damage.json", "damage", &["damage_scenarios"]),
     ("shared/steps.json", "shared-steps", &["shared_steps"]),
@@ -62,6 +63,9 @@ const LAYOUT: &[(&str, &str, &[&str])] = &[
         &["assumptions"],
     ),
 ];
+
+/// How many files [`LAYOUT`] names.
+pub(super) const FIXED_FILES: usize = LAYOUT.len();
 
 const TREES_KEY: &str = "attack_trees";
 

@@ -331,6 +331,7 @@ caps! {
     GoalControlsCap = MAX_GOAL_CONTROLS, Limit::GOAL_CONTROLS;
     ResponsibleCap = crate::party::MAX_RESPONSIBLE, Limit::RESPONSIBLE;
     PartiesCap = crate::party::MAX_PARTIES, Limit::PARTIES;
+    ExternalRefsCap = crate::external::MAX_EXTERNAL_REFS, Limit::EXTERNAL_REFS;
     ConditionsCap = crate::applicability::MAX_CONDITIONS, Limit::CONDITIONS;
     SharedStepsCap = crate::blocks::MAX_SHARED_STEPS, Limit::SHARED_STEPS;
     ConditionLinksCap = crate::applicability::MAX_CONDITIONS_PER_ELEMENT, Limit::CONDITION_LINKS;
@@ -1766,6 +1767,8 @@ pub(super) struct SnapshotWire {
     #[serde(default)]
     pub(super) descriptions: Vec<DescriptionWire>,
     #[serde(default)]
+    pub(super) external_refs: Vec<ExternalRefsWire>,
+    #[serde(default)]
     pub(super) review_marks: Vec<ReviewMarkWire>,
     #[serde(default)]
     pub(super) languages: Vec<LangText>,
@@ -2023,6 +2026,96 @@ pub(super) struct DescriptionWire {
     pub(super) provenance: Option<ProvenanceWire>,
     #[serde(default)]
     pub(super) translations: Vec<TranslationWire>,
+}
+
+/// A saved system name.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum SystemWire {
+    Jira,
+    Polarion,
+    Jama,
+    ReqIf,
+    Url,
+}
+
+/// One external reference as read.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ExternalRefWire {
+    system: SystemWire,
+    key: DescriptionText,
+    #[serde(default, deserialize_with = "some")]
+    title: Option<DescriptionText>,
+    #[serde(default, deserialize_with = "some")]
+    url: Option<DescriptionText>,
+    #[serde(default, deserialize_with = "some")]
+    synced_ms: Option<u64>,
+}
+
+/// One external reference as written.
+#[derive(serde::Serialize)]
+pub(super) struct ExternalRefView<'a> {
+    system: SystemWire,
+    key: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    title: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    url: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    synced_ms: Option<u64>,
+}
+
+impl<'a> ExternalRefView<'a> {
+    pub(super) fn of(r: &'a crate::external::ExternalRef) -> Self {
+        use crate::external::ExternalSystem as S;
+        Self {
+            system: match r.system {
+                S::Jira => SystemWire::Jira,
+                S::Polarion => SystemWire::Polarion,
+                S::Jama => SystemWire::Jama,
+                S::ReqIf => SystemWire::ReqIf,
+                S::Url => SystemWire::Url,
+            },
+            key: &r.key,
+            title: &r.title,
+            url: &r.url,
+            synced_ms: r.synced_ms,
+        }
+    }
+}
+
+/// The references of a list as read, not yet checked by the model.
+pub(super) fn external_refs(
+    wire: BoundedVec<ExternalRefWire, ExternalRefsCap>,
+) -> Arc<[crate::external::ExternalRef]> {
+    use crate::external::ExternalSystem as S;
+    wire.0
+        .into_iter()
+        .map(|r| crate::external::ExternalRef {
+            system: match r.system {
+                SystemWire::Jira => S::Jira,
+                SystemWire::Polarion => S::Polarion,
+                SystemWire::Jama => S::Jama,
+                SystemWire::ReqIf => S::ReqIf,
+                SystemWire::Url => S::Url,
+            },
+            key: r.key.0,
+            title: r.title.map_or_else(|| "".into(), |t| t.0),
+            url: r.url.map_or_else(|| "".into(), |t| t.0),
+            synced_ms: r.synced_ms,
+        })
+        .collect()
+}
+
+/// A snapshot entry: one element's references.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ExternalRefsWire {
+    pub(super) target: TargetWire,
+    pub(super) refs: BoundedVec<ExternalRefWire, ExternalRefsCap>,
+    #[serde(default, deserialize_with = "some")]
+    pub(super) provenance: Option<ProvenanceWire>,
 }
 
 /// One description translation, as read from a snapshot (FND-04).
@@ -2504,6 +2597,12 @@ pub(super) enum OpWire {
     SetDescription {
         target: TargetWire,
         text: DescriptionText,
+        #[serde(default, deserialize_with = "some")]
+        provenance: Option<ProvenanceWire>,
+    },
+    SetExternalRefs {
+        target: TargetWire,
+        refs: BoundedVec<ExternalRefWire, ExternalRefsCap>,
         #[serde(default, deserialize_with = "some")]
         provenance: Option<ProvenanceWire>,
     },
