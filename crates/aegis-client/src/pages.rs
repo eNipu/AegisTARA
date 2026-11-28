@@ -3087,6 +3087,25 @@ pub fn problem(project: &Project, code: LintCode) -> ProblemRow {
                 target: None,
             };
         }
+        L::SuspectTraceLink { from, to } => {
+            let name = |t| {
+                project.visual_id(t).unwrap_or_else(|| match t {
+                    aegis_model::ElementRef::ItemDescription => "item description".to_owned(),
+                    aegis_model::ElementRef::ItemScope => "item scope".to_owned(),
+                    _ => "project".to_owned(),
+                })
+            };
+            return ProblemRow {
+                error: code.severity() == LintSeverity::Error,
+                visual_id: name(from),
+                text: format!(
+                    "{} changed after its trace link to {} was confirmed.",
+                    name(from),
+                    name(to)
+                ),
+                target: crate::inspector::reason_target(aegis_model::Reason::OwnerExcluded(from)),
+            };
+        }
         L::RequirementNotAllocated { requirement } => {
             let name = project.element(requirement).map_or("?", |e| e.name());
             return ProblemRow {

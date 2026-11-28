@@ -20,6 +20,7 @@ use crate::methodology::{
 };
 use crate::party::PartyKind;
 use crate::provenance::Provenance;
+use crate::trace::TraceLink;
 use crate::tree::{AttackTree, GateKind, Node};
 
 /// The entity whose step rating an operation changes.
@@ -48,6 +49,7 @@ pub enum StepTarget {
 /// |---|---|---|
 /// | `SetDescription` | the same with the old text and provenance (empty text clears) | O(log n + text) |
 /// | `SetExternalRefs` | the same with the old list and provenance (an empty list clears) | O(log n + refs) |
+/// | `SetTraceLink` | the same with the old link and provenance (`None` removes) | O(log n) |
 /// | `SetReviewMark` | the same with the old mark and tree provenance | O(log n) |
 /// | `SetProjectLanguages` | the same with the old list and provenance | O(l) |
 /// | `SetAttackFilter` | the same with the old filter and provenance | O(1) |
@@ -196,6 +198,20 @@ pub enum Op {
         target: ElementRef,
         /// The new list, in the order shown.
         refs: Arc<[ExternalRef]>,
+        /// Provenance of the change.
+        provenance: Provenance,
+    },
+    /// Makes, confirms or removes the trace link from one element to another
+    /// (TRC-02). Both ends must exist to set a link; removing a link that is
+    /// not there changes nothing. An end of a link cannot be removed until
+    /// the link is.
+    SetTraceLink {
+        /// The source; changes to it make the link suspect.
+        from: ElementRef,
+        /// The element it traces to.
+        to: ElementRef,
+        /// The link, or `None` to remove it.
+        link: Option<TraceLink>,
         /// Provenance of the change.
         provenance: Provenance,
     },
@@ -1375,6 +1391,7 @@ impl Op {
         match self {
             Self::SetDescription { provenance, .. }
             | Self::SetExternalRefs { provenance, .. }
+            | Self::SetTraceLink { provenance, .. }
             | Self::SetDescriptionTranslation { provenance, .. }
             | Self::SetReviewMark { provenance, .. }
             | Self::SetProjectLanguages { provenance, .. }
@@ -1520,6 +1537,7 @@ impl Op {
         match &mut self {
             Self::SetDescription { provenance, .. }
             | Self::SetExternalRefs { provenance, .. }
+            | Self::SetTraceLink { provenance, .. }
             | Self::SetDescriptionTranslation { provenance, .. }
             | Self::SetReviewMark { provenance, .. }
             | Self::SetProjectLanguages { provenance, .. }

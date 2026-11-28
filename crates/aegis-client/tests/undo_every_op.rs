@@ -200,6 +200,22 @@ fn walk_item_definition_trees_and_descriptions(seen: &mut BTreeSet<String>) {
         text: text(""),
         provenance: who(),
     });
+    // A trace link: set, then remove.
+    go(Op::SetTraceLink {
+        from: ElementRef::Component(c1),
+        to: ElementRef::Component(c2),
+        link: Some(aegis_model::TraceLink {
+            kind: text("derived-from"),
+            confirmed: aegis_model::SourceStamp::default(),
+        }),
+        provenance: who(),
+    });
+    go(Op::SetTraceLink {
+        from: ElementRef::Component(c1),
+        to: ElementRef::Component(c2),
+        link: None,
+        provenance: who(),
+    });
     // External references: set, then clear (as for a description).
     go(Op::SetExternalRefs {
         target: ElementRef::Component(c1),

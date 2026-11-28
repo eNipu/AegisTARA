@@ -1144,6 +1144,24 @@ pub fn report_workbook_xlsx_in(
         }
     }
 
+    {
+        let english = crate::i18n::Catalog::load(crate::i18n::Language::En);
+        let body = crate::traceability::trace_link_rows(
+            ws,
+            !sys.scope.is_on(),
+            &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
+            &english,
+        );
+        if !body.is_empty() {
+            let mut rows = vec![crate::traceability::trace_link_headers(&english)];
+            rows.extend(body);
+            sheets.push(Sheet {
+                name: sheet_name(&english.tr("section-trace-links")),
+                rows,
+            });
+        }
+    }
+
     // The glossary and related documents belong to the whole project.
     let catalog = crate::i18n::Catalog::load(crate::i18n::Language::En);
     for (kind, name) in [

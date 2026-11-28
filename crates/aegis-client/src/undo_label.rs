@@ -411,6 +411,7 @@ fn target_of(op: &Op) -> Option<Selection> {
         }
         Op::SetDescription { target, .. }
         | Op::SetExternalRefs { target, .. }
+        | Op::SetTraceLink { from: target, .. }
         | Op::SetDescriptionTranslation { target, .. } => match target {
             ElementRef::Asset(id) => Selection::Asset(*id),
             ElementRef::Damage(id) => Selection::Damage(*id),
@@ -663,6 +664,7 @@ fn parts(op: &Op, p: &Project) -> Parts {
             ("clear", "condition on step", condition(c))
         }
         Op::SetDescription { target, .. } => ("change", "description of", name_of(p, target)),
+        Op::SetTraceLink { from, .. } => ("change", "trace link of", name_of(p, from)),
         Op::SetExternalRefs { target, .. } => {
             ("change", "external references of", name_of(p, target))
         }

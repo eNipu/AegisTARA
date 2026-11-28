@@ -59,6 +59,8 @@ struct SnapshotView<'a> {
     descriptions: Descriptions<'a>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     external_refs: Vec<ExternalRefsView<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    trace_links: Vec<TraceLinkEntryView<'a>>,
     #[serde(skip_serializing_if = "ReviewMarks::is_empty")]
     review_marks: ReviewMarks<'a>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -375,6 +377,15 @@ struct DescriptionView<'a> {
 struct ExternalRefsView<'a> {
     target: TargetView,
     refs: Vec<wire::ExternalRefView<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<ProvenanceView<'a>>,
+}
+
+#[derive(serde::Serialize)]
+struct TraceLinkEntryView<'a> {
+    from: TargetView,
+    to: TargetView,
+    link: wire::TraceLinkView<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<ProvenanceView<'a>>,
 }
@@ -1251,6 +1262,15 @@ impl Project {
                     provenance: ProvenanceView::of(provenance),
                 })
                 .collect(),
+            trace_links: self
+                .trace_links()
+                .map(|(from, to, link, provenance)| TraceLinkEntryView {
+                    from: from.into(),
+                    to: to.into(),
+                    link: wire::TraceLinkView::of(link),
+                    provenance: ProvenanceView::of(provenance),
+                })
+                .collect(),
             review_marks: ReviewMarks(self),
             languages: self.languages().iter().map(|l| &**l).collect(),
             attack_filter: AttackFilterView {
@@ -1875,7 +1895,16 @@ impl Project {
                 })?;
             }
         }
-        // References and descriptions last: every element they name exists.
+        // References, links and descriptions last: every element they name
+        // exists.
+        for entry in snapshot.trace_links {
+            project.apply(Op::SetTraceLink {
+                from: entry.from.into_ref(),
+                to: entry.to.into_ref(),
+                link: Some(entry.link.into_link()),
+                provenance: wire::unwrap_provenance(entry.provenance),
+            })?;
+        }
         for entry in snapshot.external_refs {
             project.apply(Op::SetExternalRefs {
                 target: entry.target.into_ref(),

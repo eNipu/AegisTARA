@@ -1769,6 +1769,8 @@ pub(super) struct SnapshotWire {
     #[serde(default)]
     pub(super) external_refs: Vec<ExternalRefsWire>,
     #[serde(default)]
+    pub(super) trace_links: Vec<TraceLinkEntryWire>,
+    #[serde(default)]
     pub(super) review_marks: Vec<ReviewMarkWire>,
     #[serde(default)]
     pub(super) languages: Vec<LangText>,
@@ -2118,6 +2120,60 @@ pub(super) fn external_refs(
 pub(super) struct ExternalRefsWire {
     pub(super) target: TargetWire,
     pub(super) refs: BoundedVec<ExternalRefWire, ExternalRefsCap>,
+    #[serde(default, deserialize_with = "some")]
+    pub(super) provenance: Option<ProvenanceWire>,
+}
+
+/// A trace link as read.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TraceLinkWire {
+    kind: Key,
+    #[serde(default, deserialize_with = "some")]
+    source: Option<ProvenanceWire>,
+    #[serde(default, deserialize_with = "some")]
+    description: Option<ProvenanceWire>,
+}
+
+impl TraceLinkWire {
+    pub(super) fn into_link(self) -> crate::trace::TraceLink {
+        crate::trace::TraceLink {
+            kind: self.kind.0,
+            confirmed: crate::trace::SourceStamp {
+                element: unwrap_provenance(self.source),
+                description: unwrap_provenance(self.description),
+            },
+        }
+    }
+}
+
+/// A trace link as written.
+#[derive(serde::Serialize)]
+pub(super) struct TraceLinkView<'a> {
+    kind: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<ProvenanceView<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<ProvenanceView<'a>>,
+}
+
+impl<'a> TraceLinkView<'a> {
+    pub(super) fn of(link: &'a crate::trace::TraceLink) -> Self {
+        Self {
+            kind: &link.kind,
+            source: ProvenanceView::of(&link.confirmed.element),
+            description: ProvenanceView::of(&link.confirmed.description),
+        }
+    }
+}
+
+/// A snapshot trace link.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TraceLinkEntryWire {
+    pub(super) from: TargetWire,
+    pub(super) to: TargetWire,
+    pub(super) link: TraceLinkWire,
     #[serde(default, deserialize_with = "some")]
     pub(super) provenance: Option<ProvenanceWire>,
 }
@@ -2607,6 +2663,14 @@ pub(super) enum OpWire {
     SetExternalRefs {
         target: TargetWire,
         refs: BoundedVec<ExternalRefWire, ExternalRefsCap>,
+        #[serde(default, deserialize_with = "some")]
+        provenance: Option<ProvenanceWire>,
+    },
+    SetTraceLink {
+        from: TargetWire,
+        to: TargetWire,
+        #[serde(deserialize_with = "Option::deserialize")]
+        link: Option<TraceLinkWire>,
         #[serde(default, deserialize_with = "some")]
         provenance: Option<ProvenanceWire>,
     },

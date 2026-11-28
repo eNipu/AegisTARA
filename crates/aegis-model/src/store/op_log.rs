@@ -134,6 +134,13 @@ enum OpView<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<ProvenanceView<'a>>,
     },
+    SetTraceLink {
+        from: TargetView,
+        to: TargetView,
+        link: Option<wire::TraceLinkView<'a>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<ProvenanceView<'a>>,
+    },
     SetDescriptionTranslation {
         target: TargetView,
         lang: &'a str,
@@ -864,6 +871,11 @@ fn within_caps(op: &Op) -> bool {
         | Op::SetFeasibilityRationale { text, .. }
         | Op::SetDamageLinkRationale { text, .. } => text.len() <= MAX_DESCRIPTION_BYTES,
         Op::SetExternalRefs { refs, .. } => crate::external::check_refs(refs).is_ok(),
+        Op::SetTraceLink { link, .. } => link.as_ref().is_none_or(|l| {
+            l.kind.len() <= MAX_KEY_BYTES
+                && l.confirmed.element.actor().len() <= MAX_ACTOR_BYTES
+                && l.confirmed.description.actor().len() <= MAX_ACTOR_BYTES
+        }),
         Op::SetDescriptionTranslation { lang, text, .. } => {
             lang.len() <= crate::description::MAX_LANG_TAG_BYTES
                 && text.len() <= MAX_DESCRIPTION_BYTES
@@ -1076,6 +1088,17 @@ fn op_view<'a>(m: &'a Methodology, order: &'a KeyOrder, op: &'a Op) -> OpView<'a
         } => OpView::SetExternalRefs {
             target: (*target).into(),
             refs: refs.iter().map(wire::ExternalRefView::of).collect(),
+            provenance: ProvenanceView::of(provenance),
+        },
+        Op::SetTraceLink {
+            from,
+            to,
+            link,
+            provenance,
+        } => OpView::SetTraceLink {
+            from: (*from).into(),
+            to: (*to).into(),
+            link: link.as_ref().map(wire::TraceLinkView::of),
             provenance: ProvenanceView::of(provenance),
         },
         Op::SetDescriptionTranslation {
@@ -2194,6 +2217,17 @@ fn op_from_wire(m: &Methodology, w: OpWire, line: u64) -> Result<Op, StoreError>
         } => Op::SetExternalRefs {
             target: target.into_ref(),
             refs: wire::external_refs(refs),
+            provenance: wire::unwrap_provenance(provenance),
+        },
+        OpWire::SetTraceLink {
+            from,
+            to,
+            link,
+            provenance,
+        } => Op::SetTraceLink {
+            from: from.into_ref(),
+            to: to.into_ref(),
+            link: link.map(wire::TraceLinkWire::into_link),
             provenance: wire::unwrap_provenance(provenance),
         },
         OpWire::SetDescriptionTranslation {
