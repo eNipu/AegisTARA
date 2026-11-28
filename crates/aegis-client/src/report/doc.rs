@@ -392,6 +392,17 @@ fn scalability_key(scalability: aegis_model::ScalabilityFilter) -> &'static str 
     }
 }
 
+fn attacker_type_text(
+    m: &aegis_model::Methodology,
+    lang: &str,
+    t: aegis_model::AttackerType,
+) -> String {
+    m.attacker_type_label_for_lang(t, lang)
+        .or_else(|| m.attacker_type_key(t))
+        .unwrap_or_default()
+        .to_owned()
+}
+
 fn attacker_profile_cover_summary(p: &Project, catalog: &Catalog) -> String {
     let m = p.methodology();
     let lang = catalog.language().code();
@@ -422,6 +433,18 @@ fn attacker_profile_cover_summary(p: &Project, catalog: &Catalog) -> String {
             "{}: {}",
             catalog.tr("report-attacker-profile-excluded"),
             factor_parts.join("; ")
+        ));
+    }
+    let excluded_types: Vec<String> = m
+        .attacker_types()
+        .filter(|&t| filter.is_attacker_type_excluded(t))
+        .map(|t| attacker_type_text(m, lang, t))
+        .collect();
+    if !excluded_types.is_empty() {
+        parts.push(format!(
+            "{}: {}",
+            catalog.tr("report-attacker-profile-excluded-attacker-types"),
+            excluded_types.join(", ")
         ));
     }
     if filter.scalability().is_active() {
@@ -480,6 +503,34 @@ pub(crate) fn attacker_profile_table(
             excluded.join(", ")
         };
         rows.push(vec![f_label, allowed_cell, excluded_cell]);
+    }
+    if m.attacker_type_count() > 0 {
+        let (excluded, allowed): (Vec<_>, Vec<_>) = m
+            .attacker_types()
+            .partition(|&t| filter.is_attacker_type_excluded(t));
+        let text = |ts: &[aegis_model::AttackerType]| {
+            ts.iter()
+                .map(|&t| attacker_type_text(m, lang, t))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let allowed_cell = if excluded.is_empty() {
+            catalog.tr("report-attacker-profile-all-allowed")
+        } else if allowed.is_empty() {
+            catalog.tr("report-attacker-profile-none-excluded")
+        } else {
+            text(&allowed)
+        };
+        let excluded_cell = if excluded.is_empty() {
+            catalog.tr("report-attacker-profile-none-excluded")
+        } else {
+            text(&excluded)
+        };
+        rows.push(vec![
+            catalog.tr("report-attacker-profile-attacker-type"),
+            allowed_cell,
+            excluded_cell,
+        ]);
     }
     rows.push(vec![
         catalog.tr("report-attacker-profile-scalability"),

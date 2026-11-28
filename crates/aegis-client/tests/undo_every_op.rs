@@ -892,6 +892,7 @@ fn walk_shared_steps(seen: &mut BTreeSet<String>) {
     let factor = m.feasibility_factors().next().expect("factor");
     let level = m.factor_levels(factor).next().expect("factor level");
     let attack_type = m.attack_type("debug-access").expect("attack type");
+    let attacker_type = m.attacker_type("insider").expect("attacker type");
     for op in [
         Op::AddComponent {
             id: component,
@@ -956,6 +957,26 @@ fn walk_shared_steps(seen: &mut BTreeSet<String>) {
         Op::SetStepAttackType {
             target,
             attack_type: None,
+            provenance: who(),
+        },
+        Op::SetStepAttackerType {
+            target,
+            attacker_type: Some(attacker_type),
+            provenance: who(),
+        },
+        Op::SetStepAttackerType {
+            target,
+            attacker_type: None,
+            provenance: who(),
+        },
+        Op::SetStepAttackerType {
+            target: StepTarget::Step(tree, node),
+            attacker_type: Some(attacker_type),
+            provenance: who(),
+        },
+        Op::SetStepAttackerType {
+            target: StepTarget::Step(tree, node),
+            attacker_type: None,
             provenance: who(),
         },
         Op::UseSharedStep {

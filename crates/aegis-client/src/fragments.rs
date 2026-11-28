@@ -3,11 +3,11 @@
 use std::collections::{BTreeMap, HashMap};
 
 use aegis_model::{
-    AssumptionId, AttackTree, AttackType, ConditionId, ConditionIdx, ControlId, ElementRef,
-    FactorLevel, FeasibilityFactor, FeasibilityLevel, GateKind, ItemRef, MAX_ATTACK_TREE_NODES,
-    MAX_CONDITIONS_PER_ELEMENT, MAX_FRAGMENT_DEPTH, MAX_FRAGMENT_REFERENCES, MAX_STEP_MITIGATIONS,
-    Node, NodeId, NodeIdx, Op, Project, Provenance, SharedStepId, StepRef, StepTarget, TreeId,
-    TreeIdx, TreeRole,
+    AssumptionId, AttackTree, AttackType, AttackerType, ConditionId, ConditionIdx, ControlId,
+    ElementRef, FactorLevel, FeasibilityFactor, FeasibilityLevel, GateKind, ItemRef,
+    MAX_ATTACK_TREE_NODES, MAX_CONDITIONS_PER_ELEMENT, MAX_FRAGMENT_DEPTH, MAX_FRAGMENT_REFERENCES,
+    MAX_STEP_MITIGATIONS, Node, NodeId, NodeIdx, Op, Project, Provenance, SharedStepId, StepRef,
+    StepTarget, TreeId, TreeIdx, TreeRole,
 };
 
 use crate::commands::EditError;
@@ -30,6 +30,7 @@ struct NodeMeta {
     factors: Vec<(FeasibilityFactor, FactorLevel)>,
     via: Option<ItemRef>,
     attack_type: Option<AttackType>,
+    attacker_type: Option<AttackerType>,
     conditions: Vec<ConditionId>,
     mitigations: Vec<(ControlId, FeasibilityLevel)>,
     assumptions: Vec<AssumptionId>,
@@ -497,6 +498,7 @@ fn resolve_node<'a>(
         meta.factors = project.step_factors(t_idx, n_idx).collect();
         meta.via = project.step_via(t_idx, n_idx);
         meta.attack_type = project.step_attack_type(t_idx, n_idx);
+        meta.attacker_type = project.step_attacker_type(t_idx, n_idx);
     }
     apply_step_overlay(project, t_idx, tree_id, n_idx, n_id, &mut meta);
     if mode == CopyMode::Materialize {
@@ -610,6 +612,13 @@ fn emit_step_meta_ops(
             ops.push(Op::SetStepAttackType {
                 target,
                 attack_type: Some(attack_type),
+                provenance: prov(),
+            });
+        }
+        if let Some(attacker_type) = meta.attacker_type {
+            ops.push(Op::SetStepAttackerType {
+                target,
+                attacker_type: Some(attacker_type),
                 provenance: prov(),
             });
         }

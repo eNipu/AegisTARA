@@ -514,7 +514,15 @@ fn report_cover_method_html_pdf_and_xlsx_render_active_profile_in_en_and_ja() {
                 cat.tr("report-attacker-profile-excluded"),
             ]
         );
-        assert_eq!(rows.len(), m.feasibility_factor_count() + 1);
+        assert_eq!(rows.len(), m.feasibility_factor_count() + 2);
+        assert_eq!(
+            rows[rows.len() - 2],
+            vec![
+                cat.tr("report-attacker-profile-attacker-type"),
+                cat.tr("report-attacker-profile-all-allowed"),
+                cat.tr("report-attacker-profile-none-excluded"),
+            ]
+        );
         let equip_row = rows.iter().find(|r| r[0] == f_label).expect("factor row");
         assert!(
             !equip_row[1].split(", ").any(|item| item == l_label),
@@ -524,7 +532,11 @@ fn report_cover_method_html_pdf_and_xlsx_render_active_profile_in_en_and_ja() {
         assert_eq!(equip_row[2], l_label);
         let other_row = rows
             .iter()
-            .find(|r| r[0] != f_label && r[0] != cat.tr("report-attacker-profile-scalability"))
+            .find(|r| {
+                r[0] != f_label
+                    && r[0] != cat.tr("report-attacker-profile-scalability")
+                    && r[0] != cat.tr("report-attacker-profile-attacker-type")
+            })
             .expect("other factor");
         assert_eq!(other_row[1], cat.tr("report-attacker-profile-all-allowed"));
         assert_eq!(
@@ -588,7 +600,7 @@ fn report_cover_method_html_pdf_and_xlsx_render_active_profile_in_en_and_ja() {
     };
     let ap_sheet = sheet("Attacker profile");
     assert_eq!(ap_sheet.headers, vec!["Factor", "Allowed", "Excluded"]);
-    assert_eq!(ap_sheet.rows.len(), m.feasibility_factor_count() + 1);
+    assert_eq!(ap_sheet.rows.len(), m.feasibility_factor_count() + 2);
     assert_eq!(
         ap_sheet.rows.last().expect("last").1,
         vec![
