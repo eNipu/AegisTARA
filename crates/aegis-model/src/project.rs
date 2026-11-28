@@ -44,9 +44,9 @@ use crate::item::{
 };
 use crate::lint::{LintCode, LintFinding};
 use crate::methodology::{
-    AttackPotential, AttackType, CatalogRef, ControlKind, FactorLevel, FeasibilityFactor,
-    FeasibilityLevel, ImpactCategory, InterfaceKind, Level, Methodology, Property, RiskLevel,
-    ThreatCategory,
+    AttackPotential, AttackType, AttackerType, CatalogRef, ControlKind, FactorLevel,
+    FeasibilityFactor, FeasibilityLevel, ImpactCategory, InterfaceKind, Level, Methodology,
+    Property, RiskLevel, ThreatCategory,
 };
 use crate::op::{Op, StepTarget};
 use crate::party::{MAX_PARTIES, MAX_RESPONSIBLE, Party, PartyKind};
@@ -233,6 +233,7 @@ struct TreeEntry {
 struct StepLinks {
     via: Vec<Option<ItemIdx>>,
     attack_type: Vec<Option<AttackType>>,
+    attacker_type: Vec<Option<AttackerType>>,
     condition: Vec<Vec<ConditionIdx>>,
     shared: Vec<Option<SharedStepIdx>>,
     fragment: Vec<Option<TreeIdx>>,
@@ -242,6 +243,7 @@ impl StepLinks {
     fn is_empty(&self) -> bool {
         self.via.iter().all(Option::is_none)
             && self.attack_type.iter().all(Option::is_none)
+            && self.attacker_type.iter().all(Option::is_none)
             && self.condition.iter().all(Vec::is_empty)
             && self.shared.iter().all(Option::is_none)
             && self.fragment.iter().all(Option::is_none)
@@ -257,6 +259,15 @@ impl TreeEntry {
         self.step_links
             .as_ref()?
             .attack_type
+            .get(i)
+            .copied()
+            .flatten()
+    }
+
+    fn attacker_type_at(&self, i: usize) -> Option<AttackerType> {
+        self.step_links
+            .as_ref()?
+            .attacker_type
             .get(i)
             .copied()
             .flatten()
@@ -291,11 +302,17 @@ impl TreeEntry {
             l.via
                 .iter()
                 .zip(&l.attack_type)
+                .zip(&l.attacker_type)
                 .zip(&l.condition)
                 .zip(&l.shared)
                 .zip(&l.fragment)
-                .filter(|((((v, t), c), s), f)| {
-                    v.is_some() || t.is_some() || !c.is_empty() || s.is_some() || f.is_some()
+                .filter(|(((((v, t), a), c), s), f)| {
+                    v.is_some()
+                        || t.is_some()
+                        || a.is_some()
+                        || !c.is_empty()
+                        || s.is_some()
+                        || f.is_some()
                 })
                 .count()
         })
@@ -317,6 +334,7 @@ impl TreeEntry {
             Box::new(StepLinks {
                 via: vec![None; len],
                 attack_type: vec![None; len],
+                attacker_type: vec![None; len],
                 condition: vec![Vec::new(); len],
                 shared: vec![None; len],
                 fragment: vec![None; len],
@@ -349,6 +367,7 @@ impl TreeEntry {
         if let Some(l) = self.step_links.as_mut() {
             l.via.insert(i, None);
             l.attack_type.insert(i, None);
+            l.attacker_type.insert(i, None);
             l.condition.insert(i, Vec::new());
             l.shared.insert(i, None);
             l.fragment.insert(i, None);
@@ -359,6 +378,7 @@ impl TreeEntry {
         if let Some(l) = self.step_links.as_mut() {
             l.via.remove(i);
             l.attack_type.remove(i);
+            l.attacker_type.remove(i);
             l.condition.remove(i);
             l.shared.remove(i);
             l.fragment.remove(i);
@@ -384,6 +404,7 @@ impl TreeEntry {
             Box::new(StepLinks {
                 via: vec![None; len],
                 attack_type: vec![None; len],
+                attacker_type: vec![None; len],
                 condition: vec![Vec::new(); len],
                 shared: vec![None; len],
                 fragment: vec![None; len],
@@ -1807,6 +1828,14 @@ impl Project {
 
     pub(crate) fn own_step_attack_type(&self, tree: TreeIdx, node: NodeIdx) -> Option<AttackType> {
         self.trees.get(tree)?.attack_type_at(node.index())
+    }
+
+    pub(crate) fn own_step_attacker_type(
+        &self,
+        tree: TreeIdx,
+        node: NodeIdx,
+    ) -> Option<AttackerType> {
+        self.trees.get(tree)?.attacker_type_at(node.index())
     }
 
     /// Returns the per-node step feasibility slice in `NodeIdx` order in
@@ -3993,6 +4022,15 @@ impl Project {
             .and_then(|entry| self.entry_step_attack_type(entry, node.index()))
     }
 
+    /// The attacker type of the step `node` of `tree`, through its shared step if linked
+    /// (APL-07). O(1).
+    #[must_use]
+    pub fn step_attacker_type(&self, tree: TreeIdx, node: NodeIdx) -> Option<AttackerType> {
+        self.trees
+            .get(tree)
+            .and_then(|entry| self.entry_step_attacker_type(entry, node.index()))
+    }
+
     /// Every step that goes through `item` itself (a component's list does
     /// not include steps through its interfaces), in tree then node order.
     /// O(total nodes).
@@ -4344,6 +4382,13 @@ impl Project {
         match entry.shared_at(i) {
             Some(shared) => self.shared_steps.get(shared)?.attack_type(),
             None => entry.attack_type_at(i),
+        }
+    }
+
+    fn entry_step_attacker_type(&self, entry: &TreeEntry, i: usize) -> Option<AttackerType> {
+        match entry.shared_at(i) {
+            Some(shared) => self.shared_steps.get(shared)?.attacker_type(),
+            None => entry.attacker_type_at(i),
         }
     }
 
@@ -7971,6 +8016,21 @@ impl Project {
                     }
                 }
             },
+            Op::SetStepAttackerType {
+                target,
+                attacker_type,
+                ..
+            } => match target {
+                StepTarget::Step(tree, node) => {
+                    self.check_set_step_attacker_type(*tree, *node, *attacker_type)?;
+                }
+                StepTarget::Shared(id) => {
+                    self.live_shared_step(*id)?;
+                    if let Some(t) = attacker_type {
+                        self.methodology.check_attacker_type(*t)?;
+                    }
+                }
+            },
             Op::SetStepFactor {
                 target,
                 factor,
@@ -8651,6 +8711,18 @@ impl Project {
                 }
                 StepTarget::Shared(id) => {
                     self.commit_set_shared_step_attack_type(id, attack_type, provenance)
+                }
+            },
+            Op::SetStepAttackerType {
+                target,
+                attacker_type,
+                provenance,
+            } => match target {
+                StepTarget::Step(tree, node) => {
+                    self.commit_set_step_attacker_type(tree, node, attacker_type, provenance)
+                }
+                StepTarget::Shared(id) => {
+                    self.commit_set_shared_step_attacker_type(id, attacker_type, provenance)
                 }
             },
             Op::SetStepFactor {
@@ -9703,6 +9775,7 @@ impl Project {
                 .is_some_and(|m| !m.is_empty())
             || entry.via_at(idx.index()).is_some()
             || entry.attack_type_at(idx.index()).is_some()
+            || entry.attacker_type_at(idx.index()).is_some()
             || !entry.condition_at(idx.index()).is_empty()
             || self.assumptions.iter().any(|(_, _, a)| {
                 a.excludes_steps
@@ -10842,6 +10915,7 @@ impl Project {
             || entry.step_factors[at.index()].iter().any(Option::is_some)
             || entry.via_at(at.index()).is_some()
             || entry.attack_type_at(at.index()).is_some()
+            || entry.attacker_type_at(at.index()).is_some()
         {
             return Err(ModelError::StepIsRated { tree, node });
         }
@@ -10903,7 +10977,8 @@ impl Project {
                 .iter()
                 .any(Option::is_some)
             || self.own_step_via(tree_idx, idx).is_some()
-            || self.own_step_attack_type(tree_idx, idx).is_some();
+            || self.own_step_attack_type(tree_idx, idx).is_some()
+            || self.own_step_attacker_type(tree_idx, idx).is_some();
         if rated {
             return Err(ModelError::StepIsRated { tree, node });
         }
@@ -10985,6 +11060,19 @@ impl Project {
         self.unshared_step_slot(tree, node)?;
         if let Some(t) = attack_type {
             self.methodology.check_attack_type(t)?;
+        }
+        Ok(())
+    }
+
+    fn check_set_step_attacker_type(
+        &self,
+        tree: TreeId,
+        node: NodeId,
+        attacker_type: Option<AttackerType>,
+    ) -> Result<(), ModelError> {
+        self.unshared_step_slot(tree, node)?;
+        if let Some(t) = attacker_type {
+            self.methodology.check_attacker_type(t)?;
         }
         Ok(())
     }
@@ -12749,6 +12837,44 @@ impl Project {
         Ok(Op::SetStepAttackType {
             target: StepTarget::Shared(id),
             attack_type,
+            provenance,
+        })
+    }
+
+    fn commit_set_step_attacker_type(
+        &mut self,
+        tree: TreeId,
+        node: NodeId,
+        attacker_type: Option<AttackerType>,
+        provenance: Provenance,
+    ) -> Result<Op, ModelError> {
+        let entry = self.tree_mut(tree)?;
+        let node_idx = entry
+            .tree
+            .idx_of(&node)
+            .ok_or(ModelError::UnknownTreeNode { tree, node })?;
+        let attacker_type =
+            entry.set_link(node_idx.index(), attacker_type, |l| &mut l.attacker_type);
+        let provenance = std::mem::replace(&mut entry.provenance, provenance);
+        Ok(Op::SetStepAttackerType {
+            target: StepTarget::Step(tree, node),
+            attacker_type,
+            provenance,
+        })
+    }
+
+    fn commit_set_shared_step_attacker_type(
+        &mut self,
+        id: SharedStepId,
+        attacker_type: Option<AttackerType>,
+        provenance: Provenance,
+    ) -> Result<Op, ModelError> {
+        let shared = self.shared_step_mut(id)?;
+        let attacker_type = std::mem::replace(&mut shared.attacker_type, attacker_type);
+        let provenance = std::mem::replace(&mut shared.provenance, provenance);
+        Ok(Op::SetStepAttackerType {
+            target: StepTarget::Shared(id),
+            attacker_type,
             provenance,
         })
     }
@@ -14667,6 +14793,7 @@ impl Project {
             && x.step_factors == y.step_factors
             && (0..x.tree.len()).all(|i| {
                 x.attack_type_at(i) == y.attack_type_at(i)
+                    && x.attacker_type_at(i) == y.attacker_type_at(i)
                     && self.item_ref(x.via_at(i)) == other.item_ref(y.via_at(i))
                     && x.fragment_at(i).and_then(|f| self.attack_tree_id(f))
                         == y.fragment_at(i).and_then(|f| other.attack_tree_id(f))
@@ -14808,6 +14935,7 @@ impl Project {
             && a.factors == b.factors
             && self.item_ref(a.via) == other.item_ref(b.via)
             && a.attack_type == b.attack_type
+            && a.attacker_type == b.attacker_type
             && a.provenance == b.provenance
     }
 
@@ -14899,6 +15027,10 @@ impl Project {
             }
             if let Some(kind) = step.attack_type {
                 m.check_attack_type(kind)
+                    .map_err(|e| format!("shared step {id}: {e}"))?;
+            }
+            if let Some(t) = step.attacker_type {
+                m.check_attacker_type(t)
                     .map_err(|e| format!("shared step {id}: {e}"))?;
             }
         }
@@ -15362,6 +15494,7 @@ impl Project {
         if let Some(links) = &entry.step_links
             && (links.via.len() != entry.tree.len()
                 || links.attack_type.len() != entry.tree.len()
+                || links.attacker_type.len() != entry.tree.len()
                 || links.condition.len() != entry.tree.len()
                 || links.shared.len() != entry.tree.len()
                 || links.fragment.len() != entry.tree.len()
@@ -15372,6 +15505,7 @@ impl Project {
         }
         for (i, (_, node_id, node)) in entry.tree.iter().enumerate() {
             let (via, attack_type) = (entry.via_at(i), entry.attack_type_at(i));
+            let attacker_type = entry.attacker_type_at(i);
             let shared = entry.shared_at(i);
             if let Some(fragment) = entry.fragment_at(i)
                 && (self.attack_tree_role(fragment) != Some(TreeRole::Fragment)
@@ -15380,7 +15514,8 @@ impl Project {
                     || entry.step_feasibility[i].is_some()
                     || entry.step_factors[i].iter().any(Option::is_some)
                     || via.is_some()
-                    || attack_type.is_some())
+                    || attack_type.is_some()
+                    || attacker_type.is_some())
             {
                 return Err(format!(
                     "tree {id} node {node_id} has an invalid fragment slot"
@@ -15400,14 +15535,19 @@ impl Project {
                         .is_some_and(|row| row.iter().any(Option::is_some))
                     || via.is_some()
                     || attack_type.is_some()
+                    || attacker_type.is_some()
                 {
                     return Err(format!(
                         "tree {id} node {node_id} uses a shared step and has own settings"
                     ));
                 }
             }
-            if matches!(node, Node::Gate { .. }) && (via.is_some() || attack_type.is_some()) {
-                return Err(format!("tree {id} gate {node_id} has a via or attack type"));
+            if matches!(node, Node::Gate { .. })
+                && (via.is_some() || attack_type.is_some() || attacker_type.is_some())
+            {
+                return Err(format!(
+                    "tree {id} gate {node_id} has a via, attack type or attacker type"
+                ));
             }
             if matches!(node, Node::Gate { .. }) && !entry.condition_at(i).is_empty() {
                 return Err(format!("tree {id} gate {node_id} needs a condition"));
@@ -15417,6 +15557,10 @@ impl Project {
             }
             if let Some(t) = attack_type {
                 m.check_attack_type(t)
+                    .map_err(|e| format!("tree {id} node {node_id}: {e}"))?;
+            }
+            if let Some(t) = attacker_type {
+                m.check_attacker_type(t)
                     .map_err(|e| format!("tree {id} node {node_id}: {e}"))?;
             }
         }
@@ -15769,6 +15913,7 @@ const fn may_change_applicability(op: &Op, filter: &AttackFilter) -> bool {
         | Op::UnlinkDamage { .. }
         | Op::SetStepFeasibility { .. }
         | Op::SetStepAttackType { .. }
+        | Op::SetStepAttackerType { .. }
         | Op::AddAssumption { .. }
         | Op::RenameAssumption { .. }
         | Op::RemoveAssumption { .. }
@@ -16290,7 +16435,8 @@ impl ProjectEvalCache {
             | Op::AddBoundaryComponent { .. }
             | Op::RemoveBoundaryComponent { .. }
             | Op::RemoveTrustBoundary { .. }
-            | Op::SetAssetComponent { .. } => (),
+            | Op::SetAssetComponent { .. }
+            | Op::SetStepAttackerType { .. } => (),
 
             Op::AddDamageScenario { .. } | Op::RemoveDamageScenario { .. } => {
                 self.damage_threats
