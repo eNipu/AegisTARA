@@ -324,9 +324,10 @@ pub use methodology::{
     FactorContribution, FactorDef, FactorLevel, FactorLevelDef, FeasibilityFactor,
     FeasibilityLevel, ImpactCategory, ImpactCategoryDef, InterfaceKind, Level, LevelDef,
     MAX_ATTACK_TYPES, MAX_ATTACKER_TYPES, MAX_CONTROL_KINDS, MAX_FACTOR_POINTS,
-    MAX_FEASIBILITY_FACTORS, MAX_INTERFACE_KINDS, MAX_PACK_TRANSLATIONS, MIN_FEASIBILITY_FACTORS,
-    Methodology, MethodologyDef, PackTranslationDef, PotentialBand, PotentialBandDef, Property,
-    PropertyDef, RiskLevel, SegmentDef, ThreatCategory, ThreatCategoryDef,
+    MAX_FEASIBILITY_FACTORS, MAX_INTERFACE_KINDS, MAX_PACK_TRANSLATIONS, MAX_VOCABULARY_ENTRIES,
+    MIN_FEASIBILITY_FACTORS, Methodology, MethodologyDef, PackTranslationDef, PotentialBand,
+    PotentialBandDef, Property, PropertyDef, RiskLevel, SegmentDef, ThreatCategory,
+    ThreatCategoryDef, Vocabularies, Vocabulary,
 };
 pub use op::{Op, StepTarget};
 pub use party::{MAX_PARTIES, MAX_RESPONSIBLE, Party, PartyKind};

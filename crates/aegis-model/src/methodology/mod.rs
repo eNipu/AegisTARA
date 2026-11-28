@@ -41,6 +41,9 @@ pub const MAX_THREAT_CATEGORIES: usize = 64;
 pub const MAX_CATALOG_SCHEMES: usize = 16;
 /// Most interface kinds a methodology may declare for the item definition.
 pub const MAX_INTERFACE_KINDS: usize = 32;
+
+/// Most entries of one [`Vocabulary`] list.
+pub const MAX_VOCABULARY_ENTRIES: usize = 32;
 /// Most attack types a methodology may declare for attack steps (CFG-02).
 pub const MAX_ATTACK_TYPES: usize = 32;
 /// Most attacker types a methodology may declare for attack steps (APL-07).
@@ -195,6 +198,50 @@ impl ElementNameDef {
     }
 }
 
+/// A word list a pack may declare for values that are otherwise free text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Vocabulary {
+    /// Relations of trace links (TRC-02).
+    TraceRelation,
+    /// Verification methods (TRC-03).
+    VerificationMethod,
+    /// Verification results (TRC-03).
+    VerificationResult,
+}
+
+/// One value per [`Vocabulary`]: the declared entries, or their translated
+/// labels. An empty list of entries leaves the values free.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Vocabularies<T> {
+    /// For [`Vocabulary::TraceRelation`].
+    pub trace_relations: T,
+    /// For [`Vocabulary::VerificationMethod`].
+    pub verification_methods: T,
+    /// For [`Vocabulary::VerificationResult`].
+    pub verification_results: T,
+}
+
+impl<T> Vocabularies<T> {
+    /// The value of `vocabulary`.
+    pub const fn get(&self, vocabulary: Vocabulary) -> &T {
+        match vocabulary {
+            Vocabulary::TraceRelation => &self.trace_relations,
+            Vocabulary::VerificationMethod => &self.verification_methods,
+            Vocabulary::VerificationResult => &self.verification_results,
+        }
+    }
+
+    /// The three values.
+    pub const fn all(&self) -> [&T; 3] {
+        [
+            &self.trace_relations,
+            &self.verification_methods,
+            &self.verification_results,
+        ]
+    }
+}
+
 /// Per-language localized label overrides for a [`MethodologyDef`] (L10N-07).
 ///
 /// Keyed by language code (for example `"ja"`) inside
@@ -232,6 +279,8 @@ pub struct PackTranslationDef {
     pub attacker_types: BTreeMap<Arc<str>, Arc<str>>,
     /// Localized control kind labels, keyed by control kind key.
     pub control_kinds: BTreeMap<Arc<str>, Arc<str>>,
+    /// Localized labels of the word lists, keyed by entry key.
+    pub vocabularies: Vocabularies<BTreeMap<Arc<str>, Arc<str>>>,
 }
 
 /// A setting preset (control kind) in a [`MethodologyDef`]: a named set of
@@ -313,6 +362,9 @@ pub struct ElementNamesDef {
     pub attacker_types: Vec<LevelDef>,
     /// Pack-defined setting presets, 0 to 64 (CFG-06, Decision D26).
     pub control_kinds: Vec<ControlKindDef>,
+    /// Word lists for trace relations and verifications, 0 to 32 entries each
+    /// (TRC-02, TRC-03).
+    pub vocabularies: Vocabularies<Vec<LevelDef>>,
     /// Optional per-language translations of pack labels and element names (L10N-07).
     pub translations: BTreeMap<Arc<str>, PackTranslationDef>,
 }
@@ -369,6 +421,7 @@ impl Default for ElementNamesDef {
             attack_types: Vec::new(),
             attacker_types: Vec::new(),
             control_kinds: Vec::new(),
+            vocabularies: Vocabularies::default(),
             translations: BTreeMap::new(),
         }
     }
@@ -1557,6 +1610,7 @@ impl Methodology {
             &attack_types.by_key,
             &feasibility.by_key,
         )?;
+        Self::check_vocabularies(&def.element_names.vocabularies)?;
         Self::check_translations(&def.element_names.translations)?;
         Self::check_clause_refs(&def.clause_refs)?;
         let pack_digest = pack_digest_of(&def);
@@ -1651,6 +1705,28 @@ impl Methodology {
             )?);
         }
         Ok(Vocab { items: out, by_key })
+    }
+
+    /// Checks the word lists: counts, keys, labels and repeats.
+    fn check_vocabularies(lists: &Vocabularies<Vec<LevelDef>>) -> Result<(), MethodologyError> {
+        for list in lists.all() {
+            check_count(list.len(), 0, MAX_VOCABULARY_ENTRIES, || {
+                MethodologyError::TooManyVocabularyEntries {
+                    max: MAX_VOCABULARY_ENTRIES,
+                }
+            })?;
+            let mut seen = std::collections::BTreeSet::new();
+            for entry in list {
+                check_key(&entry.key)?;
+                check_label(&entry.key, &entry.label)?;
+                if !seen.insert(&entry.key) {
+                    return Err(MethodologyError::DuplicateVocabularyEntry(Arc::clone(
+                        &entry.key,
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn build_attack_types(defs: &[LevelDef]) -> Result<Vocab<Entry>, MethodologyError> {
@@ -1842,6 +1918,9 @@ impl Methodology {
                 &tr.attack_types,
                 &tr.attacker_types,
                 &tr.control_kinds,
+                &tr.vocabularies.trace_relations,
+                &tr.vocabularies.verification_methods,
+                &tr.vocabularies.verification_results,
             ] {
                 for (k, v) in maps {
                     check_key(k)?;
@@ -3846,6 +3925,35 @@ impl Methodology {
             return Some(lbl);
         }
         Some(&data.entry.label)
+    }
+
+    /// The entries the pack declares for `vocabulary`; empty when it leaves
+    /// the values free.
+    #[must_use]
+    pub fn vocabulary(&self, vocabulary: Vocabulary) -> &[LevelDef] {
+        self.element_names.vocabularies.get(vocabulary)
+    }
+
+    /// Whether `value` may be used: any value when the pack declares no entry.
+    /// Time O(entries).
+    #[must_use]
+    pub fn vocabulary_allows(&self, vocabulary: Vocabulary, value: &str) -> bool {
+        let list = self.vocabulary(vocabulary);
+        list.is_empty() || list.iter().any(|e| &*e.key == value)
+    }
+
+    /// The label of the declared entry `key` in `lang`, else in the pack's own
+    /// language; `None` for a key the pack does not declare. Time O(entries).
+    #[must_use]
+    pub fn vocabulary_label(&self, vocabulary: Vocabulary, key: &str, lang: &str) -> Option<&str> {
+        let entry = self
+            .vocabulary(vocabulary)
+            .iter()
+            .find(|e| &*e.key == key)?;
+        let translated = self
+            .translation(lang)
+            .and_then(|tr| tr.vocabularies.get(vocabulary).get(&entry.key));
+        Some(translated.unwrap_or(&entry.label))
     }
 
     /// Returns an interface kind's localized label for `lang`, falling back to
