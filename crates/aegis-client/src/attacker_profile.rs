@@ -1,6 +1,8 @@
 //! Headless view model and edit helpers for the Attacker Profile page (job 137).
 
-use aegis_model::{AttackFilter, FactorLevel, FeasibilityFactor, Project, ScalabilityFilter};
+use aegis_model::{
+    AttackFilter, AttackerType, FactorLevel, FeasibilityFactor, Project, ScalabilityFilter,
+};
 
 use crate::commands::Edit;
 use crate::configuration::ExcludedCounts;
@@ -36,10 +38,23 @@ pub struct ScalabilityOption {
     pub selected: bool,
 }
 
+/// One attacker-type chip on the Attacker Profile page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttackerTypeChip {
+    pub attacker_type: AttackerType,
+    pub key: String,
+    pub label: String,
+    pub included: bool,
+}
+
 /// Headless view model for the Attacker Profile page.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttackerProfileView {
     pub factors: Vec<FactorColumn>,
+    /// The pack's attacker types; empty when the pack has none.
+    pub attacker_types: Vec<AttackerTypeChip>,
+    pub all_attacker_types_selected: bool,
+    pub attacker_types_label: String,
     pub scalability_options: Vec<ScalabilityOption>,
     pub scalability: ScalabilityFilter,
     pub is_default: bool,
@@ -100,6 +115,25 @@ pub fn attacker_profile_view(ws: &Workspace, catalog: &Catalog) -> AttackerProfi
         })
         .collect();
 
+    let attacker_types: Vec<AttackerTypeChip> = m
+        .attacker_types()
+        .map(|t| {
+            let key = m.attacker_type_key(t).unwrap_or_default().to_owned();
+            let label = m
+                .attacker_type_label_for_lang(t, lang)
+                .or_else(|| m.attacker_type_label(t))
+                .unwrap_or(&key)
+                .to_owned();
+            AttackerTypeChip {
+                attacker_type: t,
+                key,
+                label,
+                included: filter.allows_attacker_type(t),
+            }
+        })
+        .collect();
+    let all_attacker_types_selected = attacker_types.iter().all(|c| c.included);
+
     let scalability = filter.scalability();
     let scalability_options = [
         (ScalabilityFilter::Any, "attacker-profile-scalability-any"),
@@ -133,6 +167,9 @@ pub fn attacker_profile_view(ws: &Workspace, catalog: &Catalog) -> AttackerProfi
 
     AttackerProfileView {
         factors,
+        attacker_types,
+        all_attacker_types_selected,
+        attacker_types_label: catalog.tr("attacker-profile-attacker-types"),
         scalability_options,
         scalability,
         is_default: filter.is_default(),
@@ -155,6 +192,22 @@ pub fn toggle_chip_edit(project: &Project, factor: FeasibilityFactor, level: Fac
 pub fn select_all_factor_edit(project: &Project, factor: FeasibilityFactor) -> Edit {
     Edit::SetAttackFilter {
         filter: project.attack_filter().with_factor_included(factor),
+    }
+}
+
+/// Returns an [`Edit`] that toggles inclusion of attacker type `t`.
+#[must_use]
+pub fn toggle_attacker_type_edit(project: &Project, t: AttackerType) -> Edit {
+    Edit::SetAttackFilter {
+        filter: project.attack_filter().with_attacker_type_toggled(t),
+    }
+}
+
+/// Returns an [`Edit`] that includes every attacker type.
+#[must_use]
+pub fn select_all_attacker_types_edit(project: &Project) -> Edit {
+    Edit::SetAttackFilter {
+        filter: project.attack_filter().with_all_attacker_types(),
     }
 }
 

@@ -343,7 +343,8 @@ fn target_of(op: &Op) -> Option<Selection> {
         Op::SetStepFeasibility { target, .. }
         | Op::SetStepFactor { target, .. }
         | Op::SetStepVia { target, .. }
-        | Op::SetStepAttackType { target, .. } => {
+        | Op::SetStepAttackType { target, .. }
+        | Op::SetStepAttackerType { target, .. } => {
             return match target {
                 StepTarget::Step(tree, node) => Some(Selection::TreeNode(*tree, *node)),
                 StepTarget::Shared(id) => Some(Selection::SharedStep(*id)),
@@ -546,8 +547,15 @@ fn parts(op: &Op, p: &Project) -> Parts {
             target: StepTarget::Shared(id),
             ..
         } => ("change", "attack type of shared step", shared(id)),
+        Op::SetStepAttackerType {
+            target: StepTarget::Shared(id),
+            ..
+        } => ("change", "attacker type of shared step", shared(id)),
         Op::SetStepVia { .. } => ("change", "what a step goes through in attack tree", None),
         Op::SetStepAttackType { .. } => ("change", "attack type of a step in attack tree", None),
+        Op::SetStepAttackerType { .. } => {
+            ("change", "attacker type of a step in attack tree", None)
+        }
         Op::LinkTreeNode { .. }
         | Op::SetTreeNodeGate { .. }
         | Op::SetTreeNodeKind { .. }
