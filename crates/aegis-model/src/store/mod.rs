@@ -122,10 +122,10 @@ use crate::control::{
 };
 use crate::item::MAX_TRUST_BOUNDARY_MEMBERS;
 use crate::methodology::{
-    MAX_ATTACK_TYPES, MAX_CATALOG_SCHEMES, MAX_CONTROL_KINDS, MAX_FEASIBILITY_FACTORS,
-    MAX_IMPACT_CATEGORIES, MAX_INTERFACE_KINDS, MAX_KEY_LEN, MAX_LABEL_CHARS, MAX_LEVELS,
-    MAX_PACK_CLAUSE_REFS, MAX_PACK_TRANSLATIONS, MAX_PREFIX_LEN, MAX_PROPERTIES, MAX_SEGMENTS,
-    MAX_THREAT_CATEGORIES,
+    MAX_ATTACK_TYPES, MAX_ATTACKER_TYPES, MAX_CATALOG_SCHEMES, MAX_CONTROL_KINDS,
+    MAX_FEASIBILITY_FACTORS, MAX_IMPACT_CATEGORIES, MAX_INTERFACE_KINDS, MAX_KEY_LEN,
+    MAX_LABEL_CHARS, MAX_LEVELS, MAX_PACK_CLAUSE_REFS, MAX_PACK_TRANSLATIONS, MAX_PREFIX_LEN,
+    MAX_PROPERTIES, MAX_SEGMENTS, MAX_THREAT_CATEGORIES,
 };
 use crate::party::{MAX_PARTIES, MAX_RESPONSIBLE};
 use crate::threat::{MAX_CATALOG_REFS, MAX_DAMAGE_LINKS};
@@ -494,6 +494,12 @@ pub enum Limit {
         /// The cap, in items.
         max: usize,
     },
+    /// A pack declares more than [`MAX_ATTACKER_TYPES`](crate::MAX_ATTACKER_TYPES)
+    /// attacker types.
+    AttackerTypes {
+        /// The cap, in items.
+        max: usize,
+    },
     /// A pack declares more than [`MAX_CONTROL_KINDS`](crate::MAX_CONTROL_KINDS)
     /// control kinds.
     ControlKinds {
@@ -661,6 +667,9 @@ impl Limit {
     pub(crate) const ATTACK_TYPES: Limit = Limit::AttackTypes {
         max: MAX_ATTACK_TYPES,
     };
+    pub(crate) const ATTACKER_TYPES: Limit = Limit::AttackerTypes {
+        max: MAX_ATTACKER_TYPES,
+    };
     pub(crate) const CONTROL_KINDS: Limit = Limit::ControlKinds {
         max: MAX_CONTROL_KINDS,
     };
@@ -766,6 +775,9 @@ impl fmt::Display for Limit {
             Limit::AttackTypes { max } => {
                 write!(f, "more than {max} attack types")
             }
+            Limit::AttackerTypes { max } => {
+                write!(f, "more than {max} attacker types")
+            }
             Limit::ControlKinds { max } => {
                 write!(f, "more than {max} control kinds")
             }
@@ -824,6 +836,8 @@ pub enum VocabKind {
     InterfaceKind,
     /// An attack step attack type.
     AttackType,
+    /// An attack step attacker type.
+    AttackerType,
     /// A security control preset.
     ControlKind,
     /// A generic element kind.
@@ -843,6 +857,7 @@ impl fmt::Display for VocabKind {
             VocabKind::CatalogScheme => "catalog scheme",
             VocabKind::InterfaceKind => "interface kind",
             VocabKind::AttackType => "attack type",
+            VocabKind::AttackerType => "attacker type",
             VocabKind::ControlKind => "control kind",
             VocabKind::ElementKind => "element kind",
         })

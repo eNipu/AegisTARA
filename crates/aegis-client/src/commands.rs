@@ -15,9 +15,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aegis_model::{
-    AssetId, AssumptionId, AttackTree, AttackType, ClaimId, ComponentId, ControlId, DamageId,
-    DataFlowId, ElementId, ElementKind, FeasibilityFactor, FeasibilityLevel, GateKind, GoalId,
-    InterfaceId, ItemRef, NodeId, Op, Project, PropertySet, Provenance, RiskTreatment,
+    AssetId, AssumptionId, AttackTree, AttackType, AttackerType, ClaimId, ComponentId, ControlId,
+    DamageId, DataFlowId, ElementId, ElementKind, FeasibilityFactor, FeasibilityLevel, GateKind,
+    GoalId, InterfaceId, ItemRef, NodeId, Op, Project, PropertySet, Provenance, RiskTreatment,
     SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole, TrustBoundaryId,
 };
 
@@ -116,6 +116,15 @@ pub enum Edit {
         /// Position in the methodology's attack types, or `None`.
         attack_type: Option<usize>,
     },
+    /// Sets or clears the attacker type of a step.
+    SetStepAttackerType {
+        /// Tree.
+        tree: TreeId,
+        /// Step node.
+        node: NodeId,
+        /// Position in the methodology's attacker types, or `None`.
+        attacker_type: Option<usize>,
+    },
     /// Sets or clears one attack potential factor of a step.
     SetStepFactor {
         /// Tree.
@@ -205,6 +214,13 @@ pub enum Edit {
         shared_step: SharedStepId,
         /// Attack type, or `None`.
         attack_type: Option<AttackType>,
+    },
+    /// Sets or clears a shared step's attacker type.
+    SetSharedStepAttackerType {
+        /// The shared step.
+        shared_step: SharedStepId,
+        /// Attacker type, or `None`.
+        attacker_type: Option<AttackerType>,
     },
     /// Moves a tree step's ratings into a new shared step and links it.
     MakeShared {
@@ -1283,7 +1299,7 @@ pub(crate) fn transfer_step_fields_ops(
     p: &Provenance,
 ) -> Vec<Op> {
     let m = project.methodology();
-    let (feasibility, factors, via, attack_type) = match from {
+    let (feasibility, factors, via, attack_type, attacker_type) = match from {
         StepTarget::Step(tree, node) => {
             let Some(t) = project.attack_tree_idx(&tree) else {
                 return Vec::new();
@@ -1296,6 +1312,7 @@ pub(crate) fn transfer_step_fields_ops(
                 project.step_factors(t, n).collect::<Vec<_>>(),
                 project.step_via(t, n),
                 project.step_attack_type(t, n),
+                project.step_attacker_type(t, n),
             )
         }
         StepTarget::Shared(id) => {
@@ -1312,6 +1329,7 @@ pub(crate) fn transfer_step_fields_ops(
                     .collect(),
                 project.shared_step_via(idx),
                 shared.attack_type(),
+                shared.attacker_type(),
             )
         }
     };
@@ -1353,6 +1371,15 @@ pub(crate) fn transfer_step_fields_ops(
             Op::SetStepAttackType {
                 target,
                 attack_type: present.then_some(attack_type),
+                provenance: p.clone(),
+            }
+        });
+    }
+    if let Some(attacker_type) = attacker_type {
+        copy(to, &|target: StepTarget, present: bool| {
+            Op::SetStepAttackerType {
+                target,
+                attacker_type: present.then_some(attacker_type),
                 provenance: p.clone(),
             }
         });
@@ -2168,6 +2195,17 @@ impl Edit {
                     .transpose()?,
                 provenance: p,
             }],
+            Edit::SetStepAttackerType {
+                tree,
+                node,
+                attacker_type,
+            } => vec![Op::SetStepAttackerType {
+                target: step_op_target(project, *tree, *node),
+                attacker_type: attacker_type
+                    .map(|i| m.attacker_types().nth(i).ok_or(EditError::UnknownChoice))
+                    .transpose()?,
+                provenance: p,
+            }],
             Edit::SetStepFactor {
                 tree,
                 node,
@@ -2288,6 +2326,14 @@ impl Edit {
             } => vec![Op::SetStepAttackType {
                 target: StepTarget::Shared(*shared_step),
                 attack_type: *attack_type,
+                provenance: p,
+            }],
+            Edit::SetSharedStepAttackerType {
+                shared_step,
+                attacker_type,
+            } => vec![Op::SetStepAttackerType {
+                target: StepTarget::Shared(*shared_step),
+                attacker_type: *attacker_type,
                 provenance: p,
             }],
             Edit::MakeShared { tree, node, id } => {
@@ -4242,6 +4288,10 @@ impl Edit {
                 shared_step,
                 attack_type,
             } => shared(shared_step).is_some_and(|s| s.attack_type() == *attack_type),
+            Edit::SetSharedStepAttackerType {
+                shared_step,
+                attacker_type,
+            } => shared(shared_step).is_some_and(|s| s.attacker_type() == *attacker_type),
             Edit::UseFragment {
                 tree,
                 node,

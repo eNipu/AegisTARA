@@ -294,6 +294,17 @@ enum OpView<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<ProvenanceView<'a>>,
     },
+    SetStepAttackerType {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tree: Option<Text<TreeId>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        node: Option<Text<NodeId>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shared_step: Option<Text<SharedStepId>>,
+        attacker_type: Option<Required<&'a str>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<ProvenanceView<'a>>,
+    },
     SetStepFactor {
         #[serde(skip_serializing_if = "Option::is_none")]
         tree: Option<Text<TreeId>>,
@@ -1316,6 +1327,20 @@ fn op_view<'a>(m: &'a Methodology, order: &'a KeyOrder, op: &'a Op) -> OpView<'a
                 node,
                 shared_step,
                 attack_type: attack_type.map(|t| Required(m.attack_type_key(t))),
+                provenance: ProvenanceView::of(provenance),
+            }
+        }
+        Op::SetStepAttackerType {
+            target,
+            attacker_type,
+            provenance,
+        } => {
+            let (tree, node, shared_step) = step_target_view(*target);
+            OpView::SetStepAttackerType {
+                tree,
+                node,
+                shared_step,
+                attacker_type: attacker_type.map(|t| Required(m.attacker_type_key(t))),
                 provenance: ProvenanceView::of(provenance),
             }
         }
@@ -2430,6 +2455,17 @@ fn op_from_wire(m: &Methodology, w: OpWire, line: u64) -> Result<Op, StoreError>
         } => Op::SetStepAttackType {
             target: step_target_from_wire(tree, node, shared_step, line)?,
             attack_type: attack_type.map(|t| t.0),
+            provenance: wire::unwrap_provenance(provenance),
+        },
+        OpWire::SetStepAttackerType {
+            tree,
+            node,
+            shared_step,
+            attacker_type,
+            provenance,
+        } => Op::SetStepAttackerType {
+            target: step_target_from_wire(tree, node, shared_step, line)?,
+            attacker_type: attacker_type.map(|t| t.0),
             provenance: wire::unwrap_provenance(provenance),
         },
         OpWire::SetStepFactor {

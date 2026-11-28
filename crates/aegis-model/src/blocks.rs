@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use crate::item::ItemIdx;
-use crate::methodology::{AttackType, FactorLevel, FeasibilityFactor, FeasibilityLevel};
+use crate::methodology::{
+    AttackType, AttackerType, FactorLevel, FeasibilityFactor, FeasibilityLevel,
+};
 use crate::provenance::Provenance;
 
 /// A tree's immutable purpose, chosen when it is added to a project.
@@ -53,6 +55,7 @@ pub struct SharedStep {
     pub(crate) factors: Box<[Option<FactorLevel>]>,
     pub(crate) via: Option<ItemIdx>,
     pub(crate) attack_type: Option<AttackType>,
+    pub(crate) attacker_type: Option<AttackerType>,
     pub(crate) provenance: Provenance,
 }
 
@@ -64,6 +67,7 @@ impl SharedStep {
             factors: Box::default(),
             via: None,
             attack_type: None,
+            attacker_type: None,
             provenance,
         }
     }
@@ -107,18 +111,26 @@ impl SharedStep {
         self.attack_type
     }
 
+    /// The pack-defined attacker type, if any (APL-07). Time O(1).
+    #[must_use]
+    pub const fn attacker_type(&self) -> Option<AttackerType> {
+        self.attacker_type
+    }
+
     /// Provenance of the last change to this shared step. Time O(1).
     #[must_use]
     pub const fn provenance(&self) -> &Provenance {
         &self.provenance
     }
 
-    /// Whether any rating, factor, through item, or attack type is set.
+    /// Whether any rating, factor, through item, attack type or attacker
+    /// type is set.
     #[must_use]
     pub fn is_rated(&self) -> bool {
         self.feasibility.is_some()
             || self.factors.iter().any(Option::is_some)
             || self.via.is_some()
             || self.attack_type.is_some()
+            || self.attacker_type.is_some()
     }
 }

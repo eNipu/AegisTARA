@@ -238,6 +238,13 @@ pub(crate) fn clear_step_ops(
             provenance: p.clone(),
         });
     }
+    if own && project.step_attacker_type(t_idx, idx).is_some() {
+        ops.push(Op::SetStepAttackerType {
+            target: StepTarget::Step(tree, node),
+            attacker_type: None,
+            provenance: p.clone(),
+        });
+    }
     ops
 }
 
@@ -324,6 +331,13 @@ pub(crate) fn transfer_step_ops(
         ops.push(Op::SetStepAttackType {
             target: StepTarget::Step(tree, to_node),
             attack_type: Some(attack_type),
+            provenance: p.clone(),
+        });
+    }
+    if own && let Some(attacker_type) = project.step_attacker_type(t_idx, idx) {
+        ops.push(Op::SetStepAttackerType {
+            target: StepTarget::Step(tree, to_node),
+            attacker_type: Some(attacker_type),
             provenance: p.clone(),
         });
     }

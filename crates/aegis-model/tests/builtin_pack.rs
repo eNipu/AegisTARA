@@ -251,6 +251,7 @@ fn ja_translation() -> PackTranslationDef {
             feasibility: s("攻撃実現可能性"),
             interface_kinds: Vec::new(),
             attack_types: Vec::new(),
+            attacker_types: Vec::new(),
             control_kinds: Vec::new(),
             translations: BTreeMap::new(),
         }),
@@ -346,6 +347,12 @@ fn ja_translation() -> PackTranslationDef {
             (s("wireless-proximity"), s("近接無線")),
             (s("side-channel"), s("サイドチャネル")),
         ]),
+        attacker_types: BTreeMap::from([
+            (s("insider"), s("内部関係者")),
+            (s("vehicle-owner"), s("車両所有者")),
+            (s("remote-hacker"), s("リモートハッカー")),
+            (s("organised-crime"), s("組織犯罪")),
+        ]),
         control_kinds: CONTROL_KINDS
             .iter()
             .map(|&(key, _, _, _, ja)| (s(key), s(ja)))
@@ -393,6 +400,18 @@ fn expected() -> MethodologyDef {
                     label: s(label),
                 })
                 .collect(),
+            attacker_types: [
+                ("insider", "Insider"),
+                ("vehicle-owner", "Vehicle owner"),
+                ("remote-hacker", "Remote hacker"),
+                ("organised-crime", "Organised crime"),
+            ]
+            .iter()
+            .map(|&(key, label)| LevelDef {
+                key: s(key),
+                label: s(label),
+            })
+            .collect(),
             control_kinds: CONTROL_KINDS
                 .iter()
                 .map(|&(key, label, kinds, rules, _)| ControlKindDef {

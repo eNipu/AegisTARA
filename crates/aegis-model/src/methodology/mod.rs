@@ -43,6 +43,8 @@ pub const MAX_CATALOG_SCHEMES: usize = 16;
 pub const MAX_INTERFACE_KINDS: usize = 32;
 /// Most attack types a methodology may declare for attack steps (CFG-02).
 pub const MAX_ATTACK_TYPES: usize = 32;
+/// Most attacker types a methodology may declare for attack steps (APL-07).
+pub const MAX_ATTACKER_TYPES: usize = 32;
 /// Most setting presets (control kinds) a methodology may declare (CFG-06).
 pub const MAX_CONTROL_KINDS: usize = 64;
 /// Most per-language translations a methodology pack may declare.
@@ -226,6 +228,8 @@ pub struct PackTranslationDef {
     pub interface_kinds: BTreeMap<Arc<str>, Arc<str>>,
     /// Localized attack type labels, keyed by attack type key.
     pub attack_types: BTreeMap<Arc<str>, Arc<str>>,
+    /// Localized attacker type labels, keyed by attacker type key.
+    pub attacker_types: BTreeMap<Arc<str>, Arc<str>>,
     /// Localized control kind labels, keyed by control kind key.
     pub control_kinds: BTreeMap<Arc<str>, Arc<str>>,
 }
@@ -305,6 +309,8 @@ pub struct ElementNamesDef {
     pub interface_kinds: Vec<LevelDef>,
     /// Pack-defined attack types for attack steps, 0 to 32 (CFG-02, Decision D26).
     pub attack_types: Vec<LevelDef>,
+    /// Pack-defined attacker types for attack steps, 0 to 32 (APL-07, D27).
+    pub attacker_types: Vec<LevelDef>,
     /// Pack-defined setting presets, 0 to 64 (CFG-06, Decision D26).
     pub control_kinds: Vec<ControlKindDef>,
     /// Optional per-language translations of pack labels and element names (L10N-07).
@@ -361,6 +367,7 @@ impl Default for ElementNamesDef {
             feasibility: Arc::from("Attack feasibility"),
             interface_kinds: Vec::new(),
             attack_types: Vec::new(),
+            attacker_types: Vec::new(),
             control_kinds: Vec::new(),
             translations: BTreeMap::new(),
         }
@@ -794,6 +801,22 @@ vocab_index! {
 }
 
 vocab_index! {
+    /// Index of an attacker type in a [`Methodology`]: who carries out an
+    /// attack step (insider, remote hacker, ...). 1 byte.
+    ///
+    /// ```
+    /// use aegis_model::Methodology;
+    ///
+    /// # fn main() -> Result<(), aegis_model::PackError> {
+    /// let m = Methodology::iso21434_r155()?;
+    /// assert_eq!(m.attacker_type("insider").map(|k| k.index()), Some(0));
+    /// # Ok(())
+    /// # }
+    /// ```
+    AttackerType
+}
+
+vocab_index! {
     /// Index of a setting preset (control kind) in a [`Methodology`]. 1 byte.
     ///
     /// ```
@@ -1185,6 +1208,14 @@ impl AttackType {
 }
 
 #[cfg(test)]
+impl AttackerType {
+    /// Wraps a raw position, for tests.
+    pub(crate) fn new(i: u8) -> Self {
+        AttackerType(i)
+    }
+}
+
+#[cfg(test)]
 impl InterfaceKind {
     /// Wraps a raw position, for tests.
     pub(crate) fn new(i: u8) -> Self {
@@ -1276,6 +1307,8 @@ pub struct Methodology {
     interface_by_key: BTreeMap<Arc<str>, u8>,
     attack_types: Vec<Entry>,
     attack_by_key: BTreeMap<Arc<str>, u8>,
+    attacker_types: Vec<Entry>,
+    attacker_by_key: BTreeMap<Arc<str>, u8>,
     control_kinds: Vec<ControlKindData>,
     control_kind_by_key: BTreeMap<Arc<str>, u8>,
     translations: BTreeMap<Arc<str>, PackTranslationDef>,
@@ -1326,6 +1359,10 @@ fn pack_digest_of(def: &MethodologyDef) -> Arc<str> {
     normalized
         .element_names
         .attack_types
+        .sort_by(|a, b| a.key.cmp(&b.key));
+    normalized
+        .element_names
+        .attacker_types
         .sort_by(|a, b| a.key.cmp(&b.key));
     normalized
         .element_names
@@ -1513,6 +1550,7 @@ impl Methodology {
         Self::check_element_names(&def.element_names)?;
         let interface_kinds = Self::build_interface_kinds(&def.element_names.interface_kinds)?;
         let attack_types = Self::build_attack_types(&def.element_names.attack_types)?;
+        let attacker_types = Self::build_attacker_types(&def.element_names.attacker_types)?;
         let control_kinds = Self::build_control_kinds(
             &def.element_names.control_kinds,
             &interface_kinds.by_key,
@@ -1533,6 +1571,8 @@ impl Methodology {
             interface_by_key: interface_kinds.by_key,
             attack_types: attack_types.items,
             attack_by_key: attack_types.by_key,
+            attacker_types: attacker_types.items,
+            attacker_by_key: attacker_types.by_key,
             control_kinds: control_kinds.items,
             control_kind_by_key: control_kinds.by_key,
             translations,
@@ -1628,6 +1668,26 @@ impl Methodology {
                 pos,
                 &mut by_key,
                 MethodologyError::DuplicateAttackType,
+            )?);
+        }
+        Ok(Vocab { items: out, by_key })
+    }
+
+    fn build_attacker_types(defs: &[LevelDef]) -> Result<Vocab<Entry>, MethodologyError> {
+        check_count(defs.len(), 0, MAX_ATTACKER_TYPES, || {
+            MethodologyError::TooManyAttackerTypes {
+                max: MAX_ATTACKER_TYPES,
+            }
+        })?;
+        let mut by_key = BTreeMap::new();
+        let mut out = Vec::with_capacity(defs.len());
+        for (pos, l) in defs.iter().enumerate() {
+            out.push(add_entry(
+                &l.key,
+                &l.label,
+                pos,
+                &mut by_key,
+                MethodologyError::DuplicateAttackerType,
             )?);
         }
         Ok(Vocab { items: out, by_key })
@@ -1780,6 +1840,7 @@ impl Methodology {
                 &tr.factor_levels,
                 &tr.interface_kinds,
                 &tr.attack_types,
+                &tr.attacker_types,
                 &tr.control_kinds,
             ] {
                 for (k, v) in maps {
@@ -3406,6 +3467,48 @@ impl Methodology {
         self.attack_types.get(kind.index()).map(|e| &*e.label)
     }
 
+    // -- Attacker types (APL-07, Decision D27) --------------------------------
+
+    /// Iterates the attacker types in declaration order. Empty for a pack that
+    /// declares none. Time O(1) per item.
+    ///
+    /// ```
+    /// use aegis_model::Methodology;
+    ///
+    /// # fn main() -> Result<(), aegis_model::PackError> {
+    /// let m = Methodology::iso21434_r155()?;
+    /// assert_eq!(m.attacker_types().count(), 4);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn attacker_types(&self) -> impl ExactSizeIterator<Item = AttackerType> + use<> {
+        index_range(self.attacker_types.len()).map(AttackerType)
+    }
+
+    /// Returns the number of declared attacker types. Time O(1).
+    #[must_use]
+    pub fn attacker_type_count(&self) -> usize {
+        self.attacker_types.len()
+    }
+
+    /// Resolves an attacker type key in O(log K), K <= 32.
+    #[must_use]
+    pub fn attacker_type(&self, key: &str) -> Option<AttackerType> {
+        self.attacker_by_key.get(key).copied().map(AttackerType)
+    }
+
+    /// Returns an attacker type's key, or `None` if out of range. Time O(1).
+    #[must_use]
+    pub fn attacker_type_key(&self, t: AttackerType) -> Option<&str> {
+        self.attacker_types.get(t.index()).map(|e| &*e.key)
+    }
+
+    /// Returns an attacker type's display label, or `None` if out of range. Time O(1).
+    #[must_use]
+    pub fn attacker_type_label(&self, t: AttackerType) -> Option<&str> {
+        self.attacker_types.get(t.index()).map(|e| &*e.label)
+    }
+
     // -- Control kinds: setting presets (CFG-06) ------------------------------
 
     /// Iterates the setting presets in declaration order. Time O(1) per item.
@@ -3782,6 +3885,29 @@ impl Methodology {
         }
     }
 
+    /// Returns an attacker type's localized label for `lang`, falling back to
+    /// [`Self::attacker_type_label`]. Time O(log T), T <= 16 translations.
+    #[must_use]
+    pub fn attacker_type_label_for_lang(&self, t: AttackerType, lang: &str) -> Option<&str> {
+        let entry = self.attacker_types.get(t.index())?;
+        if let Some(lbl) = self
+            .translation(lang)
+            .and_then(|tr| tr.attacker_types.get(&entry.key))
+        {
+            return Some(lbl);
+        }
+        Some(&entry.label)
+    }
+
+    /// Checks that an attacker type is declared in this methodology. Time O(1).
+    pub(crate) fn check_attacker_type(&self, t: AttackerType) -> Result<(), ModelError> {
+        if t.index() < self.attacker_types.len() {
+            Ok(())
+        } else {
+            Err(ModelError::UnknownAttackerType(t))
+        }
+    }
+
     /// Checks that a control kind is declared in this methodology. Time O(1).
     pub(crate) fn check_control_kind(&self, kind: ControlKind) -> Result<(), ModelError> {
         if kind.index() < self.control_kinds.len() {
@@ -3908,7 +4034,8 @@ impl Methodology {
     }
 
     /// Checks that every excluded factor and level in `filter` belongs to
-    /// this methodology. Time O(F * L).
+    /// this methodology, and so does every excluded attacker type.
+    /// Time O(F * L + A).
     pub(crate) fn check_attack_filter(
         &self,
         filter: &crate::applicability::AttackFilter,
@@ -3934,6 +4061,12 @@ impl Methodology {
                     };
                     self.check_factor_level(factor, FactorLevel(li_u8))?;
                 }
+            }
+        }
+        let attackers = filter.excluded_attacker_mask();
+        for i in 0..u8::try_from(MAX_ATTACKER_TYPES).unwrap_or(u8::MAX) {
+            if attackers & 1u32.checked_shl(u32::from(i)).unwrap_or(0) != 0 {
+                self.check_attacker_type(AttackerType(i))?;
             }
         }
         Ok(())
@@ -5067,6 +5200,8 @@ mod tests {
         assert_eq!(InterfaceKind::new(3).index(), 3);
         assert_eq!(size_of::<AttackType>(), 1);
         assert_eq!(AttackType::new(3).index(), 3);
+        assert_eq!(size_of::<AttackerType>(), 1);
+        assert_eq!(AttackerType::new(3).index(), 3);
         assert_eq!(size_of::<PropertySet>(), 8);
         assert!(size_of::<CatalogRef>() <= 12, "{}", size_of::<CatalogRef>());
     }
