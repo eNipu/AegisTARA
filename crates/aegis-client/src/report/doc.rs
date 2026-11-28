@@ -1547,6 +1547,17 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         );
     }
 
+    // ---- traceability (TRC-04) ----
+    if sections.goals_claims && project.threat_scenario_count() > 0 {
+        let trace = crate::traceability::traceability(ws, &|s| {
+            scope.shows(|u| crate::systems::selection_systems(project, u, s))
+        });
+        b.push(Heading(2, catalog.tr("section-traceability")));
+        for (headers, rows) in [trace.coverage_table(&catalog), trace.matrix_table(names)] {
+            b.push(table(&headers, rows));
+        }
+    }
+
     // ---- problems ----
     if sections.problems {
         b.push(Heading(2, catalog.tr("section-problems")));
