@@ -10,6 +10,9 @@ use aegis_client::grid::{
 };
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::inspector::inspector_view;
+use aegis_client::outline::{
+    parse_outline, to_outline, to_outline_annotated, to_outline_referenced,
+};
 use aegis_client::pages::{self, vocabulary};
 use aegis_client::relations::RelationKey;
 use aegis_client::table::{selection_label, table_rows, table_rows_for_owner};
@@ -557,6 +560,134 @@ fn step_edits_and_outline_notes_route_through_the_shared_step() {
     let s = ws.project().shared_step(idx).expect("shared");
     assert_eq!(ws.project().shared_step_via(idx), None);
     assert_eq!(s.attack_type(), None);
+}
+
+#[test]
+fn outline_marks_round_trip_and_link_and_unlink_shared_blocks() {
+    let (mut ws, tree, node, shared, component) = linked_workspace(0);
+    let fragment = TreeId::new_v7();
+    apply(
+        &mut ws,
+        Edit::NewFragment {
+            id: fragment,
+            root: "Key extraction".into(),
+        },
+    );
+    let outline = |ws: &Workspace| {
+        let t = ws.project().attack_tree_idx(&tree).expect("tree");
+        to_outline_annotated(ws.project(), t).expect("outline")
+    };
+    let replace = |outline: &str| Edit::ReplaceTree {
+        tree,
+        outline: outline.into(),
+    };
+    let links = |ws: &Workspace, label: &str| {
+        let t = ws.project().attack_tree_idx(&tree).expect("tree");
+        let found = ws.project().attack_tree(t).expect("tree");
+        let (n, id, _) = found
+            .iter()
+            .find(|(_, _, n)| n.label() == label)
+            .expect("node");
+        (
+            id,
+            ws.project().step_shared_id(t, n),
+            ws.project().step_fragment_id(t, n),
+        )
+    };
+    let written = outline(&ws);
+    assert!(
+        written.contains("- Linked @L00 | through: C00"),
+        "{written}"
+    );
+    // Writing back what was written changes nothing.
+    assert!(
+        replace(&written)
+            .to_ops(ws.project(), "shared-test", 1)
+            .expect("ops")
+            .is_empty()
+    );
+    // A line without a mark keeps the link.
+    let unmarked = written.replace(" @L00", "");
+    assert!(
+        replace(&unmarked)
+            .to_ops(ws.project(), "shared-test", 1)
+            .expect("ops")
+            .is_empty()
+    );
+
+    // New lines link a shared step and a fragment, a renamed one keeps its
+    // link through its mark.
+    let mark = ws
+        .project()
+        .attack_tree_idx(&fragment)
+        .and_then(|i| ws.project().attack_tree_visual_id(i))
+        .expect("fragment ID");
+    assert!(mark.starts_with("TT"), "{mark}");
+    let linked = &format!("OR Root\n  - Renamed @L00\n  - Dump the key @{mark}\n");
+    exact_undo(&mut ws, replace(linked));
+    apply(&mut ws, replace(linked));
+    assert_eq!(links(&ws, "Renamed").1, Some(shared));
+    assert_eq!(links(&ws, "Dump the key").2, Some(fragment));
+    let again = outline(&ws);
+    assert!(
+        again.contains(&format!("- Dump the key @{mark}\n")),
+        "{again}"
+    );
+    assert!(
+        replace(&again)
+            .to_ops(ws.project(), "shared-test", 1)
+            .expect("ops")
+            .is_empty()
+    );
+    // The report prints the marks and none of the values.
+    let t = ws.project().attack_tree_idx(&tree).expect("tree");
+    assert_eq!(
+        to_outline_referenced(ws.project(), t).as_deref(),
+        Some(linked.as_str())
+    );
+
+    // `@-` unlinks: the shared step's values stay on the step.
+    let unlinked =
+        "OR Root\n  - Renamed @- | through: C00 | type: debug-access\n  - Dump the key @-\n";
+    exact_undo(&mut ws, replace(unlinked));
+    apply(&mut ws, replace(unlinked));
+    let (renamed, step, _) = links(&ws, "Renamed");
+    assert_eq!(step, None);
+    assert_eq!(links(&ws, "Dump the key").2, None);
+    let m = Arc::clone(ws.project().methodology());
+    let factor = m.feasibility_factors().next().expect("factor");
+    assert_ratings(
+        ws.project(),
+        tree,
+        renamed,
+        m.feasibility_level("high"),
+        factor,
+        m.factor_levels(factor).next(),
+        Some(ItemRef::Component(component)),
+        m.attack_type("debug-access"),
+    );
+    assert_ne!(renamed, node);
+
+    // A rated step is not linked over its own values.
+    let ops = replace("OR Root\n  - Renamed @L00\n")
+        .to_ops(ws.project(), "shared-test", 1)
+        .expect("ops");
+    assert!(ws.apply(ops, Origin::Edit).is_err());
+    // An unknown mark names the line; a gate cannot use a block.
+    for bad in ["OR Root\n  - X @L09\n", "OR Root\n  AND G @L00\n"] {
+        let error = replace(bad)
+            .to_ops(ws.project(), "shared-test", 1)
+            .expect_err(bad);
+        assert!(error.to_string().contains("line 2"), "{error}");
+    }
+    // A name that ends like a mark stays whole.
+    let literal = "OR Goal @L00 @-\n  - Read page @TT01 @-\n";
+    let parsed = parse_outline(literal, None).expect("parses");
+    assert_eq!(to_outline(&parsed), literal);
+    assert_eq!(
+        parsed.get(parsed.root()).map(aegis_model::Node::label),
+        Some("Goal @L00")
+    );
 }
 
 #[test]

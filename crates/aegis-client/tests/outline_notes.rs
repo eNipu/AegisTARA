@@ -117,6 +117,7 @@ fn notes_are_one_per_step_in_first_line_order() {
         line,
         through,
         attack_type,
+        uses: None,
     };
     assert_eq!(
         summary,

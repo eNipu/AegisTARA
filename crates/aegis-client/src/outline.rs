@@ -37,6 +37,11 @@
 //!   at the end, which keeps it whole.
 //! - A gate has no such values. A shared step's values are written on its
 //!   first line; later lines repeat the same values or none.
+//! - A step that uses a shared block says so right after its name (BLK-05):
+//!   `- Read the flash @L03` uses shared step `L03`, and
+//!   `- Extract the key @TT02` uses fragment `TT02`. A line without a mark
+//!   leaves the step's link as it is; ` @-` removes the link. A name that
+//!   ends like a mark is written with ` @-` after it, which keeps it whole.
 //!
 //! Parsing is O(lines x depth); a tree has at most [`MAX_ATTACK_TREE_NODES`]
 //! nodes, so the text is at most [`MAX_OUTLINE_BYTES`].
@@ -46,7 +51,7 @@ use std::fmt::Write as _;
 
 use aegis_model::{
     AttackTree, AttackType, GateKind, ItemRef, MAX_ATTACK_TREE_NODES, Node, NodeId, NodeIdx,
-    Project, TreeIdx,
+    Project, SharedStepId, TreeId, TreeIdx, TreeRole,
 };
 
 /// Longest node text, in characters.
@@ -119,6 +124,9 @@ pub enum OutlineError {
     /// A `type:` value that is no attack type key of the methodology.
     #[error("line {0}: this methodology has no attack type with this key")]
     UnknownAttackType(usize),
+    /// An `@` mark that names no shared step or fragment.
+    #[error("line {0}: no shared step or fragment has this ID (write it like @L03 or @TT02)")]
+    UnknownReference(usize),
 }
 
 /// What one step line says after its name.
@@ -130,6 +138,9 @@ pub struct StepNote {
     pub through: Option<String>,
     /// The `type:` value as written; `None` when absent or `-`.
     pub attack_type: Option<String>,
+    /// The `@` mark without the `@` (`L03`, `TT02`, or `-` for no shared
+    /// block); `None` when absent.
+    pub uses: Option<String>,
 }
 
 /// A parsed outline: the tree and what its steps say after their names.
@@ -173,11 +184,42 @@ pub fn to_outline_with<F>(tree: &AttackTree, mut note: F) -> String
 where
     F: FnMut(NodeIdx) -> (Option<String>, Option<String>),
 {
+    write_tree(tree, |idx| {
+        let (through, attack_type) = note(idx);
+        Note {
+            uses: None,
+            through,
+            attack_type,
+        }
+    })
+}
+
+/// What a writer puts after a step's name.
+#[derive(Default)]
+struct Note {
+    uses: Option<String>,
+    through: Option<String>,
+    attack_type: Option<String>,
+}
+
+fn write_tree(tree: &AttackTree, mut note: impl FnMut(NodeIdx) -> Note) -> String {
     let mut out = String::new();
     // The tail of each node, built on its first line and reused after.
     let mut tails: Vec<Option<String>> = vec![None; tree.len()];
     write_node(tree, tree.root(), 0, &mut tails, &mut out, &mut note);
     out
+}
+
+/// Splits a trailing ` @L<digits>`, ` @TT<digits>` or ` @-` off a name.
+/// Time O(length).
+fn split_mark(name: &str) -> Option<(&str, &str)> {
+    let (head, mark) = name.rsplit_once(" @")?;
+    let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
+    let known = mark == "-"
+        || mark.strip_prefix("TT").is_some_and(digits)
+        || mark.strip_prefix('L').is_some_and(digits);
+    let head = head.trim_end();
+    (known && !head.is_empty()).then_some((head, mark))
 }
 
 /// Whether `value` reads back as written after `through:` or `type:`:
@@ -192,18 +234,23 @@ fn is_note_value(value: &str) -> bool {
 }
 
 /// The text written after a node's name.
-fn tail_of(label: &str, through: Option<&str>, attack_type: Option<&str>) -> String {
-    let through = through.filter(|v| is_note_value(v));
-    let attack_type = attack_type.filter(|v| is_note_value(v));
+fn tail_of(label: &str, note: &Note) -> String {
+    let through = note.through.as_deref().filter(|v| is_note_value(v));
+    let attack_type = note.attack_type.as_deref().filter(|v| is_note_value(v));
+    let mark = match &note.uses {
+        Some(id) => format!(" @{id}"),
+        None if split_mark(label).is_some() => " @-".to_owned(),
+        None => String::new(),
+    };
     let plain = matches!(read_tail(0, label), Ok(t) if t.name == label && !t.has_tail);
     if !plain {
         return format!(
-            " | through: {} | type: {}",
+            "{mark} | through: {} | type: {}",
             through.unwrap_or("-"),
             attack_type.unwrap_or("-")
         );
     }
-    let mut tail = String::new();
+    let mut tail = mark;
     if let Some(v) = through {
         let _ = write!(tail, " | through: {v}");
     }
@@ -213,14 +260,14 @@ fn tail_of(label: &str, through: Option<&str>, attack_type: Option<&str>) -> Str
     tail
 }
 
-/// The outline of a tree of `project` with what each step goes through
-/// (the visual ID, `C00` or `IF00`) and its attack type (the pack key)
-/// after its name. `None` if the tree is gone. Time O(V + E).
+/// The outline of a tree of `project` with the shared block each step uses,
+/// what it goes through (the visual ID, `C00` or `IF00`) and its attack type
+/// (the pack key) after its name. `None` if the tree is gone. Time O(V + E).
 #[must_use]
 pub fn to_outline_annotated(project: &Project, tree: TreeIdx) -> Option<String> {
     let t = project.attack_tree(tree)?;
     let methodology = project.methodology();
-    Some(to_outline_with(t, |node| {
+    Some(write_tree(t, |node| {
         let through = project.step_via(tree, node).and_then(|via| match via {
             ItemRef::Component(id) => project
                 .component_idx(&id)
@@ -229,24 +276,62 @@ pub fn to_outline_annotated(project: &Project, tree: TreeIdx) -> Option<String> 
                 .interface_idx(&id)
                 .and_then(|i| project.interface_visual_id(i)),
         });
-        let kind = project
+        let attack_type = project
             .step_attack_type(tree, node)
             .and_then(|k| methodology.attack_type_key(k))
             .map(str::to_owned);
-        (through, kind)
+        Note {
+            uses: used_block(project, tree, node),
+            through,
+            attack_type,
+        }
     }))
 }
 
-/// One step's values, resolved against a project.
-pub(crate) type ResolvedNote = (NodeId, Option<ItemRef>, Option<AttackType>);
+/// The outline with only the shared block each step uses, as the report
+/// prints it. `None` if the tree is gone. Time O(V + E).
+#[must_use]
+pub fn to_outline_referenced(project: &Project, tree: TreeIdx) -> Option<String> {
+    let t = project.attack_tree(tree)?;
+    Some(write_tree(t, |node| Note {
+        uses: used_block(project, tree, node),
+        ..Note::default()
+    }))
+}
+
+/// The visual ID of the shared step or fragment a node uses.
+fn used_block(project: &Project, tree: TreeIdx, node: NodeIdx) -> Option<String> {
+    match project.step_shared(tree, node) {
+        Some(step) => project.shared_step_visual_id(step),
+        None => project
+            .step_fragment(tree, node)
+            .and_then(|f| project.attack_tree_visual_id(f)),
+    }
+}
+
+/// The shared block a step uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Block {
+    Step(SharedStepId),
+    Fragment(TreeId),
+}
+
+/// One step's values, resolved against a project. The last is `None` when
+/// the line leaves the step's link as it is.
+pub(crate) type ResolvedNote = (
+    NodeId,
+    Option<ItemRef>,
+    Option<AttackType>,
+    Option<Option<Block>>,
+);
 
 /// Resolves what the outline says about its steps. Time O(components +
 /// interfaces + notes).
 ///
 /// # Errors
 ///
-/// [`OutlineError::UnknownItem`] or [`OutlineError::UnknownAttackType`]
-/// with the step's line.
+/// [`OutlineError::UnknownItem`], [`OutlineError::UnknownAttackType`] or
+/// [`OutlineError::UnknownReference`] with the step's line.
 pub(crate) fn resolve_notes(
     project: &Project,
     notes: &[(NodeId, StepNote)],
@@ -260,6 +345,19 @@ pub(crate) fn resolve_notes(
     for (idx, id, _) in project.interfaces() {
         if let Some(v) = project.interface_visual_id(idx) {
             items.insert(v, ItemRef::Interface(id));
+        }
+    }
+    let mut blocks: HashMap<String, Block> = HashMap::new();
+    for (idx, id, _) in project.shared_steps() {
+        if let Some(v) = project.shared_step_visual_id(idx) {
+            blocks.insert(v, Block::Step(id));
+        }
+    }
+    for (idx, id, _) in project.attack_trees() {
+        if project.attack_tree_role(idx) == Some(TreeRole::Fragment)
+            && let Some(v) = project.attack_tree_visual_id(idx)
+        {
+            blocks.insert(v, Block::Fragment(id));
         }
     }
     let methodology = project.methodology();
@@ -281,7 +379,16 @@ pub(crate) fn resolve_notes(
             ),
             None => None,
         };
-        out.push((*node, via, kind));
+        let uses = match note.uses.as_deref() {
+            Some("-") => Some(None),
+            Some(v) => Some(Some(
+                *blocks
+                    .get(v)
+                    .ok_or(OutlineError::UnknownReference(note.line))?,
+            )),
+            None => None,
+        };
+        out.push((*node, via, kind, uses));
     }
     Ok(out)
 }
@@ -294,23 +401,19 @@ fn write_node<F>(
     out: &mut String,
     note: &mut F,
 ) where
-    F: FnMut(NodeIdx) -> (Option<String>, Option<String>),
+    F: FnMut(NodeIdx) -> Note,
 {
     let Some(node) = tree.get(idx) else {
         return;
     };
     let first = tails[idx.index()].is_none();
     if first {
-        let (through, attack_type) = if node.gate_kind().is_none() {
+        let note = if node.gate_kind().is_none() {
             note(idx)
         } else {
-            (None, None)
+            Note::default()
         };
-        tails[idx.index()] = Some(tail_of(
-            node.label(),
-            through.as_deref(),
-            attack_type.as_deref(),
-        ));
+        tails[idx.index()] = Some(tail_of(node.label(), &note));
     }
     let _ = writeln!(
         out,
@@ -334,6 +437,7 @@ struct Line<'a> {
     label: &'a str,
     through: Option<&'a str>,
     attack_type: Option<&'a str>,
+    uses: Option<&'a str>,
     has_tail: bool,
 }
 
@@ -400,7 +504,8 @@ fn parse_line(number: usize, raw: &str) -> Result<Option<Line<'_>>, OutlineError
         .find_map(|(p, k)| body.strip_prefix(p).map(|rest| (*k, rest.trim())))
         .unwrap_or((None, body));
     let tail = read_tail(number, label)?;
-    let label = tail.name;
+    let (label, mark) = split_mark(tail.name).map_or((tail.name, None), |(n, m)| (n, Some(m)));
+    let uses = mark;
     if label.is_empty() || matches!(body, "OR" | "AND" | "SEQ" | "-") {
         return Err(OutlineError::NoText(number));
     }
@@ -414,7 +519,8 @@ fn parse_line(number: usize, raw: &str) -> Result<Option<Line<'_>>, OutlineError
         label,
         through: tail.through,
         attack_type: tail.attack_type,
-        has_tail: tail.has_tail,
+        uses,
+        has_tail: tail.has_tail || uses.is_some(),
     }))
 }
 
@@ -482,7 +588,11 @@ pub fn parse_outline_annotated(
     };
 
     let gate_note = |line: &Line<'_>| {
-        if line.kind.is_some() && (line.through.is_some() || line.attack_type.is_some()) {
+        if line.kind.is_some()
+            && (line.through.is_some()
+                || line.attack_type.is_some()
+                || line.uses.is_some_and(|u| u != "-"))
+        {
             return Err(OutlineError::NoteOnGate(line.number));
         }
         Ok(())
@@ -502,29 +612,22 @@ pub fn parse_outline_annotated(
                     line: line.number,
                     through: line.through.map(str::to_owned),
                     attack_type: line.attack_type.map(str::to_owned),
+                    uses: line.uses.map(str::to_owned),
                 },
             ));
         }
     };
     note_of(&tree, tree.root(), first);
-    // Text to (node, kind, whether its children were written, the first
-    // line's through and type).
-    type Entry<'a> = (
-        NodeIdx,
-        Option<GateKind>,
-        bool,
-        Option<&'a str>,
-        Option<&'a str>,
-    );
+    // Text to (node, kind, the first line's through, type and mark).
+    type Values<'a> = [Option<&'a str>; 3];
+    type Entry<'a> = (NodeIdx, Option<GateKind>, Values<'a>);
     let mut by_label: HashMap<&str, Entry<'_>> = HashMap::new();
     by_label.insert(
         first.label,
         (
             tree.root(),
             first.kind,
-            true,
-            first.through,
-            first.attack_type,
+            [first.through, first.attack_type, first.uses],
         ),
     );
     // The open ancestors: (indent, node, kind, accepts children here).
@@ -551,11 +654,17 @@ pub fn parse_outline_annotated(
             return Err(OutlineError::SharedRedefined(line.number));
         }
         let (idx, fresh) = match by_label.get(line.label) {
-            Some(&(idx, kind, _, through, attack_type)) => {
+            Some(&(idx, kind, seen)) => {
                 if kind != line.kind {
                     return Err(OutlineError::KindConflict(line.number));
                 }
-                if line.has_tail && (line.through, line.attack_type) != (through, attack_type) {
+                // A later line says nothing, or what the first line said; it
+                // may leave out the `@` mark.
+                let [through, attack_type, uses] = seen;
+                if line.has_tail
+                    && ((line.through, line.attack_type) != (through, attack_type)
+                        || line.uses.is_some_and(|u| Some(u) != uses))
+                {
                     return Err(OutlineError::NoteConflict(line.number));
                 }
                 if tree.children(parent).contains(&idx) {
@@ -582,7 +691,7 @@ pub fn parse_outline_annotated(
                     })?;
                 by_label.insert(
                     line.label,
-                    (idx, line.kind, true, line.through, line.attack_type),
+                    (idx, line.kind, [line.through, line.attack_type, line.uses]),
                 );
                 note_of(&tree, idx, line);
                 (idx, true)

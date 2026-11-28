@@ -8,7 +8,9 @@ use std::sync::Arc;
 use aegis_client::commands::{Edit, EditError};
 use aegis_client::fragments::{CopyMode, copy_subtree};
 use aegis_client::i18n::{Catalog, Language};
+use aegis_client::pages::{fragment_blocks, shared_step_blocks};
 use aegis_client::relations::{RelationKey, candidates, related};
+use aegis_client::report::{ReportContext, report_html, report_workbook_xlsx};
 use aegis_client::view::Selection;
 use aegis_client::workspace::{MAX_SUBMIT_OPS, Origin, Workspace, WorkspaceError};
 use aegis_model::{
@@ -7484,4 +7486,67 @@ async fn fragments_page_counts_find_and_descriptions() {
     let _ = alice.send(Command::Shutdown);
     let _ = stop_tx.send(());
     let _ = tokio::time::timeout(Duration::from_secs(5), done).await;
+}
+
+/// BLK-05: the report and the workbook list every shared block and the trees
+/// that use it.
+#[test]
+fn report_and_workbook_list_shared_blocks_with_where_they_are_used() {
+    let (ws, i) = loaded();
+    let p = ws.project();
+    let visual = |tree: TreeId| {
+        p.attack_tree_idx(&tree)
+            .and_then(|t| p.attack_tree_visual_id(t))
+            .expect("visual ID")
+    };
+    let blocks = fragment_blocks(&ws);
+    assert_eq!(blocks.len(), 3);
+    let used_in = |tree: TreeId| {
+        let idx = p.attack_tree_idx(&tree).expect("tree");
+        blocks
+            .iter()
+            .find(|b| b.idx == idx)
+            .map(|b| b.used_in.clone())
+            .expect("fragment row")
+    };
+    let a = used_in(i.a);
+    for user in [i.first, i.second, i.b] {
+        assert!(a.contains(&visual(user)), "{a}");
+    }
+    assert_eq!(used_in(i.unused), "");
+    let shared = shared_step_blocks(&ws);
+    assert_eq!(shared.len(), 1);
+    assert!(shared[0].used_in.contains(&visual(i.first)));
+
+    let ctx = ReportContext {
+        project: "Blocks".into(),
+        user: "tester".into(),
+        now_ms: 0,
+        seq: 0,
+        unsaved: false,
+    };
+    let html = report_html(&ws, &ctx);
+    for wanted in [
+        "Shared steps",
+        "Fragments",
+        "Reusable shared leaf",
+        "Used in",
+        &format!("@{}", visual(i.a)),
+    ] {
+        assert!(html.contains(wanted), "report lacks {wanted}");
+    }
+    let xlsx = report_workbook_xlsx(&ws);
+    let text = String::from_utf8_lossy(&xlsx);
+    for wanted in [
+        "name=\"Shared steps\"",
+        "name=\"Fragments\"",
+        "Reusable shared leaf",
+        &a,
+    ] {
+        assert!(text.contains(wanted), "workbook lacks {wanted}");
+    }
+    // A project without shared blocks gets neither section.
+    let empty = Workspace::empty(Arc::clone(p.methodology()));
+    assert!(!report_html(&empty, &ctx).contains("Fragments"));
+    assert!(!String::from_utf8_lossy(&report_workbook_xlsx(&empty)).contains("Fragments"));
 }
