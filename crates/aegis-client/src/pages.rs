@@ -3087,6 +3087,17 @@ pub fn problem(project: &Project, code: LintCode) -> ProblemRow {
                 target: None,
             };
         }
+        L::RequirementNotAllocated { requirement } => {
+            let name = project.element(requirement).map_or("?", |e| e.name());
+            return ProblemRow {
+                error: code.severity() == LintSeverity::Error,
+                visual_id: project.element_visual_id(requirement).unwrap_or_default(),
+                text: format!(
+                    "Requirement \"{name}\" is not allocated to the item or a component."
+                ),
+                target: None,
+            };
+        }
         L::SystemBoundaryFlowWithoutThreat { flow } => {
             let s = Selection::DataFlow(flow);
             (

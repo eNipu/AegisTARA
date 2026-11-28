@@ -1550,6 +1550,23 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         );
     }
 
+    // ---- requirements (TRC-03) ----
+    if sections.goals_claims {
+        let rows = crate::traceability::requirement_rows(
+            ws,
+            !scope.is_on(),
+            &|s| scope.shows(|u| crate::systems::selection_systems(project, u, s)),
+            &catalog,
+        );
+        if !rows.is_empty() {
+            b.push(Heading(2, catalog.tr("requirements")));
+            b.push(table(
+                &crate::traceability::requirement_headers(names, &catalog),
+                rows,
+            ));
+        }
+    }
+
     // ---- traceability (TRC-04) ----
     if sections.goals_claims && project.threat_scenario_count() > 0 {
         let trace = crate::traceability::traceability(ws, &|s| {
@@ -1560,7 +1577,12 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         if let Some(graph) = super::trace_figure::trace_figure(ws, &shows, names, &catalog) {
             b.push(Block::Figure(graph));
         }
-        for (headers, rows) in [trace.coverage_table(&catalog), trace.matrix_table(names)] {
+        let column = (project.element_count(ElementKind::Requirement) > 0)
+            .then(|| catalog.tr("requirements"));
+        for (headers, rows) in [
+            trace.coverage_table(&catalog),
+            trace.matrix_table(names, column),
+        ] {
             b.push(table(&headers, rows));
         }
     }

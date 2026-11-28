@@ -1093,7 +1093,14 @@ pub fn report_workbook_xlsx_in(
         });
         let english = crate::i18n::Catalog::load(crate::i18n::Language::En);
         for (name, (headers, body)) in [
-            ("section-traceability", trace.matrix_table(names)),
+            (
+                "section-traceability",
+                trace.matrix_table(
+                    names,
+                    (p.element_count(aegis_model::ElementKind::Requirement) > 0)
+                        .then(|| english.tr("requirements")),
+                ),
+            ),
             ("trace-coverage", trace.coverage_table(&english)),
         ] {
             let mut rows = vec![headers];
@@ -1116,6 +1123,24 @@ pub fn report_workbook_xlsx_in(
             name: sheet_name(&english.tr("section-external-refs")),
             rows,
         });
+    }
+
+    {
+        let english = crate::i18n::Catalog::load(crate::i18n::Language::En);
+        let body = crate::traceability::requirement_rows(
+            ws,
+            !sys.scope.is_on(),
+            &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
+            &english,
+        );
+        if !body.is_empty() {
+            let mut rows = vec![crate::traceability::requirement_headers(names, &english)];
+            rows.extend(body);
+            sheets.push(Sheet {
+                name: sheet_name(&english.tr("requirements")),
+                rows,
+            });
+        }
     }
 
     // The glossary and related documents belong to the whole project.

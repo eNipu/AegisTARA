@@ -307,6 +307,12 @@ pub enum LintCode {
         /// The function with no implementing components.
         function: ElementId,
     },
+    /// A requirement is allocated neither to the item nor to a component
+    /// (TRC-06).
+    RequirementNotAllocated {
+        /// The requirement.
+        requirement: ElementId,
+    },
     /// A data flow links components of two systems, but neither its source
     /// nor its destination component has any bound asset with a threat
     /// scenario.
@@ -372,6 +378,7 @@ impl LintCode {
             | Self::BoundaryCrossingDataFlowWithoutThreat { .. }
             | Self::ComponentWithoutSystem { .. }
             | Self::FunctionWithoutComponents { .. }
+            | Self::RequirementNotAllocated { .. }
             | Self::SystemBoundaryFlowWithoutThreat { .. }
             | Self::SystemNameShared { .. }
             | Self::LibraryRatingNotReviewed { .. } => LintSeverity::Warning,
@@ -523,6 +530,10 @@ impl fmt::Display for LintCode {
             Self::ComponentWithoutSystem { component } => {
                 write!(f, "component {component} is in no system")
             }
+            Self::RequirementNotAllocated { requirement } => write!(
+                f,
+                "requirement {requirement} is not allocated to the item or a component"
+            ),
             Self::FunctionWithoutComponents { function } => {
                 write!(f, "function {function} is not implemented by any component")
             }
