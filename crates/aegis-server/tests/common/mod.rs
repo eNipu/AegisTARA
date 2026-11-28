@@ -425,3 +425,119 @@ pub async fn audit_is_verifiable_by_admins_only<S: ProjectStore>(store: Arc<S>) 
     assert_eq!(report.head_hash.len(), 32);
     server.stop().await;
 }
+
+/// The review record behaves the same in every store (REV-01).
+pub async fn review_record_is_kept<S: ProjectStore>(store: &S) {
+    use aegis_server::ProjectId;
+    use aegis_server::store::review::{MAX_REVIEW_TEXT_CHARS, first_broken};
+    use aegis_server::store::{ProjectMeta, ReviewDraft, ReviewKind, StoreFault};
+    use uuid::Uuid;
+
+    let meta = ProjectMeta {
+        id: ProjectId::new_v7(),
+        name: "Brake".into(),
+        methodology_key: "iso21434-r155".into(),
+        methodology_version: "0.1.0".into(),
+        created_ms: 1,
+    };
+    let project = meta.id;
+    assert!(matches!(
+        store.review_entries(project).await,
+        Err(StoreFault::Missing)
+    ));
+    store.create(&meta, b"snap").await.expect("create");
+    assert!(
+        store
+            .review_entries(project)
+            .await
+            .expect("list")
+            .is_empty()
+    );
+
+    let root = Uuid::now_v7();
+    let draft = |id: Uuid, thread: Uuid, kind, target: &str, text: &str| ReviewDraft {
+        project,
+        id,
+        thread,
+        kind,
+        target: target.into(),
+        op_seq: 3,
+        author: "rika".into(),
+        created_ms: 10,
+        text: text.into(),
+    };
+    let first = draft(root, root, ReviewKind::Note, "threat:t1", "Why high?\n鍵");
+    store.append_review(first.clone()).await.expect("note");
+    let reply = store
+        .append_review(draft(
+            Uuid::now_v7(),
+            root,
+            ReviewKind::Note,
+            "asset:ignored",
+            "See the analysis.",
+        ))
+        .await
+        .expect("reply");
+    assert_eq!(reply.ordinal, 2);
+    assert_eq!(reply.entry.target, "threat:t1", "a reply keeps the element");
+    for kind in [ReviewKind::Resolve, ReviewKind::Reopen] {
+        store
+            .append_review(draft(Uuid::now_v7(), root, kind, "", ""))
+            .await
+            .expect("state");
+    }
+
+    let long = "x".repeat(MAX_REVIEW_TEXT_CHARS + 1);
+    let fresh = Uuid::now_v7();
+    for bad in [
+        draft(fresh, fresh, ReviewKind::Note, "", "no element"),
+        draft(fresh, fresh, ReviewKind::Note, "threat: t", "a space"),
+        draft(fresh, fresh, ReviewKind::Note, "threat:t1", "  "),
+        draft(fresh, fresh, ReviewKind::Note, "threat:t1", &long),
+        draft(fresh, fresh, ReviewKind::Note, "threat:t1", "bell \u{7}"),
+        draft(fresh, Uuid::now_v7(), ReviewKind::Note, "", "no thread"),
+        draft(
+            fresh,
+            reply.entry.id,
+            ReviewKind::Note,
+            "",
+            "reply to a reply",
+        ),
+        draft(fresh, root, ReviewKind::Resolve, "", "text"),
+        draft(fresh, fresh, ReviewKind::Resolve, "", ""),
+    ] {
+        assert!(
+            matches!(
+                store.append_review(bad.clone()).await,
+                Err(StoreFault::Invalid(_))
+            ),
+            "{bad:?}"
+        );
+    }
+    assert!(matches!(
+        store.append_review(first.clone()).await,
+        Err(StoreFault::Exists)
+    ));
+
+    let record = store.review_entries(project).await.expect("list");
+    assert_eq!(record.len(), 4);
+    assert_eq!(record[0].entry, first);
+    assert_eq!(first_broken(project, &record), None);
+    let mut changed = record.clone();
+    changed[1].entry.text.push('!');
+    assert_eq!(first_broken(project, &changed), Some(2));
+    let mut removed = record.clone();
+    removed.remove(1);
+    assert_eq!(first_broken(project, &removed), Some(2));
+
+    // Notes are no part of the project's history.
+    let loaded = store.load(project).await.expect("load").expect("exists");
+    assert!(loaded.ops.is_empty());
+    assert_eq!(loaded.snapshot.bytes, b"snap");
+
+    store.delete(project).await.expect("delete");
+    assert!(matches!(
+        store.review_entries(project).await,
+        Err(StoreFault::Missing)
+    ));
+}

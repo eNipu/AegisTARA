@@ -856,6 +856,18 @@ mod tests {
         ) -> Result<bool, StoreFault> {
             self.inner.remove_membership(project, member).await
         }
+        async fn append_review(
+            &self,
+            draft: crate::store::ReviewDraft,
+        ) -> Result<crate::store::ReviewEntry, StoreFault> {
+            self.inner.append_review(draft).await
+        }
+        async fn review_entries(
+            &self,
+            project: ProjectId,
+        ) -> Result<Vec<crate::store::ReviewEntry>, StoreFault> {
+            self.inner.review_entries(project).await
+        }
         async fn put_figure(
             &self,
             meta: &FigureMeta,

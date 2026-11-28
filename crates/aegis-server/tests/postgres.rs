@@ -295,7 +295,7 @@ async fn migrations_are_idempotent_and_refuse_newer_databases() {
         .query("SELECT version FROM aegis_schema_migration", &[])
         .await
         .expect("rows");
-    assert_eq!(rows.len(), 7);
+    assert_eq!(rows.len(), 8);
 
     // A database migrated by a newer build is refused.
     f.raw
@@ -1002,4 +1002,55 @@ async fn event_chain_retention_is_atomic_recoverable_concurrent_safe_and_detects
         tampered.first_bad.is_some(),
         "tampered chain must fail verification"
     );
+}
+
+#[tokio::test]
+async fn review_notes_are_kept_and_tampering_shows() {
+    use aegis_server::store::review::first_broken;
+    use aegis_server::store::{ReviewDraft, ReviewKind};
+    let Some(f) = fresh().await else { return };
+    common::review_record_is_kept(&f.store).await;
+
+    let m = meta();
+    f.store.create(&m, b"snap0").await.expect("create");
+    // Writers of one project take turns: none loses its place.
+    let store = Arc::new(f.store);
+    let writers: Vec<_> = (0..8)
+        .map(|i| {
+            let store = Arc::clone(&store);
+            let project = m.id;
+            tokio::spawn(async move {
+                let id = Uuid::now_v7();
+                store
+                    .append_review(ReviewDraft {
+                        project,
+                        id,
+                        thread: id,
+                        kind: ReviewKind::Note,
+                        target: "project".into(),
+                        op_seq: 0,
+                        author: format!("writer {i}"),
+                        created_ms: i,
+                        text: "note".into(),
+                    })
+                    .await
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.await.expect("joins").expect("appends");
+    }
+    let record = store.review_entries(m.id).await.expect("list");
+    assert_eq!(record.len(), 8);
+    assert_eq!(first_broken(m.id, &record), None);
+
+    f.raw
+        .execute(
+            "UPDATE aegis_review_note SET body = 'rewritten' WHERE project_id = $1 AND ordinal = 3",
+            &[&m.id.as_uuid()],
+        )
+        .await
+        .expect("tamper");
+    let record = store.review_entries(m.id).await.expect("list");
+    assert_eq!(first_broken(m.id, &record), Some(3));
 }

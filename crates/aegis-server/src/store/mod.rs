@@ -24,6 +24,7 @@ pub mod blob;
 mod folder;
 mod memory;
 mod postgres;
+pub mod review;
 
 use std::future::Future;
 
@@ -39,6 +40,7 @@ pub use blob::{
 pub use folder::FolderStore;
 pub use memory::MemoryStore;
 pub use postgres::{DbTls, PostgresOptions, PostgresStore};
+pub use review::{ReviewDraft, ReviewEntry, ReviewKind};
 
 use crate::ids::ProjectId;
 
@@ -155,6 +157,9 @@ pub enum StoreFault {
     /// A per-project figure count or byte quota was exceeded.
     #[error("quota exceeded: {0}")]
     QuotaExceeded(String),
+    /// What was to be written breaks a rule of the record.
+    #[error("not accepted: {0}")]
+    Invalid(String),
     /// Stored data is not what the server wrote (for example a gap).
     #[error("stored data is corrupt: {0}")]
     Corrupt(String),
@@ -372,4 +377,23 @@ pub trait ProjectStore: Send + Sync + 'static {
         project: ProjectId,
         id: uuid::Uuid,
     ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
+
+    /// Checks a review entry against the project's record and appends it
+    /// ([`review::seal`]), as one step: two writers cannot take the same
+    /// place.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreFault::Missing`] if the project does not exist, and the errors
+    /// of [`review::seal`].
+    fn append_review(
+        &self,
+        draft: ReviewDraft,
+    ) -> impl Future<Output = Result<ReviewEntry, StoreFault>> + Send;
+
+    /// A project's review record in order, empty for a project without notes.
+    fn review_entries(
+        &self,
+        project: ProjectId,
+    ) -> impl Future<Output = Result<Vec<ReviewEntry>, StoreFault>> + Send;
 }

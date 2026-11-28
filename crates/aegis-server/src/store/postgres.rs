@@ -40,6 +40,7 @@ use tokio_stream::StreamExt;
 use uuid::Uuid;
 
 use super::audit::{ChainReport, ChainVerifier, Hash, genesis, link};
+use super::review::{ReviewDraft, ReviewEntry, ReviewKind, seal};
 use super::{
     BaselineMeta, FigureMeta, LoadedProject, MAX_PROJECT_MEMBERSHIPS, ProjectMembership,
     ProjectMeta, ProjectStore, StoreFault, StoredOp, StoredSnapshot,
@@ -66,6 +67,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
         7,
         include_str!("../../migrations/007_baseline_identities.sql"),
     ),
+    (8, include_str!("../../migrations/008_review_notes.sql")),
 ];
 
 /// How the server talks to PostgreSQL.
@@ -189,6 +191,40 @@ pub struct PostgresStore {
 
 fn backend(e: impl std::fmt::Display) -> StoreFault {
     StoreFault::Backend(e.to_string())
+}
+
+const REVIEW_SELECT: &str = "SELECT ordinal, entry_id, thread_id, kind, target, op_seq,
+        author, created_ms, body, hash
+ FROM aegis_review_note WHERE project_id = $1 ORDER BY ordinal";
+
+fn review_record(
+    project: ProjectId,
+    rows: &[tokio_postgres::Row],
+) -> Result<Vec<ReviewEntry>, StoreFault> {
+    rows.iter()
+        .map(|row| {
+            let kind: &str = row.try_get(3).map_err(backend)?;
+            let hash: &[u8] = row.try_get(9).map_err(backend)?;
+            Ok(ReviewEntry {
+                ordinal: to_u64(row.try_get(0).map_err(backend)?)?,
+                entry: ReviewDraft {
+                    project,
+                    id: row.try_get(1).map_err(backend)?,
+                    thread: row.try_get(2).map_err(backend)?,
+                    kind: ReviewKind::from_key(kind)
+                        .ok_or_else(|| StoreFault::Corrupt("unknown review kind".into()))?,
+                    target: row.try_get(4).map_err(backend)?,
+                    op_seq: to_u64(row.try_get(5).map_err(backend)?)?,
+                    author: row.try_get(6).map_err(backend)?,
+                    created_ms: to_u64(row.try_get(7).map_err(backend)?)?,
+                    text: row.try_get(8).map_err(backend)?,
+                },
+                hash: hash
+                    .try_into()
+                    .map_err(|_| StoreFault::Corrupt("hash is not 32 bytes".into()))?,
+            })
+        })
+        .collect()
 }
 
 fn to_i64(v: u64) -> Result<i64, StoreFault> {
@@ -953,6 +989,74 @@ impl ProjectStore for PostgresStore {
             .await
             .map_err(backend)?;
         Ok(n == 1)
+    }
+
+    async fn append_review(&self, draft: ReviewDraft) -> Result<ReviewEntry, StoreFault> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await.map_err(backend)?;
+        // The row lock makes writers of one project take turns.
+        let exists = tx
+            .query_opt(
+                "SELECT 1 FROM aegis_project WHERE project_id = $1 AND org_id = $2 FOR UPDATE",
+                &[&draft.project.as_uuid(), &self.org],
+            )
+            .await
+            .map_err(backend)?;
+        if exists.is_none() {
+            return Err(StoreFault::Missing);
+        }
+        let rows = tx
+            .query(REVIEW_SELECT, &[&draft.project.as_uuid()])
+            .await
+            .map_err(backend)?;
+        let record = review_record(draft.project, &rows)?;
+        let sealed = seal(&record, draft)?;
+        let e = &sealed.entry;
+        let hash: &[u8] = &sealed.hash;
+        tx.execute(
+            "INSERT INTO aegis_review_note
+                 (project_id, ordinal, entry_id, thread_id, kind, target, op_seq,
+                  author, created_ms, body, hash)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            &[
+                &e.project.as_uuid(),
+                &to_i64(sealed.ordinal)?,
+                &e.id,
+                &e.thread,
+                &e.kind.key(),
+                &e.target,
+                &to_i64(e.op_seq)?,
+                &e.author,
+                &to_i64(e.created_ms)?,
+                &e.text,
+                &hash,
+            ],
+        )
+        .await
+        .map_err(backend)?;
+        tx.commit()
+            .await
+            .map_err(|error| StoreFault::Uncertain(error.to_string()))?;
+        Ok(sealed)
+    }
+
+    async fn review_entries(&self, project: ProjectId) -> Result<Vec<ReviewEntry>, StoreFault> {
+        let client = self.client().await?;
+        let exists = client
+            .query_opt(
+                "SELECT 1 FROM aegis_project WHERE project_id = $1 AND org_id = $2",
+                &[&project.as_uuid(), &self.org],
+            )
+            .await
+            .map_err(backend)?;
+        if exists.is_none() {
+            return Err(StoreFault::Missing);
+        }
+        let rows = client
+            .query(REVIEW_SELECT, &[&project.as_uuid()])
+            .await
+            .map_err(backend)?;
+        review_record(project, &rows)
     }
 
     async fn put_figure(
