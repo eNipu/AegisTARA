@@ -16,6 +16,7 @@
 
 mod csv;
 pub mod doc;
+pub mod headless;
 mod html;
 pub mod pdf;
 pub mod profile;
@@ -35,6 +36,7 @@ pub use xlsx::{
 };
 
 use crate::time::format_ms;
+use crate::workspace::Workspace;
 
 /// What to export.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,6 +77,40 @@ impl ExportKind {
             ExportKind::TreeSvg => "svg",
         }
     }
+}
+
+/// Builds the file of one export. `tree` and `residual` pick what
+/// [`ExportKind::TreeSvg`] draws; the other kinds ignore them.
+///
+/// Time O(project size); run it on the blocking pool (R5).
+///
+/// # Errors
+///
+/// The PDF builder's message, or that there is nothing to export.
+pub(crate) fn export_bytes(
+    ws: &Workspace,
+    kind: ExportKind,
+    ctx: &ReportContext,
+    opts: &ReportOptions,
+    tree: Option<aegis_model::TreeId>,
+    residual: bool,
+) -> Result<Vec<u8>, String> {
+    match kind {
+        ExportKind::Report => Some(report_html_with_options(ws, ctx, opts).into_bytes()),
+        ExportKind::ReportPdf => {
+            Some(report_pdf_with_options(ws, ctx, opts).map_err(|e| e.to_string())?)
+        }
+        ExportKind::ReportXlsx => Some(report_workbook_xlsx_in(
+            ws,
+            &opts.profile.figures,
+            &crate::systems::view_of_names(ws.project(), &opts.profile.filters.systems),
+        )),
+        ExportKind::RiskRegister => Some(risk_register_csv(ws, ctx).into_bytes()),
+        ExportKind::TreeSvg => tree
+            .and_then(|t| tree_svg(ws, t, residual))
+            .map(String::into_bytes),
+    }
+    .ok_or_else(|| "there is nothing to export".to_owned())
 }
 
 /// Who exports what, for the watermark and the title page.

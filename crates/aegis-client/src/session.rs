@@ -55,9 +55,7 @@ use crate::connection::{Connection, ServerInfo};
 use crate::error::{ClientError, ServerCode};
 use crate::pages;
 use crate::report::{
-    ExportKind, FigureAttachment, ReportContext, ReportOptions, ReportProfile,
-    report_html_with_options, report_pdf_with_options, report_workbook_xlsx_in, risk_register_csv,
-    tree_svg,
+    ExportKind, FigureAttachment, ReportContext, ReportOptions, ReportProfile, export_bytes,
 };
 use crate::sample::sample_ops;
 use crate::state::{
@@ -1522,24 +1520,7 @@ impl<P: CredentialProvider> Actor<P> {
                     profile,
                     baseline_project: None,
                 };
-                let bytes: Vec<u8> = match kind {
-                    ExportKind::Report => {
-                        Some(report_html_with_options(&ws, &ctx, &opts).into_bytes())
-                    }
-                    ExportKind::ReportPdf => {
-                        Some(report_pdf_with_options(&ws, &ctx, &opts).map_err(|e| e.to_string())?)
-                    }
-                    ExportKind::ReportXlsx => Some(report_workbook_xlsx_in(
-                        &ws,
-                        &opts.profile.figures,
-                        &crate::systems::view_of_names(ws.project(), &opts.profile.filters.systems),
-                    )),
-                    ExportKind::RiskRegister => Some(risk_register_csv(&ws, &ctx).into_bytes()),
-                    ExportKind::TreeSvg => tree
-                        .and_then(|t| tree_svg(&ws, t, residual))
-                        .map(String::into_bytes),
-                }
-                .ok_or_else(|| "there is nothing to export".to_owned())?;
+                let bytes = export_bytes(&ws, kind, &ctx, &opts, tree, residual)?;
                 crate::settings::write_private_file(&path, &bytes)
                     .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
                 Ok::<_, String>(path.display().to_string())
@@ -1575,27 +1556,8 @@ impl<P: CredentialProvider> Actor<P> {
                 let downloaded = conn.open_project(&id).await?;
                 let key = downloaded.summary.methodology_key.clone();
                 let version = downloaded.summary.methodology_version.clone();
-                let methodology = match [
-                    Methodology::iso21434_r155(),
-                    Methodology::eu_cra(),
-                    Methodology::stride_services_cloud(),
-                ]
-                .into_iter()
-                .flatten()
-                .find(|m| m.key() == key && m.version() == version)
-                {
-                    Some(builtin) => Arc::new(builtin),
-                    None => conn.methodology(&key).await?,
-                };
-                let m = Arc::clone(&methodology);
-                let snapshot = downloaded.snapshot;
-                let project =
-                    tokio::task::spawn_blocking(move || Project::load(snapshot.as_slice(), m))
-                        .await
-                        .map_err(|_| ClientError::Protocol("loading was interrupted".into()))?
-                        .map_err(|e| {
-                            ClientError::Protocol(format!("the project could not be read: {e}"))
-                        })?;
+                let (methodology, project) =
+                    load_snapshot(&conn, &key, &version, downloaded.snapshot).await?;
                 Ok(Loaded {
                     summary: downloaded.summary,
                     last_seq: downloaded.last_seq,
@@ -3887,7 +3849,35 @@ fn nav_dots(open: &Open) -> Vec<bool> {
         .collect()
 }
 
-fn figure_from_pb(info: pb::FigureInfo, data: Vec<u8>) -> FigureAttachment {
+/// Builds the model from a downloaded snapshot, with the built-in
+/// methodology of that key and version, or else the server's.
+pub(crate) async fn load_snapshot<P: CredentialProvider>(
+    conn: &Connection<P>,
+    key: &str,
+    version: &str,
+    snapshot: Vec<u8>,
+) -> Result<(Arc<Methodology>, Project), ClientError> {
+    let methodology = match [
+        Methodology::iso21434_r155(),
+        Methodology::eu_cra(),
+        Methodology::stride_services_cloud(),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|m| m.key() == key && m.version() == version)
+    {
+        Some(builtin) => Arc::new(builtin),
+        None => conn.methodology(key).await?,
+    };
+    let m = Arc::clone(&methodology);
+    let project = tokio::task::spawn_blocking(move || Project::load(snapshot.as_slice(), m))
+        .await
+        .map_err(|_| ClientError::Protocol("loading was interrupted".into()))?
+        .map_err(|e| ClientError::Protocol(format!("the project could not be read: {e}")))?;
+    Ok((methodology, project))
+}
+
+pub(crate) fn figure_from_pb(info: pb::FigureInfo, data: Vec<u8>) -> FigureAttachment {
     FigureAttachment {
         figure_id: info.figure_id,
         media_type: info.media_type,
