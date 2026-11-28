@@ -180,7 +180,7 @@ fn a_requirement_allocated_to_nothing_is_a_warning() {
 }
 
 #[test]
-fn removing_a_linked_goal_or_control_unlinks_it_and_undo_restores_the_link() {
+fn removing_a_linked_target_unlinks_it_and_undo_restores_the_link() {
     let mut f = fixture();
     let before = f.ws.project().clone();
     let refused =
@@ -202,8 +202,18 @@ fn removing_a_linked_goal_or_control_unlinks_it_and_undo_restores_the_link() {
     run(&mut f.ws, &Edit::RemoveControl { control: f.control });
     let links = f.ws.project().element(f.requirement).expect("kept").links();
     assert_eq!(links.len(), 1, "only the component: {links:?}");
-    f.ws.undo().expect("undo control");
-    f.ws.undo().expect("undo goal");
+    let component =
+        f.ws.project()
+            .components()
+            .next()
+            .map(|(_, id, _)| id)
+            .expect("component");
+    run(&mut f.ws, &Edit::RemoveComponent { component });
+    let requirement = f.ws.project().element(f.requirement).expect("kept");
+    assert!(requirement.links().is_empty());
+    for _ in 0..3 {
+        f.ws.undo().expect("undo");
+    }
     assert_eq!(f.ws.project(), &before);
 }
 

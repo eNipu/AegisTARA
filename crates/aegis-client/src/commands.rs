@@ -2501,7 +2501,8 @@ impl Edit {
                     &p,
                 ));
                 let target = aegis_model::LinkTarget::Component(*component);
-                for (id, e) in project.elements(aegis_model::ElementKind::Function) {
+                // Functions and requirements that link the component.
+                for (id, e) in ElementKind::ALL.iter().flat_map(|&k| project.elements(k)) {
                     if e.links().contains(&target) {
                         ops.push(Op::UnlinkElement {
                             id,
