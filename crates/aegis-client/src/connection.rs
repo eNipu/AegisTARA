@@ -398,6 +398,43 @@ impl<P: CredentialProvider> Connection<P> {
         Ok(())
     }
 
+    /// Adds to a project's review record (REV-01): a note, or the resolving
+    /// or reopening of a thread. Needs no edit lease.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn add_review_entry(
+        &self,
+        request: pb::AddReviewEntryRequest,
+    ) -> Result<pb::ReviewEntry, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .add_review_entry(self.write_request(request))
+            .await?
+            .into_inner())
+    }
+
+    /// A project's review record, and whether its hash chain is intact.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn review_entries(
+        &self,
+        project: &str,
+    ) -> Result<pb::ListReviewEntriesResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_review_entries(pb::ListReviewEntriesRequest {
+                project_id: project.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
     /// Breaks another user's edit lease (admin).
     ///
     /// # Errors
