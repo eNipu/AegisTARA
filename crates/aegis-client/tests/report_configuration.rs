@@ -827,3 +827,74 @@ fn misuse_cases_reach_the_report_and_the_workbook_only_when_present() {
         "linked threat"
     );
 }
+
+#[test]
+fn glossary_and_documents_reach_the_report_and_workbook_and_survive_a_save() {
+    use aegis_model::{AttrValue, ElementId, ElementKind, Op, Provenance};
+    let mut ws = workspace();
+    let (term, document) = (ElementId::new_v7(), ElementId::new_v7());
+    let provenance = Provenance::human("mira", 1);
+    let add = |id, kind, name: &str| Op::AddElement {
+        id,
+        kind,
+        name: name.into(),
+        provenance: provenance.clone(),
+    };
+    let set = |id, key: &str, value: &str| Op::SetElementAttribute {
+        id,
+        key: key.into(),
+        value: Some(AttrValue::Text(value.into())),
+        provenance: provenance.clone(),
+    };
+    ws.apply(
+        vec![
+            add(term, ElementKind::Term, "ECU"),
+            set(term, "description", "Electronic control unit"),
+            set(term, "ja", "電子制御装置"),
+            add(document, ElementKind::Document, "Item definition"),
+            set(document, "document-id", "ID-001"),
+            set(document, "version", "2.0"),
+        ],
+        Origin::Edit,
+    )
+    .expect("terms and documents");
+
+    let glossary = vec![
+        "ECU".to_owned(),
+        "Electronic control unit".to_owned(),
+        "電子制御装置".to_owned(),
+        "GL00".to_owned(),
+    ];
+    let documents = vec![
+        "Item definition".to_owned(),
+        "ID-001".to_owned(),
+        "2.0".to_owned(),
+        String::new(),
+    ];
+    let doc = report_doc(&ws, &context());
+    let rows: Vec<&Vec<String>> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Table { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(rows.contains(&&glossary) && rows.contains(&&documents));
+
+    let book = read_workbook(&report_workbook_xlsx(&ws)).expect("reads");
+    assert_eq!(find_row(sheet(&book, "Glossary"), 0, "ECU"), glossary);
+    assert_eq!(
+        find_row(sheet(&book, "Referenced documents"), 0, "Item definition")[..3],
+        documents[..3]
+    );
+
+    let files = ws.project().to_workspace_files().expect("serializes");
+    let loaded = aegis_model::Project::from_workspace_files(
+        files.iter().map(|f| (f.path.as_str(), f.bytes.as_slice())),
+        Arc::new(Methodology::iso21434_r155().expect("builtin")),
+    )
+    .expect("loads");
+    assert_eq!(&loaded, ws.project());
+}

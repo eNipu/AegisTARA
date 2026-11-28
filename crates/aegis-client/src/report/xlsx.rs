@@ -1087,6 +1087,23 @@ pub fn report_workbook_xlsx_in(
         });
     }
 
+    // The glossary and related documents belong to the whole project.
+    let catalog = crate::i18n::Catalog::load(crate::i18n::Language::En);
+    for (kind, name) in [
+        (aegis_model::ElementKind::Term, "section-glossary"),
+        (aegis_model::ElementKind::Document, "section-documents"),
+    ] {
+        let (headers, body) = pages::project_list(ws, kind);
+        if !body.is_empty() {
+            let mut rows = vec![headers.map(|id| catalog.tr(id)).to_vec()];
+            rows.extend(body);
+            sheets.push(Sheet {
+                name: catalog.tr(name),
+                rows,
+            });
+        }
+    }
+
     let shows =
         |t: aegis_model::ThreatId| sys.shows(|u| Some(u.threat(p.threat_scenario_idx(&t)?)));
     let mut misuse = vec![vec![
