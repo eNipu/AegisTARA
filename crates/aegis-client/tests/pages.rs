@@ -852,11 +852,12 @@ fn the_pdf_and_the_html_report_have_the_same_sections() {
     assert_eq!(from_doc, from_html);
 }
 
+/// The attack tree figures; the traceability graph is not one.
 fn figures(doc: &aegis_client::report::ReportDoc) -> Vec<&Figure> {
     doc.blocks
         .iter()
         .filter_map(|b| match b {
-            Block::Figure(f) => Some(f),
+            Block::Figure(f) if !f.panels[0].caption.starts_with("Traceability graph") => Some(f),
             _ => None,
         })
         .collect()

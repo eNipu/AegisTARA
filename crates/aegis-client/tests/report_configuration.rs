@@ -929,6 +929,26 @@ fn traceability_counts_what_each_threat_links_to() {
             .iter()
             .any(|b| matches!(b, Block::Heading(2, t) if t == "Traceability"))
     );
+    let graph = doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Figure(figure) => Some(figure),
+            _ => None,
+        })
+        .find(|f| f.panels[0].caption == "Traceability graph (1 of 1)")
+        .expect("graph figure");
+    let svg = aegis_client::report::report_html(&f.ws, &context());
+    for row in &trace.rows {
+        let id = row.threat.split(' ').next().expect("visual id");
+        assert!(
+            graph.panels[0].list.items.iter().any(
+                |i| matches!(i, aegis_canvas::Item::Text { text, .. } if text.starts_with(id))
+            ),
+            "no box for {id}"
+        );
+    }
+    assert!(svg.contains("Traceability graph (1 of 1)"));
     let book = read_workbook(&report_workbook_xlsx(&f.ws)).expect("reads");
     assert_eq!(sheet(&book, "Traceability").rows.len(), trace.rows.len());
 }

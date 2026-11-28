@@ -1553,6 +1553,10 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             scope.shows(|u| crate::systems::selection_systems(project, u, s))
         });
         b.push(Heading(2, catalog.tr("section-traceability")));
+        let shows = |s| scope.shows(|u| crate::systems::selection_systems(project, u, s));
+        if let Some(graph) = super::trace_figure::trace_figure(ws, &shows, names, &catalog) {
+            b.push(Block::Figure(graph));
+        }
         for (headers, rows) in [trace.coverage_table(&catalog), trace.matrix_table(names)] {
             b.push(table(&headers, rows));
         }

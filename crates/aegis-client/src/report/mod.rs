@@ -20,6 +20,7 @@ pub mod headless;
 mod html;
 pub mod pdf;
 pub mod profile;
+mod trace_figure;
 pub mod xlsx;
 
 pub use csv::{risk_register_csv, tree_svg};
