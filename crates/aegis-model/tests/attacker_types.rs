@@ -6,9 +6,10 @@ mod common;
 use std::sync::Arc;
 
 use aegis_model::{
-    AttackTree, AttackerType, GateKind, Limit, MAX_ATTACKER_TYPES, Methodology, MethodologyError,
-    ModelError, Node, NodeId, Op, OpLogReader, OpLogWriter, PackError, Project, Provenance,
-    SharedStepId, StepTarget, StoreError, TreeId, TreeRole, VocabKind,
+    AttackFilter, AttackTree, AttackerType, GateKind, Limit, MAX_ATTACKER_TYPES, Methodology,
+    MethodologyDef, MethodologyError, ModelError, Node, NodeId, Op, OpCodec, OpLogReader,
+    OpLogWriter, PackError, Project, ProjectEvalCache, Provenance, Reason, SharedStepId,
+    StepTarget, StoreError, TreeId, TreeRole, VocabKind,
 };
 
 /// A minimal valid pack; `{extra}` is spliced in before `"properties"`.
@@ -568,4 +569,374 @@ fn an_alien_attacker_type_key_is_refused_by_snapshots_and_op_logs() {
         matches!(&err, Some(StoreError::UnknownKey { kind: VocabKind::AttackerType, key }) if &**key == "alien"),
         "{err:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The attacker profile excludes attacker types (slice 139c)
+// ---------------------------------------------------------------------------
+
+/// A tree `root` (OR) over an AND gate `and` (steps `ins_a` insider,
+/// `rem_a` remote-hacker), an OR gate `or` (steps `ins_b` insider, `none`
+/// untyped), a step `rem_b` (remote-hacker) and a step `link` that uses the
+/// shared step `shared` (insider).
+struct Px {
+    project: Project,
+    tree: TreeId,
+    and: NodeId,
+    or: NodeId,
+    root: NodeId,
+    ins_a: NodeId,
+    rem_a: NodeId,
+    ins_b: NodeId,
+    none: NodeId,
+    rem_b: NodeId,
+    link: NodeId,
+}
+
+fn profile_fixture() -> Px {
+    let m = iso();
+    let mut project = Project::new(Arc::clone(&m));
+    let ids: Vec<NodeId> = (0..9).map(|_| NodeId::new_v7()).collect();
+    let (root, and, or, ins_a, rem_a, ins_b, none, rem_b, link) = (
+        ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7], ids[8],
+    );
+    let (tree, shared) = (TreeId::new_v7(), SharedStepId::new_v7());
+    let mut t = AttackTree::new(root, Node::gate(GateKind::Or, "Goal")).expect("tree");
+    let r = t.root();
+    let a = t
+        .add_child(r, and, Node::gate(GateKind::And, "Both"))
+        .expect("and");
+    let o = t
+        .add_child(r, or, Node::gate(GateKind::Or, "Either"))
+        .expect("or");
+    t.add_child(a, ins_a, Node::step("Insider A"))
+        .expect("step");
+    t.add_child(a, rem_a, Node::step("Remote A")).expect("step");
+    t.add_child(o, ins_b, Node::step("Insider B"))
+        .expect("step");
+    t.add_child(o, none, Node::step("Untyped")).expect("step");
+    t.add_child(r, rem_b, Node::step("Remote B")).expect("step");
+    t.add_child(r, link, Node::step("Linked")).expect("step");
+    let insider = Some(key(&m, "insider"));
+    let remote = Some(key(&m, "remote-hacker"));
+    let ops = vec![
+        Op::AddAttackTree {
+            role: Default::default(),
+            id: tree,
+            tree: t,
+            step_feasibility: vec![],
+            provenance: who(),
+        },
+        Op::AddSharedStep {
+            id: shared,
+            name: "Inject frame".into(),
+            provenance: who(),
+        },
+        Op::UseSharedStep {
+            tree,
+            node: link,
+            step: shared,
+            provenance: who(),
+        },
+        set(StepTarget::Shared(shared), insider),
+        set(StepTarget::Step(tree, ins_a), insider),
+        set(StepTarget::Step(tree, ins_b), insider),
+        set(StepTarget::Step(tree, rem_a), remote),
+        set(StepTarget::Step(tree, rem_b), remote),
+    ];
+    for op in ops {
+        project.apply(op).expect("setup");
+    }
+    Px {
+        project,
+        tree,
+        and,
+        or,
+        root,
+        ins_a,
+        rem_a,
+        ins_b,
+        none,
+        rem_b,
+        link,
+    }
+}
+
+fn filter_op(filter: AttackFilter) -> Op {
+    Op::SetAttackFilter {
+        filter,
+        provenance: who(),
+    }
+}
+
+fn without_insider(m: &Methodology) -> AttackFilter {
+    let mut f = AttackFilter::default();
+    f.set_attacker_type_excluded(key(m, "insider"), true);
+    f
+}
+
+#[test]
+fn excluding_insider_excludes_exactly_the_insider_steps() {
+    let mut px = profile_fixture();
+    let m = iso();
+    let insider = key(&m, "insider");
+    let undo = px
+        .project
+        .apply(filter_op(without_insider(&m)))
+        .expect("filter");
+
+    // The expected steps, found a second way: by attacker type key.
+    let p = &px.project;
+    let t = p.attack_tree_idx(&px.tree).expect("tree");
+    let tree = p.attack_tree(t).expect("tree");
+    let want: Vec<NodeId> = tree
+        .iter()
+        .filter(|(_, _, node)| node.gate_kind().is_none())
+        .filter(|&(n, _, _)| {
+            p.step_attacker_type(t, n)
+                .and_then(|a| m.attacker_type_key(a))
+                == Some("insider")
+        })
+        .map(|(_, id, _)| id)
+        .collect();
+    assert_eq!(want.len(), 3);
+    for id in [px.ins_a, px.ins_b, px.link] {
+        assert!(want.contains(&id));
+    }
+
+    let app = p.applicability();
+    let steps: Vec<NodeId> = app
+        .excluded_nodes()
+        .filter(|&(tr, n, _)| tr == px.tree && n != px.and)
+        .map(|(_, n, _)| n)
+        .collect();
+    let mut sorted_want = want.clone();
+    sorted_want.sort();
+    let mut sorted_steps = steps;
+    sorted_steps.sort();
+    assert_eq!(sorted_steps, sorted_want);
+    for id in &want {
+        assert_eq!(
+            app.node_reasons(px.tree, *id),
+            &[Reason::AttackerType(insider)]
+        );
+    }
+    for id in [px.none, px.rem_a, px.rem_b, px.or, px.root] {
+        assert!(!app.is_node_excluded(px.tree, id), "{id:?}");
+    }
+    assert_eq!(
+        app.node_reasons(px.tree, px.and),
+        &[Reason::AllPathsExcluded]
+    );
+
+    px.project.apply(undo).expect("undo");
+    assert_eq!(px.project.applicability().excluded_nodes().count(), 0);
+}
+
+#[test]
+fn only_an_attacker_type_excluded_is_not_default() {
+    let m = iso();
+    let insider = key(&m, "insider");
+    let f = without_insider(&m);
+    assert!(!f.is_default());
+    assert!(f.has_excluded_attacker_types());
+    assert!(!f.has_excluded_levels());
+    assert!(f.is_attacker_type_excluded(insider));
+    assert!(!f.allows_attacker_type(insider));
+    assert!(f.allows_attacker_type(key(&m, "remote-hacker")));
+    assert_eq!(
+        f.with_attacker_type_toggled(insider),
+        AttackFilter::default()
+    );
+    assert_eq!(f.with_all_attacker_types(), AttackFilter::default());
+    assert!(AttackFilter::default().with_attacker_type_toggled(insider) == f);
+}
+
+/// A methodology with 32 attacker types `a0` to `a31`.
+fn wide() -> Methodology {
+    let entries: Vec<String> = (0..MAX_ATTACKER_TYPES)
+        .map(|i| format!(r#"{{"key": "a{i}", "label": "A{i}"}}"#))
+        .collect();
+    let text = pack(&format!(r#""attacker_types": [{}],"#, entries.join(", ")));
+    let def = MethodologyDef::read_pack(text.as_bytes()).expect("def");
+    Methodology::new(def).expect("wide")
+}
+
+#[test]
+fn an_attacker_type_past_the_pack_is_refused_by_the_filter() {
+    let w = wide();
+    let last = w.attacker_types().nth(31).expect("index 31");
+    assert_eq!(last.index(), 31);
+    let mut f = AttackFilter::default();
+    f.set_attacker_type_excluded(last, true);
+    let mut p = profile_fixture().project;
+    let before = p.clone();
+    assert_eq!(
+        p.apply(filter_op(f)),
+        Err(ModelError::UnknownAttackerType(last))
+    );
+    assert_eq!(p, before);
+}
+
+fn aegis_json(p: &Project) -> String {
+    let files = p.to_workspace_files().expect("files");
+    let f = files
+        .iter()
+        .find(|f| f.path == "aegis.json")
+        .expect("aegis.json");
+    String::from_utf8(f.bytes.clone()).expect("utf8")
+}
+
+#[test]
+fn aegis_json_and_snapshots_keep_excluded_attacker_types_sorted() {
+    let mut px = profile_fixture();
+    let m = iso();
+    let plain = aegis_json(&px.project);
+    assert!(!plain.contains("excluded_attacker_types"), "{plain}");
+    let mut f = without_insider(&m);
+    f.set_attacker_type_excluded(key(&m, "vehicle-owner"), true);
+    f.set_attacker_type_excluded(key(&m, "organised-crime"), true);
+    px.project.apply(filter_op(f)).expect("filter");
+    let text = aegis_json(&px.project);
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(
+        compact
+            .contains(r#""excluded_attacker_types":["insider","organised-crime","vehicle-owner"]"#),
+        "{text}"
+    );
+    let files = px.project.to_workspace_files().expect("files");
+    let back = Project::from_workspace_files(
+        files.iter().map(|f| (f.path.as_str(), f.bytes.as_slice())),
+        iso(),
+    )
+    .expect("read back");
+    assert_eq!(back, px.project);
+    assert_eq!(*back.attack_filter(), f);
+    let loaded = Project::load(common::save(&px.project).as_slice(), iso()).expect("load");
+    assert_eq!(*loaded.attack_filter(), f);
+}
+
+fn decode_filter(m: Arc<Methodology>, keys: &[String]) -> Result<Op, StoreError> {
+    let list: Vec<String> = keys.iter().map(|k| format!("\"{k}\"")).collect();
+    let line = format!(
+        r#"{{"op":"set_attack_filter","filter":{{"excluded_attacker_types":[{}]}}}}"#,
+        list.join(",")
+    );
+    OpCodec::new(m).decode(line.as_bytes())
+}
+
+#[test]
+fn decoding_refuses_unknown_repeated_and_too_many_attacker_types() {
+    let own = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let ok = decode_filter(iso(), &own(&["remote-hacker", "insider"])).expect("decode");
+    let m = iso();
+    match ok {
+        Op::SetAttackFilter { filter, .. } => {
+            assert!(filter.is_attacker_type_excluded(key(&m, "insider")));
+            assert!(filter.is_attacker_type_excluded(key(&m, "remote-hacker")));
+            assert!(!filter.is_attacker_type_excluded(key(&m, "vehicle-owner")));
+        }
+        other => panic!("not a filter op: {other:?}"),
+    }
+    let err = decode_filter(iso(), &own(&["insider", "alien"])).err();
+    assert!(
+        matches!(&err, Some(StoreError::UnknownKey { kind: VocabKind::AttackerType, key }) if &**key == "alien"),
+        "{err:?}"
+    );
+    let err = decode_filter(iso(), &own(&["insider", "insider"])).err();
+    assert!(matches!(err, Some(StoreError::DuplicateEntry)), "{err:?}");
+    // 32 distinct keys load; a 33rd distinct key hits the cap.
+    let w = Arc::new(wide());
+    let mut keys: Vec<String> = (0..MAX_ATTACKER_TYPES).map(|i| format!("a{i}")).collect();
+    decode_filter(Arc::clone(&w), &keys).expect("at the cap");
+    keys.push("a32".to_owned());
+    let err = decode_filter(w, &keys).err();
+    assert!(
+        matches!(
+            err,
+            Some(StoreError::LimitExceeded(Limit::AttackerTypes { max: 32 }))
+        ),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn op_logs_keep_excluded_attacker_types() {
+    let px = profile_fixture();
+    let m = iso();
+    let op = filter_op(without_insider(&m));
+    let mut bytes = Vec::new();
+    let mut log = OpLogWriter::create(&mut bytes, iso()).expect("header");
+    log.append(&op).expect("append");
+    drop(log);
+    let read: Vec<Op> = OpLogReader::open(bytes.as_slice(), iso())
+        .expect("open")
+        .map(|r| r.expect("record").op)
+        .collect();
+    assert_eq!(read, vec![op.clone()]);
+    let mut base = px.project.clone();
+    for op in read {
+        base.apply(op).expect("replay");
+    }
+    assert_eq!(*base.attack_filter(), without_insider(&m));
+
+    let text = String::from_utf8(bytes).expect("utf8");
+    assert!(text.contains("\"insider\""), "{text}");
+    let bad = text.replacen("\"insider\"", "\"alien\"", 1);
+    let err = OpLogReader::open(bad.as_bytes(), iso())
+        .expect("open")
+        .find_map(Result::err);
+    assert!(
+        matches!(&err, Some(StoreError::UnknownKey { kind: VocabKind::AttackerType, key }) if &**key == "alien"),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn the_cache_follows_attacker_type_and_filter_changes() {
+    let mut px = profile_fixture();
+    let m = iso();
+    let insider = key(&m, "insider");
+
+    // No attacker type excluded: changing a step's type changes nothing.
+    let before = px.project.applicability();
+    let mut cache = ProjectEvalCache::new(&px.project);
+    px.project
+        .apply_cached(
+            set(StepTarget::Step(px.tree, px.none), Some(insider)),
+            &mut cache,
+        )
+        .expect("set");
+    assert_eq!(px.project.applicability(), before);
+    assert_eq!(cache, ProjectEvalCache::new(&px.project));
+    px.project
+        .apply_cached(set(StepTarget::Step(px.tree, px.none), None), &mut cache)
+        .expect("clear");
+
+    // Insider excluded: setting insider on an included step excludes it.
+    px.project
+        .apply_cached(filter_op(without_insider(&m)), &mut cache)
+        .expect("filter");
+    assert_eq!(cache, ProjectEvalCache::new(&px.project));
+    assert!(
+        !px.project
+            .applicability()
+            .is_node_excluded(px.tree, px.rem_b)
+    );
+    px.project
+        .apply_cached(
+            set(StepTarget::Step(px.tree, px.rem_b), Some(insider)),
+            &mut cache,
+        )
+        .expect("set");
+    assert!(
+        px.project
+            .applicability()
+            .is_node_excluded(px.tree, px.rem_b)
+    );
+    assert_eq!(
+        px.project.applicability().node_reasons(px.tree, px.rem_b),
+        &[Reason::AttackerType(insider)]
+    );
+    assert_eq!(cache, ProjectEvalCache::new(&px.project));
 }

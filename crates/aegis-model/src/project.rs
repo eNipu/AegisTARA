@@ -15891,6 +15891,7 @@ const fn may_change_applicability(op: &Op, filter: &AttackFilter) -> bool {
         | Op::SetAttackFilter { .. } => true,
         Op::SetThreatScaling { .. } => filter.scalability().is_active(),
         Op::SetStepFactor { .. } => filter.has_excluded_levels(),
+        Op::SetStepAttackerType { .. } => filter.has_excluded_attacker_types(),
         Op::SetReviewMark { .. }
         | Op::SetDescription { .. }
         | Op::SetExternalRefs { .. }
@@ -15913,7 +15914,6 @@ const fn may_change_applicability(op: &Op, filter: &AttackFilter) -> bool {
         | Op::UnlinkDamage { .. }
         | Op::SetStepFeasibility { .. }
         | Op::SetStepAttackType { .. }
-        | Op::SetStepAttackerType { .. }
         | Op::AddAssumption { .. }
         | Op::RenameAssumption { .. }
         | Op::RemoveAssumption { .. }

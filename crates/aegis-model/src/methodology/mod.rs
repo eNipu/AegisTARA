@@ -3900,7 +3900,6 @@ impl Methodology {
     }
 
     /// Checks that an attacker type is declared in this methodology. Time O(1).
-    #[allow(dead_code)] // used by attack steps from slice 139b
     pub(crate) fn check_attacker_type(&self, t: AttackerType) -> Result<(), ModelError> {
         if t.index() < self.attacker_types.len() {
             Ok(())
@@ -4035,7 +4034,8 @@ impl Methodology {
     }
 
     /// Checks that every excluded factor and level in `filter` belongs to
-    /// this methodology. Time O(F * L).
+    /// this methodology, and so does every excluded attacker type.
+    /// Time O(F * L + A).
     pub(crate) fn check_attack_filter(
         &self,
         filter: &crate::applicability::AttackFilter,
@@ -4061,6 +4061,12 @@ impl Methodology {
                     };
                     self.check_factor_level(factor, FactorLevel(li_u8))?;
                 }
+            }
+        }
+        let attackers = filter.excluded_attacker_mask();
+        for i in 0..u8::try_from(MAX_ATTACKER_TYPES).unwrap_or(u8::MAX) {
+            if attackers & 1u32.checked_shl(u32::from(i)).unwrap_or(0) != 0 {
+                self.check_attacker_type(AttackerType(i))?;
             }
         }
         Ok(())

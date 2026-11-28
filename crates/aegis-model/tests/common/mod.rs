@@ -2341,6 +2341,15 @@ impl Gen {
                         filter.exclude(f, l);
                     }
                 }
+                let n_attackers = self.m.attacker_type_count();
+                if n_attackers > 0 && s.a.is_multiple_of(4) {
+                    let t = self
+                        .m
+                        .attacker_types()
+                        .nth(usize::from(s.c) % n_attackers)
+                        .expect("attacker type");
+                    filter.set_attacker_type_excluded(t, true);
+                }
                 Op::SetAttackFilter { filter, provenance }
             }
             83 => {
