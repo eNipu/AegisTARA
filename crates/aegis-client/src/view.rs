@@ -1506,6 +1506,10 @@ pub struct Inspector {
     pub attack_types: Vec<Choice>,
     /// The chosen attack type's position in `attack_types`.
     pub attack_type: Option<usize>,
+    /// The pack's attacker types (steps only).
+    pub attacker_types: Vec<Choice>,
+    /// The chosen attacker type's position in `attacker_types`.
+    pub attacker_type: Option<usize>,
     /// Controls attached to this step (steps only).
     pub mitigations: Vec<MitigationView>,
     /// Explain-why ceilings on this step, deciding one first, e.g.
@@ -2067,6 +2071,18 @@ pub fn inspector(ws: &Workspace, ui: &UiState) -> Option<Inspector> {
     let attack_type = project
         .step_attack_type(tree_idx, idx)
         .and_then(|a| m.attack_types().position(|x| x == a));
+    let attacker_types: Vec<Choice> = if is_step {
+        m.attacker_types()
+            .map(|t| Choice {
+                label: m.attacker_type_label(t).unwrap_or("?").to_owned(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let attacker_type = project
+        .step_attacker_type(tree_idx, idx)
+        .and_then(|t| m.attacker_types().position(|x| x == t));
 
     let is_root = idx == tree.root();
     let gate_index = match node.gate_kind() {
@@ -2109,6 +2125,8 @@ pub fn inspector(ws: &Workspace, ui: &UiState) -> Option<Inspector> {
         through_system,
         attack_types,
         attack_type,
+        attacker_types,
+        attacker_type,
         mitigations,
         ceilings,
         attachable,

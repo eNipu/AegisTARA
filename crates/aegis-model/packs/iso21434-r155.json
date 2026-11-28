@@ -557,6 +557,24 @@
         "label": "Side channel"
       }
     ],
+    "attacker_types": [
+      {
+        "key": "insider",
+        "label": "Insider"
+      },
+      {
+        "key": "vehicle-owner",
+        "label": "Vehicle owner"
+      },
+      {
+        "key": "remote-hacker",
+        "label": "Remote hacker"
+      },
+      {
+        "key": "organised-crime",
+        "label": "Organised crime"
+      }
+    ],
     "control_kinds": [
       {
         "key": "secure-boot",
@@ -817,6 +835,12 @@
           "remote-network": "リモートネットワーク",
           "side-channel": "サイドチャネル",
           "wireless-proximity": "近接無線"
+        },
+        "attacker_types": {
+          "insider": "内部関係者",
+          "organised-crime": "組織犯罪",
+          "remote-hacker": "リモートハッカー",
+          "vehicle-owner": "車両所有者"
         },
         "control_kinds": {
           "debug-port-fused": "デバッグポートの無効化（ヒューズ）",

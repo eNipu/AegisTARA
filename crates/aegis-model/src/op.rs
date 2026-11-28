@@ -15,8 +15,8 @@ use crate::id::{
 };
 use crate::item::ItemRef;
 use crate::methodology::{
-    AttackType, CatalogRef, ControlKind, FactorLevel, FeasibilityFactor, FeasibilityLevel,
-    ImpactCategory, InterfaceKind, Level, ThreatCategory,
+    AttackType, AttackerType, CatalogRef, ControlKind, FactorLevel, FeasibilityFactor,
+    FeasibilityLevel, ImpactCategory, InterfaceKind, Level, ThreatCategory,
 };
 use crate::party::PartyKind;
 use crate::provenance::Provenance;
@@ -81,6 +81,7 @@ pub enum StepTarget {
 /// | `SetStepFactor` | the same with the old level and provenance | O(log n + log V + F) |
 /// | `SetStepVia` | the same with the old item and provenance | O(log n + log V) |
 /// | `SetStepAttackType` | the same with the old attack type and provenance | O(log n + log V) |
+/// | `SetStepAttackerType` | the same with the old attacker type and provenance | O(log n + log V) |
 /// | `SetThreatFeasibility` | the same with the old level and provenance | O(log n) |
 /// | `SetThreatAttackTree` | the same with the old tree and provenance | O(log n) |
 /// | `SetRiskTreatment` | the same with the old treatment and provenance | O(log n) |
@@ -553,6 +554,16 @@ pub enum Op {
         target: StepTarget,
         /// The attack type in the project's methodology, or `None`.
         attack_type: Option<AttackType>,
+        /// Provenance of the change.
+        provenance: Provenance,
+    },
+    /// Sets or clears (`None`) the pack-defined attacker type of one tree or
+    /// shared step (APL-07).
+    SetStepAttackerType {
+        /// The tree step or shared step to change.
+        target: StepTarget,
+        /// The attacker type in the project's methodology, or `None`.
+        attacker_type: Option<AttackerType>,
         /// Provenance of the change.
         provenance: Provenance,
     },
@@ -1421,6 +1432,7 @@ impl Op {
             | Self::SetStepFactor { provenance, .. }
             | Self::SetStepVia { provenance, .. }
             | Self::SetStepAttackType { provenance, .. }
+            | Self::SetStepAttackerType { provenance, .. }
             | Self::SetThreatFeasibility { provenance, .. }
             | Self::SetThreatAttackTree { provenance, .. }
             | Self::SetRiskTreatment { provenance, .. }
@@ -1567,6 +1579,7 @@ impl Op {
             | Self::SetStepFactor { provenance, .. }
             | Self::SetStepVia { provenance, .. }
             | Self::SetStepAttackType { provenance, .. }
+            | Self::SetStepAttackerType { provenance, .. }
             | Self::SetThreatFeasibility { provenance, .. }
             | Self::SetThreatAttackTree { provenance, .. }
             | Self::SetRiskTreatment { provenance, .. }

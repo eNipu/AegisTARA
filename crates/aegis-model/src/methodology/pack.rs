@@ -27,10 +27,11 @@ use serde::ser::{Serialize, SerializeMap, SerializeStruct, Serializer};
 use super::{
     AttackPotentialDef, CatalogSchemeDef, CatalogSyntax, ControlKindDef, ElementNameDef,
     ElementNamesDef, FactorDef, FactorLevelDef, ImpactCategoryDef, LevelDef, MAX_ATTACK_TYPES,
-    MAX_CATALOG_SCHEMES, MAX_CONTROL_KINDS, MAX_FEASIBILITY_FACTORS, MAX_IMPACT_CATEGORIES,
-    MAX_INTERFACE_KINDS, MAX_LEVELS, MAX_PACK_CLAUSE_REFS, MAX_PACK_TRANSLATIONS, MAX_PREFIX_LEN,
-    MAX_PROPERTIES, MAX_SEGMENTS, MAX_THREAT_CATEGORIES, Methodology, MethodologyDef,
-    PackTranslationDef, PotentialBandDef, PropertyDef, SegmentDef, ThreatCategoryDef,
+    MAX_ATTACKER_TYPES, MAX_CATALOG_SCHEMES, MAX_CONTROL_KINDS, MAX_FEASIBILITY_FACTORS,
+    MAX_IMPACT_CATEGORIES, MAX_INTERFACE_KINDS, MAX_LEVELS, MAX_PACK_CLAUSE_REFS,
+    MAX_PACK_TRANSLATIONS, MAX_PREFIX_LEN, MAX_PROPERTIES, MAX_SEGMENTS, MAX_THREAT_CATEGORIES,
+    Methodology, MethodologyDef, PackTranslationDef, PotentialBandDef, PropertyDef, SegmentDef,
+    ThreatCategoryDef,
 };
 use crate::error::PackError;
 use crate::store::wire::{
@@ -71,6 +72,7 @@ pack_caps! {
     SegmentsCap = MAX_SEGMENTS, Limit::CATALOG_SEGMENTS;
     InterfaceKindsCap = MAX_INTERFACE_KINDS, Limit::INTERFACE_KINDS;
     AttackTypesCap = MAX_ATTACK_TYPES, Limit::ATTACK_TYPES;
+    AttackerTypesCap = MAX_ATTACKER_TYPES, Limit::ATTACKER_TYPES;
     ControlKindsCap = MAX_CONTROL_KINDS, Limit::CONTROL_KINDS;
     ControlKindConflictsCap = MAX_CONTROL_KINDS, Limit::CONTROL_KIND_CONFLICTS;
     ControlKindRulesCap = crate::control::MAX_CONTROL_RULES, Limit::CONTROL_RULES;
@@ -156,6 +158,8 @@ struct DefWire {
     #[serde(default)]
     attack_types: Option<BoundedVec<Object<EntryWire>, AttackTypesCap>>,
     #[serde(default)]
+    attacker_types: Option<BoundedVec<Object<EntryWire>, AttackerTypesCap>>,
+    #[serde(default)]
     control_kinds: Option<BoundedVec<Object<ControlKindWire>, ControlKindsCap>>,
     impact_categories: BoundedVec<Object<ImpactCategoryWire>, ImpactCategoriesCap>,
     feasibility_levels: BoundedVec<Object<EntryWire>, LevelsCap>,
@@ -238,6 +242,8 @@ struct PackTranslationWire {
     interface_kinds: BoundedKeyMap<Label, InterfaceKindsCap>,
     #[serde(default)]
     attack_types: BoundedKeyMap<Label, AttackTypesCap>,
+    #[serde(default)]
+    attacker_types: BoundedKeyMap<Label, AttackerTypesCap>,
     #[serde(default)]
     control_kinds: BoundedKeyMap<Label, ControlKindsCap>,
 }
@@ -415,6 +421,7 @@ impl From<ElementNamesWire> for ElementNamesDef {
             feasibility: w.feasibility.map_or(def.feasibility, |l| l.0),
             interface_kinds: Vec::new(),
             attack_types: Vec::new(),
+            attacker_types: Vec::new(),
             control_kinds: Vec::new(),
             translations: BTreeMap::new(),
         }
@@ -441,6 +448,7 @@ impl From<PackTranslationWire> for PackTranslationDef {
             factor_levels: unwrap_label_map(w.factor_levels),
             interface_kinds: unwrap_label_map(w.interface_kinds),
             attack_types: unwrap_label_map(w.attack_types),
+            attacker_types: unwrap_label_map(w.attacker_types),
             control_kinds: unwrap_label_map(w.control_kinds),
         }
     }
@@ -475,6 +483,9 @@ impl From<DefWire> for MethodologyDef {
         }
         if let Some(types) = w.attack_types {
             element_names.attack_types = types.0.into_iter().map(entry).collect();
+        }
+        if let Some(types) = w.attacker_types {
+            element_names.attacker_types = types.0.into_iter().map(entry).collect();
         }
         if let Some(kinds) = w.control_kinds {
             element_names.control_kinds = kinds.0.into_iter().map(|Object(k)| k.into()).collect();
@@ -648,6 +659,14 @@ impl Serialize for View<'_, MethodologyDef> {
                 &View(d.element_names.attack_types.as_slice()),
             )?;
         }
+        if d.element_names.attacker_types.is_empty() {
+            st.skip_field("attacker_types")?;
+        } else {
+            st.serialize_field(
+                "attacker_types",
+                &View(d.element_names.attacker_types.as_slice()),
+            )?;
+        }
         if d.element_names.control_kinds.is_empty() {
             st.skip_field("control_kinds")?;
         } else {
@@ -819,6 +838,11 @@ impl Serialize for View<'_, PackTranslationDef> {
             st.skip_field("attack_types")?;
         } else {
             st.serialize_field("attack_types", &View(&tr.attack_types))?;
+        }
+        if tr.attacker_types.is_empty() {
+            st.skip_field("attacker_types")?;
+        } else {
+            st.serialize_field("attacker_types", &View(&tr.attacker_types))?;
         }
         if tr.control_kinds.is_empty() {
             st.skip_field("control_kinds")?;

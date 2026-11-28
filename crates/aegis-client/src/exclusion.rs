@@ -129,6 +129,10 @@ pub fn reasons_text(project: &Project, reasons: &[Reason]) -> String {
                 let l = m.factor_level_label(factor, level).unwrap_or("level");
                 format!("Outside attacker profile: {f} = {l}")
             }
+            Reason::AttackerType(t) => {
+                let label = project.methodology().attacker_type_label(t).unwrap_or("?");
+                format!("Outside attacker profile: attacker type {label}")
+            }
             Reason::Scalability => "Scalability filter excludes this threat".to_owned(),
             Reason::AllPathsExcluded => "Every attack path is excluded".to_owned(),
             _ => "Excluded".to_owned(),

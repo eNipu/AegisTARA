@@ -63,9 +63,10 @@ use crate::id::{
 };
 use crate::item::ItemRef;
 use crate::methodology::{
-    AttackType, CatalogRef, CatalogScheme, ControlKind, FactorLevel, FeasibilityFactor,
-    FeasibilityLevel, ImpactCategory, InterfaceKind, Level, MAX_FEASIBILITY_FACTORS,
-    MAX_IMPACT_CATEGORIES, MAX_LEVELS, MAX_PROPERTIES, Methodology, Property, ThreatCategory,
+    AttackType, AttackerType, CatalogRef, CatalogScheme, ControlKind, FactorLevel,
+    FeasibilityFactor, FeasibilityLevel, ImpactCategory, InterfaceKind, Level, MAX_ATTACKER_TYPES,
+    MAX_FEASIBILITY_FACTORS, MAX_IMPACT_CATEGORIES, MAX_LEVELS, MAX_PROPERTIES, Methodology,
+    Property, ThreatCategory,
 };
 use crate::provenance::{Provenance, ProvenanceSource};
 use crate::tree::{AttackTree, GateKind, MAX_ATTACK_TREE_NODES, Node, WireNodeParts};
@@ -653,6 +654,22 @@ impl<'de> Deserialize<'de> for AttackTypeKey {
     }
 }
 
+/// An attacker type key, resolved as it is read (APL-07).
+pub(super) struct AttackerTypeKey(pub(super) AttackerType);
+
+impl<'de> Deserialize<'de> for AttackerTypeKey {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        WithStr::new(|s: &str| {
+            check_key_len(s)?;
+            context()?
+                .attacker_type(s)
+                .map(AttackerTypeKey)
+                .ok_or_else(|| unknown_key(VocabKind::AttackerType, s))
+        })
+        .deserialize(d)
+    }
+}
+
 /// A "through" item on the wire: `{"component": id}` or `{"interface": id}`.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1235,11 +1252,69 @@ impl<'de> Deserialize<'de> for ExcludedLevelsWire {
     }
 }
 
+/// Excluded attacker types as a list of attacker type keys: at most
+/// [`MAX_ATTACKER_TYPES`] entries, no key repeated.
+#[derive(Default)]
+struct ExcludedAttackerTypesWire(Vec<AttackerType>);
+
+impl<'de> Deserialize<'de> for ExcludedAttackerTypesWire {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = ExcludedAttackerTypesWire;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list of attacker type keys")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<ExcludedAttackerTypesWire, A::Error> {
+                let m = context().map_err(raise)?;
+                let mut pending = None;
+                let mut out = Vec::new();
+                let mut seen = 0u32;
+                let mut count = 0usize;
+                while let Some(found) = seq.next_element_seed(WithStr::new(|s: &str| {
+                    check_key_len(s)?;
+                    Ok(note_unknown(
+                        m.attacker_type(s),
+                        VocabKind::AttackerType,
+                        s,
+                        &mut pending,
+                    ))
+                }))? {
+                    count += 1;
+                    if count > MAX_ATTACKER_TYPES {
+                        return Err(raise(Fault::Limit(Limit::ATTACKER_TYPES)));
+                    }
+                    if let Some(t) = found {
+                        let bit = u32::try_from(t.index())
+                            .ok()
+                            .and_then(|i| 1u32.checked_shl(i))
+                            .unwrap_or(0);
+                        if bit == 0 || seen & bit != 0 {
+                            return Err(raise(Fault::Duplicate));
+                        }
+                        seen |= bit;
+                        out.push(t);
+                    }
+                }
+                match pending {
+                    Some(fault) => Err(raise(fault)),
+                    None => Ok(ExcludedAttackerTypesWire(out)),
+                }
+            }
+        }
+        d.deserialize_seq(V)
+    }
+}
+
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct AttackFilterRaw {
     excluded: ExcludedLevelsWire,
     scalability: ScalabilityWire,
+    excluded_attacker_types: ExcludedAttackerTypesWire,
 }
 
 /// An attacker capability filter, resolved against the methodology on decode.
@@ -1251,6 +1326,9 @@ impl<'de> Deserialize<'de> for AttackFilterWire {
         let raw = AttackFilterRaw::deserialize(d)?;
         let mut filter = raw.excluded.0;
         filter.set_scalability(raw.scalability.into());
+        for t in raw.excluded_attacker_types.0 {
+            filter.set_attacker_type_excluded(t, true);
+        }
         Ok(AttackFilterWire(filter))
     }
 }
@@ -1806,6 +1884,8 @@ pub(super) struct SharedStepWire {
     pub(super) via: Option<ItemWire>,
     #[serde(default)]
     pub(super) attack_type: Option<AttackTypeKey>,
+    #[serde(default)]
+    pub(super) attacker_type: Option<AttackerTypeKey>,
     #[serde(default, deserialize_with = "some")]
     pub(super) provenance: Option<ProvenanceWire>,
 }
@@ -2306,6 +2386,8 @@ pub(super) struct TreeWire {
     pub(super) step_via: Option<Box<StepValues<ItemWire>>>,
     #[serde(default, deserialize_with = "some")]
     pub(super) step_attack_type: Option<Box<StepValues<AttackTypeKey>>>,
+    #[serde(default, deserialize_with = "some")]
+    pub(super) step_attacker_type: Option<Box<StepValues<AttackerTypeKey>>>,
     #[serde(default)]
     pub(super) step_shared: BoundedVec<StepSharedEntry, AttackTreeNodesCap>,
     #[serde(default)]
@@ -2830,6 +2912,18 @@ pub(super) enum OpWire {
         shared_step: Option<WireId<SharedStepId>>,
         #[serde(deserialize_with = "Option::deserialize")]
         attack_type: Option<AttackTypeKey>,
+        #[serde(default, deserialize_with = "some")]
+        provenance: Option<ProvenanceWire>,
+    },
+    SetStepAttackerType {
+        #[serde(default)]
+        tree: Option<WireId<TreeId>>,
+        #[serde(default)]
+        node: Option<WireId<NodeId>>,
+        #[serde(default)]
+        shared_step: Option<WireId<SharedStepId>>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        attacker_type: Option<AttackerTypeKey>,
         #[serde(default, deserialize_with = "some")]
         provenance: Option<ProvenanceWire>,
     },
@@ -3909,7 +4003,22 @@ impl Serialize for AttackFilterView<'_> {
                 ));
             }
         }
-        let fields = usize::from(has_excluded) + usize::from(has_scalability);
+        let attacker_mask = self.filter.excluded_attacker_mask();
+        let mut attacker_keys: Vec<&str> = self
+            .m
+            .attacker_types()
+            .filter(|&t| self.filter.is_attacker_type_excluded(t))
+            .filter_map(|t| self.m.attacker_type_key(t))
+            .collect();
+        if u32::try_from(attacker_keys.len()).ok() != Some(attacker_mask.count_ones()) {
+            return Err(ser::Error::custom(
+                "attack filter index not in the methodology",
+            ));
+        }
+        attacker_keys.sort_unstable();
+        let has_attackers = attacker_mask != 0;
+        let fields =
+            usize::from(has_excluded) + usize::from(has_scalability) + usize::from(has_attackers);
         let mut st = s.serialize_struct("AttackFilter", fields)?;
         if has_excluded {
             st.serialize_field(
@@ -3925,6 +4034,9 @@ impl Serialize for AttackFilterView<'_> {
                 "scalability",
                 &ScalabilityWire::from(self.filter.scalability()),
             )?;
+        }
+        if has_attackers {
+            st.serialize_field("excluded_attacker_types", &attacker_keys)?;
         }
         st.end()
     }
@@ -4084,6 +4196,37 @@ impl Serialize for StepAttackTypeByNode<'_> {
         for (node_idx, node_id, _) in self.tree.iter() {
             if let Some(t) = self.project.own_step_attack_type(self.tree_idx, node_idx) {
                 map.serialize_entry(&Text(node_id), &Required(m.attack_type_key(t)))?;
+            }
+        }
+        map.end()
+    }
+}
+
+/// A stored attack tree's step attacker types in arena order, steps without
+/// one left out, as an object mapping node ID to the attacker type key. O(V).
+pub(super) struct StepAttackerTypeByNode<'a> {
+    pub(super) project: &'a crate::project::Project,
+    pub(super) tree_idx: TreeIdx,
+    pub(super) tree: &'a AttackTree,
+}
+
+impl StepAttackerTypeByNode<'_> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.tree.iter().all(|(n, _, _)| {
+            self.project
+                .own_step_attacker_type(self.tree_idx, n)
+                .is_none()
+        })
+    }
+}
+
+impl Serialize for StepAttackerTypeByNode<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let m = self.project.methodology();
+        let mut map = s.serialize_map(None)?;
+        for (node_idx, node_id, _) in self.tree.iter() {
+            if let Some(t) = self.project.own_step_attacker_type(self.tree_idx, node_idx) {
+                map.serialize_entry(&Text(node_id), &Required(m.attacker_type_key(t)))?;
             }
         }
         map.end()

@@ -938,6 +938,13 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                         .unwrap_or("?");
                     fields.push(field(catalog.tr("attack-type"), lbl, None));
                 }
+                if let Some(t) = project.step_attacker_type(t_idx, n_idx) {
+                    let lbl = m
+                        .attacker_type_label_for_lang(t, lang)
+                        .or_else(|| m.attacker_type_label(t))
+                        .unwrap_or("?");
+                    fields.push(field(catalog.tr("attacker-type"), lbl, None));
+                }
                 for f in m.feasibility_factors() {
                     if let Some(lvl) = project.step_factor(t_idx, n_idx, f) {
                         let f_lbl = m.feasibility_factor_label(f).unwrap_or("?");
@@ -984,6 +991,13 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                     .or_else(|| m.attack_type_label(attack_type))
                     .unwrap_or("?");
                 fields.push(field(catalog.tr("attack-type"), label, None));
+            }
+            if let Some(t) = shared.attacker_type() {
+                let label = m
+                    .attacker_type_label_for_lang(t, lang)
+                    .or_else(|| m.attacker_type_label(t))
+                    .unwrap_or("?");
+                fields.push(field(catalog.tr("attacker-type"), label, None));
             }
             (
                 catalog.tr("inspector-rev-shared-step-used-in"),
