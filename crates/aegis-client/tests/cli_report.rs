@@ -250,3 +250,66 @@ fn bad_arguments_are_refused() {
         assert!(error.contains(expected), "{error}");
     }
 }
+
+#[tokio::test]
+async fn review_notes_travel_to_the_server_and_back_as_threads() {
+    use aegis_proto as pb;
+    let server = TestServer::start().await;
+    let url = server.url.clone();
+    let public = Public::connect(&url, TransportKind::Grpc)
+        .await
+        .expect("public");
+    let session = public
+        .log_in("admin", ADMIN_PASSWORD, "test")
+        .await
+        .expect("login");
+    let login = Arc::new(PasswordLogin::new());
+    login.set(&url, Some(session.token)).expect("bind login");
+    let conn = Connection::connect(&url, login).await.expect("connect");
+    let project = conn
+        .create_project("Brake system", "iso21434-r155")
+        .await
+        .expect("create")
+        .project_id;
+    let add = |thread: &str, kind: pb::ReviewKind, target: &str, text: &str| {
+        conn.add_review_entry(pb::AddReviewEntryRequest {
+            project_id: project.clone(),
+            kind: kind.into(),
+            thread_id: thread.into(),
+            target: target.into(),
+            op_seq: 0,
+            text: text.into(),
+        })
+    };
+    let first = add("", pb::ReviewKind::Note, "project", "Scope?")
+        .await
+        .expect("note");
+    let second = add("", pb::ReviewKind::Note, "unknown-kind:1", "Odd")
+        .await
+        .expect("note");
+    add(&first.thread_id, pb::ReviewKind::Note, "", "Added.")
+        .await
+        .expect("reply");
+    add(&first.thread_id, pb::ReviewKind::Resolve, "", "")
+        .await
+        .expect("resolve");
+
+    let record = conn.review_entries(&project).await.expect("list");
+    assert!(record.intact);
+    let threads = aegis_client::review::threads(&record.entries);
+    assert_eq!(threads.len(), 2);
+    assert_eq!(threads[0].element, Some(aegis_model::ElementRef::Project));
+    assert!(!threads[0].open);
+    assert_eq!(
+        threads[0]
+            .notes
+            .iter()
+            .map(|n| n.text.as_str())
+            .collect::<Vec<_>>(),
+        ["Scope?", "Added."]
+    );
+    assert_eq!(threads[1].element, None);
+    assert!(threads[1].open);
+    assert_eq!(threads[1].notes, [second]);
+    server.stop().await;
+}

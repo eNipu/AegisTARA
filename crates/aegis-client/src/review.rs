@@ -1,0 +1,43 @@
+//! Review notes (REV-01) as the screens and reports read them: the server's
+//! append-only record grouped into threads.
+
+use aegis_model::ElementRef;
+use aegis_proto as pb;
+
+/// One thread: a note, its replies, and where it stands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReviewThread {
+    /// The element it is about; `None` for a target this build cannot read.
+    pub element: Option<ElementRef>,
+    /// Not resolved, or reopened since.
+    pub open: bool,
+    /// The note that started it, then the replies, in order.
+    pub notes: Vec<pb::ReviewEntry>,
+}
+
+/// The threads of a record in the order they were started. An entry of a
+/// thread the record does not start is left out, as is one of a kind this
+/// build does not know. Time O(n log n).
+#[must_use]
+pub fn threads(record: &[pb::ReviewEntry]) -> Vec<ReviewThread> {
+    let mut out: Vec<ReviewThread> = Vec::new();
+    let mut at = std::collections::HashMap::<&str, usize>::new();
+    for entry in record {
+        let thread = at.get(entry.thread_id.as_str()).copied();
+        match (entry.kind(), thread) {
+            (pb::ReviewKind::Note, None) if entry.entry_id == entry.thread_id => {
+                at.insert(&entry.thread_id, out.len());
+                out.push(ReviewThread {
+                    element: crate::view::target_to_element_ref(&entry.target),
+                    open: true,
+                    notes: vec![entry.clone()],
+                });
+            }
+            (pb::ReviewKind::Note, Some(i)) => out[i].notes.push(entry.clone()),
+            (pb::ReviewKind::Resolve, Some(i)) => out[i].open = false,
+            (pb::ReviewKind::Reopen, Some(i)) => out[i].open = true,
+            _ => {}
+        }
+    }
+    out
+}

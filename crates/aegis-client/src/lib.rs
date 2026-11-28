@@ -30,6 +30,7 @@ pub mod provider;
 pub mod relations;
 pub mod report;
 pub mod reqif;
+pub mod review;
 pub mod sample;
 pub mod session;
 pub mod settings;
