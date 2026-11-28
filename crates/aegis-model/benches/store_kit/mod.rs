@@ -9,7 +9,10 @@
 
 use std::sync::Arc;
 
-use aegis_model::{AssetId, DamageId, Methodology, Op, Project, Provenance, ThreatId};
+use aegis_model::{
+    AssetId, AttackTree, DamageId, GateKind, Methodology, Node, NodeId, Op, Project, Provenance,
+    StepTarget, ThreatId, TreeId,
+};
 
 /// Assets in the `typical` reference project.
 pub const ASSETS: u64 = 300;
@@ -137,4 +140,84 @@ pub fn typical(m: &Arc<Methodology>) -> Project {
     let all = ops(m);
     let n = usize::try_from(ASSETS + DAMAGES + THREATS).unwrap_or(all.len());
     build(m, all.get(..n).unwrap_or(&all))
+}
+
+/// Nodes in the `large` reference project.
+#[allow(dead_code)] // Not every bench that includes this kit uses it.
+pub const LARGE_NODES: u64 = 100_000;
+
+/// The `large` reference project: [`typical`] plus one attack tree per
+/// threat, each a root gate over 7 gates of 6 rated steps (50 nodes).
+#[allow(dead_code)] // Not every bench that includes this kit uses it.
+pub fn large(m: &Arc<Methodology>) -> Project {
+    let mut p = typical(m);
+    let Some(low) = m.feasibility_level("low") else {
+        panic!("built-in methodology has no `low` feasibility");
+    };
+    let id = |n: u64| NodeId::from_uuid(v7(1_000_000 + n)).unwrap_or_else(|_| NodeId::new_v7());
+    let mut next = 0u64;
+    let mut fresh = || {
+        next += 1;
+        id(next)
+    };
+    for t in 0..LARGE_NODES / 50 {
+        let mut tree = match AttackTree::new(fresh(), Node::gate(GateKind::Or, "Attack goal")) {
+            Ok(tree) => tree,
+            Err(e) => panic!("tree: {e}"),
+        };
+        let root = tree.root();
+        let gates: Vec<NodeId> = (0..7)
+            .map(|g| {
+                let id = fresh();
+                let gate = Node::gate(GateKind::And, format!("Attack path {g}"));
+                if let Err(e) = tree.add_child(root, id, gate) {
+                    panic!("gate: {e}");
+                }
+                id
+            })
+            .collect();
+        let tree_id = TreeId::from_uuid(v7(30_000 + t)).unwrap_or_else(|_| TreeId::new_v7());
+        // One op may add at most 32 nodes, so the steps follow one by one.
+        let mut ops = vec![
+            Op::AddAttackTree {
+                role: Default::default(),
+                id: tree_id,
+                tree,
+                step_feasibility: vec![],
+                provenance: Provenance::default(),
+            },
+            Op::SetThreatAttackTree {
+                threat: threat(t % THREATS),
+                tree: Some(tree_id),
+                provenance: Provenance::default(),
+            },
+        ];
+        // Arena order: the root, the 7 gates, then the steps.
+        for (n, index) in (8u32..50).enumerate() {
+            let step = fresh();
+            let Some(&parent) = gates.get(n / 6) else {
+                panic!("7 gates of 6 steps");
+            };
+            ops.push(Op::AddTreeNode {
+                tree: tree_id,
+                parent,
+                id: step,
+                node: Node::step(format!("Step {n}: exploit a diagnostic service")),
+                index,
+                position: u32::try_from(n % 6).unwrap_or(0),
+                provenance: Provenance::default(),
+            });
+            ops.push(Op::SetStepFeasibility {
+                target: StepTarget::Step(tree_id, step),
+                level: Some(low),
+                provenance: Provenance::default(),
+            });
+        }
+        for op in ops {
+            if let Err(e) = p.apply(op) {
+                panic!("large op failed: {e}");
+            }
+        }
+    }
+    p
 }

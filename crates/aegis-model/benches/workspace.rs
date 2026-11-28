@@ -4,6 +4,8 @@
 //! Compare `to_workspace_files` with `save` and `from_workspace_files` with
 //! `load`. Building the inputs is outside the timed region.
 //!
+//! `large` adds 100,000 attack tree nodes (`store_kit::large`).
+//!
 //! Run: `cargo bench --bench workspace` (under `cargo test --benches`, divan
 //! runs every bench once as a smoke test).
 
@@ -29,11 +31,19 @@ struct Inputs {
     bytes: usize,
 }
 
-fn inputs() -> &'static Inputs {
-    static INPUTS: OnceLock<Inputs> = OnceLock::new();
-    INPUTS.get_or_init(|| {
+/// The reference projects measured.
+const PROJECTS: [&str; 2] = ["typical", "large"];
+
+fn inputs(name: &str) -> &'static Inputs {
+    static TYPICAL: OnceLock<Inputs> = OnceLock::new();
+    static LARGE: OnceLock<Inputs> = OnceLock::new();
+    let (cell, build): (_, fn(&Arc<Methodology>) -> Project) = match name {
+        "large" => (&LARGE, store_kit::large),
+        _ => (&TYPICAL, store_kit::typical),
+    };
+    cell.get_or_init(|| {
         let m = store_kit::methodology();
-        let project = store_kit::typical(&m);
+        let project = build(&m);
         let files = match project.to_workspace_files() {
             Ok(files) => files,
             Err(e) => panic!("to_workspace_files: {e}"),
@@ -69,17 +79,17 @@ fn inputs() -> &'static Inputs {
     })
 }
 
-#[divan::bench]
-fn write(bencher: Bencher) {
-    let i = inputs();
+#[divan::bench(args = PROJECTS)]
+fn write(bencher: Bencher, name: &str) {
+    let i = inputs(name);
     bencher
         .counter(BytesCount::new(i.bytes))
         .bench_local(|| black_box(i.project.to_workspace_files().is_ok()));
 }
 
-#[divan::bench]
-fn read(bencher: Bencher) {
-    let i = inputs();
+#[divan::bench(args = PROJECTS)]
+fn read(bencher: Bencher, name: &str) {
+    let i = inputs(name);
     bencher
         .counter(BytesCount::new(i.bytes))
         .with_inputs(|| {

@@ -593,9 +593,46 @@ fn cases() -> Vec<Case> {
     cases
 }
 
+/// Peak heap of writing and reading the `large` project as workspace files
+/// (ADR 0065). Reported, not gated: no budget names a workspace factor.
+fn workspace_large() {
+    let m = store_kit::methodology();
+    let project = store_kit::large(&m);
+    let profiler = dhat::Profiler::builder().testing().build();
+    let files = match project.to_workspace_files() {
+        Ok(files) => files,
+        Err(e) => panic!("to_workspace_files: {e}"),
+    };
+    let write = dhat::HeapStats::get();
+    drop(profiler);
+    let bytes: usize = files.iter().map(|f| f.bytes.len()).sum();
+    let profiler = dhat::Profiler::builder().testing().build();
+    let read = Project::from_workspace_files(
+        files.iter().map(|f| (f.path.as_str(), f.bytes.as_slice())),
+        Arc::clone(&m),
+    );
+    let stats = dhat::HeapStats::get();
+    let trees = match &read {
+        Ok(p) => p.attack_tree_count(),
+        Err(e) => panic!("from_workspace_files: {e}"),
+    };
+    drop(read);
+    drop(profiler);
+    println!(
+        "workspace_large          {bytes:>9} bytes in {} files, {trees} trees: write peak {} bytes, read peak {} bytes, read kept {} bytes",
+        files.len(),
+        write.max_bytes,
+        stats.max_bytes,
+        stats.curr_bytes,
+    );
+}
+
 fn main() {
     let only = std::env::var("STORE_MEMORY_CASE").ok();
     let mut failed = Vec::new();
+    if only.as_deref().is_none_or(|o| o == "workspace_large") {
+        workspace_large();
+    }
     for case in cases() {
         // A configuration check, so no edit can raise a kept gate past the
         // budget unnoticed.
