@@ -45,6 +45,7 @@ pub mod display;
 pub mod geometry;
 pub mod index;
 pub mod layout;
+pub mod minimap;
 pub mod render;
 pub mod scene;
 pub mod style;
@@ -56,6 +57,7 @@ pub mod viewport;
 
 pub use display::{Align, DisplayList, Item};
 pub use geometry::{Point, Rect, Size};
+pub use minimap::Minimap;
 pub use render::{RenderOptions, render};
 pub use scene::{Direction, Edge, LayoutConfig, NodeKind, NodeStyle, Scene};
 pub use style::{Paint, Stroke, Tone};
