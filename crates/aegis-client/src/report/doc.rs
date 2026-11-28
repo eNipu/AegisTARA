@@ -601,6 +601,68 @@ fn has_filter(filters: &ReportFilters) -> bool {
             .is_some_and(|c| !c.trim().is_empty())
 }
 
+/// Management summary (RPT-09): who answers for which goal and claim, in the
+/// report's systems. Nothing when no party is responsible for any.
+/// Time O(parties × (goals + claims)).
+fn summary_by_party(b: &mut Vec<Block>, ws: &Workspace, scope: &Scope, catalog: &Catalog) {
+    let project = ws.project();
+    let mut goals = pages::goal_rows(ws);
+    goals.retain(|g| scope.shows(|u| Some(u.goal(project.cybersecurity_goal_idx(&g.id)?))));
+    let mut claims = pages::claim_rows(ws);
+    claims.retain(|c| scope.shows(|u| Some(u.claim(project.cybersecurity_claim_idx(&c.id)?))));
+    let rows: Vec<Vec<String>> = project
+        .parties()
+        .filter_map(|(idx, _, party)| {
+            let label = format!("{} — {}", project.party_visual_id(idx)?, party.name());
+            let goals: Vec<&str> = goals
+                .iter()
+                .filter(|g| g.responsible.contains(&label))
+                .map(|g| g.visual_id.as_str())
+                .collect();
+            let claims: Vec<&str> = claims
+                .iter()
+                .filter(|c| c.responsible.contains(&label))
+                .map(|c| c.visual_id.as_str())
+                .collect();
+            (!goals.is_empty() || !claims.is_empty())
+                .then(|| vec![label, goals.join(", "), claims.join(", ")])
+        })
+        .collect();
+    if !rows.is_empty() {
+        b.push(Block::Heading(3, catalog.tr("report-by-party")));
+        b.push(table(
+            &[
+                catalog.tr("responsible"),
+                catalog.tr("goals"),
+                catalog.tr("claims"),
+            ],
+            rows,
+        ));
+    }
+}
+
+/// Management summary (RPT-09): how many elements and steps each exclusion
+/// reason removes. Counts the whole project, like the excluded list.
+fn summary_excluded(b: &mut Vec<Block>, project: &Project, catalog: &Catalog) {
+    let mut by_reason = std::collections::BTreeMap::<String, usize>::new();
+    for (_, reason) in crate::exclusion::excluded_entries(project) {
+        *by_reason.entry(reason).or_default() += 1;
+    }
+    if !by_reason.is_empty() {
+        b.push(Block::Heading(3, catalog.tr("report-excluded-by-reason")));
+        b.push(table(
+            &[
+                catalog.tr("report-excluded-reason"),
+                catalog.tr("report-excluded-count"),
+            ],
+            by_reason
+                .into_iter()
+                .map(|(reason, n)| vec![reason, n.to_string()])
+                .collect(),
+        ));
+    }
+}
+
 // ---- the builder ----------------------------------------------------------
 
 /// The report as blocks for one language. Sections and filters come from the
@@ -870,6 +932,8 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             })
             .collect();
         b.push(risk_rows_block(&catalog, &top));
+        summary_by_party(&mut b, ws, &scope, &catalog);
+        summary_excluded(&mut b, project, &catalog);
     }
 
     // ---- item definition (ARC-02, job 074; description and scope ARC-05) ----
