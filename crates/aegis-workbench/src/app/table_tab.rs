@@ -1,5 +1,6 @@
 //! Column-spec-driven GPUI table tab state and UI-14 presentation.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use aegis_client::explorer::Owner;
@@ -126,6 +127,10 @@ pub struct TableTab {
     pub(super) selection: Option<GridSelection>,
     pub(super) editor: Option<ActiveEditor>,
     pub(super) chooser_open: bool,
+    /// The column the chooser's keys act on, as an index into its list.
+    pub(super) chooser_cursor: usize,
+    /// The user's column widths, by key.
+    pub(super) widths: BTreeMap<&'static str, u16>,
     pub(super) filter_col: Option<&'static str>,
     pub(super) filter_input: Entity<InputState>,
     pub(super) syncing_filter: bool,
@@ -188,6 +193,8 @@ impl TableTab {
             selection: None,
             editor: None,
             chooser_open: false,
+            chooser_cursor: 0,
+            widths: BTreeMap::new(),
             filter_col: None,
             filter_input,
             syncing_filter: false,
@@ -269,7 +276,13 @@ impl TableTab {
         self.owner
     }
 
-    /// The currently visible column specifications, in table column order.
+    /// The width of `col`: the user's choice or the spec's.
+    #[must_use]
+    pub fn width_of(&self, col: &ColumnSpec) -> u16 {
+        self.widths.get(col.key).copied().unwrap_or(col.width)
+    }
+
+    /// The currently visible column specifications, in the user's order.
     #[must_use]
     pub fn visible_columns(&self) -> &[&'static ColumnSpec] {
         &self.visible_cols
@@ -489,7 +502,7 @@ impl TableTab {
             _ => body,
         };
         let stride = self.visible_cols.len().max(1);
-        cell_box(col.width, line)
+        cell_box(self.width_of(col), line)
             .id(("table-cell", vis_row * stride + vis_col))
             .py_1()
             .flex()
@@ -562,7 +575,7 @@ impl TableTab {
             .map(|(vis_col, (col, heading))| {
                 let key = col.key;
                 let active = self.filters.column(key).is_some() || self.filter_col == Some(key);
-                cell_box(col.width, line)
+                cell_box(self.width_of(col), line)
                     .py_1p5()
                     .flex()
                     .items_center()
@@ -654,7 +667,7 @@ impl Render for TableTab {
             + f32::from(
                 self.visible_cols
                     .iter()
-                    .fold(0u16, |acc, c| acc.saturating_add(c.width)),
+                    .fold(0u16, |acc, c| acc.saturating_add(self.width_of(c))),
             ));
 
         v_flex()

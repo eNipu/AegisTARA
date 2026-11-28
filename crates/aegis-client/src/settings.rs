@@ -173,6 +173,9 @@ pub struct Settings {
     /// Visible column keys per table (`table_key` -> ordered keys); absent
     /// means the default [`ColumnSpec::visible`] set (UI-14).
     pub table_columns: BTreeMap<String, Vec<String>>,
+    /// Chosen column widths per table (`table_key` -> column key -> logical
+    /// pixels); a column without one has its [`ColumnSpec::width`].
+    pub table_widths: BTreeMap<String, BTreeMap<String, u16>>,
     /// Whether the read-only developer JSON source toggle is enabled (WBX-07).
     pub developer_source_view: bool,
 }
@@ -405,44 +408,128 @@ impl Settings {
         }
     }
 
-    /// Visible columns of `table` in [`TableId::columns`] order.
+    /// Visible columns of `table`, in the user's order (UI-14). Without a
+    /// stored choice: the [`ColumnSpec::visible`] columns in
+    /// [`TableId::columns`] order. The [`ColumnKind::Id`] column is always
+    /// there; unknown and repeated keys in a stored list are skipped.
     #[must_use]
     pub fn visible_columns(&self, table: TableId) -> Vec<&'static ColumnSpec> {
         let cols = table.columns();
-        match self.table_columns.get(table_key(table)) {
-            Some(stored) => cols
-                .iter()
-                .filter(|c| c.kind == ColumnKind::Id || stored.iter().any(|k| k == c.key))
-                .collect(),
-            None => cols.iter().filter(|c| c.visible).collect(),
+        let Some(stored) = self.table_columns.get(table_key(table)) else {
+            return cols.iter().filter(|c| c.visible).collect();
+        };
+        let mut shown: Vec<&'static ColumnSpec> = Vec::with_capacity(cols.len());
+        for key in stored {
+            if let Some(col) = cols.iter().find(|c| c.key == key)
+                && !shown.iter().any(|s| s.key == col.key)
+            {
+                shown.push(col);
+            }
+        }
+        for (at, id) in cols.iter().filter(|c| c.kind == ColumnKind::Id).enumerate() {
+            if !shown.iter().any(|s| s.key == id.key) {
+                shown.insert(at.min(shown.len()), id);
+            }
+        }
+        shown
+    }
+
+    /// Shows or hides column `key` of `table`. A column shown again goes
+    /// after the nearest shown column that precedes it in
+    /// [`TableId::columns`]. Unknown keys and hiding [`ColumnKind::Id`] are
+    /// ignored.
+    pub fn set_column_visible(&mut self, table: TableId, key: &str, visible: bool) {
+        let cols = table.columns();
+        let Some(at) = cols.iter().position(|c| c.key == key) else {
+            return;
+        };
+        let Some(col) = cols.get(at) else { return };
+        if !visible && col.kind == ColumnKind::Id {
+            return;
+        }
+        let mut shown = self.visible_columns(table);
+        match (shown.iter().position(|c| c.key == key), visible) {
+            (Some(i), false) => {
+                shown.remove(i);
+            }
+            (None, true) => {
+                let after = cols
+                    .iter()
+                    .take(at)
+                    .rev()
+                    .find_map(|p| shown.iter().position(|s| s.key == p.key));
+                shown.insert(after.map_or(0, |i| i + 1), col);
+            }
+            _ => {}
+        }
+        self.store_columns(table, &shown);
+    }
+
+    /// Moves the shown column `key` one place to the right (`right`) or the
+    /// left. The [`ColumnKind::Id`] column does not move and nothing moves
+    /// past it; a hidden or unknown key is ignored.
+    pub fn move_column(&mut self, table: TableId, key: &str, right: bool) {
+        let mut shown = self.visible_columns(table);
+        let Some(from) = shown.iter().position(|c| c.key == key) else {
+            return;
+        };
+        let Some(to) = (if right {
+            Some(from + 1)
+        } else {
+            from.checked_sub(1)
+        }) else {
+            return;
+        };
+        let fixed = |i: usize| shown.get(i).is_none_or(|c| c.kind == ColumnKind::Id);
+        if fixed(from) || fixed(to) {
+            return;
+        }
+        shown.swap(from, to);
+        self.store_columns(table, &shown);
+    }
+
+    fn store_columns(&mut self, table: TableId, shown: &[&'static ColumnSpec]) {
+        let keys = shown.iter().map(|c| c.key.to_owned()).collect();
+        self.table_columns.insert(table_key(table).to_owned(), keys);
+    }
+
+    /// The width of `col` in `table`, within
+    /// [`MIN_COLUMN_WIDTH`]..=[`MAX_COLUMN_WIDTH`] when the user chose it.
+    #[must_use]
+    pub fn column_width(&self, table: TableId, col: &ColumnSpec) -> u16 {
+        self.table_widths
+            .get(table_key(table))
+            .and_then(|w| w.get(col.key))
+            .map_or(col.width, |w| {
+                (*w).clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
+            })
+    }
+
+    /// Remembers the width of column `key`, clamped; unknown keys are
+    /// ignored.
+    pub fn set_column_width(&mut self, table: TableId, key: &str, width: u16) {
+        if table.columns().iter().any(|c| c.key == key) {
+            self.table_widths
+                .entry(table_key(table).to_owned())
+                .or_default()
+                .insert(
+                    key.to_owned(),
+                    width.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH),
+                );
         }
     }
 
-    /// Shows or hides column `key` of `table` in [`TableId::columns`] order.
-    /// Unknown keys and hiding [`ColumnKind::Id`] are ignored.
-    pub fn set_column_visible(&mut self, table: TableId, key: &str, visible: bool) {
-        let cols = table.columns();
-        if !cols
-            .iter()
-            .any(|c| c.key == key && (visible || c.kind != ColumnKind::Id))
-        {
-            return;
-        }
-        let shown: Vec<_> = self
-            .visible_columns(table)
-            .into_iter()
-            .map(|c| c.key)
-            .collect();
-        let keep = |k: &str| (k == key && visible) || (k != key && shown.contains(&k));
-        let ordered = cols
-            .iter()
-            .filter(|c| keep(c.key))
-            .map(|c| c.key.to_owned())
-            .collect();
-        self.table_columns
-            .insert(table_key(table).to_owned(), ordered);
+    /// Forgets the user's columns, order and widths of `table`.
+    pub fn reset_columns(&mut self, table: TableId) {
+        self.table_columns.remove(table_key(table));
+        self.table_widths.remove(table_key(table));
     }
 }
+
+/// The narrowest column a user can choose, in logical pixels.
+pub const MIN_COLUMN_WIDTH: u16 = 40;
+/// The widest column a user can choose, in logical pixels.
+pub const MAX_COLUMN_WIDTH: u16 = 800;
 
 /// A file name for an export: the project name with anything but letters,
 /// digits, `-` and `_` replaced, the date, and the extension. Never a path
@@ -499,6 +586,7 @@ mod tests {
             system_views: Vec::new(),
             workbench_layouts: Vec::new(),
             table_columns: BTreeMap::new(),
+            table_widths: BTreeMap::new(),
             developer_source_view: false,
         };
         s.save(&path).expect("save");

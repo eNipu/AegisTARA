@@ -686,6 +686,12 @@ impl TableTab {
             return;
         }
         let key = ev.keystroke.key.as_str();
+        // Only while the table itself has the keys: not while the user types
+        // in a cell or in a filter.
+        if capture && self.focus_handle.is_focused(w) && self.handle_chooser_key(key, m.shift, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let handled = if capture {
             key == "escape"
                 && self.editor.is_some()

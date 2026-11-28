@@ -1,6 +1,7 @@
 //! The `Workbench` view: top bar, dock area and status bar over the sample.
 //! It owns the workspace and the explorer state; the panels only render.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -354,36 +355,46 @@ impl Workbench {
                         return None;
                     }
                     let title = self.table_title(k, tbl);
-                    Some((e.clone(), title, self.visible_columns_for(tbl)))
+                    let cols = self.visible_columns_for(tbl);
+                    Some((e.clone(), title, cols, self.column_widths_for(tbl)))
                 }
                 _ => None,
             })
             .collect();
-        for (e, title, cols) in updates {
+        for (e, title, cols, widths) in updates {
             e.update(cx, |t, cx| {
+                t.widths = widths;
                 t.refresh(title, &self.workspace, cols, dev_source, skip, cx)
             });
         }
     }
 
-    /// Shows or hides column `key` of `table`, persists the choice, and
+    /// Applies a column choice to the settings and the settings file, and
     /// refreshes every open [`TableTab`] for `table` except `skip`.
-    pub(super) fn set_table_column_visible_skipping(
+    pub(super) fn edit_columns_skipping(
         &mut self,
         table: TableId,
-        key: &str,
-        visible: bool,
+        edit: impl Fn(&mut Settings),
         skip: Option<gpui::EntityId>,
         cx: &mut Context<Self>,
     ) {
-        self.settings.set_column_visible(table, key, visible);
+        edit(&mut self.settings);
         if let Some(path) = &self.settings_path {
             let mut disk = Settings::load(path);
-            disk.set_column_visible(table, key, visible);
+            edit(&mut disk);
             let _ = disk.save(path);
         }
         self.refresh_tables(Some(table), skip, cx);
         cx.notify();
+    }
+
+    /// The user's column widths of `table`, by column key.
+    pub(super) fn column_widths_for(&self, table: TableId) -> BTreeMap<&'static str, u16> {
+        table
+            .columns()
+            .iter()
+            .map(|c| (c.key, self.settings.column_width(table, c)))
+            .collect()
     }
 
     /// Shows or hides column `key` of `table`, persists the setting, and
@@ -395,7 +406,8 @@ impl Workbench {
         visible: bool,
         cx: &mut Context<Self>,
     ) {
-        self.set_table_column_visible_skipping(table, key, visible, None, cx);
+        let edit = |s: &mut Settings| s.set_column_visible(table, key, visible);
+        self.edit_columns_skipping(table, edit, None, cx);
     }
 
     /// Localized title for a table folder tab, falling back to the pack or
@@ -575,6 +587,8 @@ impl Workbench {
                     title, table_id, owner, ws, cols, dev_source, cat, wb, window, cx,
                 )
             });
+            let widths = self.column_widths_for(table_id);
+            t.update(cx, |t, _| t.widths = widths);
             let handle = panel_handle(t.clone());
             self.tabs.insert(
                 key,
@@ -894,6 +908,11 @@ impl Workbench {
             }
             "grid-copy" | "grid-add-row" | "grid-delete-rows" | "grid-fill-down" | "grid-paste" => {
                 self.run_grid_command(id, window, cx)
+            }
+            "grid-columns" => {
+                if let Some(tab) = self.active_table_tab(cx) {
+                    tab.update(cx, |t, cx| t.open_chooser_with_keys(window, cx));
+                }
             }
             "reset-layout" => {
                 let layout = default_layout(SAMPLE_KEY);

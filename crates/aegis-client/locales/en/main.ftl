@@ -244,6 +244,8 @@ cmd-grid-delete-rows = Delete rows
 cmd-grid-delete-rows-tip = Remove the selected rows from the table.
 cmd-grid-fill-down = Fill down
 cmd-grid-fill-down-tip = Copy the top cell value down into the selected rows.
+cmd-grid-columns = Columns
+cmd-grid-columns-tip = Choose, move and size the columns of the table.
 cmd-grid-copy = Copy cells
 cmd-grid-copy-tip = Copy the selected table cells as tab-separated text.
 cmd-grid-paste = Paste cells
@@ -351,6 +353,8 @@ workbench-read-only-server-held = Read-only: the saved version on { $server }; {
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = Columns
+grid-columns-reset = Reset columns
+grid-columns-keys = Left/Right pick a column, Space shows or hides it, Shift+Left/Right moves it, -/+ sizes it, Delete resets, Esc closes
 grid-filters = Filters
 grid-clear-filters = Clear filters
 grid-source = Source

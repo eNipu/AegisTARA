@@ -66,6 +66,7 @@ command_actions! {
     "grid-fill-down" => GridFillDown,
     "grid-copy" => GridCopy,
     "grid-paste" => GridPaste,
+    "grid-columns" => GridColumns,
     "toggle-developer-source" => ToggleDeveloperSource,
     "go-to-cause" => GoToCause,
 }
