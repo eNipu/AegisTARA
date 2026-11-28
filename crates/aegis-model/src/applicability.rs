@@ -15,7 +15,9 @@ use crate::id::{
     AssumptionId, ConditionId, ConditionIdx, NodeId, NodeIdx, ThreatId, TreeId, TreeIdx,
 };
 use crate::item::{Component, ItemRef, MAX_COMPONENT_DEPTH};
-use crate::methodology::{FactorLevel, FeasibilityFactor, MAX_FEASIBILITY_FACTORS, MAX_LEVELS};
+use crate::methodology::{
+    AttackerType, FactorLevel, FeasibilityFactor, MAX_FEASIBILITY_FACTORS, MAX_LEVELS,
+};
 use crate::project::Project;
 use crate::provenance::Provenance;
 use crate::tree::AttackTree;
@@ -73,11 +75,20 @@ impl ScalabilityFilter {
 }
 
 /// Project-level attacker capability filter: excluded attack-potential factor
-/// levels and threat scalability restriction.
+/// levels, threat scalability restriction and excluded attacker types.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AttackFilter {
     excluded: [u16; MAX_FEASIBILITY_FACTORS],
     scalability: ScalabilityFilter,
+    /// Bit `i` set: attacker type index `i` is excluded. 0: all allowed.
+    excluded_attacker_types: u32,
+}
+
+fn attacker_bit(t: AttackerType) -> u32 {
+    u32::try_from(t.index())
+        .ok()
+        .and_then(|s| 1u32.checked_shl(s))
+        .unwrap_or(0)
 }
 
 fn level_bit(level: FactorLevel) -> u16 {
@@ -91,11 +102,63 @@ fn level_bit(level: FactorLevel) -> u16 {
 }
 
 impl AttackFilter {
-    /// Whether no factor levels are excluded and scalability is unfiltered.
-    /// Time O(F).
+    /// Whether no factor levels or attacker types are excluded and
+    /// scalability is unfiltered. Time O(F).
     #[must_use]
     pub const fn is_default(&self) -> bool {
-        !self.has_excluded_levels() && !self.scalability.is_active()
+        !self.has_excluded_levels()
+            && !self.scalability.is_active()
+            && !self.has_excluded_attacker_types()
+    }
+
+    /// Whether any attacker type is excluded. Time O(1).
+    #[must_use]
+    pub const fn has_excluded_attacker_types(&self) -> bool {
+        self.excluded_attacker_types != 0
+    }
+
+    /// Whether attacker type `t` is excluded. Indices `>= 32` are never
+    /// excluded. Time O(1).
+    #[must_use]
+    pub fn is_attacker_type_excluded(&self, t: AttackerType) -> bool {
+        self.excluded_attacker_types & attacker_bit(t) != 0
+    }
+
+    /// Whether attacker type `t` is allowed (not excluded). Time O(1).
+    #[must_use]
+    pub fn allows_attacker_type(&self, t: AttackerType) -> bool {
+        !self.is_attacker_type_excluded(t)
+    }
+
+    /// Sets whether attacker type `t` is excluded. Indices `>= 32` are
+    /// ignored. Time O(1).
+    pub fn set_attacker_type_excluded(&mut self, t: AttackerType, excluded: bool) {
+        let bit = attacker_bit(t);
+        if excluded {
+            self.excluded_attacker_types |= bit;
+        } else {
+            self.excluded_attacker_types &= !bit;
+        }
+    }
+
+    /// Returns a copy with attacker type `t` toggled. Time O(1).
+    #[must_use]
+    pub fn with_attacker_type_toggled(mut self, t: AttackerType) -> Self {
+        let next = !self.is_attacker_type_excluded(t);
+        self.set_attacker_type_excluded(t, next);
+        self
+    }
+
+    /// Returns a copy with every attacker type allowed. Time O(1).
+    #[must_use]
+    pub const fn with_all_attacker_types(mut self) -> Self {
+        self.excluded_attacker_types = 0;
+        self
+    }
+
+    /// The excluded attacker type bit mask. Time O(1).
+    pub(crate) const fn excluded_attacker_mask(&self) -> u32 {
+        self.excluded_attacker_types
     }
 
     /// Whether any attack-potential factor level is excluded. Time O(F).
@@ -346,6 +409,9 @@ pub enum Reason {
         /// The excluded level assigned to the step.
         level: FactorLevel,
     },
+    /// A step: its attacker type is excluded by the project's attacker
+    /// profile filter.
+    AttackerType(AttackerType),
     /// A threat scenario: its explicit scaling rating is excluded by the
     /// project's attacker profile filter.
     Scalability,
@@ -766,6 +832,7 @@ impl Project {
         let mut nodes: BTreeMap<NodeId, Vec<Reason>> = BTreeMap::new();
         let mut excluded: Vec<bool> = Vec::new();
         let check_factors = self.attack_filter().has_excluded_levels();
+        let check_attackers = self.attack_filter().has_excluded_attacker_types();
         let tree_steps = step_assumptions.get(&tree_id);
         for (n, nid, node) in tree.iter() {
             if node.gate_kind().is_some() {
@@ -790,6 +857,12 @@ impl Project {
                         reasons.push(Reason::OutsideProfile { factor, level });
                     }
                 }
+            }
+            if check_attackers
+                && let Some(a) = self.step_attacker_type(t, n)
+                && self.attack_filter().is_attacker_type_excluded(a)
+            {
+                reasons.push(Reason::AttackerType(a));
             }
             if !reasons.is_empty() {
                 reasons.sort_unstable();
