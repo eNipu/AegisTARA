@@ -218,18 +218,16 @@ pub const MAX_PACK_FILE_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_LABEL_BYTES: usize = 4 * MAX_LABEL_CHARS;
 
 /// Largest number of files [`Project::from_workspace_files`](crate::Project::from_workspace_files)
-/// reads: 10,011. That is the ten fixed files, one file per element kind,
-/// and one file per attack tree for up to 10,000 trees. The model has no cap on trees of its own;
-/// the 64 MiB total ([`MAX_PROJECT_FILE_BYTES`]) is the real bound, and a
-/// project with 2,000 threats has about 2,000 trees.
+/// reads: the fixed files, one file per element kind, and one file per attack
+/// tree for up to 10,000 trees. The model has no cap on trees of its own; the
+/// 64 MiB total ([`MAX_PROJECT_FILE_BYTES`]) is the real bound, and a project
+/// with 2,000 threats has about 2,000 trees.
 ///
 /// ```
-/// assert_eq!(
-///     aegis_model::MAX_WORKSPACE_FILES,
-///     10 + aegis_model::KINDS.len() + 10_000
-/// );
+/// assert!(aegis_model::MAX_WORKSPACE_FILES > 10_000 + aegis_model::KINDS.len());
 /// ```
-pub const MAX_WORKSPACE_FILES: usize = 10 + crate::element::KINDS.len() + 10_000;
+pub const MAX_WORKSPACE_FILES: usize =
+    workspace::FIXED_FILES + crate::element::KINDS.len() + 10_000;
 
 /// Largest single workspace file, in bytes: 16 MiB. The biggest file in a
 /// typical project (the threats file, 2,000 threats) is about 1 MB; the
@@ -360,6 +358,12 @@ pub enum Limit {
     /// A cybersecurity goal or op lists more than
     /// [`MAX_GOAL_CONTROLS`](crate::MAX_GOAL_CONTROLS) security controls.
     GoalControls {
+        /// The cap, in items.
+        max: usize,
+    },
+    /// An element or op lists more than
+    /// [`MAX_EXTERNAL_REFS`](crate::MAX_EXTERNAL_REFS) external references.
+    ExternalRefs {
         /// The cap, in items.
         max: usize,
     },
@@ -595,6 +599,9 @@ impl Limit {
         max: MAX_GOAL_CONTROLS,
     };
     pub(crate) const PARTIES: Limit = Limit::Parties { max: MAX_PARTIES };
+    pub(crate) const EXTERNAL_REFS: Limit = Limit::ExternalRefs {
+        max: crate::external::MAX_EXTERNAL_REFS,
+    };
     pub(crate) const RESPONSIBLE: Limit = Limit::Responsible {
         max: MAX_RESPONSIBLE,
     };
@@ -717,6 +724,7 @@ impl fmt::Display for Limit {
                 write!(f, "more than {max} goal controls")
             }
             Limit::Parties { max } => write!(f, "more than {max} parties"),
+            Limit::ExternalRefs { max } => write!(f, "more than {max} external references"),
             Limit::Responsible { max } => write!(f, "more than {max} responsible parties"),
             Limit::Conditions { max } => write!(f, "more than {max} conditions"),
             Limit::SharedSteps { max } => write!(f, "more than {max} shared steps"),
@@ -874,6 +882,7 @@ mod tests {
             Limit::STEP_MITIGATIONS,
             Limit::GOAL_CONTROLS,
             Limit::PARTIES,
+            Limit::EXTERNAL_REFS,
             Limit::RESPONSIBLE,
             Limit::CONDITIONS,
             Limit::SHARED_STEPS,

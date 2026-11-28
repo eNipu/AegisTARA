@@ -235,6 +235,7 @@ mod diff;
 mod element;
 mod error;
 mod eval;
+mod external;
 mod id;
 mod item;
 pub mod library;
@@ -299,6 +300,10 @@ pub use error::{
 pub use eval::{
     Applicable, AttributeDomain, Derivation, Evaluation, Explanation, Kept, Lifted, MaxMin,
     MinTime, TreeEvalCache, evaluate,
+};
+pub use external::{
+    ExternalRef, ExternalSystem, MAX_EXTERNAL_KEY_CHARS, MAX_EXTERNAL_REFS,
+    MAX_EXTERNAL_REFS_TOTAL, MAX_EXTERNAL_TITLE_CHARS, MAX_EXTERNAL_URL_BYTES,
 };
 pub use id::{
     AssetId, AssetIdx, AssumptionId, AssumptionIdx, ClaimId, ClaimIdx, ComponentId, ComponentIdx,

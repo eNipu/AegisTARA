@@ -200,6 +200,23 @@ fn walk_item_definition_trees_and_descriptions(seen: &mut BTreeSet<String>) {
         text: text(""),
         provenance: who(),
     });
+    // External references: set, then clear (as for a description).
+    go(Op::SetExternalRefs {
+        target: ElementRef::Component(c1),
+        refs: Arc::from([aegis_model::ExternalRef {
+            system: aegis_model::ExternalSystem::Jira,
+            key: text("SEC-1"),
+            title: text(""),
+            url: text(""),
+            synced_ms: None,
+        }]),
+        provenance: who(),
+    });
+    go(Op::SetExternalRefs {
+        target: ElementRef::Component(c1),
+        refs: Arc::from([]),
+        provenance: who(),
+    });
     let ctrl = ControlId::new_v7();
     let at = m.attack_types().next().expect("attack type");
     let low = m.feasibility_level("low").expect("low");

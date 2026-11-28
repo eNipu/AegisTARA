@@ -7,6 +7,7 @@ use crate::asset::PropertySet;
 use crate::control::RiskTreatment;
 use crate::description::ElementRef;
 use crate::element::{AttrValue, ElementKind, LinkTarget};
+use crate::external::ExternalRef;
 use crate::id::{
     AssetId, AssumptionId, ClaimId, ComponentId, ConditionId, ControlId, DamageId, DataFlowId,
     ElementId, GoalId, InterfaceId, NodeId, PartyId, SharedStepId, ThreatId, TreeId,
@@ -46,6 +47,7 @@ pub enum StepTarget {
 /// | Op | Inverse | Cost |
 /// |---|---|---|
 /// | `SetDescription` | the same with the old text and provenance (empty text clears) | O(log n + text) |
+/// | `SetExternalRefs` | the same with the old list and provenance (an empty list clears) | O(log n + refs) |
 /// | `SetReviewMark` | the same with the old mark and tree provenance | O(log n) |
 /// | `SetProjectLanguages` | the same with the old list and provenance | O(l) |
 /// | `SetAttackFilter` | the same with the old filter and provenance | O(1) |
@@ -182,6 +184,18 @@ pub enum Op {
         target: ElementRef,
         /// The new text.
         text: Arc<str>,
+        /// Provenance of the change.
+        provenance: Provenance,
+    },
+    /// Replaces an element's references to items in other tools (TRC-01). An
+    /// empty list clears them. At most
+    /// [`MAX_EXTERNAL_REFS`](crate::MAX_EXTERNAL_REFS). An element that has
+    /// references cannot be removed until they are cleared.
+    SetExternalRefs {
+        /// The element, or the project itself.
+        target: ElementRef,
+        /// The new list, in the order shown.
+        refs: Arc<[ExternalRef]>,
         /// Provenance of the change.
         provenance: Provenance,
     },
@@ -1360,6 +1374,7 @@ impl Op {
     pub const fn provenance(&self) -> Option<&Provenance> {
         match self {
             Self::SetDescription { provenance, .. }
+            | Self::SetExternalRefs { provenance, .. }
             | Self::SetDescriptionTranslation { provenance, .. }
             | Self::SetReviewMark { provenance, .. }
             | Self::SetProjectLanguages { provenance, .. }
@@ -1504,6 +1519,7 @@ impl Op {
     pub fn with_provenance(mut self, new_provenance: Provenance) -> Self {
         match &mut self {
             Self::SetDescription { provenance, .. }
+            | Self::SetExternalRefs { provenance, .. }
             | Self::SetDescriptionTranslation { provenance, .. }
             | Self::SetReviewMark { provenance, .. }
             | Self::SetProjectLanguages { provenance, .. }

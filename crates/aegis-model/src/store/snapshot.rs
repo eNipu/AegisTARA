@@ -57,6 +57,8 @@ struct SnapshotView<'a> {
     shared_steps: Vec<SharedStepView<'a>>,
     #[serde(skip_serializing_if = "Descriptions::is_empty")]
     descriptions: Descriptions<'a>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    external_refs: Vec<ExternalRefsView<'a>>,
     #[serde(skip_serializing_if = "ReviewMarks::is_empty")]
     review_marks: ReviewMarks<'a>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -367,6 +369,14 @@ struct DescriptionView<'a> {
     provenance: Option<ProvenanceView<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     translations: Vec<TranslationView<'a>>,
+}
+
+#[derive(serde::Serialize)]
+struct ExternalRefsView<'a> {
+    target: TargetView,
+    refs: Vec<wire::ExternalRefView<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<ProvenanceView<'a>>,
 }
 
 #[derive(serde::Serialize)]
@@ -1233,6 +1243,14 @@ impl Project {
                 })
                 .collect(),
             descriptions: Descriptions(self),
+            external_refs: self
+                .all_external_refs()
+                .map(|(target, refs, provenance)| ExternalRefsView {
+                    target: target.into(),
+                    refs: refs.iter().map(wire::ExternalRefView::of).collect(),
+                    provenance: ProvenanceView::of(provenance),
+                })
+                .collect(),
             review_marks: ReviewMarks(self),
             languages: self.languages().iter().map(|l| &**l).collect(),
             attack_filter: AttackFilterView {
@@ -1852,7 +1870,14 @@ impl Project {
                 })?;
             }
         }
-        // Descriptions last: every element they name exists by now.
+        // References and descriptions last: every element they name exists.
+        for entry in snapshot.external_refs {
+            project.apply(Op::SetExternalRefs {
+                target: entry.target.into_ref(),
+                refs: wire::external_refs(entry.refs),
+                provenance: wire::unwrap_provenance(entry.provenance),
+            })?;
+        }
         for d in snapshot.descriptions {
             let target = d.target.into_ref();
             let provenance = wire::unwrap_provenance(d.provenance);

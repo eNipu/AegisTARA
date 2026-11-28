@@ -62,6 +62,14 @@ pub enum Edit {
         /// The translated text; empty clears it.
         text: String,
     },
+    /// Replaces an element's references to items in other tools (TRC-01).
+    /// An empty list clears them; text is trimmed.
+    SetExternalRefs {
+        /// The element, or the project itself.
+        target: aegis_model::ElementRef,
+        /// The new list.
+        refs: Vec<aegis_model::ExternalRef>,
+    },
     /// Sets the languages the project keeps translations in; empty makes
     /// it single-language. Tags are trimmed.
     SetProjectLanguages {
@@ -1727,6 +1735,13 @@ fn clear_descriptions_before_removal(
             }
             _ => {}
         }
+        if let Some(target) = target.filter(|t| !project.external_refs(*t).is_empty()) {
+            out.push(Op::SetExternalRefs {
+                target,
+                refs: [].into(),
+                provenance: provenance.clone(),
+            });
+        }
         if let Some(target) = target.filter(|t| project.description(*t).is_some()) {
             for (lang, _) in project.description_translations(target) {
                 out.push(Op::SetDescriptionTranslation {
@@ -1745,6 +1760,19 @@ fn clear_descriptions_before_removal(
         out.push(op);
     }
     out
+}
+
+/// External references as typed, without the spaces around each text.
+fn trimmed_refs(refs: &[aegis_model::ExternalRef]) -> Vec<aegis_model::ExternalRef> {
+    refs.iter()
+        .map(|r| aegis_model::ExternalRef {
+            system: r.system,
+            key: r.key.trim().into(),
+            title: r.title.trim().into(),
+            url: r.url.trim().into(),
+            synced_ms: r.synced_ms,
+        })
+        .collect()
 }
 
 fn name(text: &str) -> Result<std::sync::Arc<str>, EditError> {
@@ -2035,6 +2063,11 @@ impl Edit {
                 });
                 ops
             }
+            Edit::SetExternalRefs { target, refs } => vec![Op::SetExternalRefs {
+                target: *target,
+                refs: trimmed_refs(refs).into(),
+                provenance: p,
+            }],
             Edit::SetDescriptionTranslation { target, lang, text } => {
                 vec![Op::SetDescriptionTranslation {
                     target: *target,
@@ -4156,6 +4189,9 @@ impl Edit {
                 .and_then(|t| t.get(t.root()))
                 .is_some_and(|n| n.label() == name.trim()),
             Edit::SetAttackFilter { filter } => project.attack_filter() == filter,
+            Edit::SetExternalRefs { target, refs } => {
+                project.external_refs(*target) == trimmed_refs(refs)
+            }
             Edit::SetControlBypass { control, tree } => project
                 .security_control_idx(control)
                 .and_then(|i| project.security_control(i))

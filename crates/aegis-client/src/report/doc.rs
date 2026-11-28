@@ -1562,6 +1562,20 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         }
     }
 
+    // ---- external references (TRC-01) ----
+    if sections.goals_claims {
+        let rows = crate::traceability::external_ref_rows(ws, &|s| {
+            scope.shows(|u| crate::systems::selection_systems(project, u, s))
+        });
+        if !rows.is_empty() {
+            b.push(Heading(2, catalog.tr("section-external-refs")));
+            b.push(table(
+                &crate::traceability::external_ref_headers(&catalog),
+                rows,
+            ));
+        }
+    }
+
     // ---- problems ----
     if sections.problems {
         b.push(Heading(2, catalog.tr("section-problems")));
