@@ -135,7 +135,27 @@ fit. Each figure is the median of 100 samples; fastest and slowest in brackets.
 - Budget: `docs/engineering-standards.md` section 2 gives "open project from
   local cache <= 1.0 s" for the `large` project. This record measures the
   `typical` project (4,300 entities), which reads in 10.69 ms. The `large`
-  project and peak memory were not measured here; see "Left for later".
+  project is below.
+
+### The `large` project
+
+Measured 2026-11-28 on the same machine with Rust 1.100.0, while a container build was also
+running, so the times are upper bounds. Workload: `store_kit::large`, the
+`typical` project plus 2,000 attack trees of 50 nodes (100,000 nodes).
+Commands: `cargo bench --locked -p aegis-model --bench workspace` and
+`STORE_MEMORY_CASE=workspace_large cargo bench --locked -p aegis-model --bench store_memory`.
+
+| Operation | Median time (fastest to slowest) | Peak heap |
+|---|---|---|
+| `to_workspace_files` (write) | 69.4 ms (66.8 to 77.4) | 140 MB |
+| `from_workspace_files` (read) | 150 ms (146 to 208) | 138 MB, of which the loaded project keeps 23 MB |
+
+The folder is 2,004 files and 26.0 MB (snapshot: 18.4 MB), 41 % of the
+64 MiB cap. Reading takes about 15 % of the 1.0 s open budget. The times are
+for the pure functions: disk reads are not included. The peak heap excludes
+the input the caller holds (the project when writing, the file bytes when
+reading); adding the 26 MB of file bytes, reading stays under the 300 MB
+client memory budget.
 
 ## Fuzz result
 
@@ -160,8 +180,7 @@ To run it again: `crates/aegis-model/fuzz/run.sh 600 workspace`.
   (jobs 163 and 164).
 - One folder per system (job 170).
 - `item.md` and the structure block replace `item.json` (job 193).
-- The `large` reference project and peak memory, as the spec asks, were not
-  measured in this slice.
+- Reading a `large` folder from disk (2,004 files) is not measured.
 
 ## Consequences
 
