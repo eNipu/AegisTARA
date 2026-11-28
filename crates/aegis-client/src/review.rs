@@ -5,7 +5,7 @@ use aegis_model::ElementRef;
 use aegis_proto as pb;
 
 /// One thread: a note, its replies, and where it stands.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewThread {
     /// The element it is about; `None` for a target this build cannot read.
     pub element: Option<ElementRef>,
@@ -13,6 +13,22 @@ pub struct ReviewThread {
     pub open: bool,
     /// The note that started it, then the replies, in order.
     pub notes: Vec<pb::ReviewEntry>,
+}
+
+/// The threads of a project's record as the server answered it.
+///
+/// # Errors
+///
+/// A message when the server found the record's hash chain broken: its notes
+/// must not be passed on as written.
+pub fn checked_threads(
+    answer: &pb::ListReviewEntriesResponse,
+) -> Result<Vec<ReviewThread>, String> {
+    if answer.intact {
+        Ok(threads(&answer.entries))
+    } else {
+        Err("the review notes failed their integrity check; ask an administrator to verify the audit trail".to_owned())
+    }
 }
 
 /// The threads of a record in the order they were started. An entry of a

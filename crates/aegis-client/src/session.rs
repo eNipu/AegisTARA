@@ -1513,6 +1513,22 @@ impl<P: CredentialProvider> Actor<P> {
         );
         let detail = profile.audit_summary();
         tokio::spawn(async move {
+            if profile.review_notes
+                && let Some(conn) = &conn
+            {
+                let read = match conn.review_entries(&id).await {
+                    Ok(answer) => crate::review::checked_threads(&answer),
+                    Err(e) => Err(e.to_string()),
+                };
+                match read {
+                    Ok(threads) => profile.review = threads,
+                    Err(why) => {
+                        let result = Err(why);
+                        let _ = events.send(Internal::Exported { epoch, result }).await;
+                        return;
+                    }
+                }
+            }
             // Building and writing are both blocking work (R5).
             let written = tokio::task::spawn_blocking(move || {
                 let ws = Workspace::new(project, seq);

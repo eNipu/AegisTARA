@@ -241,6 +241,10 @@ async fn write(
             )
             .await
             .map_err(text)?;
+            if profile.review_notes {
+                let answer = conn.review_entries(id).await.map_err(text)?;
+                profile.review = crate::review::checked_threads(&answer)?;
+            }
             // Figures belong to the current project, not to a baseline.
             if profile.figures.is_empty() {
                 profile.figures = figures(conn, id).await.map_err(text)?;

@@ -241,7 +241,7 @@ pub fn requirement_headers(
 /// not show it. The project and the item texts are always shown; a
 /// requirement or other generic element when `all` is true or it links
 /// something shown.
-fn element_label(
+pub(crate) fn element_label(
     project: &aegis_model::Project,
     target: aegis_model::ElementRef,
     all: bool,
@@ -281,6 +281,48 @@ fn element_label(
             },
         },
     )
+}
+
+/// The notes of every open review thread the view shows (REV-03), one row
+/// each: element, author, date and text. A thread about an element that is
+/// gone, or that this build cannot read, is listed only when `all` is true.
+/// Time O(notes x log n).
+#[must_use]
+pub fn open_note_rows(
+    ws: &Workspace,
+    threads: &[crate::review::ReviewThread],
+    all: bool,
+    shows: &dyn Fn(Selection) -> bool,
+    catalog: &crate::i18n::Catalog,
+    lang: crate::i18n::Language,
+) -> Vec<Vec<String>> {
+    use aegis_model::ElementRef;
+    let project = ws.project();
+    let gone = |target| {
+        !matches!(
+            target,
+            ElementRef::Project | ElementRef::ItemDescription | ElementRef::ItemScope
+        ) && project.visual_id(target).is_none()
+    };
+    let mut out = Vec::new();
+    for thread in threads.iter().filter(|t| t.open) {
+        let element = match thread.element {
+            Some(target) if !gone(target) => element_label(project, target, all, shows),
+            _ => all.then(|| catalog.tr("review-gone")),
+        };
+        let Some(element) = element else {
+            continue;
+        };
+        out.extend(thread.notes.iter().map(|note| {
+            vec![
+                element.clone(),
+                note.author.clone(),
+                crate::time::format_ms_lang(note.created_ms, lang),
+                note.text.clone(),
+            ]
+        }));
+    }
+    out
 }
 
 /// Every external reference (TRC-01) of the elements the view shows, one row
