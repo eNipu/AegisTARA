@@ -12,7 +12,7 @@ use crate::id::{
 };
 use crate::item::ItemRef;
 use crate::methodology::{
-    AttackType, CatalogRef, CatalogScheme, CatalogSyntax, ControlKind, FactorLevel,
+    AttackType, AttackerType, CatalogRef, CatalogScheme, CatalogSyntax, ControlKind, FactorLevel,
     FeasibilityFactor, FeasibilityLevel, ImpactCategory, InterfaceKind, Level, Property, RiskLevel,
     ThreatCategory,
 };
@@ -1009,6 +1009,9 @@ pub enum ModelError {
     /// The attack type index is not in the project's methodology.
     #[error("attack type index {} is not in the methodology", .0.index())]
     UnknownAttackType(AttackType),
+    /// The attacker type index is not in the project's methodology.
+    #[error("attacker type index {} is not in the methodology", .0.index())]
+    UnknownAttackerType(AttackerType),
     /// The control kind index is not in the project's methodology.
     #[error("control kind index {} is not in the methodology", .0.index())]
     UnknownControlKind(ControlKind),
@@ -2136,6 +2139,15 @@ pub enum MethodologyError {
     /// Two attack types share a key.
     #[error("attack type key {0:?} is declared twice")]
     DuplicateAttackType(Arc<str>),
+    /// More than `max` attacker types are declared.
+    #[error("more than {max} attacker types")]
+    TooManyAttackerTypes {
+        /// The limit.
+        max: usize,
+    },
+    /// Two attacker types share a key.
+    #[error("attacker type key {0:?} is declared twice")]
+    DuplicateAttackerType(Arc<str>),
     /// More than `max` setting presets (control kinds) are declared.
     #[error("more than {max} control kinds")]
     TooManyControlKinds {

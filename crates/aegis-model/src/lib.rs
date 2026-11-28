@@ -319,14 +319,14 @@ pub use item::{
 };
 pub use lint::{LintCode, LintFinding, LintSeverity};
 pub use methodology::{
-    AttackPotential, AttackPotentialDef, AttackType, CatalogRef, CatalogScheme, CatalogSchemeDef,
-    CatalogSyntax, ControlKind, ControlKindDef, ElementNameDef, ElementNamesDef,
+    AttackPotential, AttackPotentialDef, AttackType, AttackerType, CatalogRef, CatalogScheme,
+    CatalogSchemeDef, CatalogSyntax, ControlKind, ControlKindDef, ElementNameDef, ElementNamesDef,
     FactorContribution, FactorDef, FactorLevel, FactorLevelDef, FeasibilityFactor,
     FeasibilityLevel, ImpactCategory, ImpactCategoryDef, InterfaceKind, Level, LevelDef,
-    MAX_ATTACK_TYPES, MAX_CONTROL_KINDS, MAX_FACTOR_POINTS, MAX_FEASIBILITY_FACTORS,
-    MAX_INTERFACE_KINDS, MAX_PACK_TRANSLATIONS, MIN_FEASIBILITY_FACTORS, Methodology,
-    MethodologyDef, PackTranslationDef, PotentialBand, PotentialBandDef, Property, PropertyDef,
-    RiskLevel, SegmentDef, ThreatCategory, ThreatCategoryDef,
+    MAX_ATTACK_TYPES, MAX_ATTACKER_TYPES, MAX_CONTROL_KINDS, MAX_FACTOR_POINTS,
+    MAX_FEASIBILITY_FACTORS, MAX_INTERFACE_KINDS, MAX_PACK_TRANSLATIONS, MIN_FEASIBILITY_FACTORS,
+    Methodology, MethodologyDef, PackTranslationDef, PotentialBand, PotentialBandDef, Property,
+    PropertyDef, RiskLevel, SegmentDef, ThreatCategory, ThreatCategoryDef,
 };
 pub use op::{Op, StepTarget};
 pub use party::{MAX_PARTIES, MAX_RESPONSIBLE, Party, PartyKind};
