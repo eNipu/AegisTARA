@@ -14,6 +14,9 @@
 //! - [`registry`]: loads and finds actors.
 //! - [`service`]: the tonic service; maps requests to actors and errors to
 //!   status codes.
+//!
+//! [`golden`] scores AI features against expert answers; no AI feature runs
+//! in the server yet.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -25,6 +28,7 @@ pub mod auth;
 pub mod auth_layer;
 pub mod config;
 pub mod error;
+pub mod golden;
 pub mod health;
 pub mod identity;
 pub mod ids;
