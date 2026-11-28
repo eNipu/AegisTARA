@@ -244,10 +244,17 @@ pub struct ReportProfile {
     pub filters: ReportFilters,
     /// Branding.
     pub branding: ReportBranding,
+    /// Whether the report lists the open review notes (REV-03). Off unless
+    /// asked for: notes are working remarks.
+    pub review_notes: bool,
     /// Project and element figures attached to the project when exporting
     /// (job 073, RPT-06).
     #[serde(skip)]
     pub figures: Vec<FigureAttachment>,
+    /// The review threads read from the server when exporting; used only
+    /// with [`review_notes`](Self::review_notes).
+    #[serde(skip)]
+    pub review: Vec<crate::review::ReviewThread>,
 }
 
 impl Default for ReportProfile {
@@ -258,7 +265,9 @@ impl Default for ReportProfile {
             sections: ReportSections::default(),
             filters: ReportFilters::default(),
             branding: ReportBranding::default(),
+            review_notes: false,
             figures: Vec::new(),
+            review: Vec::new(),
         }
     }
 }

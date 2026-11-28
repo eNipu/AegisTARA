@@ -311,5 +311,40 @@ async fn review_notes_travel_to_the_server_and_back_as_threads() {
     assert_eq!(threads[1].element, None);
     assert!(threads[1].open);
     assert_eq!(threads[1].notes, [second]);
+
+    // The report lists open notes only when its profile asks.
+    add("", pb::ReviewKind::Note, "project", "Still open <here>.")
+        .await
+        .expect("note");
+    let dir = std::env::temp_dir().join(format!("aegis-notes-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let settings = dir.join("settings.json");
+    std::fs::write(
+        &settings,
+        r#"{"report_profiles":[{"name":"With notes","review_notes":true}]}"#,
+    )
+    .expect("settings");
+    let settings = settings.to_str().expect("utf-8");
+    let out = dir.join("report.html");
+    let base = ["--project", "Brake system", "--format", "html"];
+    report(&url, &base, &out, ADMIN_PASSWORD)
+        .await
+        .expect("plain");
+    let plain = std::fs::read_to_string(&out).expect("written");
+    assert!(!plain.contains("Open review notes") && !plain.contains("Still open"));
+    let asked = [
+        &base[..],
+        &["--settings", settings, "--profile", "With notes"],
+    ]
+    .concat();
+    report(&url, &asked, &out, ADMIN_PASSWORD)
+        .await
+        .expect("with notes");
+    let html = std::fs::read_to_string(&out).expect("written");
+    assert!(html.contains("Open review notes"));
+    assert!(html.contains("Still open &lt;here&gt;."));
+    assert!(html.contains("Element no longer in the project"));
+    assert!(!html.contains("Scope?"), "a resolved thread is left out");
+    std::fs::remove_dir_all(&dir).expect("cleanup");
     server.stop().await;
 }

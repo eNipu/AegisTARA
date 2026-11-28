@@ -1619,6 +1619,28 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         }
     }
 
+    // ---- open review notes (REV-03) ----
+    if profile.review_notes {
+        let rows = crate::traceability::open_note_rows(
+            ws,
+            &profile.review,
+            !scope.is_on(),
+            &|s| scope.shows(|u| crate::systems::selection_systems(project, u, s)),
+            &catalog,
+            lang,
+        );
+        b.push(Heading(2, catalog.tr("section-review-notes")));
+        b.push(table(
+            &[
+                catalog.tr("external-element"),
+                catalog.tr("review-author"),
+                catalog.tr("date"),
+                catalog.tr("review-note"),
+            ],
+            rows,
+        ));
+    }
+
     // ---- problems ----
     if sections.problems {
         b.push(Heading(2, catalog.tr("section-problems")));
