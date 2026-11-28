@@ -438,6 +438,7 @@ section-external-refs = External references
 external-element = Element
 external-system = System
 external-key = Key
+diagram-caption = Data-flow diagram ({ $page } of { $pages })
 misuse-cases = Misuse cases
 misuse-case = Misuse case
 report-attacker-profile = Attacker profile

@@ -41,6 +41,7 @@
 )]
 
 pub mod access;
+pub mod diagram;
 pub mod display;
 pub mod geometry;
 pub mod index;
@@ -55,6 +56,7 @@ pub mod tiles;
 pub mod trace_graph;
 pub mod viewport;
 
+pub use diagram::{DiagramConfig, Flow, Part, data_flow_diagram};
 pub use display::{Align, DisplayList, Item};
 pub use geometry::{Point, Rect, Size};
 pub use minimap::Minimap;

@@ -429,6 +429,7 @@ section-external-refs = 外部参照
 external-element = 要素
 external-system = システム
 external-key = キー
+diagram-caption = データフロー図({ $page }/{ $pages })
 misuse-cases = ミスユースケース
 misuse-case = ミスユースケース
 report-attacker-profile = 攻撃者プロファイル
