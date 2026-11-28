@@ -3289,6 +3289,64 @@
       ],
       "decision": null,
       "updated": "2026-11-28T00:41:07Z"
+    },
+    {
+      "id": "139-attacker-types",
+      "title": "Attacker types (APL-07)",
+      "branch": "factory/139-attacker-types",
+      "stage": "merged",
+      "slice": "139d",
+      "base": "ad1824617d02ee6ad9f67333f453afe888a4c9f3",
+      "reviews": {
+        "slice": "139d",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "139a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 234
+        },
+        {
+          "slice": "139b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 337
+        },
+        {
+          "slice": "139c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 178
+        },
+        {
+          "slice": "139d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 255
+        }
+      ],
+      "decision": "",
+      "updated": "2026-11-28T21:42:24Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
