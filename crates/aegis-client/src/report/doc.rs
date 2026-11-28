@@ -1296,6 +1296,27 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             }
             push_target_figures(&mut b, &profile.figures, ElementRef::Threat(id));
         }
+        // Misuse cases (FND-13); in a system view, those of its threats.
+        let misuse: Vec<Vec<String>> = pages::misuse_rows(ws)
+            .into_iter()
+            .filter(|(_, threats)| {
+                !scope.is_on() || threats.iter().any(|&t| threat_shows(project, &scope, t))
+            })
+            .map(|(name, mut threats)| {
+                threats.retain(|&t| threat_shows(project, &scope, t));
+                vec![name, pages::threat_ids_text(project, &threats)]
+            })
+            .collect();
+        if !misuse.is_empty() {
+            b.push(Heading(3, catalog.tr("misuse-cases")));
+            b.push(table(
+                &[
+                    catalog.tr("misuse-case"),
+                    names.threat_scenario.plural.to_string(),
+                ],
+                misuse,
+            ));
+        }
     }
 
     // ---- attack trees ----

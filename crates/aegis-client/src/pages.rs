@@ -1993,6 +1993,37 @@ pub fn shared_step_blocks(ws: &Workspace) -> Vec<BlockRow<aegis_model::SharedSte
         .collect()
 }
 
+/// Every misuse case (FND-13) as `visual id · name`, with the threats it links
+/// to. Time O(misuse cases × links).
+#[must_use]
+pub fn misuse_rows(ws: &Workspace) -> Vec<(String, Vec<ThreatId>)> {
+    let project = ws.project();
+    project
+        .elements(aegis_model::ElementKind::MisuseCase)
+        .map(|(id, e)| {
+            let visual = project.element_visual_id(id).unwrap_or_default();
+            let threats = e
+                .links()
+                .iter()
+                .filter_map(|target| match target {
+                    aegis_model::LinkTarget::Threat(threat) => Some(*threat),
+                    _ => None,
+                })
+                .collect();
+            (format!("{visual} · {}", e.name()), threats)
+        })
+        .collect()
+}
+
+/// Visual IDs of `threats`, comma separated.
+pub(crate) fn threat_ids_text(project: &Project, threats: &[ThreatId]) -> String {
+    threats
+        .iter()
+        .filter_map(|id| project.threat_scenario_visual_id(project.threat_scenario_idx(id)?))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Every fragment with the trees that use it. Time O(fragments x nodes).
 #[must_use]
 pub fn fragment_blocks(ws: &Workspace) -> Vec<BlockRow<aegis_model::TreeIdx>> {
