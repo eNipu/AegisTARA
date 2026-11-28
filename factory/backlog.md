@@ -242,7 +242,7 @@ Later:
 - [ ] Company library on the server: save a selection as a library item, draft, approved and deprecated states, publishing by the Methodology Owner role, usage counts, context suggestions ranked by facets with a "why suggested" line, the "save as library item" offer, templates with slots, and tags for attack trees, technical attack trees and attack lists by interface, asset and attack type (LIB-05 to LIB-08) (087-company-library)
 - [ ] Connector framework and Jira (D18): encrypted credentials set by an admin on the server, per-project field mapping, push and link of requirements and controls, status pull, a bounded queue with timeouts and retry-after, audit events, tested against a mock Jira (Cloud and Data Center APIs) (INT-03, INT-04) (094-jira-connector)
 - [ ] Public API for external plugins (D20): service accounts with scoped API tokens managed in Administration, the published `aegis.proto` with an API guide, and an example bridge program that mirrors requirements into GitHub Issues through the API (INT-07) (106-plugin-api)
-- [ ] Command line report tool: `aegis report --profile <name>` produces PDF, HTML or XLSX from a server project or a baseline for CI pipelines (RPT-07) (104-cli-report)
+- [x] Command line report tool: `aegis report --profile <name>` produces PDF, HTML or XLSX from a server project or a baseline for CI pipelines (RPT-07) (104-cli-report)
 
 ### Phase 7: AI (decision D12)
 
