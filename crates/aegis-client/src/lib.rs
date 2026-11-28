@@ -29,6 +29,7 @@ pub mod picker;
 pub mod provider;
 pub mod relations;
 pub mod report;
+pub mod reqif;
 pub mod sample;
 pub mod session;
 pub mod settings;

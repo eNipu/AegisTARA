@@ -204,6 +204,7 @@ dependencies = [
  "proptest",
  "regex",
  "ring",
+ "roxmltree 0.21.2",
  "rustls",
  "rustls-pki-types",
  "serde",
