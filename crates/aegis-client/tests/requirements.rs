@@ -1,0 +1,204 @@
+//! Requirements and verifications (TRC-03, TRC-06).
+
+use std::sync::Arc;
+
+use aegis_client::commands::Edit;
+use aegis_client::excel::read_workbook;
+use aegis_client::pages;
+use aegis_client::report::{Block, ReportContext, report_doc, report_workbook_xlsx};
+use aegis_client::workspace::{Origin, Workspace};
+use aegis_model::{
+    AttrValue, ComponentId, ControlId, ElementId, ElementKind, GoalId, LinkTarget, Methodology,
+    ModelError, Op, Project, Provenance,
+};
+
+fn methodology() -> Arc<Methodology> {
+    Arc::new(Methodology::iso21434_r155().expect("builtin"))
+}
+
+fn who() -> Provenance {
+    Provenance::human("mira", 1)
+}
+
+fn run(ws: &mut Workspace, edit: &Edit) {
+    let ops = edit.to_ops(ws.project(), "mira", 1).expect("builds");
+    ws.apply(ops, Origin::Edit).expect("applies");
+}
+
+struct Fixture {
+    ws: Workspace,
+    goal: GoalId,
+    control: ControlId,
+    requirement: ElementId,
+}
+
+fn fixture() -> Fixture {
+    let mut ws = Workspace::empty(methodology());
+    let (goal, control, component) = (GoalId::new_v7(), ControlId::new_v7(), ComponentId::new_v7());
+    let (requirement, loose, verification) = (
+        ElementId::new_v7(),
+        ElementId::new_v7(),
+        ElementId::new_v7(),
+    );
+    let add = |id, kind, name: &str| Op::AddElement {
+        id,
+        kind,
+        name: name.into(),
+        provenance: who(),
+    };
+    let link = |id, target| Op::LinkElement {
+        id,
+        target,
+        provenance: who(),
+    };
+    let set = |id, key: &str, value: &str| Op::SetElementAttribute {
+        id,
+        key: key.into(),
+        value: Some(AttrValue::Text(value.into())),
+        provenance: who(),
+    };
+    ws.apply(
+        vec![
+            Op::AddCybersecurityGoal {
+                id: goal,
+                name: "Authentic updates".into(),
+                controls: Vec::new(),
+                provenance: who(),
+            },
+            Op::AddSecurityControl {
+                id: control,
+                name: "Secure boot".into(),
+                provenance: who(),
+            },
+            Op::AddComponent {
+                id: component,
+                name: "Gateway".into(),
+                parent: None,
+                provenance: who(),
+            },
+            add(requirement, ElementKind::Requirement, "Verify signatures"),
+            set(requirement, "text", "The gateway shall verify every image."),
+            add(loose, ElementKind::Requirement, "Unplaced"),
+            add(verification, ElementKind::Verification, "Penetration test"),
+            set(verification, "method", "test"),
+            set(verification, "result", "passed"),
+            link(requirement, LinkTarget::Goal(goal)),
+            link(requirement, LinkTarget::Control(control)),
+            link(requirement, LinkTarget::Component(component)),
+            link(verification, LinkTarget::Requirement(requirement)),
+        ],
+        Origin::Edit,
+    )
+    .expect("fixture");
+    Fixture {
+        ws,
+        goal,
+        control,
+        requirement,
+    }
+}
+
+#[test]
+fn requirements_survive_saving_and_reach_the_report_and_workbook() {
+    let f = fixture();
+    let mut bytes = Vec::new();
+    f.ws.project().save(&mut bytes).expect("saves");
+    let loaded = Project::load(bytes.as_slice(), methodology()).expect("loads");
+    assert_eq!(&loaded, f.ws.project());
+    let files = f.ws.project().to_workspace_files().expect("files");
+    let from_files = Project::from_workspace_files(
+        files.iter().map(|x| (x.path.as_str(), x.bytes.as_slice())),
+        methodology(),
+    )
+    .expect("loads files");
+    assert_eq!(&from_files, f.ws.project());
+
+    let row = [
+        "RQ00 · Verify signatures",
+        "The gateway shall verify every image.",
+        "G00",
+        "SC00",
+        "C00",
+        "VR00 Penetration test (test, passed)",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let context = ReportContext {
+        project: "Vehicle".into(),
+        user: "Mira".into(),
+        now_ms: 1,
+        seq: 1,
+        unsaved: false,
+    };
+    assert!(
+        report_doc(&f.ws, &context)
+            .blocks
+            .iter()
+            .any(|b| matches!(b, Block::Table { rows, .. } if rows.first() == Some(&row)))
+    );
+    let book = read_workbook(&report_workbook_xlsx(&f.ws)).expect("reads");
+    let sheet = book
+        .sheets
+        .iter()
+        .find(|s| s.name == "Requirements")
+        .expect("sheet");
+    assert_eq!(sheet.rows[0].1, row);
+}
+
+#[test]
+fn a_requirement_allocated_to_nothing_is_a_warning() {
+    let mut f = fixture();
+    let unplaced = |ws: &Workspace| {
+        pages::problems(ws)
+            .into_iter()
+            .filter(|p| p.text.contains("is not allocated"))
+            .map(|p| p.visual_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(unplaced(&f.ws), ["RQ01"]);
+    let loose =
+        f.ws.project()
+            .elements(ElementKind::Requirement)
+            .find(|(_, r)| r.name() == "Unplaced")
+            .map(|(id, _)| id)
+            .expect("requirement");
+    f.ws.apply(
+        vec![Op::SetElementAttribute {
+            id: loose,
+            key: "allocated-item".into(),
+            value: Some(AttrValue::Choice("yes".into())),
+            provenance: who(),
+        }],
+        Origin::Edit,
+    )
+    .expect("allocated to the item");
+    assert!(unplaced(&f.ws).is_empty());
+}
+
+#[test]
+fn removing_a_linked_goal_or_control_unlinks_it_and_undo_restores_the_link() {
+    let mut f = fixture();
+    let before = f.ws.project().clone();
+    let refused =
+        f.ws.project()
+            .clone()
+            .apply(Op::RemoveSecurityControl { id: f.control });
+    assert!(matches!(
+        refused,
+        Err(ModelError::LinkedFromElements { elements: 1, .. })
+    ));
+    let wrong_kind = f.ws.project().clone().apply(Op::LinkElement {
+        id: f.requirement,
+        target: LinkTarget::Requirement(f.requirement),
+        provenance: who(),
+    });
+    assert!(wrong_kind.is_err(), "a requirement does not verify itself");
+
+    run(&mut f.ws, &Edit::RemoveGoal { goal: f.goal });
+    run(&mut f.ws, &Edit::RemoveControl { control: f.control });
+    let links = f.ws.project().element(f.requirement).expect("kept").links();
+    assert_eq!(links.len(), 1, "only the component: {links:?}");
+    f.ws.undo().expect("undo control");
+    f.ws.undo().expect("undo goal");
+    assert_eq!(f.ws.project(), &before);
+}

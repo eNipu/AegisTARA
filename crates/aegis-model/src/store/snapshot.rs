@@ -1749,6 +1749,8 @@ impl Project {
             apply_snapshot_threat(&mut project, t)?;
             project.set_threat_loaded_visual(&id, vis, next_vis);
         }
+        // A verification links a requirement, so links go on last.
+        let mut pending_links = Vec::new();
         for (kind, list) in snapshot.elements.0 {
             let (mut used, mut next_vis) = (std::collections::BTreeSet::new(), 0u32);
             for e in list {
@@ -1760,9 +1762,12 @@ impl Project {
                 }
                 next_vis = next_vis.max(vis.saturating_add(1));
                 let id = e.id.0;
-                apply_snapshot_element(&mut project, kind, e)?;
+                apply_snapshot_element(&mut project, kind, e, &mut pending_links)?;
                 project.set_element_loaded_visual(id, vis, next_vis);
             }
+        }
+        for link in pending_links {
+            project.apply(link)?;
         }
         // Systems are elements, so they are put on components once loaded.
         for (id, system, provenance) in pending_systems {
@@ -1927,13 +1932,14 @@ fn claim_visual_num(
 }
 
 /// Adds one snapshot element through `apply`: `AddElement`, then one
-/// `SetElementAttribute` per attribute and one `LinkElement` per link, all
-/// with the stored provenance. Replaying the links rebuilds the inbound
-/// link counts.
+/// `SetElementAttribute` per attribute, all with the stored provenance. One
+/// `LinkElement` per link goes into `pending`; replaying them rebuilds the
+/// inbound link counts.
 fn apply_snapshot_element(
     project: &mut Project,
     kind: ElementKind,
     e: wire::ElementWire,
+    pending: &mut Vec<Op>,
 ) -> Result<(), StoreError> {
     let provenance = wire::unwrap_provenance(e.provenance);
     let id = e.id.0;
@@ -1951,13 +1957,11 @@ fn apply_snapshot_element(
             provenance: provenance.clone(),
         })?;
     }
-    for link in e.links.0 {
-        project.apply(Op::LinkElement {
-            id,
-            target: link.into_target(),
-            provenance: provenance.clone(),
-        })?;
-    }
+    pending.extend(e.links.0.into_iter().map(|link| Op::LinkElement {
+        id,
+        target: link.into_target(),
+        provenance: provenance.clone(),
+    }));
     Ok(())
 }
 

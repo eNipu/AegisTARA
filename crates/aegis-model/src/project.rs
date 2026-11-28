@@ -6579,6 +6579,7 @@ impl Project {
         self.lint_components(&mut findings);
         self.lint_systems(&mut findings);
         self.lint_functions(&mut findings);
+        self.lint_requirements(&mut findings);
         findings.sort_unstable();
         findings
     }
@@ -6959,6 +6960,24 @@ impl Project {
                 }));
             } else {
                 first_by_name.insert(system.name(), id);
+            }
+        }
+    }
+
+    fn lint_requirements(&self, findings: &mut Vec<LintFinding>) {
+        for (id, r) in self.elements(ElementKind::Requirement) {
+            let to_item = matches!(
+                r.attribute("allocated-item"),
+                Some(crate::element::AttrValue::Choice(v)) if &**v == "yes"
+            );
+            let to_component = r
+                .links()
+                .iter()
+                .any(|t| matches!(t, crate::element::LinkTarget::Component(_)));
+            if !to_item && !to_component {
+                findings.push(LintFinding::new(LintCode::RequirementNotAllocated {
+                    requirement: id,
+                }));
             }
         }
     }
@@ -9305,7 +9324,7 @@ impl Project {
         Ok((idx, e))
     }
 
-    fn live_control(&self, id: ControlId) -> Result<ControlIdx, ModelError> {
+    pub(crate) fn live_control(&self, id: ControlId) -> Result<ControlIdx, ModelError> {
         let idx = self.control_index(id)?;
         self.controls
             .get(idx)
@@ -9313,7 +9332,10 @@ impl Project {
             .ok_or(ModelError::UnknownSecurityControl(id))
     }
 
-    fn live_goal(&self, id: GoalId) -> Result<(GoalIdx, &CybersecurityGoal), ModelError> {
+    pub(crate) fn live_goal(
+        &self,
+        id: GoalId,
+    ) -> Result<(GoalIdx, &CybersecurityGoal), ModelError> {
         let idx = self.goal_index(id)?;
         let g = self
             .goals
@@ -10984,6 +11006,10 @@ impl Project {
 
     fn check_remove_control(&self, id: ControlId) -> Result<(), ModelError> {
         self.require_no_attachments(ElementRef::Control(id), EntityKind::SecurityControl)?;
+        self.require_unlinked(
+            crate::element::LinkTarget::Control(id),
+            EntityKind::SecurityControl,
+        )?;
         let idx = self.live_control(id)?;
         let steps = self.refs.controls.get(idx.index()).copied().unwrap_or(0);
         if steps > 0 {
@@ -11140,6 +11166,10 @@ impl Project {
 
     fn check_remove_goal(&self, id: GoalId) -> Result<(), ModelError> {
         self.require_no_attachments(ElementRef::Goal(id), EntityKind::CybersecurityGoal)?;
+        self.require_unlinked(
+            crate::element::LinkTarget::Goal(id),
+            EntityKind::CybersecurityGoal,
+        )?;
         self.require_no_conditions(ElementRef::Goal(id))?;
         let (idx, g) = self.live_goal(id)?;
         let threats = self.refs.goals.get(idx.index()).copied().unwrap_or(0);

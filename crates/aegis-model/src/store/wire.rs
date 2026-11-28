@@ -3302,6 +3302,9 @@ pub(super) enum OpWire {
 pub(super) enum LinkWire {
     Threat(WireId<ThreatId>),
     Component(WireId<ComponentId>),
+    Goal(WireId<GoalId>),
+    Control(WireId<ControlId>),
+    Requirement(WireId<ElementId>),
 }
 
 impl LinkWire {
@@ -3309,6 +3312,9 @@ impl LinkWire {
         match self {
             Self::Threat(t) => crate::element::LinkTarget::Threat(t.0),
             Self::Component(c) => crate::element::LinkTarget::Component(c.0),
+            Self::Goal(g) => crate::element::LinkTarget::Goal(g.0),
+            Self::Control(c) => crate::element::LinkTarget::Control(c.0),
+            Self::Requirement(r) => crate::element::LinkTarget::Requirement(r.0),
         }
     }
 }

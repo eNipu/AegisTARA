@@ -426,6 +426,15 @@ pub enum ModelError {
         /// How many elements link it.
         elements: u32,
     },
+    /// Elements (requirements or verifications) still link this goal, control
+    /// or requirement, so it cannot be removed (TRC-03).
+    #[error("the {kind} is still linked from {elements} elements")]
+    LinkedFromElements {
+        /// What was to be removed.
+        kind: EntityKind,
+        /// How many elements link it.
+        elements: u32,
+    },
     /// A component with this ID already exists in the project.
     #[error("component {0} already exists in the project")]
     DuplicateComponent(ComponentId),

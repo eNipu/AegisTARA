@@ -802,6 +802,9 @@ enum OpView<'a> {
 pub(super) enum LinkView {
     Threat(Text<ThreatId>),
     Component(Text<ComponentId>),
+    Goal(Text<GoalId>),
+    Control(Text<ControlId>),
+    Requirement(Text<ElementId>),
 }
 
 impl LinkView {
@@ -809,6 +812,9 @@ impl LinkView {
         match t {
             crate::element::LinkTarget::Threat(id) => LinkView::Threat(Text(id)),
             crate::element::LinkTarget::Component(id) => LinkView::Component(Text(id)),
+            crate::element::LinkTarget::Goal(id) => LinkView::Goal(Text(id)),
+            crate::element::LinkTarget::Control(id) => LinkView::Control(Text(id)),
+            crate::element::LinkTarget::Requirement(id) => LinkView::Requirement(Text(id)),
         }
     }
 }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::diff::EntityDiff;
 use crate::error::{EntityKind, ModelError};
-use crate::id::{ComponentId, ElementId, ThreatId, parse_visual_num};
+use crate::id::{ComponentId, ControlId, ElementId, GoalId, ThreatId, parse_visual_num};
 use crate::op::Op;
 use crate::project::{Project, check_name, check_provenance};
 use crate::provenance::Provenance;
@@ -43,6 +43,13 @@ pub enum ElementKind {
     /// A related document (`DOC00`, ...), named by its title; attributes
     /// `document-id`, `version` and `link` (FND-12).
     Document,
+    /// A cybersecurity requirement (`RQ00`, ...) refining goals, implemented
+    /// by controls and allocated to components, or to the item with the
+    /// attribute `allocated-item` = `yes`; attribute `text` (TRC-03, TRC-06).
+    Requirement,
+    /// A verification (`VR00`, ...) of requirements; attributes `method` and
+    /// `result` (TRC-03).
+    Verification,
 }
 
 /// The kind of thing an element may link to.
@@ -53,6 +60,12 @@ pub enum TargetKind {
     Threat,
     /// A component of the item definition.
     Component,
+    /// A cybersecurity goal.
+    Goal,
+    /// A security control.
+    Control,
+    /// An element of kind [`ElementKind::Requirement`].
+    Requirement,
 }
 
 /// The target of one element link.
@@ -70,6 +83,12 @@ pub enum LinkTarget {
     Threat(ThreatId),
     /// A component of the item definition.
     Component(ComponentId),
+    /// A cybersecurity goal.
+    Goal(GoalId),
+    /// A security control.
+    Control(ControlId),
+    /// An element of kind [`ElementKind::Requirement`].
+    Requirement(ElementId),
 }
 
 impl LinkTarget {
@@ -79,6 +98,9 @@ impl LinkTarget {
         match self {
             Self::Threat(_) => TargetKind::Threat,
             Self::Component(_) => TargetKind::Component,
+            Self::Goal(_) => TargetKind::Goal,
+            Self::Control(_) => TargetKind::Control,
+            Self::Requirement(_) => TargetKind::Requirement,
         }
     }
 }
@@ -172,8 +194,38 @@ const DOCUMENT: KindDef = KindDef {
     max_links: 0,
 };
 
+const REQUIREMENT: KindDef = KindDef {
+    kind: ElementKind::Requirement,
+    key: "requirement",
+    prefix: "RQ",
+    file_stem: "requirements",
+    label: "requirement",
+    targets: &[TargetKind::Component, TargetKind::Goal, TargetKind::Control],
+    max_elements: MAX_ELEMENTS_PER_KIND,
+    max_links: MAX_ELEMENT_LINKS,
+};
+
+const VERIFICATION: KindDef = KindDef {
+    kind: ElementKind::Verification,
+    key: "verification",
+    prefix: "VR",
+    file_stem: "verifications",
+    label: "verification",
+    targets: &[TargetKind::Requirement],
+    max_elements: MAX_ELEMENTS_PER_KIND,
+    max_links: MAX_ELEMENT_LINKS,
+};
+
 /// The kernel kind table, in [`ElementKind`] order.
-pub const KINDS: &[KindDef] = &[MISUSE_CASE, SYSTEM, FUNCTION, TERM, DOCUMENT];
+pub const KINDS: &[KindDef] = &[
+    MISUSE_CASE,
+    SYSTEM,
+    FUNCTION,
+    TERM,
+    DOCUMENT,
+    REQUIREMENT,
+    VERIFICATION,
+];
 
 impl ElementKind {
     /// Every kind, in table order.
@@ -183,6 +235,8 @@ impl ElementKind {
         ElementKind::Function,
         ElementKind::Term,
         ElementKind::Document,
+        ElementKind::Requirement,
+        ElementKind::Verification,
     ];
 
     /// The table row of this kind. Time O(1).
@@ -200,6 +254,8 @@ impl ElementKind {
             Self::Function => &FUNCTION,
             Self::Term => &TERM,
             Self::Document => &DOCUMENT,
+            Self::Requirement => &REQUIREMENT,
+            Self::Verification => &VERIFICATION,
         }
     }
 
@@ -630,6 +686,7 @@ impl Project {
         if count > 0 {
             return Err(ModelError::ElementHasLinks { element: id, count });
         }
+        self.require_unlinked(LinkTarget::Requirement(id), EntityKind::Element)?;
         if e.kind == ElementKind::System {
             let components = self
                 .components()
@@ -641,6 +698,21 @@ impl Project {
                     components,
                 });
             }
+        }
+        Ok(())
+    }
+
+    /// Refuses removing a goal, control or requirement that elements still
+    /// link: the removal's inverse could not restore the links. Time
+    /// O(log n).
+    pub(crate) fn require_unlinked(
+        &self,
+        target: LinkTarget,
+        kind: EntityKind,
+    ) -> Result<(), ModelError> {
+        let elements = self.elements.inbound(target);
+        if elements > 0 {
+            return Err(ModelError::LinkedFromElements { kind, elements });
         }
         Ok(())
     }
@@ -662,6 +734,17 @@ impl Project {
             LinkTarget::Component(c) => {
                 if self.component_idx(&c).is_none() {
                     return Err(ModelError::UnknownComponent(c));
+                }
+            }
+            LinkTarget::Goal(g) => {
+                self.live_goal(g)?;
+            }
+            LinkTarget::Control(c) => {
+                self.live_control(c)?;
+            }
+            LinkTarget::Requirement(r) => {
+                if self.live_element(r)?.kind != ElementKind::Requirement {
+                    return Err(ModelError::UnknownElement(r));
                 }
             }
         }

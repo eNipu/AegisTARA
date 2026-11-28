@@ -1735,6 +1735,7 @@ fn clear_descriptions_before_removal(
             }
             _ => {}
         }
+        out.extend(unlink_requirement_links_ops(project, &op, provenance));
         if let Some(target) = target.filter(|t| !project.external_refs(*t).is_empty()) {
             out.push(Op::SetExternalRefs {
                 target,
@@ -1760,6 +1761,29 @@ fn clear_descriptions_before_removal(
         out.push(op);
     }
     out
+}
+
+/// `UnlinkElement` ops for the requirements and verifications that link what
+/// `op` removes (TRC-03): the model keeps a linked goal, control or
+/// requirement. Threats and components are unlinked by their own edits.
+fn unlink_requirement_links_ops(project: &Project, op: &Op, provenance: &Provenance) -> Vec<Op> {
+    use aegis_model::LinkTarget;
+    let target = match op {
+        Op::RemoveCybersecurityGoal { id } => LinkTarget::Goal(*id),
+        Op::RemoveSecurityControl { id } => LinkTarget::Control(*id),
+        Op::RemoveElement { id } => LinkTarget::Requirement(*id),
+        _ => return Vec::new(),
+    };
+    ElementKind::ALL
+        .iter()
+        .flat_map(|&kind| project.elements(kind))
+        .filter(|(_, e)| e.links().contains(&target))
+        .map(|(id, _)| Op::UnlinkElement {
+            id,
+            target,
+            provenance: provenance.clone(),
+        })
+        .collect()
 }
 
 /// External references as typed, without the spaces around each text.

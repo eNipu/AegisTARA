@@ -18,6 +18,8 @@ pub struct TraceRow {
     pub tree: String,
     /// Cybersecurity goals.
     pub goals: String,
+    /// Requirements refining those goals, each once.
+    pub requirements: String,
     /// Cybersecurity claim.
     pub claim: String,
     /// Controls of its goals, each once.
@@ -87,6 +89,16 @@ pub fn traceability(ws: &Workspace, shows: &dyn Fn(Selection) -> bool) -> Tracea
                 }
             }
         }
+        let requirements: Vec<String> = project
+            .elements(aegis_model::ElementKind::Requirement)
+            .filter(|(_, r)| {
+                goals.iter().any(|&g| {
+                    matches!(g, Selection::Goal(id)
+                        if r.links().contains(&aegis_model::LinkTarget::Goal(id)))
+                })
+            })
+            .filter_map(|(id, _)| project.element_visual_id(id))
+            .collect();
         with_damage.push(!damages.is_empty());
         with_tree.push(!tree.is_empty());
         answered.push(!goals.is_empty() || !claim.is_empty());
@@ -99,6 +111,7 @@ pub fn traceability(ws: &Workspace, shows: &dyn Fn(Selection) -> bool) -> Tracea
             damages: ids(&damages),
             tree: ids(&tree),
             goals: ids(&goals),
+            requirements: requirements.join(", "),
             claim: ids(&claim),
             controls: ids(&controls),
         });
@@ -129,6 +142,97 @@ pub fn traceability(ws: &Workspace, shows: &dyn Fn(Selection) -> bool) -> Tracea
             count("trace-goals-control", controlled_goals),
         ],
     }
+}
+
+/// Every requirement (TRC-03) with its goals, controls, allocation and
+/// verifications. With `all` false, only those linked to something `shows`
+/// accepts. Time O(requirements x (links + verifications)).
+#[must_use]
+pub fn requirement_rows(
+    ws: &Workspace,
+    all: bool,
+    shows: &dyn Fn(Selection) -> bool,
+    catalog: &crate::i18n::Catalog,
+) -> Vec<Vec<String>> {
+    use aegis_model::{AttrValue, ElementKind, LinkTarget};
+    let project = ws.project();
+    let text = |value: Option<&AttrValue>| match value {
+        Some(AttrValue::Text(v) | AttrValue::Choice(v) | AttrValue::Level(v)) => v.to_string(),
+        _ => String::new(),
+    };
+    project
+        .elements(ElementKind::Requirement)
+        .filter_map(|(id, requirement)| {
+            let (mut goals, mut controls, mut allocated) = (Vec::new(), Vec::new(), Vec::new());
+            if text(requirement.attribute("allocated-item")) == "yes" {
+                allocated.push(catalog.tr("allocated-item"));
+            }
+            let mut linked = false;
+            for &link in requirement.links() {
+                let (list, selection) = match link {
+                    LinkTarget::Goal(g) => (&mut goals, Selection::Goal(g)),
+                    LinkTarget::Control(c) => (&mut controls, Selection::Control(c)),
+                    LinkTarget::Component(c) => (&mut allocated, Selection::Component(c)),
+                    _ => continue,
+                };
+                if shows(selection) {
+                    linked = true;
+                    list.push(pages::selection_visual_id(project, selection));
+                }
+            }
+            if !all && !linked {
+                return None;
+            }
+            let verifications: Vec<String> = project
+                .elements(ElementKind::Verification)
+                .filter(|(_, v)| v.links().contains(&LinkTarget::Requirement(id)))
+                .map(|(v_id, v)| {
+                    let detail: Vec<String> = ["method", "result"]
+                        .iter()
+                        .map(|key| text(v.attribute(key)))
+                        .filter(|t| !t.is_empty())
+                        .collect();
+                    let mut out = format!(
+                        "{} {}",
+                        project.element_visual_id(v_id).unwrap_or_default(),
+                        v.name()
+                    );
+                    if !detail.is_empty() {
+                        out = format!("{out} ({})", detail.join(", "));
+                    }
+                    out
+                })
+                .collect();
+            Some(vec![
+                format!(
+                    "{} · {}",
+                    project.element_visual_id(id).unwrap_or_default(),
+                    requirement.name()
+                ),
+                text(requirement.attribute("text")),
+                goals.join(", "),
+                controls.join(", "),
+                allocated.join(", "),
+                verifications.join("; "),
+            ])
+        })
+        .collect()
+}
+
+/// The headers of [`requirement_rows`].
+#[must_use]
+pub fn requirement_headers(
+    names: &aegis_model::ElementNamesDef,
+    catalog: &crate::i18n::Catalog,
+) -> Vec<String> {
+    vec![
+        catalog.tr("requirement"),
+        catalog.tr("term-description"),
+        names.cybersecurity_goal.plural.to_string(),
+        names.security_control.plural.to_string(),
+        catalog.tr("allocated-to"),
+        catalog.tr("verifications"),
+    ]
 }
 
 /// Every external reference (TRC-01) of the elements `shows` accepts, one row
@@ -198,38 +302,48 @@ impl Traceability {
         )
     }
 
-    /// The matrix with the pack's element names as headers.
+    /// The matrix with the pack's element names as headers. `requirements`
+    /// names a column placed after the goals, for a project that has any.
     #[must_use]
     pub fn matrix_table(
         &self,
         names: &aegis_model::ElementNamesDef,
+        requirements: Option<String>,
     ) -> (Vec<String>, Vec<Vec<String>>) {
-        (
-            [
-                &names.threat_scenario.singular,
-                &names.damage_scenario.plural,
-                &names.attack_tree.singular,
-                &names.cybersecurity_goal.plural,
-                &names.cybersecurity_claim.singular,
-                &names.security_control.plural,
-            ]
-            .map(ToString::to_string)
-            .to_vec(),
-            self.rows
-                .iter()
-                .map(|r| {
-                    [
-                        &r.threat,
-                        &r.damages,
-                        &r.tree,
-                        &r.goals,
-                        &r.claim,
-                        &r.controls,
-                    ]
-                    .map(Clone::clone)
-                    .to_vec()
-                })
-                .collect(),
-        )
+        let mut headers = [
+            &names.threat_scenario.singular,
+            &names.damage_scenario.plural,
+            &names.attack_tree.singular,
+            &names.cybersecurity_goal.plural,
+            &names.cybersecurity_claim.singular,
+            &names.security_control.plural,
+        ]
+        .map(ToString::to_string)
+        .to_vec();
+        let with_requirements = requirements.is_some();
+        if let Some(title) = requirements {
+            headers.insert(4, title);
+        }
+        let rows = self
+            .rows
+            .iter()
+            .map(|r| {
+                let mut row = [
+                    &r.threat,
+                    &r.damages,
+                    &r.tree,
+                    &r.goals,
+                    &r.claim,
+                    &r.controls,
+                ]
+                .map(Clone::clone)
+                .to_vec();
+                if with_requirements {
+                    row.insert(4, r.requirements.clone());
+                }
+                row
+            })
+            .collect();
+        (headers, rows)
     }
 }
