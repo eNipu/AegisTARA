@@ -10,10 +10,15 @@ use aegis_client::license_file::LocalLicense;
 use aegis_client::settings::Settings;
 use aegis_model::{Methodology, Project};
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Task, Window, div,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, IntoElement,
+    ParentElement as _, Render, Styled as _, Subscription, Task, TitlebarOptions, Window,
+    WindowBounds, WindowHandle, WindowOptions, div, px, size,
 };
+use gpui_component::Root;
 
+use super::app_settings::{AppSettingsEvent, AppSettingsView, SettingsSource};
+use super::apply_appearance;
+use super::commands::OpenAppSettings;
 use super::server::{ServerEvent, ServerPane};
 use super::start::{StartConfig, StartEvent, StartScreen};
 use super::workbench::{Workbench, WorkbenchEvent};
@@ -35,6 +40,8 @@ pub struct Shell {
     _subscription: Subscription,
     _server_subscription: Option<Subscription>,
     _poll: Option<Task<()>>,
+    app_settings: Option<(WindowHandle<Root>, Entity<AppSettingsView>)>,
+    _settings_subscription: Option<Subscription>,
 }
 
 impl Shell {
@@ -52,6 +59,12 @@ impl Shell {
             None => (None, None),
         };
         let (screen, subscription) = start(&config, server.clone(), window, cx);
+        // The fallback when no workbench is focused; a focused workbench
+        // handles the action itself and emits `OpenAppSettings`.
+        let weak = cx.weak_entity();
+        App::on_action(cx, move |_: &OpenAppSettings, cx| {
+            let _ = weak.update(cx, |s, cx| s.open_app_settings(cx));
+        });
         Self {
             config,
             screen,
@@ -60,6 +73,76 @@ impl Shell {
             _subscription: subscription,
             _server_subscription: server_subscription,
             _poll: None,
+            app_settings: None,
+            _settings_subscription: None,
+        }
+    }
+
+    /// The App settings view, once opened.
+    #[must_use]
+    pub fn app_settings(&self) -> Option<&Entity<AppSettingsView>> {
+        self.app_settings.as_ref().map(|(_, v)| v)
+    }
+
+    /// The App settings window, once opened.
+    #[must_use]
+    pub fn app_settings_window(&self) -> Option<AnyWindowHandle> {
+        self.app_settings.as_ref().map(|(h, _)| (*h).into())
+    }
+
+    /// Brings the App settings window to the front, opening it when closed.
+    pub fn open_app_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some((handle, _)) = &self.app_settings
+            && handle
+                .update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+        {
+            return;
+        }
+        let source = self.settings_source(cx);
+        let (catalog, appearance) = (self.config.catalog.clone(), self.config.appearance);
+        let bounds = Bounds::centered(None, size(px(900.), px(640.)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some(catalog.tr("app-settings-title").into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut made = None;
+        let opened = cx.open_window(options, |window, cx| {
+            apply_appearance(appearance, window, cx);
+            let view = cx.new(|cx| AppSettingsView::new(catalog, source, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| Root::new(view, window, cx))
+        });
+        let (handle, view) = match (opened, made) {
+            (Ok(handle), Some(view)) => (handle, view),
+            (Err(err), _) => return eprintln!("could not open the App settings window: {err:#}"),
+            (Ok(_), None) => return,
+        };
+        self._settings_subscription = Some(cx.subscribe(&view, |this, _, ev, cx| match ev {
+            AppSettingsEvent::SignOut => {
+                if let Some(pane) = &this.server {
+                    pane.update(cx, |p, cx| p.sign_out(cx));
+                }
+            }
+        }));
+        self.app_settings = Some((handle, view));
+    }
+
+    fn settings_source(&self, cx: &App) -> SettingsSource {
+        let pane = self.server.as_ref().map(|p| p.read(cx));
+        let license = match &self.screen {
+            Screen::Workbench(w) => w.read(cx).license().cloned(),
+            Screen::Start(s) => s.read(cx).license().cloned(),
+        };
+        SettingsSource {
+            session: pane.and_then(|p| p.session().cloned()),
+            signin: pane.map(ServerPane::view),
+            server_project: self.server_project,
+            local_license: license,
         }
     }
 
@@ -100,6 +183,10 @@ impl Shell {
             && let Screen::Workbench(wb) = &self.screen
         {
             wb.update(cx, |w, cx| w.pump_hosted(window, cx));
+        }
+        if let Some((_, view)) = &self.app_settings {
+            let source = self.settings_source(cx);
+            view.update(cx, |v, cx| v.set_source(source, cx));
         }
     }
 
@@ -238,6 +325,7 @@ impl Shell {
                 window.set_window_title("AegisTARA");
                 cx.notify();
             }
+            WorkbenchEvent::OpenAppSettings => this.open_app_settings(cx),
         });
         self.screen = Screen::Workbench(wb);
         cx.notify();

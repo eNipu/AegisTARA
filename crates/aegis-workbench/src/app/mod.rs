@@ -1,5 +1,8 @@
 //! The GPUI window: theme set-up, the `Workbench` view and its panels.
 
+mod app_settings;
+mod app_settings_admin;
+mod app_settings_project;
 mod bottom_dock;
 mod commands;
 mod files;
@@ -45,8 +48,9 @@ use gpui_component::{Root, Theme, ThemeMode};
 
 use crate::theme::{Tokens, dark, light, parse_hex};
 
+pub use app_settings::{AppSettingsEvent, AppSettingsView, SettingsSource};
 pub use bottom_dock::{BottomPanel, BottomTab, ChangesSnapshot, ProblemFilter};
-pub use commands::{bind_all, bindings, dispatch_id};
+pub use commands::{OpenAppSettings, bind_all, bindings, dispatch_id};
 pub use files::Leave;
 pub use icons::icon;
 pub use inspector::{InspectorPanel, InspectorRelationRow};
