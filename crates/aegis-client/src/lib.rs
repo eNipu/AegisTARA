@@ -42,6 +42,7 @@ pub mod suggest;
 pub mod systems;
 pub mod table;
 pub mod table_filter;
+pub mod templates;
 pub mod time;
 pub mod top_paths;
 pub mod traceability;
