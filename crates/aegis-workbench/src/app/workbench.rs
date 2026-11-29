@@ -1853,9 +1853,15 @@ impl Workbench {
             .filter(|p| choices.iter().any(|c| c.picks.contains(p)))
             .collect();
         let edits: Vec<_> = picks.iter().map(|p| p.edit()).collect();
-        let changes = preview(&self.workspace, &edits, &self.actor, now_ms())
-            .map(|w| w.changes)
-            .map_err(|e| e.to_string());
+        // A preview copies and re-evaluates the project, so not without a pick:
+        // this runs after every edit while the tab is open.
+        let changes = if edits.is_empty() {
+            Ok(Vec::new())
+        } else {
+            preview(&self.workspace, &edits, &self.actor, now_ms())
+                .map(|w| w.changes)
+                .map_err(|e| e.to_string())
+        };
         WhatIfView {
             choices,
             picks,
