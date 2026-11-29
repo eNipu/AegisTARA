@@ -66,6 +66,39 @@ pub struct ChangesSnapshot {
     pub can_redo: bool,
     /// Active read-only reason, if any.
     pub read_only: Option<String>,
+    /// The server of a hosted project, which saves changes by itself.
+    pub server: Option<String>,
+}
+
+impl ChangesSnapshot {
+    /// The one-word state shown beside the heading.
+    #[must_use]
+    pub fn state_text(&self) -> &'static str {
+        if self.read_only.is_some() {
+            "Read-only"
+        } else if self.editor_dirty {
+            "Uncommitted draft"
+        } else if self.server.is_some() && self.unsaved {
+            "Saving to the server"
+        } else if self.unsaved {
+            "Unsaved changes"
+        } else if self.server.is_some() {
+            "Saved on the server"
+        } else if self.folder_path.is_some() {
+            "Saved"
+        } else {
+            "In-memory sample"
+        }
+    }
+
+    /// Where the project lives.
+    #[must_use]
+    pub fn location(&self) -> String {
+        self.server
+            .clone()
+            .or_else(|| self.folder_path.clone())
+            .unwrap_or_else(|| "Sample project in memory (use Save As to persist)".to_owned())
+    }
 }
 
 /// Interactive bottom dock (`Problems` | `Changes`) for [`Workbench`].
@@ -424,29 +457,12 @@ impl BottomPanel {
         let line = color(&tokens.line);
         let c = &self.changes;
 
-        let state_text = if c.read_only.is_some() {
-            "Read-only"
-        } else if c.editor_dirty {
-            "Uncommitted cell draft"
-        } else if c.unsaved {
-            "Unsaved changes"
-        } else if c.folder_path.is_some() {
-            "Saved"
-        } else {
-            "In-memory sample"
-        };
-
         let (state_bg, state_fg) = match (c.unsaved || c.editor_dirty, dark_mode) {
             (true, false) => (color("#FEF3D6"), color("#7A4D00")),
             (false, false) => (color("#E1F5EE"), color("#005A40")),
             (true, true) => (color("#3D2B08"), color("#F5C451")),
             (false, true) => (color("#0E3329"), color("#72DFBD")),
         };
-
-        let location = c
-            .folder_path
-            .clone()
-            .unwrap_or_else(|| "Sample project in memory (use Save As to persist)".to_owned());
 
         let pending_ops = c.current_seq.saturating_sub(c.saved_seq);
         let wb_save = self.workbench.clone();
@@ -465,7 +481,7 @@ impl BottomPanel {
                     .items_center()
                     .gap_2()
                     .child(section_heading("Workspace state", muted))
-                    .child(pill_box(state_bg, state_fg).child(state_text))
+                    .child(pill_box(state_bg, state_fg).child(c.state_text()))
                     .child(div().flex_1())
                     .child(
                         Button::new("bottom-undo")
@@ -487,22 +503,25 @@ impl BottomPanel {
                                 let _ = wb_redo.update(cx, |w, cx| w.run("redo", window, cx));
                             }),
                     )
-                    .child(
-                        Button::new("bottom-save")
-                            .primary()
-                            .xsmall()
-                            .label(if c.folder_path.is_some() {
-                                "Save"
-                            } else {
-                                "Save As…"
-                            })
-                            .disabled(
-                                c.read_only.is_some() || (!c.unsaved && c.folder_path.is_some()),
-                            )
-                            .on_click(move |_, window, cx| {
-                                let _ = wb_save.update(cx, |w, cx| w.run("save", window, cx));
-                            }),
-                    ),
+                    .when(c.server.is_none(), |d| {
+                        d.child(
+                            Button::new("bottom-save")
+                                .primary()
+                                .xsmall()
+                                .label(if c.folder_path.is_some() {
+                                    "Save"
+                                } else {
+                                    "Save As…"
+                                })
+                                .disabled(
+                                    c.read_only.is_some()
+                                        || (!c.unsaved && c.folder_path.is_some()),
+                                )
+                                .on_click(move |_, window, cx| {
+                                    let _ = wb_save.update(cx, |w, cx| w.run("save", window, cx));
+                                }),
+                        )
+                    }),
             )
             .child(
                 v_flex()
@@ -527,16 +546,23 @@ impl BottomPanel {
                         h_flex()
                             .gap_2()
                             .child(div().w(px(110.)).text_color(muted).child("Location"))
-                            .child(div().text_color(ink).child(location)),
+                            .child(div().text_color(ink).child(c.location())),
                     )
                     .child(
                         h_flex()
                             .gap_2()
                             .child(div().w(px(110.)).text_color(muted).child("Sequence"))
-                            .child(div().text_color(ink).child(format!(
-                                "Current #{} · Last saved #{} ({pending_ops} since save)",
-                                c.current_seq, c.saved_seq
-                            ))),
+                            .child(div().text_color(ink).child(if c.server.is_some() {
+                                format!(
+                                    "Confirmed #{} ({pending_ops} waiting for the server)",
+                                    c.saved_seq
+                                )
+                            } else {
+                                format!(
+                                    "Current #{} · Last saved #{} ({pending_ops} since save)",
+                                    c.current_seq, c.saved_seq
+                                )
+                            })),
                     )
                     .when_some(c.read_only.as_ref(), |d, reason| {
                         d.child(

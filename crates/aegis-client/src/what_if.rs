@@ -2,7 +2,7 @@
 //! worked out on a copy of the project. Dropping the [`WhatIf`] discards it;
 //! applying its ops as one batch is one undo step.
 
-use aegis_model::{Op, ThreatId};
+use aegis_model::{ConditionId, ControlId, ControlStatus, Op, ThreatId};
 
 use crate::commands::{Edit, EditError};
 use crate::pages;
@@ -71,6 +71,64 @@ pub fn if_condition_off(ws: &Workspace, id: aegis_model::ConditionId) -> Option<
         present: false,
     };
     preview(ws, &[edit], "what-if", 0).ok()
+}
+
+/// One change a user can try on the what-if screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    /// The condition is set to present (`true`) or not.
+    Condition(ConditionId, bool),
+    /// The control gets this status.
+    Control(ControlId, ControlStatus),
+}
+
+impl Pick {
+    /// The edit that makes the change.
+    #[must_use]
+    pub fn edit(self) -> Edit {
+        match self {
+            Pick::Condition(condition, present) => Edit::SetConditionPresent { condition, present },
+            Pick::Control(control, status) => Edit::SetControlStatus { control, status },
+        }
+    }
+
+    /// Whether two picks change the same element.
+    #[must_use]
+    pub fn same_target(self, other: Pick) -> bool {
+        match (self, other) {
+            (Pick::Condition(a, _), Pick::Condition(b, _)) => a == b,
+            (Pick::Control(a, _), Pick::Control(b, _)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+/// One element that can be changed, with the changes it offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// The condition's or control's name.
+    pub name: String,
+    /// The changes that differ from the element's current state.
+    pub picks: Vec<Pick>,
+}
+
+/// Every condition, then every control. Time O(conditions + controls).
+#[must_use]
+pub fn choices(ws: &Workspace) -> Vec<Choice> {
+    let project = ws.project();
+    let conditions = project.conditions().map(|(_, id, c)| Choice {
+        name: c.name().to_owned(),
+        picks: vec![Pick::Condition(id, !c.present())],
+    });
+    let controls = project.security_controls().map(|(_, id, c)| Choice {
+        name: c.name().to_owned(),
+        picks: ControlStatus::ALL
+            .into_iter()
+            .filter(|&s| s != c.status())
+            .map(|s| Pick::Control(id, s))
+            .collect(),
+    });
+    conditions.chain(controls).collect()
 }
 
 /// Previews `edits`, each built on the result of the ones before it. `ws` is

@@ -361,8 +361,8 @@ workbench-edit-lock-local = 編集ロックがあるのはサーバープロジ�
 workbench-hosted-busy = 変更を送信中のため処理できません。もう一度お試しください。
 workbench-hosted-closing = 閉じています: サーバーが { $count } 件の変更を確認するのを待っています…
 workbench-hosted-leave-title = 「{ $name }」は { $server } に完全には保存されていません
-workbench-hosted-leave-failed = { $error } 保存しない場合、サーバーが確認していない変更は失われます。
-workbench-hosted-leave-waiting = { $count } 件の変更がまだサーバーへ送信中です。保存しない場合、それらは失われます。
+workbench-hosted-leave-failed = { $error } 保存しない場合、サーバーが確認していない変更は失われる可能性があります。
+workbench-hosted-leave-waiting = { $count } 件の変更がまだサーバーへ送信中です。保存しない場合、それらは失われる可能性があります。
 workbench-hosted-leave-wait = 待ち続ける
 
 # Table tabs, picker, and inspector (job 189)
@@ -494,3 +494,42 @@ relation-control-bypass = バイパスツリー
 inspector-rev-control-bypass = バイパス対象の対策
 inspector-bypass-tree = バイパスツリー
 create-bypass-from-selection = 選択項目から作成
+
+workbench-tree-rename = 名前を変更
+workbench-tree-add-step = ステップを追加
+workbench-tree-add-or = ORゲートを追加
+workbench-tree-add-and = ANDゲートを追加
+workbench-tree-cycle-gate = ゲートの種類を変更
+workbench-tree-add-sibling = 兄弟ノードを追加
+workbench-tree-move-up = 上へ移動
+workbench-tree-move-down = 下へ移動
+workbench-tree-delete = 削除
+workbench-tree-search = ライブラリを検索
+
+cmd-show-traceability = トレーサビリティマトリクス
+cmd-show-traceability-tip = 各脅威のトレース先と未リンクの項目を確認します。
+workbench-trace-threat = 脅威シナリオ
+workbench-trace-damages = 損害シナリオ
+workbench-trace-tree = 攻撃ツリー
+workbench-trace-goals = 目標
+workbench-trace-requirements = 要求
+workbench-trace-claim = クレーム
+workbench-trace-controls = 管理策
+
+cmd-show-what-if = What-if プレビュー
+cmd-show-what-if-tip = 適用する前に、変更でどのリスクが変わるかを確認します。
+workbench-what-if-present = あり
+workbench-what-if-absent = なし
+workbench-what-if-implemented = 実装済み
+workbench-what-if-planned = 計画中
+workbench-what-if-off = オフ
+workbench-what-if-inherent = 管理策適用前のリスク
+workbench-what-if-residual = 管理策適用後のリスク
+workbench-what-if-apply = 適用
+workbench-what-if-discard = 破棄
+workbench-what-if-pick = 変更を選ぶと影響が表示されます。
+workbench-what-if-none = 変わるリスクはありません。
+workbench-what-if-change = 変更
+
+cmd-show-summary = サマリー
+cmd-show-summary-tip = レポートに出力されるエグゼクティブサマリーを確認します。

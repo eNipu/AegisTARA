@@ -362,8 +362,8 @@ workbench-edit-lock-local = ⟦Ônlý sérvér prôjécts hâvé ân édît lôc
 workbench-hosted-busy = ⟦Thé âpp îs bûsý séndîng chângés. Trý âgâîn.␣⟧
 workbench-hosted-closing = ⟦Clôsîng: wâîtîng fôr thé sérvér tô cônfîrm { $count } chângés…␣⟧
 workbench-hosted-leave-title = ⟦“{ $name }” îs nôt fûllý sâvéd ôn { $server }␣⟧
-workbench-hosted-leave-failed = ⟦{ $error } Îf ýôû dôn't sâvé, thé chângés thé sérvér hâs nôt cônfîrméd âré lôst.␣⟧
-workbench-hosted-leave-waiting = ⟦{ $count } chângés âré stîll ôn théîr wâý tô thé sérvér. Îf ýôû dôn't sâvé, théý âré lôst.␣⟧
+workbench-hosted-leave-failed = ⟦{ $error } Îf ýôû dôn't sâvé, thé chângés thé sérvér hâs nôt cônfîrméd mâý bé lôst.␣⟧
+workbench-hosted-leave-waiting = ⟦{ $count } chângés âré stîll ôn théîr wâý tô thé sérvér. Îf ýôû dôn't sâvé, théý mâý bé lôst.␣⟧
 workbench-hosted-leave-wait = ⟦Kéép wâîtîng␣⟧
 
 # Table tabs, picker, and inspector (job 189)
@@ -495,3 +495,42 @@ relation-control-bypass = ⟦Býpâss tréé␣⟧
 inspector-rev-control-bypass = ⟦Býpâss tréé fôr␣⟧
 inspector-bypass-tree = ⟦Býpâss tréé␣⟧
 create-bypass-from-selection = ⟦Créâté frôm séléctîôn␣⟧
+
+workbench-tree-rename = ⟦Rénâmé␣⟧
+workbench-tree-add-step = ⟦Âdd stép␣⟧
+workbench-tree-add-or = ⟦Âdd ÔR gâté␣⟧
+workbench-tree-add-and = ⟦Âdd ÂND gâté␣⟧
+workbench-tree-cycle-gate = ⟦Chângé gâté týpé␣⟧
+workbench-tree-add-sibling = ⟦Âdd sîblîng␣⟧
+workbench-tree-move-up = ⟦Môvé ûp␣⟧
+workbench-tree-move-down = ⟦Môvé dôwn␣⟧
+workbench-tree-delete = ⟦Délété␣⟧
+workbench-tree-search = ⟦Séârch thé lîbrârý␣⟧
+
+cmd-show-traceability = ⟦Trâcéâbîlîtý mâtrîx␣⟧
+cmd-show-traceability-tip = ⟦Séé whât éâch thréât trâcés tô ând whât îs nôt lînkéd ýét.␣⟧
+workbench-trace-threat = ⟦Thréât scénârîô␣⟧
+workbench-trace-damages = ⟦Dâmâgé scénârîôs␣⟧
+workbench-trace-tree = ⟦Âttâck tréé␣⟧
+workbench-trace-goals = ⟦Gôâls␣⟧
+workbench-trace-requirements = ⟦Réqûîréménts␣⟧
+workbench-trace-claim = ⟦Clâîm␣⟧
+workbench-trace-controls = ⟦Côntrôls␣⟧
+
+cmd-show-what-if = ⟦Whât îf␣⟧
+cmd-show-what-if-tip = ⟦Trý â chângé ând séé whîch rîsks môvé béfôré ýôû âpplý ît.␣⟧
+workbench-what-if-present = ⟦Préséñt␣⟧
+workbench-what-if-absent = ⟦Nôt préséñt␣⟧
+workbench-what-if-implemented = ⟦Împléméntéd␣⟧
+workbench-what-if-planned = ⟦Plânnéd␣⟧
+workbench-what-if-off = ⟦Ôff␣⟧
+workbench-what-if-inherent = ⟦Rîsk béfôré côntrôls␣⟧
+workbench-what-if-residual = ⟦Rîsk âftér côntrôls␣⟧
+workbench-what-if-apply = ⟦Âpplý␣⟧
+workbench-what-if-discard = ⟦Dîscârd␣⟧
+workbench-what-if-pick = ⟦Pîck â chângé tô séé îts éfféct.␣⟧
+workbench-what-if-none = ⟦Nô rîsk wôûld chângé.␣⟧
+workbench-what-if-change = ⟦Chângé␣⟧
+
+cmd-show-summary = ⟦Sûmmârý␣⟧
+cmd-show-summary-tip = ⟦Réâd thé éxécûtîvé sûmmârý thé répôrt prînts.␣⟧

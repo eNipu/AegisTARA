@@ -82,6 +82,34 @@ pub struct ReportPreview {
     pub sections: Vec<PreviewSection>,
 }
 
+/// The executive summary on its own (RPT-09): the blocks the report prints
+/// under that heading, for the whole project in one language. Time O(project
+/// size).
+#[must_use]
+pub fn management_summary(
+    ws: &Workspace,
+    ctx: &ReportContext,
+    language: super::ReportLanguage,
+) -> Vec<Block> {
+    let mut opts = ReportOptions::default();
+    opts.profile.language = language;
+    for (key, _) in SECTION_SWITCHES {
+        set_section(&mut opts.profile.sections, key, key == "executive_summary");
+    }
+    let doc = report_doc_with_options(ws, ctx, &opts);
+    let title = crate::i18n::Catalog::load(match language {
+        super::ReportLanguage::Japanese => crate::i18n::Language::Ja,
+        _ => crate::i18n::Language::En,
+    })
+    .tr("section-executive-summary");
+    doc.blocks
+        .into_iter()
+        .skip_while(|b| !matches!(b, Block::Heading(2, t) if *t == title))
+        .skip(1)
+        .take_while(|b| !matches!(b, Block::Heading(2, _)))
+        .collect()
+}
+
 /// Builds the report and summarizes it. Time O(report size).
 #[must_use]
 pub fn report_preview(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions) -> ReportPreview {

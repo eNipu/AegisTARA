@@ -370,8 +370,8 @@ workbench-edit-lock-local = Only server projects have an edit lock.
 workbench-hosted-busy = The app is busy sending changes. Try again.
 workbench-hosted-closing = Closing: waiting for the server to confirm { $count } changes…
 workbench-hosted-leave-title = “{ $name }” is not fully saved on { $server }
-workbench-hosted-leave-failed = { $error } If you don't save, the changes the server has not confirmed are lost.
-workbench-hosted-leave-waiting = { $count } changes are still on their way to the server. If you don't save, they are lost.
+workbench-hosted-leave-failed = { $error } If you don't save, the changes the server has not confirmed may be lost.
+workbench-hosted-leave-waiting = { $count } changes are still on their way to the server. If you don't save, they may be lost.
 workbench-hosted-leave-wait = Keep waiting
 
 # Table tabs, picker, and inspector (job 189)
@@ -503,3 +503,42 @@ relation-control-bypass = Bypass tree
 inspector-rev-control-bypass = Bypass tree for
 inspector-bypass-tree = Bypass tree
 create-bypass-from-selection = Create from selection
+
+workbench-tree-rename = Rename
+workbench-tree-add-step = Add step
+workbench-tree-add-or = Add OR gate
+workbench-tree-add-and = Add AND gate
+workbench-tree-cycle-gate = Change gate type
+workbench-tree-add-sibling = Add sibling
+workbench-tree-move-up = Move up
+workbench-tree-move-down = Move down
+workbench-tree-delete = Delete
+workbench-tree-search = Search the library
+
+cmd-show-traceability = Traceability matrix
+cmd-show-traceability-tip = See what each threat traces to and what is not linked yet.
+workbench-trace-threat = Threat scenario
+workbench-trace-damages = Damage scenarios
+workbench-trace-tree = Attack tree
+workbench-trace-goals = Goals
+workbench-trace-requirements = Requirements
+workbench-trace-claim = Claim
+workbench-trace-controls = Controls
+
+cmd-show-what-if = What if
+cmd-show-what-if-tip = Try a change and see which risks move before you apply it.
+workbench-what-if-present = Present
+workbench-what-if-absent = Not present
+workbench-what-if-implemented = Implemented
+workbench-what-if-planned = Planned
+workbench-what-if-off = Off
+workbench-what-if-inherent = Risk before controls
+workbench-what-if-residual = Risk after controls
+workbench-what-if-apply = Apply
+workbench-what-if-discard = Discard
+workbench-what-if-pick = Pick a change to see its effect.
+workbench-what-if-none = No risk would change.
+workbench-what-if-change = Change
+
+cmd-show-summary = Summary
+cmd-show-summary-tip = Read the executive summary the report prints.
