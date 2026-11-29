@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
 use aegis_model::{
-    AssetId, ClaimId, ComponentId, ControlId, DamageId, ElementId, GoalId, Project, SharedStepId,
-    ThreatId, TreeId,
+    AssetId, ClaimId, ComponentId, ControlId, DamageId, ElementId, GoalId, LinkTarget, Project,
+    SharedStepId, ThreatId, TreeId,
 };
 
 use crate::commands::Edit;
@@ -234,7 +234,10 @@ pub(crate) fn default_threat_category(project: &Project, asset: AssetId) -> usiz
 }
 
 /// Builds an [`Edit`] that adds a new row to `table` under `owner`, returning
-/// the edit and the newly created element's [`Selection`].
+/// the edit and the newly created element's [`Selection`]. Under
+/// [`Owner::System`], a damage scenario, control, goal or claim is added at
+/// project level and linked to that system in one [`Edit::Batch`] (one undo
+/// step), so the new row stays in the system's folder.
 ///
 /// Time: O(project elements).
 ///
@@ -285,7 +288,8 @@ pub fn add_row_edit(
         }
         TableId::Damage => {
             let id = DamageId::new_v7();
-            Ok((Edit::AddDamage { id, name }, Selection::Damage(id)))
+            let edit = linked(Edit::AddDamage { id, name }, owner, LinkTarget::Damage(id));
+            Ok((edit, Selection::Damage(id)))
         }
         TableId::Threats | TableId::Risks => {
             let asset =
@@ -304,15 +308,22 @@ pub fn add_row_edit(
         }
         TableId::Controls => {
             let id = ControlId::new_v7();
-            Ok((Edit::AddControl { id, name }, Selection::Control(id)))
+            let edit = linked(
+                Edit::AddControl { id, name },
+                owner,
+                LinkTarget::Control(id),
+            );
+            Ok((edit, Selection::Control(id)))
         }
         TableId::Goals => {
             let id = GoalId::new_v7();
-            Ok((Edit::AddGoal { id, name }, Selection::Goal(id)))
+            let edit = linked(Edit::AddGoal { id, name }, owner, LinkTarget::Goal(id));
+            Ok((edit, Selection::Goal(id)))
         }
         TableId::Claims => {
             let id = ClaimId::new_v7();
-            Ok((Edit::AddClaim { id, name }, Selection::Claim(id)))
+            let edit = linked(Edit::AddClaim { id, name }, owner, LinkTarget::Claim(id));
+            Ok((edit, Selection::Claim(id)))
         }
         TableId::SharedSteps => {
             let id = SharedStepId::new_v7();
@@ -323,6 +334,14 @@ pub fn add_row_edit(
             Ok((Edit::NewFragment { id, root: name }, Selection::Tree(id)))
         }
         TableId::Problems => Err(GridError::NotEditable),
+    }
+}
+
+/// `edit`, followed by linking `target` to the system when `owner` is one.
+fn linked(edit: Edit, owner: Owner, target: LinkTarget) -> Edit {
+    match owner {
+        Owner::System(system) => Edit::Batch(vec![edit, Edit::LinkToSystem { system, target }]),
+        Owner::Project | Owner::Unassigned => edit,
     }
 }
 

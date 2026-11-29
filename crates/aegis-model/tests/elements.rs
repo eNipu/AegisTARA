@@ -911,10 +911,19 @@ fn system_row() {
     assert_eq!(d.prefix, "SYS");
     assert_eq!(d.file_stem, "systems");
     assert_eq!(d.label, "system");
-    assert!(d.targets.is_empty());
+    // A system links the shared elements it uses (210a).
+    assert_eq!(
+        d.targets,
+        &[
+            TargetKind::Damage,
+            TargetKind::Control,
+            TargetKind::Goal,
+            TargetKind::Claim
+        ]
+    );
     assert_eq!(d.max_elements, MAX_SYSTEMS);
     assert_eq!(MAX_SYSTEMS, 64);
-    assert_eq!(d.max_links, 0);
+    assert_eq!(d.max_links, aegis_model::MAX_ELEMENT_LINKS);
     assert_eq!(ElementKind::from_key("system"), Some(SYS));
     assert_eq!(SYS.visual_id(3), "SYS03");
     assert_eq!(SYS.parse_visual("SYS03"), Some(3));

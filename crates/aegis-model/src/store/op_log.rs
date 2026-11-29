@@ -823,6 +823,8 @@ pub(super) enum LinkView {
     Goal(Text<GoalId>),
     Control(Text<ControlId>),
     Requirement(Text<ElementId>),
+    Damage(Text<DamageId>),
+    Claim(Text<ClaimId>),
 }
 
 impl LinkView {
@@ -833,6 +835,8 @@ impl LinkView {
             crate::element::LinkTarget::Goal(id) => LinkView::Goal(Text(id)),
             crate::element::LinkTarget::Control(id) => LinkView::Control(Text(id)),
             crate::element::LinkTarget::Requirement(id) => LinkView::Requirement(Text(id)),
+            crate::element::LinkTarget::Damage(id) => LinkView::Damage(Text(id)),
+            crate::element::LinkTarget::Claim(id) => LinkView::Claim(Text(id)),
         }
     }
 }

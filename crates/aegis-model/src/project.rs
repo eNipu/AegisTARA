@@ -10594,6 +10594,10 @@ impl Project {
 
     fn check_remove_damage(&self, id: DamageId) -> Result<(), ModelError> {
         self.require_no_attachments(ElementRef::Damage(id), EntityKind::DamageScenario)?;
+        self.require_unlinked(
+            crate::element::LinkTarget::Damage(id),
+            EntityKind::DamageScenario,
+        )?;
         let idx = self.live_damage(id)?;
         if self
             .damages
@@ -11543,6 +11547,10 @@ impl Project {
     fn check_remove_claim(&self, id: ClaimId) -> Result<(), ModelError> {
         self.require_no_attachments(ElementRef::Claim(id), EntityKind::CybersecurityClaim)?;
         self.require_no_conditions(ElementRef::Claim(id))?;
+        self.require_unlinked(
+            crate::element::LinkTarget::Claim(id),
+            EntityKind::CybersecurityClaim,
+        )?;
         let idx = self.live_claim(id)?;
         let threats = self.refs.claims.get(idx.index()).copied().unwrap_or(0);
         if threats > 0 {

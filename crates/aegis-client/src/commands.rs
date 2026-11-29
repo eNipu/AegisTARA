@@ -352,8 +352,8 @@ pub enum Edit {
         /// New name.
         name: String,
     },
-    /// Removes a system. Its components are taken out first; no other
-    /// element is removed.
+    /// Removes a system. Its components are taken out first and its links
+    /// removed; no other element is removed.
     RemoveSystem {
         /// The system.
         system: ElementId,
@@ -365,6 +365,28 @@ pub enum Edit {
         components: Vec<ComponentId>,
         /// The system, or `None` for no system.
         system: Option<ElementId>,
+    },
+    /// Links a project-level damage scenario, control, goal or claim to a
+    /// system (210a). The model checks the target.
+    LinkToSystem {
+        /// The system.
+        system: ElementId,
+        /// What it uses.
+        target: aegis_model::LinkTarget,
+    },
+    /// Unlinks a damage scenario, control, goal or claim from a system.
+    UnlinkFromSystem {
+        /// The system.
+        system: ElementId,
+        /// The linked target.
+        target: aegis_model::LinkTarget,
+    },
+    /// Marks a system External (context only) or Internal (210b).
+    SetSystemKind {
+        /// The system.
+        system: ElementId,
+        /// `true` for External, `false` for Internal (no attribute).
+        external: bool,
     },
     /// Adds an interface on a component.
     AddInterface {
@@ -1805,15 +1827,18 @@ fn clear_descriptions_before_removal(
     out
 }
 
-/// `UnlinkElement` ops for the requirements and verifications that link what
-/// `op` removes (TRC-03): the model keeps a linked goal, control or
-/// requirement. Threats and components are unlinked by their own edits.
+/// `UnlinkElement` ops for every element (requirements, verifications and
+/// systems) that links what `op` removes (TRC-03, 210a): the model keeps a
+/// linked damage scenario, goal, control, claim or requirement. Threats and
+/// components are unlinked by their own edits.
 fn unlink_requirement_links_ops(project: &Project, op: &Op, provenance: &Provenance) -> Vec<Op> {
     use aegis_model::LinkTarget;
     let target = match op {
         Op::RemoveCybersecurityGoal { id } => LinkTarget::Goal(*id),
         Op::RemoveSecurityControl { id } => LinkTarget::Control(*id),
         Op::RemoveElement { id } => LinkTarget::Requirement(*id),
+        Op::RemoveDamageScenario { id } => LinkTarget::Damage(*id),
+        Op::RemoveCybersecurityClaim { id } => LinkTarget::Claim(*id),
         _ => return Vec::new(),
     };
     ElementKind::ALL
@@ -2563,6 +2588,13 @@ impl Edit {
                         provenance: p.clone(),
                     });
                 }
+                for &target in el.links() {
+                    ops.push(Op::UnlinkElement {
+                        id: *system,
+                        target,
+                        provenance: p.clone(),
+                    });
+                }
                 ops.push(Op::RemoveElement { id: *system });
                 ops
             }
@@ -2575,6 +2607,31 @@ impl Edit {
                         provenance: p.clone(),
                     })
                     .collect()
+            }
+            Edit::LinkToSystem { system, target } => {
+                live_system(project, *system)?;
+                vec![Op::LinkElement {
+                    id: *system,
+                    target: *target,
+                    provenance: p,
+                }]
+            }
+            Edit::UnlinkFromSystem { system, target } => {
+                live_system(project, *system)?;
+                vec![Op::UnlinkElement {
+                    id: *system,
+                    target: *target,
+                    provenance: p,
+                }]
+            }
+            Edit::SetSystemKind { system, external } => {
+                live_system(project, *system)?;
+                vec![Op::SetElementAttribute {
+                    id: *system,
+                    key: crate::systems::SYSTEM_KIND_KEY.into(),
+                    value: external.then(|| aegis_model::AttrValue::Choice("external".into())),
+                    provenance: p,
+                }]
             }
             Edit::RemoveComponent { component } => {
                 let c_idx = project.component_idx(component).ok_or(EditError::Missing)?;
@@ -4226,6 +4283,16 @@ impl Edit {
                 .is_some_and(|e| e.kind() == ElementKind::System && e.name() == name.trim()),
             Edit::MoveToSystem { components, system } => {
                 move_targets(project, components, *system).is_ok_and(|v| v.is_empty())
+            }
+            Edit::LinkToSystem { system, target } => {
+                live_system(project, *system).is_ok_and(|e| e.links().contains(target))
+            }
+            Edit::UnlinkFromSystem { system, target } => {
+                live_system(project, *system).is_ok_and(|e| !e.links().contains(target))
+            }
+            Edit::SetSystemKind { system, external } => {
+                live_system(project, *system).is_ok()
+                    && crate::systems::is_external(project, *system) == *external
             }
             Edit::RenameCondition { condition, name } => project
                 .condition_idx(condition)

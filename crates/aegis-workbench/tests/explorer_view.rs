@@ -119,3 +119,43 @@ fn a_closed_dock_stays_closed_on_the_next_start(cx: &mut TestAppContext) {
     assert!(second.update(|_, cx| area.read(cx).is_dock_open(DockPlacement::Right)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui::test]
+fn toggle_system_kind_marks_the_selected_system_and_undo_restores(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let brake = cx.update(|_, cx| {
+        let ws = view.read(cx).workspace();
+        let row = system_rows(ws).into_iter().find(|r| r.name == "Brake ECU");
+        row.expect("Brake ECU").id
+    });
+    let key = ExplorerKey::System(brake);
+    let icon =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| view.read(cx).row(key).map(|r| r.icon));
+    let toggle = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.update(cx, |w, cx| w.run("toggle-system-kind", window, cx)));
+        cx.run_until_parked();
+    };
+    let saved = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let mut out = Vec::new();
+            view.read(cx)
+                .workspace()
+                .project()
+                .save(&mut out)
+                .expect("save");
+            out
+        })
+    };
+    assert_eq!(icon(cx), Some("square"));
+    view.update(cx, |w, cx| w.select(key, cx));
+    toggle(cx);
+    assert_eq!(icon(cx), Some("external-link"));
+    press(cx, "undo");
+    assert_eq!(icon(cx), Some("square"));
+
+    let before = saved(cx);
+    view.update(cx, |w, cx| w.select(ExplorerKey::Root, cx));
+    toggle(cx);
+    assert_eq!(saved(cx), before);
+    assert_eq!(icon(cx), Some("square"));
+}
