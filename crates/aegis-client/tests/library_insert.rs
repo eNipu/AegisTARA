@@ -101,7 +101,7 @@ fn an_item_becomes_a_new_tree_with_an_origin_note_and_no_ratings() {
         .description(aegis_model::ElementRef::Tree(tree))
         .expect("origin note");
     assert!(
-        note.contains("can-dos") && note.contains("1.0.0") && note.contains("aegis-demo"),
+        note.contains("can-dos") && note.contains("1.1.0") && note.contains("aegis-demo"),
         "{note}"
     );
     assert!(note.contains("CC0-1.0"), "{note}");
@@ -484,6 +484,10 @@ fn unknown_rating_keys_and_a_full_tree_are_refused_cleanly() {
 fn every_item_of_the_demo_pack_inserts_as_a_tree_and_links_to_a_threat() {
     let pack = pack();
     for (i, it) in pack.items().iter().enumerate() {
+        // A system template makes a system, not a tree (job 211).
+        if it.kind == aegis_model::library::ItemKind::System {
+            continue;
+        }
         let mut ws = workspace();
         let tree = TreeId::new_v7();
         let before = ws.project().clone();
@@ -657,4 +661,26 @@ fn a_shared_step_keeps_its_own_attack_type_and_the_value_can_be_cleared() {
     )
     .expect("clears");
     assert!(typed_steps(ws.project(), tree).is_empty());
+}
+
+#[test]
+fn a_system_template_is_not_inserted_as_a_tree() {
+    let (ws, pack) = (workspace(), pack());
+    let (index, _) = pack.item_by_id("ecu-template").expect("template");
+    let result = aegis_client::library::insert_ops(
+        ws.project(),
+        &pack,
+        index,
+        &InsertMode::NewTree {
+            id: TreeId::new_v7(),
+            threat: None,
+        },
+        &plain(),
+        "alice",
+        77,
+    );
+    assert!(
+        matches!(result, Err(aegis_client::commands::EditError::Library(_))),
+        "{result:?}"
+    );
 }

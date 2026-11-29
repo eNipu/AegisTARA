@@ -14,7 +14,7 @@ fn view() -> LibraryView {
 fn it_lists_every_item_until_asked_and_keeps_the_pick_on_the_same_item() {
     let mut v = view();
     let all = v.rows().len();
-    assert_eq!(all, 12);
+    assert_eq!(all, 13);
     v.set_query("flood");
     let rows = v.rows();
     assert!(!rows.is_empty() && rows.len() < all);

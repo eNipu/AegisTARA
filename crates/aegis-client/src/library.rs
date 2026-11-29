@@ -315,6 +315,11 @@ pub fn insert_ops(
     now_ms: u64,
 ) -> Result<Vec<Op>, EditError> {
     let item = pack.items().get(item).ok_or(EditError::Missing)?;
+    if item.kind == aegis_model::library::ItemKind::System {
+        return Err(err(
+            "a system template makes a system; use New system from template",
+        ));
+    }
     let prov = Provenance::catalog(actor, now_ms);
     let human = Provenance::human(actor, now_ms);
     let nodes = count_nodes(&item.tree);
@@ -507,6 +512,13 @@ impl LibraryView {
 
     fn refresh(&mut self) {
         self.hits = self.index.search(&self.query, &self.filter);
+        // System templates make systems, not trees: the tree panel hides them.
+        self.hits.retain(|h| {
+            self.pack
+                .items()
+                .get(h.index)
+                .is_some_and(|it| it.kind != aegis_model::library::ItemKind::System)
+        });
         self.choices = self.index.facet_counts(&self.filter);
         // The chosen facets stay on the list, so they can be turned off.
         for (f, v) in &self.filter {
@@ -605,6 +617,7 @@ impl LibraryView {
                     ItemKind::Fragment => "Fragment",
                     ItemKind::Tree => "Tree",
                     ItemKind::Template => "Template",
+                    ItemKind::System => "System template",
                 };
                 vec![it.name.clone(), kind.to_owned()]
             })
