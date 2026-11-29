@@ -11,9 +11,11 @@ use aegis_canvas::{
     Scene, Size, Tone, Viewport, render as render_scene,
 };
 use aegis_client::commands::Edit;
+use aegis_client::library::{InsertMode, InsertOptions, LibraryView};
 use aegis_client::table::Tone as ClientTone;
 use aegis_client::view::{Selection, tree_scene};
 use aegis_client::workspace::Workspace;
+use aegis_model::library::LibraryPack;
 use aegis_model::{GateKind, NodeId, TreeId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -45,6 +47,8 @@ pub struct TreeTab {
     selected: Option<NodeId>,
     viewport: Viewport,
     read_only: bool,
+    library: Option<LibraryView>,
+    library_ratings: bool,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -79,6 +83,8 @@ impl TreeTab {
             selected: selected_node,
             viewport: Viewport::new(Size::new(DEFAULT_VIEW_W, DEFAULT_VIEW_H)),
             read_only,
+            library: None,
+            library_ratings: false,
             workbench,
             light: light(),
             dark: dark(),
@@ -102,6 +108,85 @@ impl TreeTab {
         self.read_only = read_only;
         self.rebuild(ws);
         cx.notify();
+    }
+
+    /// Opens or closes the library drawer.
+    pub fn toggle_library(&mut self, cx: &mut Context<Self>) {
+        self.library = match self.library.take() {
+            Some(_) => None,
+            None => Some(LibraryView::new(std::sync::Arc::new(
+                LibraryPack::builtin_demo(),
+            ))),
+        };
+        cx.notify();
+    }
+
+    /// The library drawer's state, when it is open.
+    #[must_use]
+    pub fn library(&self) -> Option<&LibraryView> {
+        self.library.as_ref()
+    }
+
+    /// Picks the library row `row` (or none).
+    pub fn library_pick(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
+        if let Some(l) = &mut self.library {
+            l.pick(row);
+            cx.notify();
+        }
+    }
+
+    /// Turns the library facet at `position` on or off.
+    pub fn library_toggle_facet(&mut self, position: usize, cx: &mut Context<Self>) {
+        if let Some(l) = &mut self.library {
+            l.toggle_facet(position);
+            cx.notify();
+        }
+    }
+
+    /// Narrows the library list to `text`.
+    pub fn library_search(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(l) = &mut self.library {
+            l.set_query(text);
+            cx.notify();
+        }
+    }
+
+    /// Whether inserted steps bring the library's suggested ratings.
+    pub fn library_set_ratings(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.library_ratings = on;
+        cx.notify();
+    }
+
+    /// Copies the picked library item under the selected gate, or in place of
+    /// the selected step (the root when nothing is selected).
+    pub fn insert_library(&mut self, cx: &mut Context<Self>) {
+        let Some(l) = &self.library else {
+            return;
+        };
+        let Some(item) = l.picked_item() else {
+            return;
+        };
+        let Some(node) = self.selected.or_else(|| self.node_ids.first().copied()) else {
+            return;
+        };
+        let Some(pos) = self.node_ids.iter().position(|n| *n == node) else {
+            return;
+        };
+        let tree = self.tree_id;
+        let mode = match self.scene.kind(pos as u32) {
+            NodeKind::Gate(_) => InsertMode::UnderGate { tree, gate: node },
+            NodeKind::Step => InsertMode::InPlaceOfLeaf { tree, leaf: node },
+        };
+        let edit = Edit::InsertLibraryItem {
+            pack: l.pack().clone(),
+            item,
+            mode,
+            options: InsertOptions {
+                with_ratings: self.library_ratings,
+                ..InsertOptions::default()
+            },
+        };
+        self.run_edit(edit, cx);
     }
 
     /// Updates the highlighted node in the canvas without triggering a loop.
@@ -579,7 +664,83 @@ impl Render for TreeTab {
                 |this, _, _, cx| {
                     this.fit(cx);
                 },
-            )));
+            )))
+            .child(
+                tool_btn("tree-library", "Library", true)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_library(cx))),
+            );
+
+        let drawer = self.library.as_ref().map(|l| {
+            let chip = |id: SharedString, label: String, on: bool| {
+                let base = if on {
+                    styled_chip(color(&t.accent_wash), color(&t.accent))
+                } else {
+                    styled_chip(color(&t.surface), color(&t.line))
+                };
+                base.id(id)
+                    .cursor_pointer()
+                    .text_color(color(&t.ink))
+                    .child(label)
+            };
+            let active = l.filter_text();
+            let facets = l.facet_choices().into_iter().enumerate().map(|(i, name)| {
+                let on = active.contains(&name);
+                chip(format!("library-facet-{i}").into(), name, on)
+                    .on_click(cx.listener(move |this, _, _, cx| this.library_toggle_facet(i, cx)))
+            });
+            let picked = l.picked_row();
+            let rows = l.rows().into_iter().enumerate().map(|(i, cells)| {
+                div()
+                    .id(("library-row", i))
+                    .px_2()
+                    .py_1()
+                    .text_xs()
+                    .cursor_pointer()
+                    .border_b_1()
+                    .border_color(color(&t.line))
+                    .when(picked == Some(i), |d| d.bg(color(&t.accent_wash)))
+                    .child(cells.join("  ·  "))
+                    .on_click(cx.listener(move |this, _, _, cx| this.library_pick(Some(i), cx)))
+            });
+            let can_insert = !self.read_only && l.picked_item().is_some();
+            let insert = tool_btn("library-insert", "Insert at selection", can_insert)
+                .when(can_insert, |d| {
+                    d.on_click(cx.listener(|this, _, _, cx| this.insert_library(cx)))
+                });
+            let ratings = chip(
+                "library-ratings".into(),
+                "With ratings".into(),
+                self.library_ratings,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                let on = !this.library_ratings;
+                this.library_set_ratings(on, cx);
+            }));
+            div()
+                .id("tree-library-drawer")
+                .w(px(300.))
+                .h_full()
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .overflow_y_scroll()
+                .bg(color(&t.raised))
+                .border_l_1()
+                .border_color(color(&t.line))
+                .text_color(color(&t.ink))
+                .child(div().text_sm().font_semibold().child("Library"))
+                .child(h_flex().flex_wrap().gap_1().children(facets))
+                .child(div().flex().flex_col().children(rows))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(color(&t.ink_muted))
+                        .child(l.preview()),
+                )
+                .child(h_flex().gap_1().child(ratings).child(insert))
+        });
 
         // Vector edge layer driven directly from `aegis_canvas::DisplayList`.
         let curves: Vec<(Point, Point, Point, Point, Hsla, f32)> = list
@@ -785,25 +946,35 @@ impl Render for TreeTab {
             .child(breadcrumb_bar(&self.breadcrumb, sys_color, &t))
             .child(toolbar)
             .child(
-                div()
-                    .id("tree-canvas-viewport")
-                    .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
-                        let d = ev.delta.pixel_delta(px(16.));
-                        if ev.modifiers.secondary(cx) {
-                            let c =
-                                Point::new(this.viewport.size.w / 2.0, this.viewport.size.h / 2.0);
-                            let f = if f32::from(d.y) > 0.0 { 1.1 } else { 1.0 / 1.1 };
-                            this.viewport.zoom_at(c, f);
-                            cx.notify();
-                        } else {
-                            this.pan(f32::from(d.x), f32::from(d.y), cx);
-                        }
-                    }))
+                h_flex()
                     .flex_1()
                     .w_full()
-                    .overflow_hidden()
-                    .bg(color(&t.sidebar))
-                    .child(nodes_layer),
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("tree-canvas-viewport")
+                            .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
+                                let d = ev.delta.pixel_delta(px(16.));
+                                if ev.modifiers.secondary(cx) {
+                                    let c = Point::new(
+                                        this.viewport.size.w / 2.0,
+                                        this.viewport.size.h / 2.0,
+                                    );
+                                    let f = if f32::from(d.y) > 0.0 { 1.1 } else { 1.0 / 1.1 };
+                                    this.viewport.zoom_at(c, f);
+                                    cx.notify();
+                                } else {
+                                    this.pan(f32::from(d.x), f32::from(d.y), cx);
+                                }
+                            }))
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_hidden()
+                            .bg(color(&t.sidebar))
+                            .child(nodes_layer),
+                    )
+                    .when_some(drawer, |d, x| d.child(x)),
             )
     }
 }
