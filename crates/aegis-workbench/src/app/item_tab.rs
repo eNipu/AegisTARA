@@ -1,19 +1,24 @@
 //! System item definition tab (`SystemItem.dc.html`): the components,
 //! trust boundaries and data flows drawn as one schematic. The layout is the
-//! display list `aegis_client::item_diagram` returns; this view paints it.
+//! display list `aegis_client::item_diagram` returns; this view paints it. A
+//! component box lists the threats against it, and each opens.
 
 use aegis_canvas::{Align, Item, Paint, Point};
-use aegis_client::item_diagram::ItemDiagram;
+use aegis_client::item_diagram::{ComponentBox, ItemDiagram};
+use aegis_client::view::Selection;
+use aegis_model::ComponentId;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Bounds, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, canvas, div, point, px,
+    Bounds, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, canvas, div, point, px,
 };
 use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
 
 use super::color;
 use super::panels::dock_panel;
 use super::widgets::breadcrumb_bar;
+use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
 /// The item definition schematic.
@@ -22,6 +27,8 @@ pub struct ItemTab {
     title: SharedString,
     project_name: SharedString,
     diagram: Option<ItemDiagram>,
+    picked: Option<ComponentId>,
+    workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
 }
@@ -34,6 +41,7 @@ impl ItemTab {
         title: SharedString,
         project_name: SharedString,
         diagram: Option<ItemDiagram>,
+        workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
@@ -41,6 +49,8 @@ impl ItemTab {
             title,
             project_name,
             diagram,
+            picked: None,
+            workbench,
             light: light(),
             dark: dark(),
         }
@@ -50,6 +60,58 @@ impl ItemTab {
     #[must_use]
     pub fn diagram(&self) -> Option<&ItemDiagram> {
         self.diagram.as_ref()
+    }
+
+    /// The picked component box, while it is still drawn.
+    #[must_use]
+    pub fn picked(&self) -> Option<&ComponentBox> {
+        let id = self.picked?;
+        self.diagram.as_ref()?.boxes.iter().find(|b| b.id == id)
+    }
+
+    /// Picks box `n` of the drawing, listing its threats.
+    pub fn pick_box(&mut self, n: usize, cx: &mut Context<Self>) {
+        if let Some(b) = self.diagram.as_ref().and_then(|d| d.boxes.get(n)) {
+            self.picked = Some(b.id);
+            cx.notify();
+        }
+    }
+
+    /// Opens threat `row` of the picked component in its table.
+    pub fn open_threat(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(&(threat, _)) = self.picked().and_then(|b| b.threats.get(row)) else {
+            return;
+        };
+        let wb = self.workbench.clone();
+        // The workbench may refresh this tab while it opens the threat.
+        window.defer(cx, move |window, cx| {
+            let _ = wb.update(cx, |w, cx| {
+                w.open_target(Selection::Threat(threat), window, cx);
+            });
+        });
+    }
+
+    /// Up and down walk the components, Enter opens the first threat, Escape
+    /// closes the list.
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let boxes = self.diagram.as_ref().map_or(0, |d| d.boxes.len());
+        let at = self.picked().map(|b| b.id).and_then(|id| {
+            let d = self.diagram.as_ref()?;
+            d.boxes.iter().position(|b| b.id == id)
+        });
+        match ev.keystroke.key.as_str() {
+            "down" if boxes > 0 => {
+                self.pick_box(at.map_or(0, |a| (a + 1).min(boxes - 1)), cx);
+            }
+            "up" if boxes > 0 => self.pick_box(at.map_or(0, |a| a.saturating_sub(1)), cx),
+            "enter" if at.is_some() => self.open_threat(0, window, cx),
+            "escape" if at.is_some() => {
+                self.picked = None;
+                cx.notify();
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
     }
 
     /// Shows `diagram`, built by the workbench after an edit.
@@ -90,6 +152,8 @@ impl Render for ItemTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         let root = div()
             .id("item-tab")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(Self::on_key))
             .size_full()
             .flex()
             .flex_col()
@@ -180,7 +244,7 @@ impl Render for ItemTab {
                     fill,
                     stroke,
                     radius,
-                    ..
+                    node,
                 } => {
                     let mut el = div()
                         .absolute()
@@ -195,7 +259,11 @@ impl Render for ItemTab {
                     if let Some(s) = stroke {
                         el = el.border_1().border_color(paint_color(s.paint, &t));
                     }
-                    surface = surface.child(el);
+                    let picked = node
+                        .and_then(|n| d.boxes.get(n as usize))
+                        .is_some_and(|b| self.picked == Some(b.id));
+                    surface = surface
+                        .child(el.when(picked, |d| d.border_2().border_color(color(&t.accent))));
                 }
                 Item::Text {
                     at,
@@ -224,13 +292,77 @@ impl Render for ItemTab {
                 _ => {}
             }
         }
-        root.child(header).child(
+        for (n, item) in d.list.items.iter().enumerate() {
+            let Item::Rect {
+                rect,
+                node: Some(b),
+                ..
+            } = item
+            else {
+                continue;
+            };
+            let at = *b as usize;
+            surface = surface.child(
+                div()
+                    .id(("item-hit", n))
+                    .absolute()
+                    .left(px(rect.origin.x))
+                    .top(px(rect.origin.y))
+                    .w(px(rect.size.w))
+                    .h(px(rect.size.h))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_box(at, cx))),
+            );
+        }
+        let threats = self.picked().map(|b| {
+            let rows = b.threats.iter().enumerate().map(|(i, (_, label))| {
+                div()
+                    .id(("item-threat", i))
+                    .py_1()
+                    .text_xs()
+                    .border_b_1()
+                    .border_color(line)
+                    .cursor_pointer()
+                    .child(label.clone())
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.open_threat(i, window, cx)),
+                    )
+            });
             div()
-                .id("item-canvas")
-                .flex_1()
-                .overflow_scroll()
+                .id("item-threats")
+                .w(px(280.))
+                .h_full()
+                .flex_shrink_0()
+                .overflow_y_scroll()
                 .p_3()
-                .child(surface),
+                .bg(color(&t.raised))
+                .border_l_1()
+                .border_color(line)
+                .child(div().text_sm().font_semibold().child(b.label.clone()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(format!("{} threats", b.threats.len())),
+                )
+                .children(rows)
+        });
+        root.child(header).child(
+            h_flex()
+                .flex_1()
+                .w_full()
+                .min_h_0()
+                .child(
+                    div()
+                        .id("item-canvas")
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_scroll()
+                        .p_3()
+                        .child(surface),
+                )
+                .when_some(threats, |d, panel| d.child(panel)),
         )
     }
 }
