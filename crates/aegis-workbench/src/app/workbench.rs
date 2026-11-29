@@ -871,7 +871,9 @@ impl Workbench {
                 .unwrap_or_else(|| SharedString::from("Item definition"));
             let project_name = SharedString::from(self.name.clone());
             let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
-            let e = cx.new(|cx| super::item_tab::ItemTab::new(title, project_name, diagram, cx));
+            let wb = cx.weak_entity();
+            let e =
+                cx.new(|cx| super::item_tab::ItemTab::new(title, project_name, diagram, wb, cx));
             let handle = panel_handle(e.clone());
             self.tabs.insert(
                 key,

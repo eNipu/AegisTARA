@@ -1326,3 +1326,70 @@ fn traceability_graph_lights_a_chain_counts_columns_and_opens_a_box(cx: &mut Tes
     tab.update(vcx, |t, cx| t.light_box(first_threat, cx));
     assert_eq!(vcx.read_entity(&tab, |t, _| t.lit_box()), None);
 }
+
+#[gpui::test]
+fn a_schematic_component_lists_its_threats_and_opens_one(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let key = ExplorerKey::Folder(Owner::Project, Folder::ItemDefinition);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.open(key, window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.item_tab(key).cloned())
+        .expect("item tab");
+    // Put the first threat's asset on the first component.
+    let (asset, component) = vcx.read_entity(&wb, |w, _| {
+        let p = w.workspace().project();
+        let (_, _, threat) = p.threat_scenarios().next().expect("a threat");
+        let asset = p.asset_id(threat.asset()).expect("asset");
+        let (_, component, _) = p.components().next().expect("a component");
+        (asset, component)
+    });
+    let edit = Edit::SetAssetComponent {
+        asset,
+        component: Some(component),
+    };
+    assert!(wb.update(vcx, |w, cx| w.apply_edit(&edit, cx)));
+    vcx.run_until_parked();
+
+    // Every threat sits on exactly the component of its asset.
+    let boxes = vcx.read_entity(&tab, |t, _| t.diagram().expect("drawn").boxes.clone());
+    let expected = vcx.read_entity(&wb, |w, _| {
+        let p = w.workspace().project();
+        p.threat_scenarios()
+            .filter_map(|(_, threat, t)| {
+                // An asset may have no component; its threats are on no box.
+                let component = p.asset(t.asset())?.component()?;
+                Some((p.component_id(component)?, threat))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(!expected.is_empty());
+    for (component, threat) in &expected {
+        let b = boxes.iter().find(|b| b.id == *component).expect("box");
+        assert_eq!(b.threats.iter().filter(|(t, _)| t == threat).count(), 1);
+    }
+    let listed: usize = boxes.iter().map(|b| b.threats.len()).sum();
+    assert_eq!(listed, expected.len());
+
+    let at = boxes
+        .iter()
+        .position(|b| !b.threats.is_empty())
+        .expect("a component with threats");
+    vcx.update(|window, cx| {
+        let handle = tab.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    vcx.run_until_parked();
+    for _ in 0..=at {
+        vcx.simulate_keystrokes("down");
+    }
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.picked().map(|b| b.id)),
+        Some(boxes[at].id)
+    );
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let shown = vcx.update(|_, cx| wb.read(cx).inspector().read(cx).selection());
+    assert_eq!(shown, Some(Selection::Threat(boxes[at].threats[0].0)));
+}

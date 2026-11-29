@@ -3,7 +3,11 @@
 //! flow of the project, laid out by `aegis_canvas::data_flow_diagram`.
 
 use aegis_canvas::{DiagramConfig, DisplayList, Flow, Part, Size, data_flow_diagram};
-use aegis_model::{ComponentIdx, Project};
+use aegis_model::{ComponentId, ComponentIdx, Project, ThreatId};
+
+use crate::relations::{self, RelationKey};
+use crate::view::Selection;
+use crate::{pages, table};
 
 const CONFIG: DiagramConfig = DiagramConfig {
     box_w: 190.0,
@@ -26,6 +30,56 @@ pub struct ItemDiagram {
     pub boundaries: usize,
     /// Number of data flows drawn.
     pub flows: usize,
+    /// What each component box stands for, in box (node) order.
+    pub boxes: Vec<ComponentBox>,
+}
+
+/// One component of the drawing and the threats against it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComponentBox {
+    /// The component.
+    pub id: ComponentId,
+    /// `visual id name`.
+    pub label: String,
+    /// The threats on an asset of this component, each once, as
+    /// `visual id · name`, in project order.
+    pub threats: Vec<(ThreatId, String)>,
+}
+
+/// Each component with the threats on its assets. Time O(threats x links).
+fn component_boxes(project: &Project, labels: &[Part]) -> Vec<ComponentBox> {
+    let mut boxes: Vec<ComponentBox> = project
+        .components()
+        .zip(labels)
+        .map(|((_, id, _), part)| ComponentBox {
+            id,
+            label: part.label.clone(),
+            threats: Vec::new(),
+        })
+        .collect();
+    let at: std::collections::HashMap<ComponentId, usize> =
+        boxes.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
+    for (_, id, _) in project.threat_scenarios() {
+        let threat = Selection::Threat(id);
+        for asset in relations::related(project, RelationKey::THREAT_ASSET, threat) {
+            for component in relations::related(project, RelationKey::ASSET_COMPONENT, asset) {
+                let Selection::Component(c) = component else {
+                    continue;
+                };
+                if let Some(b) = at.get(&c).and_then(|&i| boxes.get_mut(i))
+                    && b.threats.iter().all(|(t, _)| *t != id)
+                {
+                    let label = format!(
+                        "{} · {}",
+                        pages::selection_visual_id(project, threat),
+                        table::selection_label(project, threat)
+                    );
+                    b.threats.push((id, label));
+                }
+            }
+        }
+    }
+    boxes
 }
 
 /// Draws all components, boundaries and flows of `project`; `None` when it has
@@ -66,11 +120,13 @@ pub fn item_diagram(project: &Project) -> Option<ItemDiagram> {
         .collect();
     let names: Vec<String> = boundaries.iter().map(|(n, _)| n.clone()).collect();
     let (list, size) = data_flow_diagram(&parts, &names, &flows, CONFIG);
+    let boxes = component_boxes(project, &parts);
     Some(ItemDiagram {
         list,
         size,
         components: parts.len(),
         boundaries: names.len(),
         flows: flows.len(),
+        boxes,
     })
 }
