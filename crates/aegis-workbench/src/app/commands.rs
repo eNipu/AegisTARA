@@ -78,6 +78,7 @@ command_actions! {
     "end-edit" => EndEdit,
     "reload-project" => ReloadProject,
     "toggle-system-kind" => ToggleSystemKind,
+    "app-settings" => OpenAppSettings,
 }
 
 /// The key binding of every command with keys, on this platform's
@@ -123,7 +124,10 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
         Menu::new(name.to_owned()).items(ids.iter().filter_map(|id| item(id)))
     };
     cx.set_menus([
-        menu("AegisTARA", &["show-shortcuts", "toggle-theme", "quit"]),
+        menu(
+            "AegisTARA",
+            &["app-settings", "show-shortcuts", "toggle-theme", "quit"],
+        ),
         menu(
             CommandGroup::File.name(),
             &["open-folder", "save", "save-as"],

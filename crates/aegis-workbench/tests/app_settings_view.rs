@@ -1,0 +1,370 @@
+//! The App settings window (job 213, slice 213b): opening it once from the
+//! start screen and the workbench, the Accounts and License lines, changing
+//! the password and signing out.
+#![cfg(any(target_os = "macos", target_os = "windows"))]
+
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use aegis_client::app_settings::Category;
+use aegis_client::i18n::{Catalog, Language};
+use aegis_client::provider::memory_secrets;
+use aegis_client::settings::Appearance;
+use aegis_client::signin::{LoginForm, SignInView, Stage};
+use aegis_license::TrustedKeys;
+use aegis_server::accounts::service::{AccountsService, LoginOptions};
+use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
+use aegis_server::auth_layer::{AuthLayer, PasswordAuthn};
+use aegis_server::config::ServerConfig;
+use aegis_server::methodologies::Methodologies;
+use aegis_server::{AegisService, MemoryStore, Registry, server};
+use aegis_workbench::app::{
+    AppSettingsView, OpenAppSettings, ServerPane, ServerSetup, Shell, StartConfig, Workbench,
+    apply_appearance, bind_all,
+};
+use gpui::{AppContext as _, Context, Entity, TestAppContext, VisualTestContext};
+use tokio::net::TcpListener;
+use tokio::runtime::{Builder, Runtime};
+use tokio::task::JoinHandle;
+use tokio_stream::wrappers::TcpListenerStream;
+
+fn runtime() -> Runtime {
+    Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("runtime")
+}
+
+/// An in-process password server ("Test server") with one admin user.
+async fn password_server() -> (String, tokio::sync::oneshot::Sender<()>, JoinHandle<()>) {
+    let registry = Arc::new(Registry::new(
+        Arc::new(MemoryStore::new()),
+        Arc::new(Methodologies::builtin().expect("builtin")),
+        Arc::new(ServerConfig::default()),
+    ));
+    let accounts = Arc::new(
+        Accounts::open(
+            AccountBackend::Memory(MemoryAccounts::new()),
+            AccountsConfig::default(),
+        )
+        .await
+        .expect("accounts"),
+    );
+    accounts
+        .bootstrap_admin("admin", "a long admin password")
+        .await
+        .expect("admin");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let service = AegisService::new(Arc::clone(&registry)).with_accounts(Arc::clone(&accounts));
+    let public = AccountsService::new(
+        Some(Arc::clone(&accounts)),
+        LoginOptions::password("Test server"),
+    );
+    let auth = AuthLayer::new(Arc::new(PasswordAuthn(Arc::clone(&accounts))), "");
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let task = tokio::spawn(async move {
+        server::router(service, public, auth)
+            .serve_with_incoming_shutdown(TcpListenerStream::new(listener), async {
+                let _ = stopped.await;
+                registry.shutdown().await;
+            })
+            .await
+            .expect("serve");
+    });
+    (url, stop, task)
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("aegis-app-settings-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+struct Window<'a> {
+    shell: Entity<Shell>,
+    cx: &'a mut VisualTestContext,
+    dir: PathBuf,
+}
+
+fn open<'a>(cx: &'a mut TestAppContext, rt: &Runtime, name: &str) -> Window<'a> {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        bind_all(cx);
+    });
+    let dir = scratch(name);
+    let config = StartConfig {
+        catalog: Rc::new(Catalog::load(Language::En)),
+        appearance: Appearance::Light,
+        settings_path: Some(dir.join("settings.json")),
+        keys: TrustedKeys::vendor(),
+        server: Some(ServerSetup {
+            runtime: rt.handle().clone(),
+            secrets: memory_secrets(),
+            keep: None,
+        }),
+    };
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Shell::new(config, window, cx)
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    Window { shell, cx, dir }
+}
+
+impl Drop for Window<'_> {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Window<'_> {
+    fn pane(&mut self) -> Entity<ServerPane> {
+        let shell = self.shell.clone();
+        self.cx
+            .update(|_, cx| shell.read(cx).server_pane().cloned())
+            .expect("server pane")
+    }
+
+    fn view(&mut self) -> SignInView {
+        let pane = self.pane();
+        self.cx.update(|_, cx| pane.read(cx).view())
+    }
+
+    fn workbench(&mut self) -> Option<Entity<Workbench>> {
+        let shell = self.shell.clone();
+        self.cx.update(|_, cx| shell.read(cx).workbench().cloned())
+    }
+
+    fn pump(&mut self) {
+        let shell = self.shell.clone();
+        shell.update_in(self.cx, |s, window, cx| s.pump(window, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn until(&mut self, what: &str, ready: impl Fn(&mut Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            self.pump();
+            if ready(self) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for: {what}; last view: {:?}",
+                self.view()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn connect(&mut self, url: &str) {
+        let pane = self.pane();
+        pane.update_in(self.cx, |p, window, cx| {
+            p.set_address(url, window, cx);
+            p.connect(cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn log_in(&mut self, user: &str, password: &str) {
+        let pane = self.pane();
+        pane.update_in(self.cx, |p, window, cx| {
+            p.set_user(user, window, cx);
+            p.set_password(password, window, cx);
+            p.log_in(window, cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn run(&mut self, id: &str) {
+        let wb = self.workbench().expect("workbench");
+        wb.update_in(self.cx, |w, window, cx| w.run(id, window, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn settings(&mut self) -> Option<Entity<AppSettingsView>> {
+        let shell = self.shell.clone();
+        self.cx
+            .update(|_, cx| shell.read(cx).app_settings().cloned())
+    }
+
+    fn with_settings<R>(
+        &mut self,
+        f: impl FnOnce(&mut AppSettingsView, &mut gpui::Window, &mut Context<AppSettingsView>) -> R,
+    ) -> R {
+        let shell = self.shell.clone();
+        let (handle, view) = self.cx.update(|_, cx| {
+            let s = shell.read(cx);
+            (s.app_settings_window(), s.app_settings().cloned())
+        });
+        let (handle, view) = (
+            handle.expect("settings window"),
+            view.expect("settings view"),
+        );
+        let out = self
+            .cx
+            .update_window(handle, |_, window, cx| {
+                view.update(cx, |v, cx| f(v, window, cx))
+            })
+            .expect("settings window open");
+        self.cx.run_until_parked();
+        out
+    }
+
+    fn signed_in_admin(&mut self, url: &str) {
+        self.connect(url);
+        self.until("password form", |w| {
+            w.view().stage == Stage::LoginRequired && w.view().form == Some(LoginForm::Password)
+        });
+        self.log_in("admin", "a long admin password");
+        self.until("online", |w| w.view().stage == Stage::Online);
+    }
+
+    fn open_settings(&mut self) {
+        self.cx.dispatch_action(OpenAppSettings);
+        self.cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let mut w = open(cx, &rt, "once");
+    assert!(w.settings().is_none());
+
+    w.open_settings();
+    let first = w.settings().expect("settings opened").entity_id();
+    assert_eq!(w.cx.windows().len(), 2);
+    w.open_settings();
+    assert_eq!(w.settings().expect("settings").entity_id(), first);
+    assert_eq!(w.cx.windows().len(), 2);
+
+    let shell = w.shell.clone();
+    let start = w.cx.update(|_, cx| shell.read(cx).start_screen().cloned());
+    start
+        .expect("start screen")
+        .update(w.cx, |s, cx| s.open_sample(cx));
+    w.cx.run_until_parked();
+    assert!(w.workbench().is_some());
+    w.run("app-settings");
+    assert_eq!(w.settings().expect("settings").entity_id(), first);
+    assert_eq!(w.cx.windows().len(), 2);
+
+    let (categories, accounts, license) =
+        w.with_settings(|v, _, _| (v.categories(), v.account_lines(), v.license_lines()));
+    assert_eq!(categories, vec![Category::Accounts, Category::License]);
+    assert_eq!(accounts[0], "Not signed in to a company server.");
+    assert_eq!(license, vec!["No license file is open.".to_owned()]);
+    let shown = w.with_settings(|v, window, cx| {
+        v.set_query("seat", window, cx);
+        v.shown(cx)
+    });
+    assert_eq!(shown, vec![Category::License]);
+
+    w.with_settings(|_, window, _| window.remove_window());
+    w.open_settings();
+    assert_ne!(w.settings().expect("settings reopened").entity_id(), first);
+    assert_eq!(w.cx.windows().len(), 2);
+}
+
+#[gpui::test]
+fn changes_the_password_and_signs_out(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "password");
+    w.signed_in_admin(&url);
+    w.open_settings();
+    w.until("method line", |w| {
+        w.with_settings(|v, _, _| v.account_lines())
+            .iter()
+            .any(|l| l == "Sign-in method: user name and password")
+    });
+    let (categories, license) = w.with_settings(|v, _, _| (v.categories(), v.license_lines()));
+    assert_eq!(
+        categories,
+        vec![
+            Category::Accounts,
+            Category::License,
+            Category::Administration
+        ]
+    );
+    assert_eq!(license, vec!["This server reports no license.".to_owned()]);
+
+    let change =
+        |w: &mut Window, current: &'static str, new: &'static str, repeat: &'static str| {
+            w.with_settings(move |v, window, cx| {
+                v.set_password_fields(current, new, repeat, window, cx);
+                v.change_password(window, cx);
+            });
+        };
+    change(
+        &mut w,
+        "a long admin password",
+        "one new long password",
+        "another",
+    );
+    let error = w.with_settings(|v, _, _| v.form_error().map(str::to_owned));
+    assert_eq!(error.as_deref(), Some("The new passwords differ."));
+
+    change(
+        &mut w,
+        "wrong password",
+        "one new long password",
+        "one new long password",
+    );
+    w.until("refused", |w| {
+        w.with_settings(|v, _, _| v.last_notice())
+            .is_some_and(|n| n.starts_with("The password was not changed:"))
+    });
+    let error = w.with_settings(|v, _, _| v.form_error().map(str::to_owned));
+    assert_eq!(error, None);
+
+    change(
+        &mut w,
+        "a long admin password",
+        "one new long password",
+        "one new long password",
+    );
+    w.until("changed", |w| {
+        w.with_settings(|v, _, _| v.last_notice()).as_deref()
+            == Some("Your password was changed. Your other sessions were logged out.")
+    });
+
+    assert!(w.with_settings(|v, _, _| v.can_sign_out()));
+    w.with_settings(|v, _, cx| v.sign_out(cx));
+    w.until("signed out", |w| w.view().stage == Stage::LoginRequired);
+    w.log_in("admin", "one new long password");
+    w.until("online again", |w| w.view().stage == Stage::Online);
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn a_server_project_adds_project_and_blocks_sign_out(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "project");
+    w.signed_in_admin(&url);
+
+    let pane = w.pane();
+    pane.update_in(w.cx, |p, window, cx| {
+        p.set_new_name("Gateway", window, cx);
+        p.create_project(window, cx);
+    });
+    w.until("workbench shown for Gateway", |w| w.workbench().is_some());
+    w.open_settings();
+    w.pump();
+
+    let categories = w.with_settings(|v, _, _| v.categories());
+    assert_eq!(categories.last(), Some(&Category::Project));
+    assert!(!w.with_settings(|v, _, _| v.can_sign_out()));
+    w.with_settings(|v, _, cx| v.sign_out(cx));
+    w.pump();
+    assert_eq!(w.view().stage, Stage::Online);
+    let _ = stop.send(());
+}
