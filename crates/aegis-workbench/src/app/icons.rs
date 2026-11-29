@@ -44,6 +44,8 @@ pub fn icon(key: &str) -> Option<IconName> {
         "settings-2" => IconName::Settings2,
         "check" => IconName::Check,
         "asterisk" => IconName::Asterisk,
+        "eye" => IconName::Eye,
+        "refresh-cw" => IconName::RefreshCw,
         _ => return None,
     })
 }

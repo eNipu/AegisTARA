@@ -4636,6 +4636,12 @@ pub enum Command {
     ApplyExcelImport,
     /// Clears the current Excel import preview.
     ClearExcelPreview,
+    /// Stop waiting to close or switch the project; pending edits stay
+    /// queued and keep saving.
+    CancelLeave,
+    /// Roll back the edits the server has not confirmed, then close the
+    /// project and release the lease.
+    DiscardAndClose,
     /// Stop the session.
     Shutdown,
 }

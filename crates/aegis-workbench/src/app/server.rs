@@ -26,14 +26,14 @@ pub const METHODOLOGIES: [&str; 3] = ["iso21434-r155", "eu-cra", "stride-service
 /// What the server pane asks the shell to show.
 #[derive(Clone)]
 pub enum ServerEvent {
-    /// Show a server project's downloaded version read-only in the workbench.
+    /// Show the server project open in the session in the workbench.
     ShowProject {
-        /// The downloaded project snapshot.
-        project: Arc<Project>,
+        /// The session the project is open in.
+        session: Session,
         /// The project's display name.
         name: String,
-        /// Why the workbench is read-only.
-        reason: String,
+        /// The server's name as the window shows it.
+        server: String,
     },
 }
 
@@ -51,7 +51,7 @@ pub struct ServerPane {
     methodology: usize,
     methodology_labels: [String; 3],
     company_offered: bool,
-    shown: Option<(String, u64)>,
+    shown: Option<String>,
     closing: Option<Arc<Project>>,
     accept_open: bool,
     _subscriptions: [Subscription; 4],
@@ -265,7 +265,8 @@ impl ServerPane {
     }
 
     /// Drains sign-in and session updates, emitting [`ServerEvent::ShowProject`]
-    /// when a new downloaded project version arrives.
+    /// once per opened project; later versions reach the workbench through
+    /// the session.
     pub fn pump(&mut self, cx: &mut Context<Self>) -> bool {
         let mut changed = self.signin.pump();
         if self.company_offered && self.signin.view().form != Some(LoginForm::Password) {
@@ -275,11 +276,10 @@ impl ServerPane {
         let open = self.signin.session().and_then(|s| {
             let model = s.view();
             let p = model.project.as_ref()?;
-            let key = (p.entry.id.clone(), p.snapshot_seq);
             Some((
-                key,
+                p.entry.id.clone(),
                 p.entry.name.clone(),
-                p.lock_holder.clone(),
+                s.clone(),
                 Arc::clone(&p.snapshot),
             ))
         });
@@ -294,16 +294,15 @@ impl ServerPane {
                 }
             }
             Some((_, _, _, s)) if self.closing.as_ref().is_some_and(|c| Arc::ptr_eq(c, &s)) => {}
-            Some((key, name, holder, project)) => {
+            Some((id, name, session, _)) => {
                 self.closing = None;
-                if self.shown.as_ref() != Some(&key) {
-                    let reason = self.read_only_reason(holder.as_deref());
-                    self.shown = Some(key);
+                if self.shown.as_ref() != Some(&id) {
+                    self.shown = Some(id);
                     changed = true;
                     cx.emit(ServerEvent::ShowProject {
-                        project,
+                        session,
                         name,
-                        reason,
+                        server: self.server_label(),
                     });
                 }
             }
@@ -314,21 +313,13 @@ impl ServerPane {
         changed
     }
 
-    fn read_only_reason(&self, holder: Option<&str>) -> String {
+    /// The server's name, else its address.
+    fn server_label(&self) -> String {
         let v = self.signin.view();
-        let server = if v.server_name.is_empty() {
+        if v.server_name.is_empty() {
             v.server_url
         } else {
             v.server_name
-        };
-        match holder {
-            Some(h) => self.catalog.tr_with(
-                "workbench-read-only-server-held",
-                &[("server", &server), ("holder", h)],
-            ),
-            None => self
-                .catalog
-                .tr_with("workbench-read-only-server", &[("server", &server)]),
         }
     }
 

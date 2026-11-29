@@ -1,0 +1,370 @@
+//! A server project in the workbench: the workspace is a read-only copy of
+//! the session's `ProjectView::current`, and every edit, undo, redo and
+//! edit-lock change is sent to the session as a `Command`. Nothing is
+//! applied to the workspace here; it only changes when the session's
+//! project does.
+
+use std::time::{Duration, Instant};
+
+use aegis_client::commands::{Command, Edit};
+use aegis_client::hosted::HostedStatus;
+use aegis_client::session::Session;
+use aegis_client::state::{LeaveView, Severity, ViewModel};
+use aegis_client::workspace::Workspace;
+use gpui::{Context, PromptButton, PromptLevel, Window};
+
+use super::files::Leave;
+use super::workbench::{Workbench, now_ms};
+
+/// How long an edit waits for the session to show it was handled.
+pub(super) const HOSTED_ECHO: Duration = Duration::from_millis(250);
+
+/// How long leaving waits for the server before it asks.
+const LEAVE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The session behind a server project and what was last shown of it.
+pub(super) struct HostedLink {
+    pub(super) session: Session,
+    /// The server's name as the window shows it.
+    pub(super) server: String,
+    /// The `current_rev` the workspace was copied at.
+    pub(super) rev: u64,
+    /// The newest notice id already looked at.
+    pub(super) seen_notice: u64,
+    pub(super) status: HostedStatus,
+    /// A close under way: what to do once the server confirmed the
+    /// pending edits, and since when it waits (or since the last answer).
+    pub(super) leaving: Option<(Leave, Instant)>,
+    /// How long leaving waits before it asks.
+    pub(super) leave_timeout: Duration,
+}
+
+/// The newest notice id in `vm`, or 0.
+fn newest_notice_id(vm: &ViewModel) -> u64 {
+    vm.notices.iter().map(|n| n.id).max().unwrap_or(0)
+}
+
+/// The text of the newest warning or error newer than `seen`.
+fn new_problem(vm: &ViewModel, seen: u64) -> Option<String> {
+    vm.notices
+        .iter()
+        .filter(|n| n.id > seen && matches!(n.severity, Severity::Warning | Severity::Error))
+        .max_by_key(|n| n.id)
+        .map(|n| n.text.clone())
+}
+
+impl Workbench {
+    /// Shows the project open in `session`, named `name`, from the server
+    /// `server`, with no undo history and no open tabs but the overview.
+    /// Does nothing when the session has no open project.
+    pub fn show_hosted(
+        &mut self,
+        session: Session,
+        name: &str,
+        server: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let vm = session.view();
+        let Some(p) = vm.project.as_ref() else {
+            return;
+        };
+        self.hosted = None;
+        let ws = Workspace::from_replica(&p.current);
+        self.replace_workspace(ws, name.to_owned(), None, window, cx);
+        let status = HostedStatus::of(p);
+        self.read_only = status.read_only_reason(&server, &self.catalog);
+        self.hosted = Some(HostedLink {
+            session,
+            server,
+            rev: p.current_rev,
+            seen_notice: newest_notice_id(&vm),
+            status,
+            leaving: None,
+            leave_timeout: LEAVE_TIMEOUT,
+        });
+        self.refresh_bottom(cx);
+        cx.notify();
+    }
+
+    /// Takes the session's newest view: a changed project, the save and
+    /// lock state, and a new warning. While leaving, finishes once the
+    /// session closed the project, or asks when the drain failed or takes
+    /// too long. Returns whether anything changed.
+    pub fn pump_hosted(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(link) = &self.hosted else {
+            return false;
+        };
+        let vm = link.session.view();
+        if let Some((then, since)) = link.leaving.clone() {
+            let Some(p) = vm.project.as_ref() else {
+                self.hosted_closed(then, window, cx);
+                return true;
+            };
+            if !self.asking {
+                match &p.leaving {
+                    LeaveView::Failed { reason } => {
+                        let reason = reason.clone();
+                        self.ask_hosted(then, Some(reason), window, cx);
+                    }
+                    LeaveView::Waiting { .. } if since.elapsed() >= link.leave_timeout => {
+                        self.ask_hosted(then, None, window, cx);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let Some(link) = &self.hosted else {
+            return true;
+        };
+        let before = (link.rev, link.status.clone(), self.read_only.clone());
+        let notice = self.sync_hosted(&vm, cx);
+        let after = self
+            .hosted
+            .as_ref()
+            .map(|l| (l.rev, l.status.clone(), self.read_only.clone()));
+        notice.is_some() || after.as_ref() != Some(&before)
+    }
+
+    /// Sets how long leaving a server project waits for the server to
+    /// confirm the pending edits before it asks.
+    pub fn set_hosted_leave_timeout(&mut self, timeout: Duration) {
+        if let Some(link) = self.hosted.as_mut() {
+            link.leave_timeout = timeout;
+        }
+    }
+
+    /// Whether a close of the server project is under way.
+    pub(super) fn hosted_leaving(&self) -> bool {
+        self.hosted.as_ref().is_some_and(|l| l.leaving.is_some())
+    }
+
+    /// Leaves the server project, then does `then`: asks the session to
+    /// close it once the pending edits are saved. A project folder cannot
+    /// be opened from here.
+    pub(super) fn leave_hosted(
+        &mut self,
+        then: Leave,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Leave::Open(_) = then {
+            self.set_note(Some(self.catalog.tr("workbench-hosted-no-folder")), cx);
+            return;
+        }
+        if self.commit_active_editors(cx).is_err() {
+            return;
+        }
+        let Some(link) = self.hosted.as_mut() else {
+            return;
+        };
+        let Ok(vm) = link
+            .session
+            .send_and_wait(Command::CloseProject, HOSTED_ECHO)
+        else {
+            self.set_note(Some(self.catalog.tr("workbench-hosted-busy")), cx);
+            return;
+        };
+        link.leaving = Some((then.clone(), Instant::now()));
+        let Some(p) = vm.project.as_ref() else {
+            self.hosted_closed(then, window, cx);
+            return;
+        };
+        let count = HostedStatus::of(p).pending.to_string();
+        let note = self
+            .catalog
+            .tr_with("workbench-hosted-closing", &[("count", count.as_str())]);
+        self.set_note(Some(note), cx);
+    }
+
+    /// The session closed the project: leaves server mode and does `then`.
+    fn hosted_closed(&mut self, then: Leave, window: &mut Window, cx: &mut Context<Self>) {
+        self.hosted = None;
+        self.read_only = None;
+        self.finish(then, false, window, cx);
+    }
+
+    /// Shows the one dialog: Try again (failed drain) or Keep waiting,
+    /// Don't save, Cancel.
+    fn ask_hosted(
+        &mut self,
+        then: Leave,
+        error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(link) = &self.hosted else {
+            return;
+        };
+        self.asking = true;
+        let title = self.catalog.tr_with(
+            "workbench-hosted-leave-title",
+            &[
+                ("name", self.name.as_str()),
+                ("server", link.server.as_str()),
+            ],
+        );
+        let (detail, first) = match &error {
+            Some(e) => (
+                self.catalog
+                    .tr_with("workbench-hosted-leave-failed", &[("error", e.as_str())]),
+                self.catalog.tr("workbench-leave-retry"),
+            ),
+            None => {
+                let count = link.status.pending.to_string();
+                (
+                    self.catalog.tr_with(
+                        "workbench-hosted-leave-waiting",
+                        &[("count", count.as_str())],
+                    ),
+                    self.catalog.tr("workbench-hosted-leave-wait"),
+                )
+            }
+        };
+        let answers = [
+            PromptButton::ok(first),
+            PromptButton::new(self.catalog.tr("workbench-leave-discard")),
+            PromptButton::cancel(self.catalog.tr("workbench-leave-cancel")),
+        ];
+        let rx = window.prompt(PromptLevel::Warning, &title, Some(&detail), &answers, cx);
+        let failed = error.is_some();
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = rx.await.ok();
+            let _ = this.update_in(cx, |w, window, cx| {
+                w.asking = false;
+                match answer {
+                    Some(0) if failed => w.leave_hosted(then, window, cx),
+                    Some(0) => w.restart_leave(then, None),
+                    Some(1) => w.restart_leave(then, Some(Command::DiscardAndClose)),
+                    _ => {
+                        if let Some(link) = w.hosted.as_mut() {
+                            let _ = link.session.send(Command::CancelLeave);
+                            link.leaving = None;
+                        }
+                        w.set_note(None, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Sends `command`, if any, and keeps leaving with a new timer.
+    fn restart_leave(&mut self, then: Leave, command: Option<Command>) {
+        if let Some(link) = self.hosted.as_mut() {
+            if let Some(c) = command {
+                let _ = link.session.send(c);
+            }
+            link.leaving = Some((then, Instant::now()));
+        }
+    }
+
+    /// Brings the workspace, status and read-only reason up to `vm`, and
+    /// puts a new warning or error in the status bar. Returns that text.
+    fn sync_hosted(&mut self, vm: &ViewModel, cx: &mut Context<Self>) -> Option<String> {
+        let p = vm.project.as_ref()?;
+        let link = self.hosted.as_mut()?;
+        let new_rev = p.current_rev != link.rev;
+        link.rev = p.current_rev;
+        let status = HostedStatus::of(p);
+        let mut changed = status != link.status;
+        link.status = status;
+        let notice = new_problem(vm, link.seen_notice);
+        link.seen_notice = link.seen_notice.max(newest_notice_id(vm));
+        let read_only = link.status.read_only_reason(&link.server, &self.catalog);
+        changed |= read_only != self.read_only;
+        self.read_only = read_only;
+        if new_rev {
+            self.capture_prev_risks();
+            self.workspace = Workspace::from_replica(&p.current);
+            // A newer replica (a reload, another editor) keeps the note:
+            // only the user's next action replaces it.
+            let note = self.note.take();
+            self.changed(Ok(()), cx);
+            self.note = note;
+            changed = true;
+        }
+        if let Some(text) = &notice {
+            self.note = Some(text.clone());
+            changed = true;
+        }
+        if changed {
+            self.refresh_bottom(cx);
+            cx.notify();
+        }
+        notice
+    }
+
+    /// Sends `edit` to the session after checking it against the shown
+    /// project. An edit that changes nothing is not sent.
+    ///
+    /// # Errors
+    ///
+    /// Why the edit is refused: by the check, a full queue, or a warning
+    /// the session showed without changing the project.
+    pub(super) fn hosted_edit(
+        &mut self,
+        edit: &Edit,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let ops = edit
+            .to_ops(self.workspace.project(), &self.actor, now_ms())
+            .map_err(|e| e.to_string())?;
+        if ops.is_empty() {
+            return Ok(());
+        }
+        self.hosted_command(Command::Edit(edit.clone()), cx)
+    }
+
+    /// Sends `command` (an edit, `Undo`, `Redo`, `BeginEdit`, `EndEdit` or
+    /// `Reload`), waits up to [`HOSTED_ECHO`] for the session to handle it
+    /// and shows the result. Clears the note first, so a note left after
+    /// is the session's.
+    ///
+    /// # Errors
+    ///
+    /// A full queue, or a warning the session showed without changing the
+    /// project.
+    pub(super) fn hosted_command(
+        &mut self,
+        command: Command,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(link) = &self.hosted else {
+            return Ok(());
+        };
+        let rev = link.rev;
+        let vm = link
+            .session
+            .send_and_wait(command, HOSTED_ECHO)
+            .map_err(|_| self.catalog.tr("workbench-hosted-busy"))?;
+        self.note = None;
+        let notice = self.sync_hosted(&vm, cx);
+        let same_rev = self.hosted.as_ref().is_some_and(|l| l.rev == rev);
+        match notice {
+            Some(text) if same_rev => Err(text),
+            _ => Ok(()),
+        }
+    }
+
+    /// Refreshes the views after a hosted command with `res`, keeping a
+    /// note the session's answer just put in the status bar.
+    pub(super) fn hosted_changed(
+        &mut self,
+        res: Result<(), String>,
+        skip: Option<gpui::EntityId>,
+        cx: &mut Context<Self>,
+    ) {
+        let kept = if res.is_ok() { self.note.take() } else { None };
+        self.changed_skipping(res, skip, cx);
+        if kept.is_some() {
+            self.set_note(kept, cx);
+        }
+    }
+
+    /// The server project's save and lock state; `None` for a folder or
+    /// the sample.
+    pub fn hosted_status(&self) -> Option<HostedStatus> {
+        self.hosted.as_ref().map(|l| l.status.clone())
+    }
+}
