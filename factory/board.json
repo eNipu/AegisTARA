@@ -3493,6 +3493,64 @@
       "history": [],
       "decision": "Owner 2026-11-29 (D44): Slint replaced by GPUI before parity; built outside the factory; the Slint app is on branch slint-shell; gaps are jobs 203, 213, 227, 229-234",
       "updated": "2026-11-29T16:50:07Z"
+    },
+    {
+      "id": "213-app-settings",
+      "title": "App settings window and administration in GPUI",
+      "branch": "factory/213-app-settings",
+      "stage": "merged",
+      "slice": "213d",
+      "base": "839b744b35906a82187db44f4036ed7b44013517",
+      "reviews": {
+        "slice": "213d",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "213a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 497
+        },
+        {
+          "slice": "213b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 2,
+          "review_tries": 2,
+          "lines": 537
+        },
+        {
+          "slice": "213c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 383
+        },
+        {
+          "slice": "213d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 524
+        }
+      ],
+      "decision": null,
+      "updated": "2026-11-29T20:54:47Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
