@@ -1152,3 +1152,47 @@ fn typing_in_the_library_search_filters_and_leaves_the_tree_alone(cx: &mut TestA
     );
     assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), nodes);
 }
+
+#[gpui::test]
+fn traceability_tab_lists_every_threat_follows_edits_and_opens_a_row(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-traceability", window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.trace_tab().cloned())
+        .expect("tab");
+    let threats = vcx.read_entity(&wb, |w, _| {
+        w.workspace().project().threat_scenarios().count()
+    });
+    let rows = vcx.read_entity(&tab, |t, _| t.matrix().rows.clone());
+    assert!(threats > 1);
+    assert_eq!(rows.len(), threats);
+
+    // An edit that removes a threat shows up in the open matrix.
+    let first = rows[0].target;
+    let Selection::Threat(id) = first else {
+        panic!("a matrix row is a threat");
+    };
+    assert!(wb.update(vcx, |w, cx| {
+        w.apply_edit(&Edit::RemoveThreat { threat: id }, cx)
+    }));
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.matrix().rows.len()),
+        threats - 1
+    );
+
+    // Keyboard: down, down, up, Enter opens that threat.
+    vcx.update(|window, cx| {
+        let handle = tab.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    vcx.run_until_parked();
+    let second = vcx.read_entity(&tab, |t, _| t.matrix().rows[0].target);
+    vcx.simulate_keystrokes("down down up enter");
+    vcx.run_until_parked();
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.selected()), Some(0));
+    let shown = vcx.update(|_, cx| wb.read(cx).inspector().read(cx).selection());
+    assert_eq!(shown, Some(second));
+}

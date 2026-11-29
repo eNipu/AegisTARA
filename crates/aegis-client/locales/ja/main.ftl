@@ -502,3 +502,13 @@ workbench-tree-move-up = 上へ移動
 workbench-tree-move-down = 下へ移動
 workbench-tree-delete = 削除
 workbench-tree-search = ライブラリを検索
+
+cmd-show-traceability = トレーサビリティマトリクス
+cmd-show-traceability-tip = 各脅威のトレース先と未リンクの項目を確認します。
+workbench-trace-threat = 脅威シナリオ
+workbench-trace-damages = 損害シナリオ
+workbench-trace-tree = 攻撃ツリー
+workbench-trace-goals = 目標
+workbench-trace-requirements = 要求
+workbench-trace-claim = クレーム
+workbench-trace-controls = 管理策

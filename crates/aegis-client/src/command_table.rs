@@ -112,7 +112,7 @@ macro_rules! command_table {
     };
 }
 
-static COMMANDS: [CommandSpec; 39] = command_table! {
+static COMMANDS: [CommandSpec; 40] = command_table! {
     "palette"            General  "search"           -          "cmd-k"          -        false;
     "open-folder"        File     "folder-open"      -          "cmd-o"          -        true;
     "save"               File     "hard-drive"       -          "cmd-s"          -        true;
@@ -140,6 +140,7 @@ static COMMANDS: [CommandSpec; 39] = command_table! {
     "show-shortcuts"     General  "info"             -          "cmd-/"          -        true;
     "show-settings"      View     "settings-2"       -          -                -        true;
     "show-reports"       View     "file"             -          -                -        true;
+    "show-traceability"  View     "external-link"    -          -                -        true;
     "quit"               General  "window-close"     -          "cmd-q"          "ctrl-q" true;
     "grid-add-row"            Edit "plus"            "Grid"     "cmd-n"          -             false;
     "grid-delete-rows"        Edit "delete"          "Grid"     "cmd-backspace"  "ctrl-delete" false;

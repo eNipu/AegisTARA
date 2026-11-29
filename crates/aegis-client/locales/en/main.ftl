@@ -511,3 +511,13 @@ workbench-tree-move-up = Move up
 workbench-tree-move-down = Move down
 workbench-tree-delete = Delete
 workbench-tree-search = Search the library
+
+cmd-show-traceability = Traceability matrix
+cmd-show-traceability-tip = See what each threat traces to and what is not linked yet.
+workbench-trace-threat = Threat scenario
+workbench-trace-damages = Damage scenarios
+workbench-trace-tree = Attack tree
+workbench-trace-goals = Goals
+workbench-trace-requirements = Requirements
+workbench-trace-claim = Claim
+workbench-trace-controls = Controls

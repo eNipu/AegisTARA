@@ -503,3 +503,13 @@ workbench-tree-move-up = ⟦Môvé ûp␣⟧
 workbench-tree-move-down = ⟦Môvé dôwn␣⟧
 workbench-tree-delete = ⟦Délété␣⟧
 workbench-tree-search = ⟦Séârch thé lîbrârý␣⟧
+
+cmd-show-traceability = ⟦Trâcéâbîlîtý mâtrîx␣⟧
+cmd-show-traceability-tip = ⟦Séé whât éâch thréât trâcés tô ând whât îs nôt lînkéd ýét.␣⟧
+workbench-trace-threat = ⟦Thréât scénârîô␣⟧
+workbench-trace-damages = ⟦Dâmâgé scénârîôs␣⟧
+workbench-trace-tree = ⟦Âttâck tréé␣⟧
+workbench-trace-goals = ⟦Gôâls␣⟧
+workbench-trace-requirements = ⟦Réqûîréménts␣⟧
+workbench-trace-claim = ⟦Clâîm␣⟧
+workbench-trace-controls = ⟦Côntrôls␣⟧

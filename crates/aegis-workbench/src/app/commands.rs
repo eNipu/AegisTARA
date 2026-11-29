@@ -62,6 +62,7 @@ command_actions! {
     "show-shortcuts" => ShowShortcuts,
     "show-reports" => ShowReports,
     "show-settings" => ShowSettings,
+    "show-traceability" => ShowTraceability,
     "quit" => Quit,
     "grid-add-row" => GridAddRow,
     "grid-delete-rows" => GridDeleteRows,
