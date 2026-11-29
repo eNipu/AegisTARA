@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reports</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1E2A36;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:42px;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;text-decoration:none;font-size:12px}
+.find{display:flex;justify-content:space-between;gap:24px;min-width:230px;padding:4px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;text-decoration:none;font-size:12px}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.btn.p{background:#2F6DB5;border-color:#2F6DB5;color:#fff;font-weight:600}
+.sp{flex:1}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.ex{flex:0 1 250px;background:#F4F6F8;border-right:1px solid #DCE2E8;display:flex;flex-direction:column;min-width:0;padding-bottom:8px}
+.mode{display:grid;grid-template-columns:1fr 1fr;margin:8px 8px 0;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.mode a{text-align:center;padding:4px 0;font-size:12px;color:#1E2A36;text-decoration:none;background:#fff}
+.mode a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.fl{margin:8px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;font-size:12px}
+.row{display:flex;align-items:center;gap:6px;padding-top:3px;padding-bottom:3px;padding-right:10px;color:#1E2A36;text-decoration:none;white-space:nowrap;min-height:20px}
+.row:hover{background:#E9EDF1;color:#1E2A36}
+.row.on{background:#E7EFF9;font-weight:600}
+.ca{width:10px;color:#4F5D6B;font-size:10px;flex:none}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;box-sizing:border-box}
+.ic{width:14px;text-align:center;color:#4F5D6B;flex:none}
+.lb{overflow:hidden;text-overflow:ellipsis}
+.ct{margin-left:auto;font-size:11px;color:#4F5D6B}
+.main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column}
+.tabs{display:flex;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.tab{padding:7px 14px;border-right:1px solid #DCE2E8;color:#4F5D6B;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tab.on{background:#fff;color:#1E2A36;font-weight:600;box-shadow:inset 0 2px #2F6DB5}
+.hd{display:flex;gap:8px;align-items:center;padding:8px 16px 10px;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.crumb{width:100%;font-size:12px;color:#4F5D6B}
+.hd h1{margin:0;font-size:18px}
+.status{display:flex;gap:16px;padding:5px 12px;background:#EDF0F3;border-top:1px solid #DCE2E8;font-size:12px;color:#4F5D6B;flex-wrap:wrap}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:2px}
+fieldset{border:1px solid #DCE2E8;border-radius:8px;padding:10px 14px;margin:0;display:flex;flex-direction:column;gap:6px}
+legend{font-weight:700;padding:0 4px}
+.opt{display:flex;gap:8px;align-items:center}
+.fld{font:inherit;font-size:13px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff}
+.pg{background:#fff;border:1px solid #DCE2E8;box-shadow:0 2px 8px rgba(30,42,54,.10);padding:22px;display:flex;flex-direction:column;gap:8px;width:300px;aspect-ratio:1/1.414;box-sizing:border-box;font-size:9px}
+.ln{height:5px;background:#EDF0F3;border-radius:2px}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects3.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="Template.dc.html">Configuration: EU base ▾</a>
+<a class="find" href="Palette3.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions3.dc.html">Save version</a>
+<a class="chip" href="#">A. Analyst ▾</a>
+</div>
+<div class="body">
+<nav class="ex" aria-label="Explorer">
+<div class="mode" role="tablist" aria-label="Explorer mode"><a class="on" href="#" role="tab" aria-selected="true">Project</a><a href="Overview3.dc.html" role="tab">TARA steps</a></div>
+<div class="fl">Filter by ID or name</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="24">
+<a class="row {{r.cls}}" href="{{r.href}}" style="padding-left: {{r.pad}}px"><span class="ca">{{r.caret}}</span><span class="sw" style="{{r.sw}}"></span><span class="ic">{{r.ico}}</span><span class="lb">{{r.label}}</span><span class="ct">{{r.count}}</span></a>
+</sc-for>
+</nav>
+<main class="main">
+<div class="tabs"><a class="tab on" href="#">⎙ Report: Customer concept review ×</a></div>
+<div class="hd"><span class="crumb">E-platform 2028 › Reports › Customer concept review</span><h1>Customer concept review</h1><span class="sp"></span><a class="btn" href="#">Export XLSX</a><a class="btn p" href="#">Create PDF</a></div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px; padding: 16px; flex: 1">
+<div style="flex: 1 1 360px; display: flex; flex-direction: column; gap: 12px">
+<fieldset><legend>Which systems</legend>
+<label class="opt"><input type="checkbox" checked=""> <span class="sq" style="background: #5560C8"></span> Gateway</label>
+<label class="opt"><input type="checkbox" checked=""> <span class="sq" style="background: #94508F"></span> Brake domain</label>
+<label class="opt"><input type="checkbox"> <span class="sq" style="background: #2A7C8C"></span> Telematics</label>
+<label class="opt"><input type="checkbox"> <span class="sq" style="background: #B8577A"></span> Infotainment</label>
+<span style="color: #4F5D6B; font-size: 12px">Project-level damage, controls, goals and claims are included when a chosen system links to them.</span>
+</fieldset>
+<fieldset><legend>Version and configuration</legend>
+<label class="opt">Version <select class="fld"><option>Baseline B2 (2026-11-04)</option><option>Current, not saved</option></select></label>
+<label class="opt">Configuration <select class="fld"><option>EU base</option><option>Japan</option></select></label>
+</fieldset>
+<fieldset><legend>What goes in</legend>
+<label class="opt"><input type="checkbox" checked=""> Management summary</label>
+<label class="opt"><input type="checkbox" checked=""> Item definition per system, with schematic</label>
+<label class="opt"><input type="checkbox" checked=""> Assets, damage scenarios, threats, risk register</label>
+<label class="opt"><input type="checkbox"> Attack trees (19 pages), marking inherited and changed steps</label>
+<label class="opt"><input type="checkbox" checked=""> Controls with status per system, goals and claims</label>
+<label class="opt"><input type="checkbox"> Changes since the previous baseline</label>
+</fieldset>
+<fieldset><legend>Check before creating</legend>
+<span style="color: #7A2E00">✕ 2 threats not rated: TS44, TS45 (shown as "not rated")</span>
+<span style="color: #00573F">✓ Every number matches the engine</span>
+<span style="color: #00573F">✓ All goals have a responsible party</span>
+</fieldset>
+</div>
+<div style="flex: 1 1 340px; display: flex; flex-direction: column; gap: 10px; align-items: center; background: #F4F6F8; border-radius: 8px; padding: 18px">
+<span style="font-size: 12px; color: #4F5D6B; align-self: flex-start">Preview · page 3 of 38 · English</span>
+<div class="pg">
+<strong style="font-size: 12px">E-platform 2028: cybersecurity risk posture</strong>
+<span style="color: #4F5D6B">Baseline B2 · EU base · Gateway, Brake domain</span>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-top: 6px">
+<div style="height: 18px; background: #CCEBE0"></div><div style="height: 18px; background: #D3ECF9"></div><div style="height: 18px; background: #FBE7B5"></div><div style="height: 18px; background: #F9D9C2"></div>
+<div style="height: 18px; background: #D3ECF9"></div><div style="height: 18px; background: #FBE7B5"></div><div style="height: 18px; background: #F9D9C2"></div><div style="height: 18px; background: #F9D9C2"></div>
+<div style="height: 18px; background: #FBE7B5"></div><div style="height: 18px; background: #F9D9C2"></div><div style="height: 18px; background: #F9D9C2"></div><div style="height: 18px; background: #F9D9C2"></div>
+</div>
+<strong style="margin-top: 6px">Top five risks today</strong>
+<div class="ln"></div><div class="ln" style="width: 85%"></div><div class="ln" style="width: 92%"></div><div class="ln" style="width: 70%"></div><div class="ln" style="width: 80%"></div>
+</div>
+</div>
+</div>
+</main>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const SEL = 'Customer concept review@2';
+    const G = '#5560C8', B = '#94508F', T = '#2A7C8C', I = '#B8577A';
+    const R = [
+      [0, '▾', '◆', 'E-platform 2028', '', 'Explorer.dc.html'],
+      [1, '', '◉', 'Overview', '', 'Overview3.dc.html'],
+      [1, '▸', '▤', 'Project definition', ''],
+      [1, '▸', '◇', 'Configurations', '3', 'Template.dc.html'],
+      [1, '▸', '▣', 'Base library', '', 'Inherited.dc.html'],
+      [1, '▸', '⇢', 'Shared analysis', '', 'Damage3.dc.html'],
+      [1, '▾', '▧', 'Systems', '5', 'Explorer.dc.html'],
+      [2, '▸', '', 'Gateway', '', 'Explorer.dc.html', G],
+      [2, '▸', '', 'Brake domain', '', '#', B],
+      [2, '▸', '', 'Telematics', '', '#', T],
+      [2, '▸', '', 'Infotainment', '', '#', I],
+      [2, '▸', '', 'OEM back end', '', '#', 'ext'],
+      [1, '▸', '⋔', 'Traceability', ''],
+      [1, '▾', '⎙', 'Reports', '3', 'Reports3.dc.html'],
+      [2, '', '▭', 'Customer concept review', '', 'Reports3.dc.html'],
+      [2, '', '▭', 'Internal full TARA', ''],
+      [2, '', '▭', 'R155 type approval evidence', ''],
+      [1, '', '⟲', 'Versions', '', 'Versions3.dc.html'],
+      [1, '', '◍', 'Project settings', '', 'ProjectSettings.dc.html']
+    ];
+    const sw = (c) => !c ? 'display: none' : c === 'ext' ? 'border: 1.5px solid #5A6F86' : 'background: ' + c;
+    return { rows: R.map(r => ({ pad: 8 + r[0] * 14, caret: r[1], ico: r[2], label: r[3], count: r[4], href: r[5] || '#', cls: (r[3] + '@' + r[0]) === SEL ? 'on' : '', sw: sw(r[6]) })) };
+  }
+}
+</script>
+</body>
+</html>

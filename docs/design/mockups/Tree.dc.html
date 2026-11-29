@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Attack tree</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1D2733;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:12px;padding:0 12px;min-height:44px;border-bottom:1px solid #C3CBD3;background:#F3F5F7;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #8C98A4;border-radius:14px;font-size:12px;background:#fff;color:#1D2733;text-decoration:none}
+.find{display:flex;align-items:center;justify-content:space-between;gap:24px;min-width:240px;padding:6px 10px;border:1px solid #8C98A4;border-radius:4px;background:#fff;color:#5B6875;text-decoration:none}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;border:1px solid #C3CBD3;border-radius:3px;padding:0 4px;color:#3B4652}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid #8C98A4;border-radius:4px;color:#1D2733;text-decoration:none;font-size:13px;background:#fff;font-family:inherit}
+.btn.p{background:#1D2733;color:#fff;border-color:#1D2733;font-weight:600}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.tree{flex:0 1 228px;border-right:1px solid #C3CBD3;padding:4px 0 12px;box-sizing:border-box;background:#FAFBFC}
+.tree .grp{font-size:11px;font-weight:600;color:#5B6875;padding:12px 14px 4px;letter-spacing:.04em;text-transform:uppercase}
+.tree a{display:flex;align-items:center;gap:8px;padding:5px 14px;color:#1D2733;text-decoration:none}
+.tree a .n{margin-left:auto;font-size:12px;color:#5B6875}
+.tree a.on{background:#ECE8FA;font-weight:600}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid #C3CBD3;flex-wrap:wrap}
+.bar h1{margin:0;font-size:18px}
+.sp{flex:1}
+.insp{flex:1 1 300px;border-left:1px solid #C3CBD3;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.insp h2{margin:0;font-size:16px}
+.insp h3{margin:0;font-size:11px;color:#5B6875;text-transform:uppercase;letter-spacing:.04em}
+.status{display:flex;gap:16px;align-items:center;padding:5px 12px;border-top:1px solid #C3CBD3;background:#F3F5F7;font-size:12px;color:#3B4652;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid #8C98A4;border-radius:4px;overflow:hidden}
+.seg a{padding:4px 12px;text-decoration:none;color:#1D2733}
+.seg a.on{background:#1D2733;color:#fff;font-weight:600}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#3B4652}
+.rk{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:600;white-space:nowrap}
+.rh{background:#F9D9C2;color:#7A2E00}.rm{background:#FBE7B5;color:#6B4A00}.rl{background:#D3ECF9;color:#0B4F73}.rv{background:#CCEBE0;color:#00573F}
+.nd{position:absolute;width:160px;background:#fff;border:1.5px solid #1D2733;border-radius:4px;padding:6px 8px;font-size:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:3px}
+.nd.g{background:#F3F5F7}
+.nd.dec{border-color:#D55E00;box-shadow:0 0 0 3px #F9D9C2}
+.nd.sel{border-color:#5A3FC0;box-shadow:0 0 0 3px #D9D1F5}
+.ln{position:absolute;background:#5B6875}
+.ctx{position:absolute;width:250px;background:#fff;border:1px solid #8C98A4;border-radius:6px;box-shadow:0 8px 24px rgba(29,39,51,.2);padding:4px;font-size:13px}
+.ctx div{display:flex;gap:10px;align-items:center;padding:5px 8px;border-radius:3px}
+.ctx div.cur{background:#ECE8FA}
+.ctx .ic{width:16px;text-align:center;color:#3B4652;font-weight:700}
+.ctx .k{margin-left:auto;font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#5B6875}
+.ctx hr{border:0;border-top:1px solid #E1E6EB;margin:4px 0}
+.fld{font:inherit;font-size:13px;padding:5px 8px;border:1px solid #8C98A4;border-radius:4px;width:100%;box-sizing:border-box;background:#fff}
+.fr{display:grid;grid-template-columns:120px 1fr;gap:6px 10px;align-items:center}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="#">View: all systems ▾</a>
+<a class="find" href="Palette.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions.dc.html">Save version</a>
+<span style="font-size: 12px">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="tree" aria-label="Project tree">
+<sc-for list="{{nav}}" as="s" hint-placeholder-count="5">
+<div class="grp">{{s.g}}</div>
+<sc-for list="{{s.items}}" as="i" hint-placeholder-count="3"><a class="{{i.cls}}" href="{{i.href}}">{{i.label}}<span class="n">{{i.n}}</span></a></sc-for>
+</sc-for>
+</nav>
+<main class="main">
+<div class="bar"><h1><span class="id" style="font-size: 14px">AT07</span> Spoof brake request</h1><span style="color: #5B6875">realizes <a href="Threats.dc.html">TS07</a></span><span class="sp"></span><span class="seg"><a class="on" href="#">Initial</a><a href="#">Residual</a></span><span class="seg"><a class="on" href="#">Canvas</a><a href="#">Table</a></span><span class="seg"><a href="#">Compact</a><a class="on" href="#">Factors</a><a href="#">Full</a></span></div>
+<div style="flex: 1; position: relative; overflow: hidden; min-height: 600px; background-color: #FAFBFC; background-image: radial-gradient(#D5DBE1 1px, transparent 1px); background-size: 16px 16px">
+<div style="position: absolute; left: 30px; top: 20px; width: 900px; height: 560px">
+<div class="ln" style="left: 440px; top: 84px; width: 2px; height: 36px"></div>
+<div class="ln" style="left: 140px; top: 120px; width: 582px; height: 2px"></div>
+<div class="ln" style="left: 140px; top: 120px; width: 2px; height: 40px"></div>
+<div class="ln" style="left: 440px; top: 120px; width: 2px; height: 40px"></div>
+<div class="ln" style="left: 720px; top: 120px; width: 2px; height: 40px"></div>
+<div class="ln" style="left: 140px; top: 236px; width: 2px; height: 40px"></div>
+<div class="ln" style="left: 80px; top: 276px; width: 182px; height: 2px"></div>
+<div class="ln" style="left: 80px; top: 276px; width: 2px; height: 34px"></div>
+<div class="ln" style="left: 260px; top: 276px; width: 2px; height: 34px"></div>
+<div class="ln" style="left: 440px; top: 236px; width: 2px; height: 74px"></div>
+<div class="nd g" style="left: 360px; top: 16px"><span class="id">AT07 · OR</span><strong>Spoof brake request</strong><span><span class="rk rm">Medium</span></span></div>
+<div class="nd g" style="left: 60px; top: 160px"><span class="id">AT07.1 · AND</span><strong>Via telematics and gateway</strong><span><span class="rk rl">Low</span></span></div>
+<div class="nd dec" style="left: 360px; top: 160px"><span class="id">AT07.2 · OR</span><strong>Via OBD port</strong><span><span class="rk rm">Medium</span> deciding</span></div>
+<div class="nd" style="left: 640px; top: 160px"><span class="id">AT07.4 · step</span><strong>Via compromised head unit</strong><span><span class="rk rv">Very low</span></span></div>
+<div class="nd" style="left: 0px; top: 310px"><span class="id">L03 · shared · used in 4</span><strong>Exploit TCU modem</strong><span><span class="rk rl">Low</span></span></div>
+<div class="nd" style="left: 180px; top: 310px"><span class="id">AT07.1.2 · step</span><strong>Pivot through gateway</strong><span><span class="rk rl">Low</span> SC02 ↓</span></div>
+<div class="nd sel dec" style="left: 360px; top: 310px"><span class="id">AT07.3 · step</span><strong>Inject frame via OBD</strong><span><span class="rk rm">Medium</span> ET ≤1w · Layman</span></div>
+<div class="ctx" role="menu" aria-label="Node menu" style="left: 540px; top: 300px">
+<div class="cur"><span class="ic">+</span>Add step<span class="k">Tab</span></div>
+<div><span class="ic">⋀</span>Add gate ▸</div>
+<div><span class="ic">⇢</span>Add existing ▸</div>
+<div><span class="ic">▤</span>From library ▸</div>
+<div><span class="ic">⎘</span>Paste<span class="k">⌘V</span></div>
+<hr>
+<div><span class="ic">⧉</span>Make shared…</div>
+<div><span class="ic">⇪</span>Save to library…</div>
+<hr>
+<div><span class="ic">★</span>Rate ▸</div>
+<div><span class="ic">→</span>Goes through ▸</div>
+<div><span class="ic">?</span>Applies when ▸</div>
+<div><span class="ic">✕</span>Delete<span class="k">⌫</span></div>
+</div>
+</div>
+<div style="position: absolute; right: 12px; bottom: 12px; width: 150px; height: 90px; border: 1px solid #8C98A4; background: #fff; border-radius: 4px"><div style="position: absolute; left: 20px; top: 14px; width: 90px; height: 54px; border: 2px solid #5A3FC0"></div></div>
+<div style="position: absolute; left: 12px; bottom: 12px; background: #fff; border: 1px solid #C3CBD3; border-radius: 4px; padding: 4px 8px; font-size: 12px; color: #3B4652">Tab child · Enter sibling · F2 rename · Shift+F10 menu</div>
+</div>
+</main>
+<aside class="insp" aria-label="Inspector">
+<h3>Attack step</h3>
+<h2><span class="id">AT07.3</span> Inject frame via OBD</h2>
+<div class="fr">
+<label for="et">Elapsed time</label><select id="et" class="fld"><option>≤ 1 week (1)</option></select>
+<label for="ex">Expertise</label><select id="ex" class="fld"><option>Layman (0)</option></select>
+<label for="kn">Knowledge</label><select id="kn" class="fld"><option>Restricted (3)</option></select>
+<label for="wo">Window</label><select id="wo" class="fld"><option>Easy (1)</option></select>
+<label for="eq">Equipment</label><select id="eq" class="fld"><option>Standard (0)</option></select>
+</div>
+<p style="margin: 0">Sum 5 → <span class="rk rm">Medium</span> feasibility (pack table, ISO/SAE 21434 G.2)</p>
+<h3>Goes through</h3><p style="margin: 0"><a href="Item.dc.html">IF-1 OBD DoIP</a></p>
+<h3>Mitigated by</h3><p style="margin: 0">nothing yet · <a href="Controls.dc.html">+ Control</a></p>
+</aside>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 2 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>Zoom 100%</span><span>English</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = 'Tree.dc.html';
+    const NAV = [
+      ['Project', [['Overview', 'Overview.dc.html', ''], ['Item definition', 'Item.dc.html', '4']]],
+      ['Analysis', [['Assets', 'Assets.dc.html', '38'], ['Damage scenarios', 'Damage.dc.html', '21'], ['Threats and risks', 'Threats.dc.html', '46'], ['Attack trees', 'Tree.dc.html', '19']]],
+      ['Treatment', [['Controls', 'Controls.dc.html', '27'], ['Goals, claims, parties', 'Goals.dc.html', '15']]],
+      ['Outputs', [['Reports', 'Reports.dc.html', ''], ['Versions', 'Versions.dc.html', '']]],
+      ['Workspace', [['Settings', 'Settings.dc.html', ''], ['Administration', 'Admin.dc.html', '']]]
+    ];
+    return { nav: NAV.map(s => ({ g: s[0], items: s[1].map(i => ({ label: i[0], href: i[1], n: i[2], cls: i[1] === cur ? 'on' : '' })) })) };
+  }
+}
+</script>
+</body>
+</html>

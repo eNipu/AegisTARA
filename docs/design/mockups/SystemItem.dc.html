@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>System item definition</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#FFFFFF;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1E2A36;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:42px;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;text-decoration:none;font-size:12px}
+.find{display:flex;justify-content:space-between;gap:24px;min-width:230px;padding:4px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;text-decoration:none;font-size:12px}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.sp{flex:1}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.ex{flex:0 1 270px;background:#F4F6F8;border-right:1px solid #DCE2E8;display:flex;flex-direction:column;min-width:0;padding-bottom:8px}
+.ex .fl{margin:8px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;font-size:12px}
+.mode{display:grid;grid-template-columns:1fr 1fr;margin:8px 8px 0;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.mode a{text-align:center;padding:4px 0;font-size:12px;color:#1E2A36;text-decoration:none;background:#fff}
+.mode a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.row{display:flex;align-items:center;gap:6px;padding-top:3px;padding-bottom:3px;padding-right:10px;color:#1E2A36;text-decoration:none;white-space:nowrap;min-height:20px}
+.row:hover{background:#E9EDF1;color:#1E2A36}
+.row.on{background:#E7EFF9;font-weight:600}
+.ca{width:10px;color:#4F5D6B;font-size:10px;flex:none}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;box-sizing:border-box}
+.ic{width:14px;text-align:center;color:#4F5D6B;flex:none}
+.lb{overflow:hidden;text-overflow:ellipsis}
+.ct{margin-left:auto;font-size:11px;color:#4F5D6B}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.tabs{display:flex;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.tab{padding:7px 14px;border-right:1px solid #DCE2E8;color:#4F5D6B;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tab.on{background:#fff;color:#1E2A36;font-weight:600;box-shadow:inset 0 2px #2F6DB5}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle}
+.tb{display:flex;gap:2px;padding:6px 10px;border-bottom:1px solid #DCE2E8;background:#F4F6F8;flex-wrap:wrap;align-items:center}
+.tb button{font:inherit;font-size:13px;min-width:30px;height:28px;border:1px solid transparent;border-radius:6px;background:transparent;color:#1E2A36;cursor:pointer}
+.tb button:hover{border-color:#9AA5B1;background:#fff}
+.tb .sep{width:1px;height:18px;background:#DCE2E8;margin:0 4px}
+.seg{display:inline-flex;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden;margin-left:auto}
+.seg a{padding:3px 10px;text-decoration:none;color:#1E2A36;font-size:12px}
+.seg a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.doc{padding:18px 22px;line-height:1.6;font-size:14px;max-width:640px}
+.doc h1{font-size:20px;margin:0 0 8px}
+.doc h2{font-size:15px;margin:16px 0 6px}
+.doc p{margin:0 0 8px}
+.doc ul{margin:0 0 8px;padding-left:20px}
+.ment{display:inline-block;font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;padding:0 6px;border-radius:10px;background:#E7EFF9;color:#1F4E85;border:1px solid #B9CDE8;line-height:18px}
+.raw{background:#F4F6F8;border-radius:4px;padding:2px 6px;font-family:'Atkinson Hyperlegible Mono',monospace;font-size:13px;color:#1E2A36}
+.raw .m{color:#4F5D6B}
+.caret{display:inline-block;width:2px;height:16px;background:#2F6DB5;vertical-align:middle}
+.cv{position:relative;flex:1;min-height:420px;background-color:#FAFBFC;background-image:radial-gradient(#D5DBE1 1px,transparent 1px);background-size:16px 16px;overflow:hidden}
+.tools{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid #DCE2E8;border-radius:8px;padding:4px}
+.tools button{font:inherit;font-size:12px;width:96px;text-align:left;height:28px;border:0;border-radius:4px;background:transparent;color:#1E2A36;cursor:pointer;padding:0 8px}
+.tools button.on{background:#E7EFF9;font-weight:600}
+.cmp{position:absolute;background:#fff;border:1.5px solid #5560C8;border-radius:6px;padding:6px 8px;font-size:12px;width:128px;box-sizing:border-box}
+.cmp.x{border:1.5px dashed #5A6F86}
+.cmp.on{box-shadow:0 0 0 3px #C9D9EF}
+.ln{position:absolute;background:#5A6F86}
+.lbl{position:absolute;font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;background:#FAFBFC;padding:0 3px;color:#1E2A36}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.status{display:flex;gap:16px;padding:5px 12px;background:#EDF0F3;border-top:1px solid #DCE2E8;font-size:12px;color:#4F5D6B;flex-wrap:wrap}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects3.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="Template.dc.html">Configuration: EU base ▾</a>
+<a class="find" href="Palette3.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions3.dc.html">Save version</a>
+<span style="font-size: 12px; color: #4F5D6B">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="ex" aria-label="Project explorer">
+<div class="mode" role="tablist" aria-label="Explorer mode"><a class="on" href="#" role="tab" aria-selected="true">Project</a><a href="Overview3.dc.html" role="tab">TARA steps</a></div>
+<div class="fl">Filter by ID or name</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="30">
+<a class="row {{r.cls}}" href="{{r.href}}" style="padding-left: {{r.pad}}px"><span class="ca">{{r.caret}}</span><span class="sw" style="{{r.sw}}"></span><span class="ic">{{r.ico}}</span><span class="lb">{{r.label}}</span><span class="ct">{{r.count}}</span></a>
+</sc-for>
+</nav>
+<main class="main">
+<div class="tabs"><a class="tab" href="Explorer.dc.html">▧ Systems</a><a class="tab on" href="#"><span class="sq" style="background: #5560C8"></span> Gateway · Description ×</a><a class="tab" href="#"><span class="sq" style="background: #5560C8"></span> Gateway · Schematic</a></div>
+<div style="display: flex; flex-wrap: wrap; flex: 1; min-height: 0">
+<section style="flex: 1 1 420px; min-width: 0; border-right: 1px solid #DCE2E8; display: flex; flex-direction: column" aria-label="Description editor">
+<div class="tb" role="toolbar" aria-label="Formatting">
+<button aria-label="Bold" style="font-weight: 700">B</button><button aria-label="Italic" style="font-style: italic">I</button><button aria-label="Heading">H</button>
+<span class="sep"></span>
+<button aria-label="Bullet list">•≡</button><button aria-label="Numbered list">1≡</button><button aria-label="Table">▦</button>
+<span class="sep"></span>
+<button aria-label="Link">↗</button><button aria-label="Mention an element">@</button><button aria-label="Image">▭</button>
+<span class="seg" role="group" aria-label="Editor mode"><a class="on" href="#">Live</a><a href="#">Markdown</a></span>
+</div>
+<div class="doc">
+<h1>Gateway</h1>
+<p>The central gateway connects the powertrain, chassis and body domains and is the only path from the outside world into the vehicle buses.</p>
+<h2>Interfaces outside the boundary</h2>
+<ul>
+<li><span class="ment">@IF-1 OBD DoIP</span> diagnostic access for workshops</li>
+<li><span class="ment">@IF-4 Ethernet</span> to <span class="ment">@C07 Telematics unit</span> for OTA and remote services</li>
+</ul>
+<p><span class="raw"><span class="m">## </span>Out of scope<span class="caret"></span></span></p>
+<p style="color: #4F5D6B">Only the line you are writing shows its Markdown marks. Every other line is shown formatted.</p>
+<div style="position: relative; display: inline-block; margin-top: 4px; border: 1px solid #9AA5B1; border-radius: 8px; background: #fff; box-shadow: 0 6px 18px rgba(30,42,54,.14); font-size: 13px; line-height: 1.4; min-width: 280px">
+<div style="padding: 6px 10px; border-bottom: 1px solid #DCE2E8; color: #4F5D6B">@ch</div>
+<div style="padding: 6px 10px; background: #E7EFF9"><span class="id">C11</span> Charging controller <span style="color: #4F5D6B">· Gateway</span></div>
+<div style="padding: 6px 10px"><span class="id">IF-9</span> Charging inlet PLC <span style="color: #4F5D6B">· Gateway</span></div>
+<div style="padding: 6px 10px"><span class="id">DS12</span> Charging interrupted <span style="color: #4F5D6B">· shared ⇢</span></div>
+</div>
+</div>
+</section>
+<section style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column" aria-label="Schematic editor">
+<div class="tb"><strong style="padding: 0 6px">Schematic</strong><span style="color: #4F5D6B">every box is a component, every line an interface</span><span class="sp"></span><button aria-label="Auto-layout">⇲ Layout</button><button aria-label="Align">⊟ Align</button><button aria-label="Zoom to fit">⤢ Fit</button></div>
+<div class="cv">
+<div class="tools" role="toolbar" aria-label="Diagram tools">
+<button class="on">↖ Select</button><button>▭ Component</button><button>▱ External</button><button>⬚ Boundary</button><button>— Interface</button><button>T Label</button>
+</div>
+<div style="position: absolute; left: 130px; top: 22px; right: 20px; height: 250px; border: 2px dashed #5560C8; border-radius: 10px"></div>
+<span class="lbl" style="left: 142px; top: 12px; color: #3E47A8; font-weight: 600">Gateway boundary</span>
+<div class="cmp on" style="left: 160px; top: 60px"><span class="id">C01</span><br><strong>Gateway core</strong></div>
+<div class="cmp" style="left: 330px; top: 60px"><span class="id">C02</span><br><strong>HSM</strong></div>
+<div class="cmp" style="left: 160px; top: 180px"><span class="id">C03</span><br><strong>Switch</strong></div>
+<div class="cmp" style="left: 330px; top: 180px"><span class="id">C11</span><br><strong>Charging ctrl</strong></div>
+<div class="cmp x" style="left: 160px; top: 330px"><span class="id">E02</span><br><strong>Workshop tester</strong></div>
+<div class="cmp x" style="left: 330px; top: 330px; border-color: #2A7C8C"><span class="id">C07</span><br><strong>Telematics</strong><br><span style="color: #2A7C8C">other system</span></div>
+<div class="ln" style="left: 288px; top: 84px; width: 42px; height: 2px"></div>
+<div class="ln" style="left: 222px; top: 112px; width: 2px; height: 68px"></div>
+<div class="ln" style="left: 222px; top: 232px; width: 2px; height: 98px"></div>
+<span class="lbl" style="left: 228px; top: 290px">IF-1 OBD</span>
+<div class="ln" style="left: 392px; top: 232px; width: 2px; height: 98px"></div>
+<span class="lbl" style="left: 398px; top: 290px">IF-4 Eth</span>
+<div style="position: absolute; right: 12px; bottom: 12px; width: 120px; height: 72px; border: 1px solid #9AA5B1; background: #fff; border-radius: 6px"><div style="position: absolute; left: 18px; top: 10px; width: 70px; height: 44px; border: 2px solid #2F6DB5; border-radius: 3px"></div></div>
+</div>
+</section>
+</div>
+</main>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Saved with the project · Markdown</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const S = { gw: '#5560C8', br: '#94508F', te: '#2A7C8C', inf: '#B8577A' };
+    const R = [
+      [0, '▾', '◆', 'E-platform 2028', '', 'Explorer.dc.html'],
+      [1, '▸', '◉', 'Overview', '', 'Overview3.dc.html'],
+      [1, '▸', '▤', 'Project definition', ''],
+      [1, '▸', '◇', 'Configurations', '3', 'Template.dc.html'],
+      [1, '', '△', 'Attacker profile', ''],
+      [1, '▸', '▣', 'Base library', ''],
+      [1, '▸', '⇢', 'Shared analysis', ''],
+      [1, '▾', '▧', 'Systems', '5', 'Explorer.dc.html'],
+      [2, '▾', '', 'Gateway', '', 'Explorer.dc.html', 0, S.gw],
+      [3, '▾', '▤', 'Item definition', '', 'SystemItem.dc.html'],
+      [4, '', '¶', 'Description', '', 'SystemItem.dc.html', 1],
+      [4, '', '¶', 'Scope · Out of scope', ''],
+      [4, '', 'ƒ', 'Functions', '6'],
+      [4, '', '▱', 'Schematic', ''],
+      [4, '', '▭', 'Components', '9'],
+      [4, '', '—', 'Interfaces and data flows', '14'],
+      [4, '', '?', 'Assumptions', '4'],
+      [4, '', '◇', 'TOE configuration', '', 'Template.dc.html'],
+      [3, '', '▣', 'Assets', '11', 'Assets3.dc.html'],
+      [3, '', '!', 'Damage scenarios', '5', 'Damage3.dc.html'],
+      [3, '', '◁', 'Misuse cases', '2'],
+      [3, '', '◈', 'Threat scenarios', '14', 'Threats3.dc.html'],
+      [3, '', '⋀', 'Attack trees', '14', 'Inherited.dc.html'],
+      [3, '', '▥', 'Security controls', '9', 'Controls3.dc.html'],
+      [3, '', '⤳', 'Circumvent trees', '3'],
+      [3, '', '▤', 'Risk treatment', '14', 'Threats3.dc.html'],
+      [3, '', '◎', 'Goals and claims', '5', 'Goals3.dc.html'],
+      [3, '', '●', 'Problems', '2'],
+      [2, '▸', '', 'Brake domain', '', '#', 0, S.br],
+      [2, '▸', '', 'Telematics', '', '#', 0, S.te],
+      [2, '▸', '', 'Infotainment', '', '#', 0, S.inf],
+      [2, '▸', '', 'OEM back end', '', '#', 0, 'ext'],
+      [1, '▸', '⋔', 'Traceability', ''],
+      [1, '▸', '▤', 'Reports', '3', 'Reports3.dc.html'],
+      [1, '▸', '⟲', 'Versions', '', 'Versions3.dc.html'],
+      [1, '', '◍', 'Project settings', '', 'ProjectSettings.dc.html']
+    ];
+    const sw = (c) => !c ? 'display: none' : c === 'ext' ? 'border: 1.5px solid #5A6F86' : 'background: ' + c;
+    return { rows: R.map(r => ({ pad: 8 + r[0] * 14, caret: r[1], ico: r[2], label: r[3], count: r[4], href: r[5] || '#', cls: r[6] ? 'on' : '', sw: sw(r[7]) })) };
+  }
+}
+</script>
+</body>
+</html>

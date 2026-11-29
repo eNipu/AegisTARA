@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Versions</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1D2733;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:12px;padding:0 12px;min-height:44px;border-bottom:1px solid #C3CBD3;background:#F3F5F7;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #8C98A4;border-radius:14px;font-size:12px;background:#fff;color:#1D2733;text-decoration:none}
+.find{display:flex;align-items:center;justify-content:space-between;gap:24px;min-width:240px;padding:6px 10px;border:1px solid #8C98A4;border-radius:4px;background:#fff;color:#5B6875;text-decoration:none}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;border:1px solid #C3CBD3;border-radius:3px;padding:0 4px;color:#3B4652}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid #8C98A4;border-radius:4px;color:#1D2733;text-decoration:none;font-size:13px;background:#fff;font-family:inherit}
+.btn.p{background:#1D2733;color:#fff;border-color:#1D2733;font-weight:600}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.tree{flex:0 1 228px;border-right:1px solid #C3CBD3;padding:4px 0 12px;box-sizing:border-box;background:#FAFBFC}
+.tree .grp{font-size:11px;font-weight:600;color:#5B6875;padding:12px 14px 4px;letter-spacing:.04em;text-transform:uppercase}
+.tree a{display:flex;align-items:center;gap:8px;padding:5px 14px;color:#1D2733;text-decoration:none}
+.tree a .n{margin-left:auto;font-size:12px;color:#5B6875}
+.tree a.on{background:#ECE8FA;font-weight:600}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid #C3CBD3;flex-wrap:wrap}
+.bar h1{margin:0;font-size:18px}
+.sp{flex:1}
+.status{display:flex;gap:16px;align-items:center;padding:5px 12px;border-top:1px solid #C3CBD3;background:#F3F5F7;font-size:12px;color:#3B4652;flex-wrap:wrap}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#3B4652}
+.rk{display:inline-block;padding:1px 8px;border-radius:3px;font-size:12px;font-weight:600;white-space:nowrap}
+.rh{background:#F9D9C2;color:#7A2E00}.rm{background:#FBE7B5;color:#6B4A00}.rl{background:#D3ECF9;color:#0B4F73}
+.v{display:grid;grid-template-columns:20px 1fr auto;gap:10px;padding:10px 16px;border-bottom:1px solid #E1E6EB;align-items:start}
+.v.on{background:#ECE8FA}
+.dot{width:12px;height:12px;border-radius:50%;border:2px solid #1D2733;margin-top:3px;box-sizing:border-box}
+.dot.b{background:#1D2733}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border-radius:3px;background:#1D2733;color:#fff;margin-left:6px}
+.d{display:grid;grid-template-columns:24px 80px 1fr;gap:6px 10px;padding:6px 0;border-bottom:1px solid #E1E6EB;align-items:baseline}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="#">View: all systems ▾</a>
+<a class="find" href="Palette.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions.dc.html">Save version</a>
+<span style="font-size: 12px">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="tree" aria-label="Project tree">
+<sc-for list="{{nav}}" as="s" hint-placeholder-count="5">
+<div class="grp">{{s.g}}</div>
+<sc-for list="{{s.items}}" as="i" hint-placeholder-count="3"><a class="{{i.cls}}" href="{{i.href}}">{{i.label}}<span class="n">{{i.n}}</span></a></sc-for>
+</sc-for>
+</nav>
+<main class="main">
+<div class="bar"><h1>Versions</h1><span class="sp"></span><a class="btn" href="#">Export bundle…</a><a class="btn p" href="#">Save version…</a></div>
+<div style="display: flex; flex-wrap: wrap; flex: 1">
+<div style="flex: 1 1 380px; border-right: 1px solid #C3CBD3">
+<div class="v"><span class="dot"></span><div><strong>Not saved yet</strong><div style="color: #5B6875">3 changes: 2 threats rated, 1 control planned</div></div><a class="btn" href="#">Save</a></div>
+<div class="v on"><span class="dot"></span><div><strong>Today 14:02</strong> · A. Analyst<div>Rated OBD injection, added SC14</div><div style="color: #5B6875">6 changes</div></div><span>selected</span></div>
+<div class="v"><span class="dot"></span><div><strong>Today 10:15</strong> · K. Sato<div>Imported supplier threat list</div><div style="color: #5B6875">12 changes</div></div><span></span></div>
+<div class="v"><span class="dot b"></span><div><strong>2026-11-04</strong> · M. Tanaka<span class="tag">Baseline B2</span><div>Concept review with the customer</div></div><span></span></div>
+<div class="v"><span class="dot"></span><div><strong>2026-10-28</strong> · A. Analyst<div>Item definition for the brake domain</div></div><span></span></div>
+<div class="v"><span class="dot b"></span><div><strong>2026-10-12</strong> · M. Tanaka<span class="tag">Baseline B1</span><div>First release</div></div><span></span></div>
+</div>
+<div style="flex: 1 1 420px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><h2 style="margin: 0; font-size: 15px">Compare with Baseline B2</h2><span class="sp"></span><a class="btn" href="#">Mark as baseline</a><a class="btn" href="#">Restore as new version</a></div>
+<p style="margin: 0; color: #5B6875">18 changes since B2 · 3 risks changed</p>
+<h3 style="margin: 6px 0 0; font-size: 12px; color: #5B6875">Risk changes</h3>
+<div class="d"><span>↓</span><span class="id">TS08</span><span><span class="rk rh">4 High</span> → <span class="rk rl">2 Low</span> because SC02 is now implemented</span></div>
+<div class="d"><span>↑</span><span class="id">TS44</span><span>new threat, not rated yet</span></div>
+<div class="d"><span>↓</span><span class="id">TS30</span><span><span class="rk rh">4 High</span> → <span class="rk rm">3 Medium</span> because SC14 was added (planned)</span></div>
+<h3 style="margin: 6px 0 0; font-size: 12px; color: #5B6875">Element changes</h3>
+<div class="d"><span>+</span><span class="id">SC14</span><span>Control "Encrypted location storage" added</span></div>
+<div class="d"><span>~</span><span class="id">AT07.3</span><span>Elapsed time: ≤ 1 month → ≤ 1 week</span></div>
+<div class="d"><span>~</span><span class="id">SC02</span><span>Status: Planned → Implemented</span></div>
+<div class="d"><span>−</span><span class="id">A31</span><span>Asset "Debug UART" removed</span></div>
+<p style="margin: 0; font-size: 12px; color: #5B6875">Versions are kept inside the workspace. No git knowledge or installation is needed; nothing is ever rewritten.</p>
+</div>
+</div>
+</main>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = 'Versions.dc.html';
+    const NAV = [
+      ['Project', [['Overview', 'Overview.dc.html', ''], ['Item definition', 'Item.dc.html', '4']]],
+      ['Analysis', [['Assets', 'Assets.dc.html', '38'], ['Damage scenarios', 'Damage.dc.html', '21'], ['Threats and risks', 'Threats.dc.html', '46'], ['Attack trees', 'Tree.dc.html', '19']]],
+      ['Treatment', [['Controls', 'Controls.dc.html', '27'], ['Goals, claims, parties', 'Goals.dc.html', '15']]],
+      ['Outputs', [['Reports', 'Reports.dc.html', ''], ['Versions', 'Versions.dc.html', '']]],
+      ['Workspace', [['Settings', 'Settings.dc.html', ''], ['Administration', 'Admin.dc.html', '']]]
+    ];
+    return { nav: NAV.map(s => ({ g: s[0], items: s[1].map(i => ({ label: i[0], href: i[1], n: i[2], cls: i[1] === cur ? 'on' : '' })) })) };
+  }
+}
+</script>
+</body>
+</html>

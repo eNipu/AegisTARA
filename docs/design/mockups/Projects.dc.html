@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Projects</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.g{border-collapse:collapse;width:100%;font-size:14px}
+.g th{text-align:left;font-size:12px;color:#5B6875;font-weight:600;padding:8px 12px;border-bottom:1px solid #C3CBD3}
+.g td{padding:12px;border-bottom:1px solid #E1E6EB;vertical-align:middle}
+.g tr.on td{background:#ECE8FA}
+.rk{display:inline-block;padding:2px 8px;border-radius:3px;font-size:12px;font-weight:600}
+.btn{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid #8C98A4;border-radius:4px;color:#1D2733;text-decoration:none;font-size:13px;background:#fff}
+.btn.p{background:#1D2733;color:#fff;border-color:#1D2733;font-weight:600}
+</style>
+</helmet>
+<div style="min-height: 900px; width: 100%; box-sizing: border-box; background: #fff; font-family: 'Atkinson Hyperlegible Next', system-ui, sans-serif; color: #1D2733; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 16px; padding: 0 20px; min-height: 48px; border-bottom: 1px solid #C3CBD3; background: #F3F5F7; flex-wrap: wrap">
+<strong style="font-size: 15px">AegisTARA</strong>
+<span style="color: #5B6875; font-size: 13px">tara.company.internal</span>
+<span style="flex: 1"></span>
+<span style="font-size: 13px">A. Analyst · Analyst</span>
+<a href="Main.dc.html" style="font-size: 13px">Sign out</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; flex: 1; min-height: 0">
+<div style="flex: 999 1 640px; min-width: 0; padding: 28px 32px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px">
+<h1 style="margin: 0; font-size: 24px">Projects</h1>
+<span style="flex: 1"></span>
+<label for="q" style="position: absolute; left: -9999px">Find a project</label>
+<input id="q" placeholder="Find a project" style="font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid #8C98A4; border-radius: 4px; width: 240px; min-height: 36px; box-sizing: border-box">
+<a class="btn" href="#">Import from Excel…</a>
+<a class="btn p" href="Overview.dc.html">New project…</a>
+</div>
+<div style="overflow-x: auto">
+<table class="g">
+<thead><tr><th>Project</th><th>Methodology</th><th>Systems</th><th>Highest residual risk</th><th>Open problems</th><th>Last change</th><th>Lease</th></tr></thead>
+<tbody>
+<tr class="on"><td><a href="Overview.dc.html" style="font-weight: 600">E-platform 2028</a><div style="font-size: 12px; color: #5B6875">Central gateway and brake domain</div></td><td>ISO/SAE 21434 + R155</td><td>4</td><td><span class="rk" style="background: #F9D9C2; color: #7A2E00">High · 3</span></td><td>2 errors, 5 warnings</td><td>Today 14:02 · you</td><td>Free</td></tr>
+<tr><td><a href="Overview.dc.html" style="font-weight: 600">Telematics unit TCU-5</a><div style="font-size: 12px; color: #5B6875">LTE modem, OTA client</div></td><td>ISO/SAE 21434 + R155</td><td>2</td><td><span class="rk" style="background: #FBE7B5; color: #6B4A00">Medium · 7</span></td><td>0</td><td>Yesterday · K. Sato</td><td>K. Sato is editing</td></tr>
+<tr><td><a href="Overview.dc.html" style="font-weight: 600">Body controller BCM-3</a><div style="font-size: 12px; color: #5B6875">Baseline 1.0 released</div></td><td>ISO/SAE 21434</td><td>1</td><td><span class="rk" style="background: #D3ECF9; color: #0B4F73">Low · 12</span></td><td>1 warning</td><td>2026-10-30 · M. Tanaka</td><td>Free</td></tr>
+<tr><td><a href="Overview.dc.html" style="font-weight: 600">EU CRA radio module</a><div style="font-size: 12px; color: #5B6875">Cyber Resilience Act pack</div></td><td>EU CRA Annex I</td><td>1</td><td><span class="rk" style="background: #E9EDF0; color: #3B4652">Not rated yet</span></td><td>14 warnings</td><td>2026-10-12 · you</td><td>Free</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div style="flex: 1 1 300px; border-left: 1px solid #C3CBD3; padding: 28px 24px; box-sizing: border-box; background: #F3F5F7; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 16px">New project in three steps</h2>
+<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 14px">
+<li><strong>Methodology</strong>: ISO/SAE 21434 + R155, ISO/SAE 21434 only, or EU CRA. Chosen once; it cannot change later.</li>
+<li><strong>Start from</strong>: empty, a template (gateway, ECU, telematics), or an Excel file.</li>
+<li><strong>Name and first system</strong>, then the Overview opens.</li>
+</ol>
+<p style="margin: 0; font-size: 13px; color: #5B6875">Opening a project another person is editing opens it read-only, with their name shown. You can ask them for the lease.</p>
+</div>
+</div>
+<div style="display: flex; gap: 16px; padding: 6px 20px; border-top: 1px solid #C3CBD3; background: #F3F5F7; font-size: 12px; color: #5B6875; flex-wrap: wrap"><span>Online</span><span>4 projects</span><span style="flex: 1"></span><span>English</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Controls</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1D2733;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:12px;padding:0 12px;min-height:44px;border-bottom:1px solid #C3CBD3;background:#F3F5F7;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #8C98A4;border-radius:14px;font-size:12px;background:#fff;color:#1D2733;text-decoration:none}
+.find{display:flex;align-items:center;justify-content:space-between;gap:24px;min-width:240px;padding:6px 10px;border:1px solid #8C98A4;border-radius:4px;background:#fff;color:#5B6875;text-decoration:none}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;border:1px solid #C3CBD3;border-radius:3px;padding:0 4px;color:#3B4652}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid #8C98A4;border-radius:4px;color:#1D2733;text-decoration:none;font-size:13px;background:#fff;font-family:inherit}
+.btn.p{background:#1D2733;color:#fff;border-color:#1D2733;font-weight:600}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.tree{flex:0 1 228px;border-right:1px solid #C3CBD3;padding:4px 0 12px;box-sizing:border-box;background:#FAFBFC}
+.tree .grp{font-size:11px;font-weight:600;color:#5B6875;padding:12px 14px 4px;letter-spacing:.04em;text-transform:uppercase}
+.tree a{display:flex;align-items:center;gap:8px;padding:5px 14px;color:#1D2733;text-decoration:none}
+.tree a .n{margin-left:auto;font-size:12px;color:#5B6875}
+.tree a.on{background:#ECE8FA;font-weight:600}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid #C3CBD3;flex-wrap:wrap}
+.bar h1{margin:0;font-size:18px}
+.sp{flex:1}
+.insp{flex:1 1 300px;border-left:1px solid #C3CBD3;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.insp h2{margin:0;font-size:16px}
+.insp h3{margin:0;font-size:11px;color:#5B6875;text-transform:uppercase;letter-spacing:.04em}
+.status{display:flex;gap:16px;align-items:center;padding:5px 12px;border-top:1px solid #C3CBD3;background:#F3F5F7;font-size:12px;color:#3B4652;flex-wrap:wrap}
+.gw{overflow:auto;flex:1}
+table.g{border-collapse:collapse;width:100%}
+.g th{background:#F3F5F7;text-align:left;font-size:12px;font-weight:600;color:#3B4652;padding:7px 10px;border-bottom:1px solid #C3CBD3;border-right:1px solid #E1E6EB;white-space:nowrap}
+.g td{padding:7px 10px;border-bottom:1px solid #E1E6EB;border-right:1px solid #E1E6EB;vertical-align:top}
+.g td.c{background:#F3F5F7;color:#3B4652}
+.g tr.on td{background:#ECE8FA}
+.g tr.on td.c{background:#E0DAF5}
+.x td{background:repeating-linear-gradient(135deg,#fff 0 6px,#EEF1F4 6px 12px);color:#5B6875}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#3B4652}
+.lk{display:inline-block;font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;padding:1px 6px;border:1px solid #B9AEE6;border-radius:10px;color:#3E2A8F;background:#F5F3FD;text-decoration:none;margin:0 3px 3px 0}
+.st{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;border:1px solid}
+.si{color:#00573F;border-color:#00573F}.sp2{color:#6B4A00;border-color:#B07900}.so{color:#3B4652;border-color:#8C98A4;border-style:dashed}
+.seg{display:inline-grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #8C98A4;border-radius:4px;overflow:hidden}
+.seg a{padding:5px 10px;text-align:center;text-decoration:none;color:#1D2733}
+.seg a+a{border-left:1px solid #8C98A4}
+.seg a.on{background:#1D2733;color:#fff;font-weight:600}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin:0}
+.kv dt{color:#5B6875}.kv dd{margin:0}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="#">View: all systems ▾</a>
+<a class="find" href="Palette.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions.dc.html">Save version</a>
+<span style="font-size: 12px">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="tree" aria-label="Project tree">
+<sc-for list="{{nav}}" as="s" hint-placeholder-count="5">
+<div class="grp">{{s.g}}</div>
+<sc-for list="{{s.items}}" as="i" hint-placeholder-count="3"><a class="{{i.cls}}" href="{{i.href}}">{{i.label}}<span class="n">{{i.n}}</span></a></sc-for>
+</sc-for>
+</nav>
+<main class="main">
+<div class="bar"><h1>Controls</h1><span style="color: #5B6875">27 · 18 implemented, 7 planned, 2 off</span><span class="sp"></span><a class="btn" href="#">From library…</a><a class="btn" href="#">Columns…</a><a class="btn p" href="#">+ Control</a></div>
+<div class="gw">
+<table class="g">
+<thead><tr><th>ID</th><th>Control</th><th>Status</th><th>Lowers steps</th><th>Goals</th><th>Bypass tree</th><th>ƒ Risks lowered</th><th>Owner</th></tr></thead>
+<tbody>
+<tr class="on"><td class="id">SC02</td><td>SecOC message authentication on CAN-2</td><td><span class="st si">Implemented</span></td><td><a class="lk" href="Tree.dc.html">AT07.1.2</a><a class="lk" href="Tree.dc.html">AT08.2</a></td><td><a class="lk" href="Goals.dc.html">CG03</a></td><td><a class="lk" href="Tree.dc.html">BT02</a></td><td class="c">5</td><td>Us</td></tr>
+<tr><td class="id">SC04</td><td>Authenticated diagnostics (UDS 0x29)</td><td><span class="st sp2">Planned</span></td><td><a class="lk" href="Tree.dc.html">AT03.1</a></td><td><a class="lk" href="Goals.dc.html">CG05</a></td><td>—</td><td class="c">2</td><td>Supplier A</td></tr>
+<tr><td class="id">SC05</td><td>Gateway firewall rules for brake IDs</td><td><span class="st si">Implemented</span></td><td><a class="lk" href="Tree.dc.html">AT07.1.2</a></td><td><a class="lk" href="Goals.dc.html">CG03</a></td><td>—</td><td class="c">3</td><td>Us</td></tr>
+<tr><td class="id">SC09</td><td>Signed OTA images with rollback guard</td><td><span class="st si">Implemented</span></td><td><a class="lk" href="Tree.dc.html">AT12.1</a><a class="lk" href="Tree.dc.html">AT12.2</a></td><td><a class="lk" href="Goals.dc.html">CG07</a></td><td><a class="lk" href="Tree.dc.html">BT09</a></td><td class="c">4</td><td>Us</td></tr>
+<tr><td class="id">SC14</td><td>Encrypted location storage</td><td><span class="st sp2">Planned</span></td><td><a class="lk" href="Tree.dc.html">AT30.1</a></td><td><a class="lk" href="Goals.dc.html">CG09</a></td><td>—</td><td class="c">1</td><td>Supplier B</td></tr>
+<tr class="x"><td class="id">SC17</td><td>Intrusion detection on CAN-1</td><td><span class="st so">Off</span></td><td><a class="lk" href="Tree.dc.html">AT07.2</a></td><td>—</td><td>—</td><td class="c">Off: counts for nothing</td><td>Us</td></tr>
+</tbody>
+</table>
+</div>
+</main>
+<aside class="insp" aria-label="Inspector">
+<h3>Control</h3>
+<h2><span class="id">SC02</span> SecOC message authentication</h2>
+<div><div style="font-size: 12px; color: #5B6875; margin-bottom: 4px">Status</div><div class="seg" role="group" aria-label="Status"><a class="on" href="#">Implemented</a><a href="#">Planned</a><a href="#">Off</a></div></div>
+<p style="margin: 0; font-size: 12px; color: #5B6875">Initial risk counts implemented controls only. Residual risk counts implemented and planned.</p>
+<dl class="kv"><dt>Bypass tree</dt><dd><a class="lk" href="Tree.dc.html">BT02</a> feasibility Low → caps the lowering at Low</dd><dt>Responsible</dt><dd>Us</dd><dt>Library</dt><dd>from "CAN security" 1.2</dd></dl>
+<h3>What switching it off would change</h3>
+<p style="margin: 0">TS07 stays High, TS08 Low → High, TS09 Medium → High.</p>
+</aside>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = 'Controls.dc.html';
+    const NAV = [
+      ['Project', [['Overview', 'Overview.dc.html', ''], ['Item definition', 'Item.dc.html', '4']]],
+      ['Analysis', [['Assets', 'Assets.dc.html', '38'], ['Damage scenarios', 'Damage.dc.html', '21'], ['Threats and risks', 'Threats.dc.html', '46'], ['Attack trees', 'Tree.dc.html', '19']]],
+      ['Treatment', [['Controls', 'Controls.dc.html', '27'], ['Goals, claims, parties', 'Goals.dc.html', '15']]],
+      ['Outputs', [['Reports', 'Reports.dc.html', ''], ['Versions', 'Versions.dc.html', '']]],
+      ['Workspace', [['Settings', 'Settings.dc.html', ''], ['Administration', 'Admin.dc.html', '']]]
+    ];
+    return { nav: NAV.map(s => ({ g: s[0], items: s[1].map(i => ({ label: i[0], href: i[1], n: i[2], cls: i[1] === cur ? 'on' : '' })) })) };
+  }
+}
+</script>
+</body>
+</html>

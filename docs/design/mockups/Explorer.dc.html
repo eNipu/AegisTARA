@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project explorer</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.w{min-height:1240px;width:100%;box-sizing:border-box;background:#FFFFFF;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1E2A36;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:42px;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;text-decoration:none;font-size:12px}
+.find{display:flex;justify-content:space-between;gap:24px;min-width:230px;padding:4px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;text-decoration:none;font-size:12px}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.btn.p{background:#2F6DB5;border-color:#2F6DB5;color:#fff;font-weight:600}
+.sp{flex:1}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.ex{flex:0 1 290px;background:#F4F6F8;border-right:1px solid #DCE2E8;display:flex;flex-direction:column;min-width:0;padding-bottom:8px}
+.ex .fl{margin:8px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;font-size:12px}
+.mode{display:grid;grid-template-columns:1fr 1fr;margin:8px 8px 0;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.mode a{text-align:center;padding:4px 0;font-size:12px;color:#1E2A36;text-decoration:none;background:#fff}
+.mode a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.row{display:flex;align-items:center;gap:6px;padding-top:3px;padding-bottom:3px;padding-right:10px;color:#1E2A36;text-decoration:none;white-space:nowrap;min-height:20px}
+.row:hover{background:#E9EDF1;color:#1E2A36}
+.row.on{background:#E7EFF9;font-weight:600}
+.ca{width:10px;color:#4F5D6B;font-size:10px;flex:none}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;box-sizing:border-box}
+.ic{width:14px;text-align:center;color:#4F5D6B;flex:none}
+.lb{overflow:hidden;text-overflow:ellipsis}
+.ct{margin-left:auto;font-size:11px;color:#4F5D6B}
+.main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column}
+.tabs{display:flex;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.tab{padding:7px 14px;border-right:1px solid #DCE2E8;color:#4F5D6B;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tab.on{background:#fff;color:#1E2A36;font-weight:600;box-shadow:inset 0 2px #2F6DB5}
+.insp{flex:1 1 300px;background:#F4F6F8;border-left:1px solid #DCE2E8;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.insp h3{margin:0;font-size:11px;color:#4F5D6B;text-transform:uppercase;letter-spacing:.05em}
+.insp h2{margin:0;font-size:16px;display:flex;gap:8px;align-items:center}
+.status{display:flex;gap:16px;padding:5px 12px;background:#EDF0F3;border-top:1px solid #DCE2E8;font-size:12px;color:#4F5D6B;flex-wrap:wrap}
+table.g{border-collapse:collapse;width:100%}
+.g th{background:#F4F6F8;text-align:left;font-size:12px;font-weight:600;color:#4F5D6B;padding:7px 10px;border-bottom:1px solid #DCE2E8;white-space:nowrap}
+.g td{padding:8px 10px;border-bottom:1px solid #DCE2E8;vertical-align:middle}
+.g tr.on td{background:#E7EFF9}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.rk{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:600}
+.rh{background:#F9D9C2;color:#7A2E00}.rm{background:#FBE7B5;color:#6B4A00}.rl{background:#D3ECF9;color:#0B4F73}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 10px;margin:0}
+.kv dt{color:#4F5D6B}.kv dd{margin:0}
+.lg{display:grid;grid-template-columns:44px 1fr;gap:6px 10px;align-items:baseline}
+.mk{font-family:'Atkinson Hyperlegible Mono',monospace;color:#2F6DB5;font-weight:600}
+.swatch{width:22px;height:22px;border-radius:4px;border:2px solid transparent;display:inline-block}
+.swatch.on{border-color:#1E2A36}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects3.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="Template.dc.html">Configuration: EU base ▾</a>
+<a class="find" href="Palette3.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions3.dc.html">Save version</a>
+<span style="font-size: 12px; color: #4F5D6B">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="ex" aria-label="Project explorer">
+<div class="mode" role="tablist" aria-label="Explorer mode"><a class="on" href="#" role="tab" aria-selected="true">Project</a><a href="Overview3.dc.html" role="tab">TARA steps</a></div>
+<div class="fl">Filter by ID or name</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="40">
+<a class="row {{r.cls}}" href="{{r.href}}" style="padding-left: {{r.pad}}px"><span class="ca">{{r.caret}}</span><span class="sw" style="{{r.sw}}"></span><span class="ic">{{r.ico}}</span><span class="lb">{{r.label}}</span><span class="ct">{{r.count}}</span></a>
+</sc-for>
+</nav>
+<main class="main">
+<div class="tabs"><a class="tab on" href="#">▧ Systems ×</a><a class="tab" href="Overview3.dc.html">◉ Overview</a><a class="tab" href="SystemItem.dc.html"><span class="sq" style="background: #5560C8; margin: 0"></span> Gateway · Description</a></div>
+<div style="display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid #DCE2E8; flex-wrap: wrap"><h1 style="margin: 0; font-size: 18px">Systems</h1><span style="color: #4F5D6B">5 · 4 internal, 1 external</span><span class="sp"></span><a class="btn" href="#">Compare systems</a><a class="btn p" href="Template.dc.html">+ New system…</a></div>
+<div style="overflow-x: auto">
+<table class="g">
+<thead><tr><th>System</th><th>Kind</th><th>From template</th><th>Components</th><th>Threats</th><th>Highest residual</th><th>Problems</th></tr></thead>
+<tbody>
+<tr class="on"><td><span class="sq" style="background: #5560C8"></span><strong>Gateway</strong></td><td>Internal</td><td><a href="Template.dc.html">Gateway 2.0</a></td><td>9</td><td>14</td><td><span class="rk rh">High</span></td><td>2</td></tr>
+<tr><td><span class="sq" style="background: #94508F"></span><strong>Brake domain</strong></td><td>Internal</td><td><a href="Template.dc.html">ECU 1.2</a></td><td>8</td><td>12</td><td><span class="rk rh">High</span></td><td>0</td></tr>
+<tr><td><span class="sq" style="background: #2A7C8C"></span><strong>Telematics</strong></td><td>Internal</td><td><a href="Template.dc.html">Telematics 1.0</a></td><td>7</td><td>11</td><td><span class="rk rm">Medium</span></td><td>3</td></tr>
+<tr><td><span class="sq" style="background: #B8577A"></span><strong>Infotainment</strong></td><td>Internal</td><td>none</td><td>7</td><td>9</td><td><span class="rk rm">Medium</span></td><td>2</td></tr>
+<tr><td><span class="sq" style="border: 1.5px solid #5A6F86"></span><strong>OEM back end</strong></td><td>External, context only</td><td>none</td><td>2</td><td>none</td><td>none</td><td>0</td></tr>
+</tbody>
+</table>
+</div>
+<section style="padding: 18px 16px; display: flex; flex-wrap: wrap; gap: 28px">
+<div style="flex: 1 1 320px">
+<h2 style="margin: 0 0 10px; font-size: 14px">Marks in the explorer and the grids</h2>
+<div class="lg">
+<span class="mk">⇢</span><span>Linked: lives at project level in Shared analysis and is used by this system. Opening it opens the one project-level element.</span>
+<span class="mk">↳</span><span>Inherited from the base library, unchanged.</span>
+<span class="mk">↳•</span><span>Inherited and changed here. The inspector lists each change with Reset to base.</span>
+<span class="mk" style="color: #B23B00">●</span><span>Folder has errors. An amber dot means warnings.</span>
+<span class="mk" style="color: #4F5D6B">0</span><span>Empty folders stay visible, so every system has the same shape.</span>
+</div>
+</div>
+<div style="flex: 1 1 320px">
+<h2 style="margin: 0 0 10px; font-size: 14px">Where an element lives</h2>
+<p style="margin: 0 0 8px; line-height: 1.5"><strong>Project level:</strong> damage scenarios, control definitions, goals and claims (Shared analysis), plus parties, glossary, documents, configurations, attacker profile.</p>
+<p style="margin: 0; line-height: 1.5"><strong>In the system:</strong> item definition, assets, threats, attack trees, circumvent trees, control applications, risk treatment. System folders also list the linked project-level elements with ⇢; New there creates at project level and links in one step.</p>
+</div>
+</section>
+</main>
+<aside class="insp" aria-label="Inspector">
+<h3>System</h3>
+<h2><span class="sq" style="background: #5560C8; margin: 0"></span>Gateway</h2>
+<div><div style="font-size: 12px; color: #4F5D6B; margin-bottom: 6px">Colour</div>
+<div style="display: flex; gap: 6px"><span class="swatch on" style="background: #5560C8" aria-label="Indigo"></span><span class="swatch" style="background: #94508F" aria-label="Plum"></span><span class="swatch" style="background: #2A7C8C" aria-label="Petrol"></span><span class="swatch" style="background: #B8577A" aria-label="Rose"></span><span class="swatch" style="background: #5A6F86" aria-label="Slate"></span><span class="swatch" style="background: #8A6748" aria-label="Umber"></span></div></div>
+<dl class="kv">
+<dt>Kind</dt><dd>Internal, full TARA</dd>
+<dt>Template</dt><dd><a href="Template.dc.html">Gateway 2.0</a> · 2.1 available</dd>
+<dt>Integration</dt><dd>OBD yes · OTA yes · CAN-FD, Ethernet</dd>
+<dt>Inherited trees</dt><dd>8 ↳, 2 ↳•, 4 own</dd>
+<dt>Shared used</dt><dd>3 damage, 4 controls, 2 goals</dd>
+</dl>
+<h3>Description</h3>
+<p style="margin: 0; line-height: 1.5">Central gateway between powertrain, chassis and body domains. Routes diagnostics from <a href="#">@IF-1 OBD</a> and OTA from <a href="#">@C07 Telematics</a>.</p>
+<a href="SystemItem.dc.html">Open item definition</a>
+</aside>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const S = { gw: '#5560C8', br: '#94508F', te: '#2A7C8C', inf: '#B8577A' };
+    const R = [
+      [0, '▾', '◆', 'E-platform 2028', '', 'Explorer.dc.html'],
+      [1, '▸', '◉', 'Overview', '', 'Overview3.dc.html'],
+      [1, '▾', '▤', 'Project definition', ''],
+      [2, '', '¶', 'Description', ''],
+      [2, '', '○', 'Parties (responsible)', '4', 'Goals3.dc.html'],
+      [2, '', '≡', 'Glossary', '12'],
+      [2, '', '▭', 'Related documents', '6'],
+      [2, '', '▦', 'Methodology', ''],
+      [1, '▾', '◇', 'Configurations', '3', 'Template.dc.html'],
+      [2, '', '·', 'EU base', ''], [2, '', '·', 'EU premium', ''], [2, '', '·', 'Japan', ''],
+      [1, '', '△', 'Attacker profile', ''],
+      [1, '▾', '▣', 'Base library', ''],
+      [2, '▸', '□', 'System templates', '4', 'Template.dc.html'],
+      [2, '▸', '⋀', 'Base attack trees', '9', 'Inherited.dc.html'],
+      [2, '▸', '⋀', 'Technical attack trees', '5'],
+      [2, '▸', '∘', 'Attack leaves', '31'],
+      [2, '▸', '▥', 'Control catalogue', '40'],
+      [2, '▸', '!', 'Damage catalogue', '18'],
+      [1, '▾', '⇢', 'Shared analysis', ''],
+      [2, '', '!', 'Damage scenarios', '9', 'Damage3.dc.html'],
+      [2, '', '▥', 'Security controls', '14', 'Controls3.dc.html'],
+      [2, '', '◎', 'Security goals', '6', 'Goals3.dc.html'],
+      [2, '', '◌', 'Security claims', '2', 'Goals3.dc.html'],
+      [1, '▾', '▧', 'Systems', '5', 'Explorer.dc.html', 1],
+      [2, '▾', '', 'Gateway', '', 'Explorer.dc.html', 0, S.gw],
+      [3, '▸', '▤', 'Item definition', '', 'SystemItem.dc.html'],
+      [3, '', '▣', 'Assets', '11', 'Assets3.dc.html'],
+      [3, '', '!', 'Damage scenarios', '5', 'Damage3.dc.html'],
+      [3, '', '◁', 'Misuse cases', '2'],
+      [3, '', '◈', 'Threat scenarios', '14', 'Threats3.dc.html'],
+      [3, '', '⋀', 'Attack trees', '14', 'Inherited.dc.html'],
+      [3, '', '▥', 'Security controls', '9', 'Controls3.dc.html'],
+      [3, '', '⤳', 'Circumvent trees', '3'],
+      [3, '', '▤', 'Risk treatment', '14', 'Threats3.dc.html'],
+      [3, '', '◎', 'Goals and claims', '5', 'Goals3.dc.html'],
+      [3, '', '●', 'Problems', '2'],
+      [2, '▸', '', 'Brake domain', '', '#', 0, S.br],
+      [2, '▸', '', 'Telematics', '', '#', 0, S.te],
+      [2, '▸', '', 'Infotainment', '', '#', 0, S.inf],
+      [2, '▸', '', 'OEM back end', '', '#', 0, 'ext'],
+      [1, '▸', '⇄', 'External results', '1'],
+      [1, '▸', '⋔', 'Traceability', ''],
+      [1, '▸', '▤', 'Reports', '3', 'Reports3.dc.html'],
+      [1, '▸', '⟲', 'Versions', '', 'Versions3.dc.html'],
+      [1, '', '◍', 'Project settings', '', 'ProjectSettings.dc.html']
+    ];
+    const sw = (c) => !c ? 'display: none' : c === 'ext' ? 'border: 1.5px solid #5A6F86' : 'background: ' + c;
+    return { rows: R.map(r => ({ pad: 8 + r[0] * 14, caret: r[1], ico: r[2], label: r[3], count: r[4], href: r[5] || '#', cls: r[6] ? 'on' : '', sw: sw(r[7]) })) };
+  }
+}
+</script>
+</body>
+</html>
