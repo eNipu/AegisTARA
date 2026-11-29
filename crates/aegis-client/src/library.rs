@@ -7,13 +7,13 @@
 //! A name that the tree already has is never merged silently: the copy gets
 //! its own text ("name (2)") unless the user ticked the name to be shared.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use aegis_model::catalog_pack::CatalogPack;
 use aegis_model::library::{ItemNode, LibraryItem, LibraryPack};
 use aegis_model::{
-    ElementRef, MAX_ATTACK_TREE_NODES, MAX_LABEL_BYTES, Node, NodeId, Op, Project, Provenance,
-    StepTarget, ThreatId, TreeId,
+    ConditionId, ElementRef, MAX_ATTACK_TREE_NODES, MAX_LABEL_BYTES, Node, NodeId, Op, Project,
+    Provenance, StepTarget, ThreatId, TreeId,
 };
 
 use crate::commands::EditError;
@@ -167,14 +167,52 @@ struct Builder<'a> {
     used: BTreeSet<String>,
     /// Existing steps by text that may be shared, with the number of extra
     /// parents each has, counting the links made so far.
-    shareable: std::collections::BTreeMap<String, (NodeId, u32)>,
+    shareable: BTreeMap<String, (NodeId, u32)>,
     /// Arena size as the ops build it up.
     count: u32,
     /// Steps whose attack type was filled in.
     typed: usize,
+    /// Switch key to condition, for a tree made from a system template (job
+    /// 211); `None` for a library insert, which ignores `needs`.
+    needs: Option<&'a BTreeMap<String, ConditionId>>,
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
+    fn new(
+        project: &'a Project,
+        tree: TreeId,
+        options: &'a InsertOptions,
+        prov: Provenance,
+        needs: Option<&'a BTreeMap<String, ConditionId>>,
+    ) -> Self {
+        Builder {
+            project,
+            tree,
+            options,
+            prov,
+            ops: Vec::new(),
+            used: BTreeSet::new(),
+            shareable: BTreeMap::new(),
+            count: 0,
+            typed: 0,
+            needs,
+        }
+    }
+
+    /// The conditions of `keys`, through the switch map; empty without one.
+    fn mapped(&self, keys: &[String]) -> Result<BTreeSet<ConditionId>, EditError> {
+        let Some(map) = self.needs else {
+            return Ok(BTreeSet::new());
+        };
+        keys.iter()
+            .map(|k| {
+                map.get(k).copied().ok_or_else(|| {
+                    err("the template tree needs a property the template does not have")
+                })
+            })
+            .collect()
+    }
+
     fn unique(&mut self, label: &str) -> Result<String, EditError> {
         let mut text = label.to_owned();
         let mut n = 2;
@@ -229,10 +267,12 @@ impl Builder<'_> {
         }
     }
 
-    /// Adds `node` and everything below it, parents before children.
+    /// Adds `node` and everything below it, parents before children. With a
+    /// switch map, each step needs the conditions of its own `needs` and of
+    /// every gate above it.
     fn add(&mut self, node: &ItemNode, parent: NodeId, position: u32) -> Result<(), EditError> {
-        let mut stack = vec![(node, parent, position)];
-        while let Some((n, parent, position)) = stack.pop() {
+        let mut stack = vec![(node, parent, position, BTreeSet::new())];
+        while let Some((n, parent, position, inherited)) = stack.pop() {
             if n.children.is_empty()
                 && n.gate.is_none()
                 && let Some((existing, extra)) = self
@@ -267,12 +307,24 @@ impl Builder<'_> {
                 provenance: self.prov.clone(),
             });
             self.count += 1;
+            let mut conditions = inherited;
+            conditions.extend(self.mapped(&n.needs)?);
+            if n.gate.is_none() {
+                for &condition in &conditions {
+                    self.ops.push(Op::NeedStepCondition {
+                        tree: self.tree,
+                        node: id,
+                        condition,
+                        provenance: self.prov.clone(),
+                    });
+                }
+            }
             self.rating(n, id)?;
             self.attack_type(n, id);
             // Children are pushed backwards so they pop in order.
             for (i, c) in n.children.iter().enumerate().rev() {
                 let p = u32::try_from(i).map_err(|_| err("too many children"))?;
-                stack.push((c, id, p));
+                stack.push((c, id, p, conditions.clone()));
             }
         }
         Ok(())
@@ -314,66 +366,18 @@ pub fn insert_ops(
     actor: &str,
     now_ms: u64,
 ) -> Result<Vec<Op>, EditError> {
-    let item = pack.items().get(item).ok_or(EditError::Missing)?;
-    if item.kind == aegis_model::library::ItemKind::System {
-        return Err(err(
-            "a system template makes a system; use New system from template",
-        ));
-    }
+    let item = tree_item(pack, item)?;
     let prov = Provenance::catalog(actor, now_ms);
     let human = Provenance::human(actor, now_ms);
     let nodes = count_nodes(&item.tree);
-    let mut b = Builder {
-        project,
-        tree: match mode {
-            InsertMode::NewTree { id, .. } => *id,
-            InsertMode::UnderGate { tree, .. } | InsertMode::InPlaceOfLeaf { tree, .. } => *tree,
-        },
-        options,
-        prov: prov.clone(),
-        ops: Vec::new(),
-        used: BTreeSet::new(),
-        shareable: std::collections::BTreeMap::new(),
-        count: 0,
-        typed: 0,
+    let tree = match mode {
+        InsertMode::NewTree { id, .. } => *id,
+        InsertMode::UnderGate { tree, .. } | InsertMode::InPlaceOfLeaf { tree, .. } => *tree,
     };
+    let mut b = Builder::new(project, tree, options, prov.clone(), None);
     match mode {
         InsertMode::NewTree { id, threat } => {
-            let label = b.unique(&item.tree.label)?;
-            let root = NodeId::new_v7();
-            let root_node = match item.tree.gate {
-                Some(kind) => Node::gate(kind, label.as_str()),
-                None => Node::step(label.as_str()),
-            };
-            let tree =
-                aegis_model::AttackTree::new(root, root_node).map_err(|_| EditError::EmptyName)?;
-            b.ops.push(Op::AddAttackTree {
-                role: Default::default(),
-                id: *id,
-                tree,
-                step_feasibility: Vec::new(),
-                provenance: prov.clone(),
-            });
-            b.count = 1;
-            b.rating(&item.tree, root)?;
-            b.attack_type(&item.tree, root);
-            for (i, c) in item.tree.children.iter().enumerate() {
-                let p = u32::try_from(i).map_err(|_| err("too many children"))?;
-                b.add(c, root, p)?;
-            }
-            if let Some(threat) = threat {
-                b.ops.push(Op::SetThreatAttackTree {
-                    threat: *threat,
-                    tree: Some(*id),
-                    provenance: human.clone(),
-                });
-            }
-            let note = origin_note(pack, item, b.typed);
-            b.ops.push(Op::SetDescription {
-                target: ElementRef::Tree(*id),
-                text: note.into(),
-                provenance: human,
-            });
+            new_tree(&mut b, pack, item, *id, *threat, human)?;
         }
         InsertMode::UnderGate { tree, gate } | InsertMode::InPlaceOfLeaf { tree, leaf: gate } => {
             let t = project
@@ -453,6 +457,106 @@ pub fn insert_ops(
             });
         }
     }
+    Ok(b.ops)
+}
+
+/// The item to copy as a tree: not a system template.
+fn tree_item(pack: &LibraryPack, item: usize) -> Result<&LibraryItem, EditError> {
+    let item = pack.items().get(item).ok_or(EditError::Missing)?;
+    if item.kind == aegis_model::library::ItemKind::System {
+        return Err(err(
+            "a system template makes a system; use New system from template",
+        ));
+    }
+    Ok(item)
+}
+
+/// The ops of a new tree `id` from `item`, linked to `threat` when given.
+fn new_tree(
+    b: &mut Builder<'_>,
+    pack: &LibraryPack,
+    item: &LibraryItem,
+    id: TreeId,
+    threat: Option<ThreatId>,
+    human: Provenance,
+) -> Result<(), EditError> {
+    let label = b.unique(&item.tree.label)?;
+    let root = NodeId::new_v7();
+    let root_node = match item.tree.gate {
+        Some(kind) => Node::gate(kind, label.as_str()),
+        None => Node::step(label.as_str()),
+    };
+    let tree = aegis_model::AttackTree::new(root, root_node).map_err(|_| EditError::EmptyName)?;
+    b.ops.push(Op::AddAttackTree {
+        role: Default::default(),
+        id,
+        tree,
+        step_feasibility: Vec::new(),
+        provenance: b.prov.clone(),
+    });
+    for condition in b.mapped(&item.tree.needs)? {
+        b.ops.push(Op::NeedCondition {
+            element: ElementRef::Tree(id),
+            condition,
+            provenance: b.prov.clone(),
+        });
+    }
+    b.count = 1;
+    b.rating(&item.tree, root)?;
+    b.attack_type(&item.tree, root);
+    for (i, c) in item.tree.children.iter().enumerate() {
+        let p = u32::try_from(i).map_err(|_| err("too many children"))?;
+        b.add(c, root, p)?;
+    }
+    if let Some(threat) = threat {
+        b.ops.push(Op::SetThreatAttackTree {
+            threat,
+            tree: Some(id),
+            provenance: human.clone(),
+        });
+    }
+    let note = origin_note(pack, item, b.typed);
+    b.ops.push(Op::SetDescription {
+        target: ElementRef::Tree(id),
+        text: note.into(),
+        provenance: human,
+    });
+    Ok(())
+}
+
+/// The ops of the base attack tree of a system template (job 211): what
+/// [`insert_ops`] builds for a new tree linked to `threat`, with default
+/// options, plus the conditions the tree and its steps need through `needs`
+/// (switch key to condition). The threat is not looked up: it is made in the
+/// same batch.
+///
+/// # Errors
+///
+/// [`EditError`] if the item is gone or a system template, a `needs` key is
+/// not in `needs`, or the item does not fit this methodology.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn template_tree_ops(
+    project: &Project,
+    pack: &LibraryPack,
+    item: usize,
+    id: TreeId,
+    threat: ThreatId,
+    needs: &BTreeMap<String, ConditionId>,
+    actor: &str,
+    now_ms: u64,
+) -> Result<Vec<Op>, EditError> {
+    let item = tree_item(pack, item)?;
+    let options = InsertOptions::default();
+    let prov = Provenance::catalog(actor, now_ms);
+    let mut b = Builder::new(project, id, &options, prov, Some(needs));
+    new_tree(
+        &mut b,
+        pack,
+        item,
+        id,
+        Some(threat),
+        Provenance::human(actor, now_ms),
+    )?;
     Ok(b.ops)
 }
 
