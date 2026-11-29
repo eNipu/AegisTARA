@@ -53,6 +53,11 @@ pub struct AppSettingsView {
     pub(super) repeat: Entity<InputState>,
     pub(super) form_error: Option<String>,
     pub(super) pending: Option<Confirm>,
+    pub(super) new_user: Entity<InputState>,
+    pub(super) new_display: Entity<InputState>,
+    pub(super) new_user_password: Entity<InputState>,
+    pub(super) reset_password: Entity<InputState>,
+    pub(super) new_user_admin: bool,
     seen: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
@@ -75,6 +80,10 @@ impl AppSettingsView {
         let current = input("app-settings-current-password", true, cx);
         let new_password = input("app-settings-new-password", true, cx);
         let repeat = input("app-settings-repeat-password", true, cx);
+        let new_user = input("app-settings-username", false, cx);
+        let new_display = input("app-settings-display-name", false, cx);
+        let new_user_password = input("app-settings-password", true, cx);
+        let reset_password = input("app-settings-reset-password-field", true, cx);
         let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
         Self {
             catalog,
@@ -86,6 +95,11 @@ impl AppSettingsView {
             repeat,
             form_error: None,
             pending: None,
+            new_user,
+            new_display,
+            new_user_password,
+            reset_password,
+            new_user_admin: false,
             seen: None,
             _subscriptions: vec![sub],
         }
@@ -147,10 +161,8 @@ impl AppSettingsView {
     /// Loads what `category` shows when it is entered.
     pub(super) fn on_enter(&self, category: Category) {
         match category {
-            Category::Accounts
-            | Category::License
-            | Category::Administration
-            | Category::Project => {}
+            Category::Administration => self.send(Command::LoadUsers),
+            Category::Accounts | Category::License | Category::Project => {}
         }
     }
 
@@ -272,7 +284,7 @@ impl AppSettingsView {
         stage == Some(Stage::Online)
     }
 
-    fn tr(&self, id: &str) -> SharedString {
+    pub(super) fn tr(&self, id: &str) -> SharedString {
         self.catalog.tr(id).into()
     }
 
@@ -359,7 +371,8 @@ impl Render for AppSettingsView {
         let body = match self.category {
             Category::Accounts => self.render_accounts(cx),
             Category::License => col().children(self.license_lines()),
-            Category::Administration | Category::Project => col(),
+            Category::Administration => self.render_admin(cx),
+            Category::Project => col(),
         };
         let right = col()
             .id("app-settings-body")
@@ -380,26 +393,26 @@ impl Render for AppSettingsView {
     }
 }
 
-fn col() -> Div {
+pub(super) fn col() -> Div {
     div().flex().flex_col().gap_3()
 }
 
-fn row(el: impl IntoElement) -> Div {
+pub(super) fn row(el: impl IntoElement) -> Div {
     div().flex().gap_2().child(el)
 }
 
-fn muted(cx: &App, text: impl Into<SharedString>) -> Div {
+pub(super) fn muted(cx: &App, text: impl Into<SharedString>) -> Div {
     div()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
 
-fn field(label: SharedString, input: impl IntoElement) -> Div {
+pub(super) fn field(label: SharedString, input: impl IntoElement) -> Div {
     div().flex().flex_col().gap_1().child(label).child(input)
 }
 
-fn set_input(input: &Entity<InputState>, text: &str, window: &mut Window, cx: &mut App) {
+pub(super) fn set_input(input: &Entity<InputState>, text: &str, window: &mut Window, cx: &mut App) {
     let text = text.to_owned();
     input.update(cx, |i, cx| i.set_value(text, window, cx));
 }
