@@ -1,0 +1,58 @@
+{ "job": "211-system-templates",
+  "slices": [
+    {
+      "id": "211a", "title": "System templates in library packs",
+      "tier": "hard", "risk": "high",
+      "allow": [
+        "crates/aegis-model/src/library.rs",
+        "crates/aegis-model/packs/library-demo.json",
+        "crates/aegis-model/tests/library.rs",
+        "crates/aegis-model/tests/library_templates.rs",
+        "crates/aegis-client/src/library.rs",
+        "crates/aegis-client/tests/library_view.rs",
+        "crates/aegis-client/tests/library_insert.rs"
+      ],
+      "max_lines": 560, "new_deps": false,
+      "ci": ["crates/aegis-model", "crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-model --test library --test library_templates",
+        "cargo test --locked -p aegis-client --test library_view --test library_insert"
+      ]
+    },
+    {
+      "id": "211b", "title": "Make a system from a template",
+      "tier": "hard", "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/templates.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/src/library.rs",
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/tests/system_templates.rs"
+      ],
+      "max_lines": 680, "new_deps": false,
+      "ci": ["crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test system_templates --test library_insert"
+      ]
+    },
+    {
+      "id": "211c", "title": "New system from template and the answers form in GPUI",
+      "tier": "standard", "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/palette.rs",
+        "crates/aegis-client/tests/palette.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/item_tab.rs",
+        "crates/aegis-workbench/tests/system_templates_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 440, "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test system_templates_view",
+        "cargo test --locked -p aegis-client --test palette"
+      ]
+    }
+  ] }

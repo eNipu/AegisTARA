@@ -3433,6 +3433,54 @@
       ],
       "decision": "210a gate: crates/aegis-model/tests/elements.rs (system_row) must change with the slice but is not on its allow list; owner to approve adding it",
       "updated": "2026-11-29T13:38:33Z"
+    },
+    {
+      "id": "211-system-templates",
+      "title": "System templates and integration properties",
+      "branch": "factory/211-system-templates",
+      "stage": "merged",
+      "slice": "211c",
+      "base": "96642b856e74d4c04b472d0727a707b7c0056852",
+      "reviews": {
+        "slice": "211c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "211a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 454
+        },
+        {
+          "slice": "211b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 618
+        },
+        {
+          "slice": "211c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 272
+        }
+      ],
+      "decision": null,
+      "updated": "2026-11-29T16:26:02Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
