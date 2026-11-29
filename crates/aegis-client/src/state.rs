@@ -176,6 +176,23 @@ pub enum SyncView {
     Resyncing,
 }
 
+/// Whether a close or a switch of the open project is under way.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LeaveView {
+    /// The project stays open; nothing is waiting.
+    Staying,
+    /// The project closes (or another opens) once these edits are saved.
+    Waiting {
+        /// Edits still waiting for the server.
+        pending: usize,
+    },
+    /// The last close or switch could not save the pending edits.
+    Failed {
+        /// Why, in words.
+        reason: String,
+    },
+}
+
 /// One project in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectEntry {
@@ -459,6 +476,13 @@ pub struct ProjectView {
     pub snapshot: Arc<aegis_model::Project>,
     /// The server's sequence number of `snapshot`.
     pub snapshot_seq: u64,
+    /// The project as the user sees it, pending edits included. Shared and
+    /// rebuilt only when the project changes, never copied per view.
+    pub current: Arc<crate::workspace::Replica>,
+    /// Changes only when `current` changes.
+    pub current_rev: u64,
+    /// Whether a close or switch of the project is waiting or has failed.
+    pub leaving: LeaveView,
     /// The newest sequence number at which this computer's risk numbers
     /// were found equal to the server's own. `None` until the first check.
     /// May lag behind `confirmed_seq`; `numbers` is what the window shows.
@@ -517,6 +541,9 @@ impl ProjectView {
 pub struct ViewModel {
     /// Increases with every change, so a UI can skip identical frames.
     pub revision: u64,
+    /// Commands the session has handled, in the order they were sent; see
+    /// [`Session::send_and_wait`](crate::session::Session::send_and_wait).
+    pub handled: u64,
     /// Connection state.
     pub connection: ConnectionView,
     /// Known projects.

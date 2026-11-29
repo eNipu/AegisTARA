@@ -59,9 +59,9 @@ use crate::report::{
 };
 use crate::sample::sample_ops;
 use crate::state::{
-    BaselineRow, ConnectionView, EditRow, HistoryRow, LicenseView, Me, MembershipRow, Mode, Notice,
-    NoticeAction, NumbersCheck, PageData, ProjectEntry, ProjectView, ServerSettingsView, Severity,
-    SyncView, UserRow, ViewModel,
+    BaselineRow, ConnectionView, EditRow, HistoryRow, LeaveView, LicenseView, Me, MembershipRow,
+    Mode, Notice, NoticeAction, NumbersCheck, PageData, ProjectEntry, ProjectView,
+    ServerSettingsView, Severity, SyncView, UserRow, ViewModel,
 };
 use crate::time::format_ms;
 use crate::undo_label::Label;
@@ -70,7 +70,7 @@ use crate::view::{
     AdminAction, DraftKind, Page, UiState, inspector, page_descriptions, risks_differ, shown_tree,
     threat_rows, tree_view_cached, use_server_risks,
 };
-use crate::workspace::{Origin, Workspace, WorkspaceError};
+use crate::workspace::{Origin, Replica, Workspace, WorkspaceError};
 
 /// Most notices kept.
 const MAX_NOTICES: usize = 5;
@@ -188,6 +188,9 @@ pub struct Session {
     commands: mpsc::Sender<Command>,
     drain: mpsc::Sender<DrainRequest>,
     view: watch::Receiver<Arc<ViewModel>>,
+    /// Commands sent so far, shared by every clone; locked around each send
+    /// so tickets follow channel order.
+    tickets: Arc<std::sync::Mutex<u64>>,
 }
 
 impl Session {
@@ -205,6 +208,7 @@ impl Session {
         let (events, event_rx) = mpsc::channel(EVENT_QUEUE);
         let initial = Arc::new(ViewModel {
             revision: 0,
+            handled: 0,
             connection: ConnectionView::Connecting,
             projects: Vec::new(),
             project: None,
@@ -259,6 +263,9 @@ impl Session {
             membership_error: None,
             offered: None,
             downloading: false,
+            handled: 0,
+            replica_rev: 0,
+            leave_failed: None,
         };
         let task = tokio::spawn(actor.run());
         (
@@ -266,6 +273,7 @@ impl Session {
                 commands,
                 drain,
                 view,
+                tickets: Arc::new(std::sync::Mutex::new(0)),
             },
             task,
         )
@@ -293,9 +301,48 @@ impl Session {
     ///
     /// The command back, if the queue is full or the session has stopped.
     pub fn send(&self, command: Command) -> Result<(), Command> {
+        self.send_ticket(command).map(|_| ())
+    }
+
+    /// Sends a command and returns its ticket: the number of commands sent
+    /// through this session so far, this one included.
+    fn send_ticket(&self, command: Command) -> Result<u64, Command> {
+        let mut tickets = self
+            .tickets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.commands.try_send(command).map_err(|e| match e {
             mpsc::error::TrySendError::Full(c) | mpsc::error::TrySendError::Closed(c) => c,
-        })
+        })?;
+        *tickets += 1;
+        Ok(*tickets)
+    }
+
+    /// Sends a command and waits, up to `timeout`, for a view that shows it
+    /// was handled (`handled` reaches its ticket). Returns the last view
+    /// seen, which may predate the command if the time ran out.
+    ///
+    /// For UI threads only: it blocks the calling thread, polling every
+    /// millisecond, so it must not be called on a tokio worker (use
+    /// `spawn_blocking` from async code).
+    ///
+    /// # Errors
+    ///
+    /// The command back, as [`send`](Self::send).
+    pub fn send_and_wait(
+        &self,
+        command: Command,
+        timeout: Duration,
+    ) -> Result<Arc<ViewModel>, Command> {
+        let ticket = self.send_ticket(command)?;
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            let view = self.view();
+            if view.handled >= ticket || std::time::Instant::now() >= deadline {
+                return Ok(view);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// The latest view model.
@@ -378,6 +425,9 @@ struct Open {
     figures: Vec<FigureAttachment>,
     /// Current dry-run preview of an Excel TARA import (job 080).
     excel_preview: Option<crate::excel::ExcelPreview>,
+    /// The last published copy of `ws` and the workspace revision it was
+    /// taken at; rebuilt only when the revision changes.
+    replica: Option<(u64, Arc<Replica>)>,
 }
 
 /// The result of loading a project: everything the actor needs to start.
@@ -550,6 +600,12 @@ struct Actor<P: CredentialProvider> {
     offered: Option<UpdateOffer>,
     /// An installer download is running.
     downloading: bool,
+    /// Commands received from the UI so far.
+    handled: u64,
+    /// Changes every time the published replica is rebuilt.
+    replica_rev: u64,
+    /// Why the last close or switch of the project could not save.
+    leave_failed: Option<String>,
 }
 
 impl<P: CredentialProvider> Actor<P> {
@@ -583,6 +639,7 @@ impl<P: CredentialProvider> Actor<P> {
                 command = self.commands.recv() => {
                     match command {
                         Some(Command::Shutdown) => {
+                            self.handled += 1;
                             self.begin_drain(
                                 DrainAction::Shutdown,
                                 Some(Duration::from_secs(5)),
@@ -591,7 +648,10 @@ impl<P: CredentialProvider> Actor<P> {
                             .await;
                         }
                         None => break,
-                        Some(command) => self.on_command(command),
+                        Some(command) => {
+                            self.handled += 1;
+                            self.on_command(command);
+                        }
                     }
                 }
                 Some(req) = self.drain_rx.recv() => {
@@ -1663,6 +1723,7 @@ impl<P: CredentialProvider> Actor<P> {
                     had_pending: false,
                     figures: Vec::new(),
                     excel_preview: None,
+                    replica: None,
                 });
             }
         }
@@ -1678,6 +1739,7 @@ impl<P: CredentialProvider> Actor<P> {
     }
 
     fn close_project(&mut self, release: bool) {
+        self.leave_failed = None;
         self.renew = None;
         self.check = None;
         let Some(mut open) = self.open.take() else {
@@ -2061,6 +2123,21 @@ impl<P: CredentialProvider> Actor<P> {
         }
     }
 
+    /// Drops a waiting close or switch of the project (not an end of edit or
+    /// a shutdown). Returns whether one was dropped.
+    fn take_leave_drain(&mut self) -> bool {
+        let leaving = self.drain.as_ref().is_some_and(|d| {
+            matches!(
+                d.action,
+                DrainAction::CloseProject | DrainAction::OpenProject(_)
+            )
+        });
+        if leaving {
+            self.drain = None;
+        }
+        leaving
+    }
+
     fn abort_drain(&mut self, reason: &str) {
         let Some(drain) = self.drain.take() else {
             return;
@@ -2080,6 +2157,7 @@ impl<P: CredentialProvider> Actor<P> {
                 self.exiting = true;
             }
             DrainAction::CloseProject | DrainAction::OpenProject(_) => {
+                self.leave_failed = Some(reason.to_owned());
                 self.notice(
                     Severity::Warning,
                     format!(
@@ -2335,6 +2413,7 @@ impl<P: CredentialProvider> Actor<P> {
                 });
             }
             Command::OpenProject { id } => {
+                self.leave_failed = None;
                 if self
                     .open
                     .as_ref()
@@ -2354,6 +2433,7 @@ impl<P: CredentialProvider> Actor<P> {
                 }
             }
             Command::CloseProject => {
+                self.leave_failed = None;
                 if self
                     .open
                     .as_ref()
@@ -2390,7 +2470,32 @@ impl<P: CredentialProvider> Actor<P> {
                 }
             }
             Command::Reload => self.reload(),
-            Command::BeginEdit => self.begin_edit(),
+            Command::BeginEdit => {
+                self.leave_failed = None;
+                self.begin_edit();
+            }
+            Command::CancelLeave => {
+                if self.take_leave_drain()
+                    && let Some(open) = self.open.as_mut()
+                {
+                    open.ending = false;
+                }
+                self.leave_failed = None;
+            }
+            Command::DiscardAndClose => {
+                self.take_leave_drain();
+                if let Some(open) = self.open.as_mut() {
+                    let lost = open.ws.on_rejected();
+                    if lost > 0 {
+                        self.notice(
+                            Severity::Warning,
+                            format!("{lost} unsaved change(s) were discarded."),
+                        );
+                    }
+                }
+                self.leave_failed = None;
+                self.close_project(true);
+            }
             Command::EndEdit => self.end_edit(),
             Command::Edit(edit) => {
                 self.edit(&edit);
@@ -3408,6 +3513,7 @@ impl<P: CredentialProvider> Actor<P> {
         let Some(open) = self.open.as_mut() else {
             self.view_tx.send_replace(Arc::new(ViewModel {
                 revision: self.revision,
+                handled: self.handled,
                 connection: self.connection.clone(),
                 projects: self.projects.clone(),
                 project: None,
@@ -3515,7 +3621,35 @@ impl<P: CredentialProvider> Actor<P> {
                     })
                 })
                 .flatten();
+            let current = match &open.replica {
+                Some((rev, replica)) if *rev == open.ws.revision() => Arc::clone(replica),
+                _ => {
+                    let replica = Arc::new(open.ws.replica());
+                    open.replica = Some((open.ws.revision(), Arc::clone(&replica)));
+                    self.replica_rev += 1;
+                    replica
+                }
+            };
+            let leaving = if let Some(reason) = &self.leave_failed {
+                LeaveView::Failed {
+                    reason: reason.clone(),
+                }
+            } else if self.drain.as_ref().is_some_and(|d| {
+                matches!(
+                    d.action,
+                    DrainAction::CloseProject | DrainAction::OpenProject(_)
+                )
+            }) {
+                LeaveView::Waiting {
+                    pending: open.ws.pending_batches(),
+                }
+            } else {
+                LeaveView::Staying
+            };
             Some(ProjectView {
+                current,
+                current_rev: self.replica_rev,
+                leaving,
                 page: open.ui.page,
                 vocab: Arc::clone(&open.vocab),
                 data,
@@ -3601,6 +3735,7 @@ impl<P: CredentialProvider> Actor<P> {
         };
         self.view_tx.send_replace(Arc::new(ViewModel {
             revision: self.revision,
+            handled: self.handled,
             connection: self.connection.clone(),
             projects: self.projects.clone(),
             project,

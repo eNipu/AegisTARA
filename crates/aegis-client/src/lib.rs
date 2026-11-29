@@ -17,6 +17,7 @@ pub mod folder;
 #[doc(hidden)]
 pub mod fragments;
 pub mod grid;
+pub mod hosted;
 pub mod i18n;
 pub mod inspector;
 pub mod item_diagram;

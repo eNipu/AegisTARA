@@ -90,11 +90,16 @@ impl Shell {
     }
 
     /// Drains pending updates on the server pane.
-    pub fn pump(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pane) = &self.server {
             pane.update(cx, |p, cx| {
                 p.pump(cx);
             });
+        }
+        if self.server_project
+            && let Screen::Workbench(wb) = &self.screen
+        {
+            wb.update(cx, |w, cx| w.pump_hosted(window, cx));
         }
     }
 
@@ -137,16 +142,16 @@ impl Shell {
             return;
         }
         let ServerEvent::ShowProject {
-            project,
+            session,
             name,
-            reason,
+            server,
         } = ev;
         let (wb, reuse) = match &self.screen {
             Screen::Workbench(w) if self.server_project => (w.clone(), true),
             _ => (self.workbench_view(window, cx), false),
         };
         wb.update(cx, |w, cx| {
-            w.show_project((**project).clone(), name, Some(reason.clone()), window, cx);
+            w.show_hosted(session.clone(), name, server.clone(), window, cx);
         });
         if !reuse {
             self.show_workbench(wb, true, window, cx);
