@@ -1393,3 +1393,40 @@ fn a_schematic_component_lists_its_threats_and_opens_one(cx: &mut TestAppContext
     let shown = vcx.update(|_, cx| wb.read(cx).inspector().read(cx).selection());
     assert_eq!(shown, Some(Selection::Threat(boxes[at].threats[0].0)));
 }
+
+#[gpui::test]
+fn the_minimap_shows_only_when_needed_and_a_click_pans(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, point, px};
+    let (_wb, tab, vcx) = focused_tree_tab(cx);
+    tab.update(vcx, |t, cx| t.fit(cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.read_entity(&tab, |t, _| t.minimap().is_none()),
+        "the whole tree is in view"
+    );
+    assert!(vcx.debug_bounds("tree-minimap").is_none());
+
+    for _ in 0..6 {
+        tab.update(vcx, |t, cx| t.zoom_in(cx));
+    }
+    vcx.run_until_parked();
+    assert!(vcx.read_entity(&tab, |t, _| t.minimap().is_some()));
+    let map = vcx.debug_bounds("tree-minimap").expect("drawn");
+    let canvas = vcx.debug_bounds("tree-canvas").expect("canvas");
+    assert!(map.right() <= canvas.right() && map.bottom() <= canvas.bottom());
+    let first = |vcx: &mut VisualTestContext| vcx.read_entity(&tab, |t, _| t.display_list());
+    let before = first(vcx);
+    vcx.simulate_click(
+        point(map.left() + px(10.), map.top() + px(10.)),
+        Modifiers::default(),
+    );
+    vcx.run_until_parked();
+    let after_corner = first(vcx);
+    assert_ne!(after_corner, before);
+    vcx.simulate_click(
+        point(map.right() - px(10.), map.bottom() - px(10.)),
+        Modifiers::default(),
+    );
+    vcx.run_until_parked();
+    assert_ne!(first(vcx), after_corner);
+}
