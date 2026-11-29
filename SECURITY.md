@@ -48,7 +48,7 @@ published next to its artifacts.
 
 ## Scope
 
-In scope: the desktop app (`aegis-shell`), the server (`aegis-server`), the
+In scope: the desktop app (`aegis-workbench`), the server (`aegis-server`), the
 licence and update checks (`aegis-license`), the project file format and its
 importers, and the server image in `deploy/`.
 
@@ -62,7 +62,7 @@ denial of service by a logged in administrator.
   `AEGIS_AUTH=development`, and `AEGIS_DEV_AUTH=1` at startup.
 - When `dev-auth` is explicitly compiled into a local development build,
   `aegis-server` refuses to bind to non-loopback addresses.
-- Licensed standalone mode in the desktop app embeds a loopback-only
-  (`127.0.0.1`) server on the user's workstation. It relies on the
-  trusted-local-machine assumption (another process running under a compromised
-  OS account on the same host is outside the threat model).
+- Licensed standalone mode in the desktop app starts no server and opens no
+  network port: the app reads and writes the project folder itself. It relies
+  on the trusted-local-machine assumption (another process running under a
+  compromised OS account on the same host is outside the threat model).

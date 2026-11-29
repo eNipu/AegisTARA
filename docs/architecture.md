@@ -1,5 +1,9 @@
 # AegisTARA Implementation Architecture
 
+> **2026-11-29 (D44):** the Slint app (`aegis-shell`) was removed from `master` and
+> replaced by the GPUI app (`aegis-workbench`). Statements below about the Slint
+> app describe branch `slint-shell`.
+
 - **Date:** 2026-10-25 (Part II added and kept current with jobs 037 to 041)
 - **Baseline Commit:** `b7ca167` for Part I; Part II follows the branch head
 - **Scope:** Part I is the complete UML and activity reference for

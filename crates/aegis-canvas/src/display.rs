@@ -2,7 +2,7 @@
 //!
 //! A [`DisplayList`] is a flat, ordered list of rectangles, curves,
 //! polylines, and single lines of text, in **screen** coordinates, painted
-//! back to front. Any renderer can draw it: the Slint shell, the SVG adapter
+//! back to front. Any renderer can draw it: the workbench, the SVG adapter
 //! for PDF reports, a PNG exporter. Because it is plain data it can be
 //! compared in tests ("snapshot tests on the display list") with no window.
 //!

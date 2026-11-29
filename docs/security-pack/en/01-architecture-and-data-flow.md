@@ -15,7 +15,7 @@ offline. By default the product makes no connection to the vendor.
 | Mode | What runs where | Who operates it |
 |---|---|---|
 | Server mode | Desktop app on each user's computer. The `aegis-server` container, PostgreSQL and a TLS proxy in the customer's cloud or data center. Optionally the customer's identity provider for company login. | `Customer` runs the container, database, proxy and identity provider. |
-| Standalone mode | One desktop process. It starts an embedded server that listens on `127.0.0.1` on a random port. Data is in a project folder on disk. There is no login. | The user, on their own computer. |
+| Standalone mode | One desktop process. It opens a project folder on disk, starts no server and opens no network port. A license file is checked; with an expired license the project is read-only. There is no login. | The user, on their own computer. |
 
 ## 1.3 Components
 
@@ -60,8 +60,6 @@ flowchart LR
 | DF-02 | Server | PostgreSQL | All project data, users, sessions, event log | Plain TCP on a private network by default. TLS when `AEGIS_DB_TLS` is `encrypt` or `verify`. Stays inside the customer's network. | The server |
 | DF-03 | Desktop app | Identity provider | Company login (OpenID Connect) in the system browser; tokens come back | HTTPS. Only when company login is used. Goes where the customer's identity provider is, which may be outside its network. | The user |
 | DF-04 | Server | Identity provider | A request for the provider's signing keys, used to check tokens; the provider's discovery document at start | HTTPS. Only with company login. No project data. Goes where the customer's identity provider is. | The server |
-| DF-05 | Desktop app | Update address | A signed update manifest; the installer when the user asks for it | HTTPS to the address in `update_url`. Only when `update_url` or the environment variable `AEGIS_UPDATE_URL` is set (the variable wins). The manifest is signed and the installer is checked against it. The app never runs the installer. Leaves the customer's network. | The user |
-| DF-06 | Desktop app | Embedded server | The same calls as DF-01 | gRPC on `127.0.0.1` only, random port, no login. Does not leave the computer. | The user |
 | DF-07 | Desktop app | Local export folder | Reports and tables the user exports | Files written to a local folder. Leaves the network only if the user sends the files. | The user |
 
 ## 1.5 Trust boundaries
@@ -74,9 +72,8 @@ flowchart LR
 | Database network | Only the server should reach PostgreSQL. `Customer` keeps it on a private network. |
 | Desktop operating system account | The app runs with the rights of the user. The operating system protects the user's files. |
 
-Standalone mode has a trade-off. It has no login. Any process of the same
-operating system user on the same machine that finds the loopback port can act
-as the user. The port is not reachable from the network.
+Standalone mode has no login. Anyone who can use the operating system account
+can open and change the project folder. Nothing listens on the network.
 
 ## 1.6 What leaves the customer's network
 
@@ -85,18 +82,18 @@ vendor-hosted service. The license is a signed file that is checked offline.
 A search of the source code for telemetry, analytics and error-reporting
 services found none.
 
-The only optional outbound flow is the update check (DF-05). A site without
-internet leaves both `update_url` and `AEGIS_UPDATE_URL` empty and installs each release from an offline
-bundle. Company login (DF-03, DF-04) talks to the customer's own identity
-provider. Cloud AI providers are `Planned` and will be opt-in.
+This version of the desktop app makes no update check. Each release is
+installed by hand, for example from a signed offline bundle. Company login
+(DF-03, DF-04) talks to the customer's own identity provider. Cloud AI
+providers are `Planned` and will be opt-in.
 
 ## 1.7 Where data is stored
 
 | Place | What it holds | Who controls it |
 |---|---|---|
 | PostgreSQL | Projects, operation history, baselines, figures, users, sessions, settings, event log | `Customer` |
-| Standalone project folder | `ops.jsonl` (history), `ops.meta`, `snapshots/`, `manifest.json` | The user |
-| Desktop settings file | Server address, transport, last user name, export folder, update address, standalone folder and license paths, report profiles, language, appearance, panel width. It never holds a password or token. | The user |
+| Standalone project folder | The current project as JSON files (`aegis.json`, `shared/`, `systems/` and others), each element with its author and time; a lock file `.aegis.lock`. No operation history is kept. An older project folder that the app converts keeps its old files (`ops.jsonl`, `snapshots/`, `manifest.json`) beside the new ones. | The user |
+| Desktop settings file | Server address, transport, last user name, standalone folder and license paths, report profiles, language, appearance, window layout. It never holds a password or token. | The user |
 | Operating system keychain, password login | The session token, only when the user ticks "keep me logged in" | The user, through the operating system |
 | Operating system keychain, company login | A device key and a refresh token, always. Kept in memory only if the machine has no keychain | The user, through the operating system |
 | Export folder | Reports and tables the user exports | The user |
@@ -124,7 +121,7 @@ provider. Cloud AI providers are `Planned` and will be opt-in.
 - `crates/aegis-auth/src/jwks.rs`
 - `crates/aegis-client/src/settings.rs`
 - `crates/aegis-client/src/provider.rs`
-- `crates/aegis-shell/src/launcher.rs`
-- `crates/aegis-shell/src/standalone.rs`
+- `crates/aegis-client/src/signin/flow.rs`
+- `crates/aegis-client/src/folder.rs`
 - `crates/aegis-server/src/access.rs`
 - `crates/aegis-server/src/store/folder.rs`

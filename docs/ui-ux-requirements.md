@@ -1,5 +1,9 @@
 # UI and UX requirements: platform fidelity and modeless editing
 
+> **2026-11-29 (D44):** the Slint app (`aegis-shell`) was removed from `master` and
+> replaced by the GPUI app (`aegis-workbench`). Statements below about the Slint
+> app describe branch `slint-shell`.
+
 - Status: proposed; the owner can change any line.
 - Date: 2026-10-30
 - Requirement IDs: UI-07 to UI-12 (the UI table in [requirements.md](requirements.md) section 2.8).

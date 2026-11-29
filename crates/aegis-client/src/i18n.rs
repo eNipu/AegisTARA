@@ -1,7 +1,6 @@
 //! Translation for text that the client core builds itself: pages, errors
-//! and reports (L10N-01). The Slint window translates its own `@tr()` text
-//! from bundled gettext catalogs (see `crates/aegis-shell`); this module is
-//! the Fluent side, one catalog per language, bundled in the binary.
+//! and reports (L10N-01), and for the workbench window: one Fluent catalog
+//! per language, bundled in the binary.
 //!
 //! Catalogs live in `locales/{en,ja,pseudo}/main.ftl`. The pseudo-locale
 //! transforms the English source so clipped or hard-coded text shows up in

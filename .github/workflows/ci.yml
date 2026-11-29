@@ -35,10 +35,9 @@ env:
   # Incremental artifacts only help local edit loops; off, the cached target/
   # is smaller and restores faster.
   CARGO_INCREMENTAL: 0
-  # Line tables only: backtraces keep file and line, and the test binaries
-  # that link Slint stay near 250 MB each. With full debug info the runner's
-  # disk filled and the linker died with SIGBUS while linking the
-  # aegis-shell tests (run 37).
+  # Line tables only: backtraces keep file and line, and the test binaries stay
+  # small. With full debug info the runner's disk filled and the linker died
+  # with SIGBUS (run 37).
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
   # Pinned stable toolchain for fmt, clippy, and test (ADR 0007). Bump it on
@@ -74,10 +73,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The runner has about 14 GB free, and the cached target/ (about 2 GB)
-      # plus the aegis-shell test binaries filled it: the linker died with
-      # SIGBUS (runs 37 and 47). Tools this project never uses are removed
-      # first, which frees about 25 GB.
+      # The runner has about 14 GB free, and the cached target/ plus the test
+      # binaries can fill it: the linker died with SIGBUS (runs 37 and 47).
+      # Tools this project never uses are removed first, which frees about
+      # 25 GB.
       - name: Free disk space
         run: |
           df -h /
@@ -87,14 +86,11 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
-      # aegis-shell builds Slint's winit backend, whose font code needs the
-      # fontconfig headers and pkg-config. Windowing libraries are loaded at
-      # run time, so nothing else is needed to build and to run the headless
-      # UI tests.
-      - name: Install system libraries for aegis-shell
+      # poppler-utils reads the PDF reports back in the client tests.
+      - name: Install system tools for the tests
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends pkg-config libfontconfig1-dev poppler-utils
+          sudo apt-get install --yes --no-install-recommends poppler-utils
       # One cache entry holds the cargo registry and git sources plus the
       # workspace target/ (ADR 0025). The key hashes the root Cargo.lock, so a
       # new crate or dependency changes the key with no workflow edit.
@@ -180,7 +176,7 @@ jobs:
       - name: deploy/verify-image.sh
         run: deploy/verify-image.sh
 
-  # CycloneDX SBOM for each shipped binary (aegis-shell, aegis-server,
+  # CycloneDX SBOM for each shipped binary (aegis-workbench, aegis-server,
   # aegis-license), for the EU Cyber Resilience Act (NFR-05, SECURITY.md).
   # `--target all` lists the dependencies of every platform, so one SBOM
   # covers the macOS, Windows and Linux builds. Run it locally with the same
@@ -224,8 +220,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: ${{ env.RUST_MSRV }}
-      # Read-only: the check job saves the entry. Uncached, aegis-shell alone
-      # took 12 minutes and the job ran out of time. The paths must match the
+      # Read-only: the check job saves the entry. Uncached, the job once ran
+      # out of time. The paths must match the
       # check job's exactly, or the entry does not match.
       - name: List cache paths
         id: crates
@@ -246,14 +242,6 @@ jobs:
           key: cargo-${{ runner.os }}-${{ env.RUST_MSRV }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             cargo-${{ runner.os }}-${{ env.RUST_MSRV }}-
-      # aegis-shell builds Slint's winit backend, whose font code needs the
-      # fontconfig headers and pkg-config. Windowing libraries are loaded at
-      # run time, so nothing else is needed to build and to run the headless
-      # UI tests.
-      - name: Install system libraries for aegis-shell
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends pkg-config libfontconfig1-dev poppler-utils
       # Library only: dev-dependencies (divan, proptest) may need a newer
       # compiler than the crate itself. Same discovery rule as scripts/ci.sh.
       - name: cargo check --locked (each crate)

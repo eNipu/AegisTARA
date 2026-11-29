@@ -18,10 +18,10 @@ These are ready answers to the questions a buyer's security team usually asks be
 |---|---|---|---|---|
 | Q-01 | Who hosts the product? | Customer | The customer runs the server container, the PostgreSQL database and the TLS proxy in its own cloud account or data center. The vendor hosts nothing. | 1.1 |
 | Q-02 | Is the product multi-tenant? | No | Each company runs its own deployment with its own database. Several projects share one server of that company only. | 1.2 |
-| Q-03 | Does our data leave our network? | Partly | By default no project data leaves it. Optional flows are company login at the customer's own identity provider and the update check, which sends no project data. | 1.4, 1.6 |
+| Q-03 | Does our data leave our network? | Partly | By default no project data leaves it. The one optional flow is company login at the customer's own identity provider. | 1.4, 1.6 |
 | Q-04 | Can the vendor reach our data? | No | The vendor receives no data and has no access path through the product. | 1.1, 1.6 |
 | Q-05 | Does the product send telemetry or usage data? | No | There is no telemetry, no license server and no vendor-hosted service. A search of the source code found no analytics or error-reporting service. | 1.6 |
-| Q-06 | Can it run on a network with no internet? | Yes | Leave the update address empty and install each release from the signed offline bundle. The license is a file checked offline. | 1.6, 6.8 |
+| Q-06 | Can it run on a network with no internet? | Yes | Install each release from the signed offline bundle. The license is a file checked offline. | 1.6, 6.8 |
 | Q-07 | Which outside services does it need while running? | Partly | None by default. With company login it talks to the customer's identity provider. Cloud AI providers are not built. | 1.4, 1.6 |
 | Q-08 | Where is our data stored? | Customer | In the customer's PostgreSQL database. In standalone mode it is a project folder on the user's disk. | 1.7 |
 
@@ -92,9 +92,9 @@ These are ready answers to the questions a buyer's security team usually asks be
 
 | ID | Question | Status | Answer | Reference |
 |---|---|---|---|---|
-| Q-47 | How are updates delivered? | Yes | The app checks a signed update manifest only when an update address is set. The user then downloads the installer on request. | 1.4, `docs/deployment.md` |
-| Q-48 | Are updates signed? | Yes | The manifest is signed with an update key that differs from the license key, and the downloaded file must match its size and SHA-256. A file that fails is deleted. | 2.2 |
-| Q-49 | Can the app update itself silently? | No | The app never runs the installer. The user closes the app and opens the file. | 1.4, `docs/deployment.md` |
+| Q-47 | How are updates delivered? | Yes | As signed offline bundles that are installed by hand. This version of the desktop app makes no update check. | 1.6, `docs/deployment.md` |
+| Q-48 | Are updates signed? | Yes | The bundle's `SHA256SUMS` file is signed with an update key that differs from the license key. | 2.2 |
+| Q-49 | Can the app update itself silently? | No | The app downloads and installs nothing. The user installs a new release. | 1.6, `docs/deployment.md` |
 | Q-50 | Can we update with no internet? | Yes | A release comes as an offline bundle, which the customer loads with its own tools. | `docs/deployment.md` |
 | Q-51 | How do we verify an offline bundle? | Yes | Check the signature of the `SHA256SUMS` file with the update public key, which the vendor gives separately, then check each file against it. | 2.2, `docs/deployment.md` |
 | Q-52 | Does the license check call the vendor? | No | The license is a signed file checked offline. A license in its grace period starts with a warning. | 1.6, 2.2 |

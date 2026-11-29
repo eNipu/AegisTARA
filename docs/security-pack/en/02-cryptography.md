@@ -25,7 +25,7 @@ certification.
 | CR-07 | PKCE for company login | Method S256 only: SHA-256 of a random verifier. | ring | The verifier is in memory during the login and is wiped after. |
 | CR-08 | DPoP proofs | ES256 (P-256). The proof covers the request method, address and token hash, and is valid for about one minute. | ring | A device key per computer, kept in the operating system keychain. It is kept in memory only if the machine has no keychain. |
 | CR-09 | License files | Ed25519 over a prefix and the license text. | ring | Public keys are compiled into the build. The private key is the vendor's, offline. |
-| CR-10 | Update manifests | Ed25519, with a different key from the license key. | ring | Public keys compiled into the build. The private key is the vendor's, offline. |
+| CR-10 | Update manifests, signed in each release; this version of the desktop app does not fetch them | Ed25519, with a different key from the license key. | ring | Public keys compiled into the build. The private key is the vendor's, offline. |
 | CR-11 | Offline bundle | The `SHA256SUMS` file is signed with Ed25519 by the update key. Each file is listed with its SHA-256. | ring | Public update keys compiled into the build. |
 | CR-12 | Installer download check | Size and SHA-256 of the downloaded file must match the signed manifest. | ring | None. The expected values come from the signed manifest. |
 | CR-13 | Project operation hash chain | SHA-256 over each operation and the hash of the one before it. | The `sha2` crate | None. Anyone with read access can recompute it. |
