@@ -15,6 +15,7 @@ use aegis_client::connection::{PasswordLogin, Public};
 use aegis_client::hosted::HostedStatus;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::provider::memory_secrets;
+use aegis_client::report::{ExportKind, ReportOptions};
 use aegis_client::session::{Session, SessionConfig};
 use aegis_client::settings::Appearance;
 use aegis_client::signin::{LoginForm, SignInView, Stage};
@@ -499,5 +500,54 @@ fn read_only_edits_are_refused_without_sending(cx: &mut TestAppContext) {
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(session.view().handled, handled, "nothing was sent");
 
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn exporting_a_server_project_is_recorded_on_the_server(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "export");
+    w.admin(&url);
+    w.create("Gateway");
+    let wb = w.workbench().expect("workbench");
+    let dir = scratch("export-out");
+    fs::create_dir_all(&dir).expect("folder");
+    let path = dir.join("register.csv");
+    let opts = ReportOptions::default();
+
+    // The local writer refuses, so nothing leaves without a record.
+    let refused = w.cx.update(|_, cx| {
+        wb.read(cx)
+            .export_report_to_path(ExportKind::RiskRegister, &opts, &path)
+    });
+    assert!(refused.is_err());
+    assert!(!path.exists());
+
+    w.cx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            w.export_hosted(ExportKind::RiskRegister, opts, path.clone(), cx);
+        });
+    });
+    w.until("exported", |w| {
+        w.note().is_some_and(|n| n.starts_with("Exported "))
+    });
+    assert!(path.exists());
+    let session = w.session();
+    let recorded = |vm: &ViewModel| {
+        vm.events
+            .iter()
+            .any(|e| format!("{e:?}").contains("csv-risk-register"))
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !recorded(&session.view()) {
+        assert!(
+            Instant::now() < deadline,
+            "the export is not in the event log"
+        );
+        let _ = session.send(Command::LoadEvents);
+        w.pump();
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let _ = stop.send(());
 }

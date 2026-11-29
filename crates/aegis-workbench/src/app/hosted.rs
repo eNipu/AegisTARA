@@ -8,10 +8,12 @@ use std::time::{Duration, Instant};
 
 use aegis_client::commands::{Command, Edit};
 use aegis_client::hosted::HostedStatus;
+use aegis_client::report::{ExportKind, ReportOptions};
 use aegis_client::session::Session;
 use aegis_client::state::{LeaveView, Severity, ViewModel};
 use aegis_client::workspace::Workspace;
 use gpui::{Context, PromptButton, PromptLevel, Window};
+use std::path::PathBuf;
 
 use super::files::Leave;
 use super::workbench::{Workbench, now_ms};
@@ -31,6 +33,8 @@ pub(super) struct HostedLink {
     pub(super) rev: u64,
     /// The newest notice id already looked at.
     pub(super) seen_notice: u64,
+    /// The newest export already reported.
+    pub(super) exported: Option<String>,
     pub(super) status: HostedStatus,
     /// A close under way: what to do once the server confirmed the
     /// pending edits, and since when it waits (or since the last answer).
@@ -79,6 +83,7 @@ impl Workbench {
             server,
             rev: p.current_rev,
             seen_notice: newest_notice_id(&vm),
+            exported: None,
             status,
             leaving: None,
             leave_timeout: LEAVE_TIMEOUT,
@@ -288,6 +293,15 @@ impl Workbench {
             self.note = Some(text.clone());
             changed = true;
         }
+        if let Some(link) = self.hosted.as_mut()
+            && p.last_export != link.exported
+        {
+            link.exported.clone_from(&p.last_export);
+            if let Some(path) = &p.last_export {
+                self.note = Some(format!("Exported {path}"));
+                changed = true;
+            }
+        }
         if changed {
             self.refresh_bottom(cx);
             cx.notify();
@@ -345,6 +359,26 @@ impl Workbench {
             Some(text) if same_rev => Err(text),
             _ => Ok(()),
         }
+    }
+
+    /// Exports a server project through the session, which records the export
+    /// in the server's event log (RPT-03), adds the review notes the profile
+    /// asks for and writes a private file. The result arrives in the status
+    /// bar.
+    pub fn export_hosted(
+        &mut self,
+        kind: ExportKind,
+        opts: ReportOptions,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let command = Command::Export {
+            kind,
+            path,
+            profile: Box::new(opts.profile),
+        };
+        let res = self.hosted_command(command, cx);
+        self.hosted_changed(res, None, cx);
     }
 
     /// Refreshes the views after a hosted command with `res`, keeping a
