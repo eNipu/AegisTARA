@@ -368,6 +368,11 @@ workbench-hosted-save = Changes on { $server } are saved automatically.
 workbench-hosted-no-folder = Go back to Start to work on a project folder.
 workbench-edit-lock-local = Only server projects have an edit lock.
 workbench-hosted-busy = The app is busy sending changes. Try again.
+workbench-hosted-closing = Closing: waiting for the server to confirm { $count } changes…
+workbench-hosted-leave-title = “{ $name }” is not fully saved on { $server }
+workbench-hosted-leave-failed = { $error } If you don't save, the changes the server has not confirmed are lost.
+workbench-hosted-leave-waiting = { $count } changes are still on their way to the server. If you don't save, they are lost.
+workbench-hosted-leave-wait = Keep waiting
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = Columns

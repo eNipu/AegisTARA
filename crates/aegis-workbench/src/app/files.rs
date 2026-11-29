@@ -360,6 +360,10 @@ impl Workbench {
         if self.asking {
             return;
         }
+        if self.hosted.is_some() {
+            self.leave_hosted(then, window, cx);
+            return;
+        }
         if let Leave::Open(p) = &then
             && self.folder.as_ref().is_some_and(|f| f.holds(p))
         {
@@ -429,7 +433,13 @@ impl Workbench {
 
     /// Does `then` now; `discard` opens another folder without saving the
     /// open one first. A refused folder goes to the status bar.
-    fn finish(&mut self, then: Leave, discard: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish(
+        &mut self,
+        then: Leave,
+        discard: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match then {
             Leave::Close => {
                 self.leaving = true;

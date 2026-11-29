@@ -90,7 +90,7 @@ impl Shell {
     }
 
     /// Drains pending updates on the server pane.
-    pub fn pump(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(pane) = &self.server {
             pane.update(cx, |p, cx| {
                 p.pump(cx);
@@ -99,7 +99,7 @@ impl Shell {
         if self.server_project
             && let Screen::Workbench(wb) = &self.screen
         {
-            wb.update(cx, |w, cx| w.pump_hosted(cx));
+            wb.update(cx, |w, cx| w.pump_hosted(window, cx));
         }
     }
 
