@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use crate::diff::EntityDiff;
 use crate::error::{EntityKind, ModelError};
-use crate::id::{ComponentId, ControlId, ElementId, GoalId, ThreatId, parse_visual_num};
+use crate::id::{
+    ClaimId, ComponentId, ControlId, DamageId, ElementId, GoalId, ThreatId, parse_visual_num,
+};
 use crate::op::Op;
 use crate::project::{Project, check_name, check_provenance};
 use crate::provenance::Provenance;
@@ -67,9 +69,14 @@ pub enum TargetKind {
     Control,
     /// An element of kind [`ElementKind::Requirement`].
     Requirement,
+    /// A damage scenario (a system links the ones it uses, 210a).
+    Damage,
+    /// A cybersecurity claim (a system links the ones it uses, 210a).
+    Claim,
 }
 
-/// The target of one element link.
+/// The target of one element link. New variants go last: the derived
+/// order is the stored order of an element's links.
 ///
 /// ```
 /// use aegis_model::{LinkTarget, TargetKind, ThreatId};
@@ -90,6 +97,10 @@ pub enum LinkTarget {
     Control(ControlId),
     /// An element of kind [`ElementKind::Requirement`].
     Requirement(ElementId),
+    /// A damage scenario.
+    Damage(DamageId),
+    /// A cybersecurity claim.
+    Claim(ClaimId),
 }
 
 impl LinkTarget {
@@ -102,6 +113,8 @@ impl LinkTarget {
             Self::Goal(_) => TargetKind::Goal,
             Self::Control(_) => TargetKind::Control,
             Self::Requirement(_) => TargetKind::Requirement,
+            Self::Damage(_) => TargetKind::Damage,
+            Self::Claim(_) => TargetKind::Claim,
         }
     }
 }
@@ -151,15 +164,22 @@ const MISUSE_CASE: KindDef = KindDef {
     max_links: MAX_ELEMENT_LINKS,
 };
 
+/// A system links the project-level damage scenarios, controls, goals and
+/// claims it uses (210a).
 const SYSTEM: KindDef = KindDef {
     kind: ElementKind::System,
     key: "system",
     prefix: "SYS",
     file_stem: "systems",
     label: "system",
-    targets: &[],
+    targets: &[
+        TargetKind::Damage,
+        TargetKind::Control,
+        TargetKind::Goal,
+        TargetKind::Claim,
+    ],
     max_elements: MAX_SYSTEMS,
-    max_links: 0,
+    max_links: MAX_ELEMENT_LINKS,
 };
 
 const FUNCTION: KindDef = KindDef {
@@ -749,6 +769,16 @@ impl Project {
                     return Err(ModelError::UnknownElement(r));
                 }
             }
+            LinkTarget::Damage(d) => {
+                if self.damage_scenario_idx(&d).is_none() {
+                    return Err(ModelError::UnknownDamageScenario(d));
+                }
+            }
+            LinkTarget::Claim(c) => {
+                if self.cybersecurity_claim_idx(&c).is_none() {
+                    return Err(ModelError::UnknownCybersecurityClaim(c));
+                }
+            }
         }
         if e.links.binary_search(&target).is_ok() {
             return Err(ModelError::DuplicateElementLink { element: id });
@@ -981,11 +1011,13 @@ mod tests {
 
     #[test]
     fn allows_reads_the_kind_table() {
-        // A kind with no targets (system) refuses every target kind; the
-        // table lookup is checked here.
+        // A kind refuses every target kind its row does not list (a system
+        // links shared elements, not threats); the table lookup is checked
+        // here.
         assert!(ElementKind::MisuseCase.allows(TargetKind::Threat));
         assert_eq!(ElementKind::MisuseCase.def().targets, &[TargetKind::Threat]);
         assert!(!ElementKind::System.allows(TargetKind::Threat));
+        assert!(ElementKind::System.allows(TargetKind::Damage));
     }
 
     #[test]

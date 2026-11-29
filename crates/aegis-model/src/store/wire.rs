@@ -3467,6 +3467,8 @@ pub(super) enum LinkWire {
     Goal(WireId<GoalId>),
     Control(WireId<ControlId>),
     Requirement(WireId<ElementId>),
+    Damage(WireId<DamageId>),
+    Claim(WireId<ClaimId>),
 }
 
 impl LinkWire {
@@ -3477,6 +3479,8 @@ impl LinkWire {
             Self::Goal(g) => crate::element::LinkTarget::Goal(g.0),
             Self::Control(c) => crate::element::LinkTarget::Control(c.0),
             Self::Requirement(r) => crate::element::LinkTarget::Requirement(r.0),
+            Self::Damage(d) => crate::element::LinkTarget::Damage(d.0),
+            Self::Claim(c) => crate::element::LinkTarget::Claim(c.0),
         }
     }
 }

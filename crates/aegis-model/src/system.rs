@@ -4,10 +4,11 @@
 //! Only a top-level component stores its system
 //! ([`Component::system`](crate::Component::system)). [`Project::system_use`]
 //! derives, in one pass over the links the project already has, a
-//! [`SystemSet`] for every other element. Nothing is stored and no risk
-//! number depends on it.
+//! [`SystemSet`] for every other element. A system may also link the
+//! damage scenarios, controls, goals and claims it uses (210a); nothing
+//! else is stored and no risk number depends on it.
 
-use crate::element::ElementKind;
+use crate::element::{ElementKind, LinkTarget};
 use crate::id::{
     AssetIdx, ClaimIdx, ComponentIdx, ControlIdx, DamageIdx, DataFlowIdx, ElementId, GoalIdx,
     InterfaceIdx, ThreatIdx, TreeIdx, TrustBoundaryIdx,
@@ -311,12 +312,13 @@ impl Project {
     /// components; an attack tree, a damage scenario, a goal and a claim
     /// have the union over the threats that link them; a control has the
     /// union over its targets, the trees in which it mitigates a step and
-    /// the goals that list it. An element with nothing to derive from has
-    /// the empty set.
+    /// the goals that list it. A damage scenario, control, goal or claim a
+    /// system links also has that system (a linked goal passes it to its
+    /// controls). An element with nothing to derive from has the empty set.
     ///
     /// Time O(components x depth + interfaces + flows + boundary members +
     /// assets + threats + damage links + tree nodes + mitigations + goal
-    /// links), space one word per element.
+    /// links + system links), space one word per element.
     #[must_use]
     pub fn system_use(&self) -> SystemUse {
         let systems: Vec<ElementId> = self
@@ -369,6 +371,7 @@ impl Project {
                 add(&mut u.claims, claim.index(), set);
             }
         }
+        self.add_system_links(&mut u);
         for (idx, _, _) in self.security_controls() {
             let set = self
                 .control_targets(idx)
@@ -415,5 +418,33 @@ impl Project {
             }
         }
         u
+    }
+
+    /// Adds each system to the damage scenarios, controls, goals and claims
+    /// it links (210a). Time O(system links x log n).
+    fn add_system_links(&self, u: &mut SystemUse) {
+        for (id, system) in self.elements(ElementKind::System) {
+            let set = u.set_of([id]);
+            for target in system.links() {
+                let slot = match *target {
+                    LinkTarget::Damage(d) => self
+                        .damage_scenario_idx(&d)
+                        .map(|i| (&mut u.damages, i.index())),
+                    LinkTarget::Control(c) => self
+                        .security_control_idx(&c)
+                        .map(|i| (&mut u.controls, i.index())),
+                    LinkTarget::Goal(g) => self
+                        .cybersecurity_goal_idx(&g)
+                        .map(|i| (&mut u.goals, i.index())),
+                    LinkTarget::Claim(c) => self
+                        .cybersecurity_claim_idx(&c)
+                        .map(|i| (&mut u.claims, i.index())),
+                    _ => None,
+                };
+                if let Some((sets, i)) = slot {
+                    add(sets, i, set);
+                }
+            }
+        }
     }
 }
