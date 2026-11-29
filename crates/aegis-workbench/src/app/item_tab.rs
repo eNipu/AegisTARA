@@ -4,9 +4,11 @@
 //! component box lists the threats against it, and each opens.
 
 use aegis_canvas::{Align, Item, Paint, Point};
+use aegis_client::commands::Edit;
 use aegis_client::item_diagram::{ComponentBox, ItemDiagram};
+use aegis_client::templates::IntegrationRow;
 use aegis_client::view::Selection;
-use aegis_model::ComponentId;
+use aegis_model::{ComponentId, ElementId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Bounds, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
@@ -17,9 +19,27 @@ use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::breadcrumb_bar;
+use super::widgets::{breadcrumb_bar, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
+
+/// The integration properties of a system made from a template, with
+/// Yes/No answers (job 211).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntegrationStrip {
+    /// The system.
+    pub system: ElementId,
+    /// Strip heading.
+    pub title: SharedString,
+    /// Which template and version the system was made from.
+    pub source: SharedString,
+    /// Text of the Yes chip.
+    pub yes: SharedString,
+    /// Text of the No chip.
+    pub no: SharedString,
+    /// One row per answer.
+    pub rows: Vec<IntegrationRow>,
+}
 
 /// The item definition schematic.
 pub struct ItemTab {
@@ -28,6 +48,7 @@ pub struct ItemTab {
     project_name: SharedString,
     diagram: Option<ItemDiagram>,
     picked: Option<ComponentId>,
+    integration: Option<IntegrationStrip>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -50,6 +71,7 @@ impl ItemTab {
             project_name,
             diagram,
             picked: None,
+            integration: None,
             workbench,
             light: light(),
             dark: dark(),
@@ -125,6 +147,101 @@ impl ItemTab {
         self.diagram = diagram;
         cx.notify();
     }
+
+    /// Shows the integration properties strip, or hides it with `None`.
+    pub fn set_integration(&mut self, strip: Option<IntegrationStrip>, cx: &mut Context<Self>) {
+        self.integration = strip;
+        cx.notify();
+    }
+
+    /// The integration properties on show, for a system made from a template.
+    #[must_use]
+    pub fn integration(&self) -> Option<&IntegrationStrip> {
+        self.integration.as_ref()
+    }
+
+    /// Switches the answer of integration row `row`; undo switches it back.
+    pub fn toggle_integration(&mut self, row: usize, cx: &mut Context<Self>) {
+        let Some(strip) = &self.integration else {
+            return;
+        };
+        let Some(r) = strip.rows.get(row) else {
+            return;
+        };
+        let system = strip.system;
+        let edit = Edit::SetConditionPresent {
+            condition: r.condition,
+            present: !r.present,
+        };
+        let Some(wb) = self.workbench.upgrade() else {
+            return;
+        };
+        let me = cx.entity_id();
+        let strip = wb.update(cx, |w, cx| {
+            w.apply_edit_skipping(&edit, Some(me), cx);
+            w.integration_strip(system)
+        });
+        self.integration = strip;
+        cx.notify();
+    }
+}
+
+impl ItemTab {
+    /// The integration properties strip: heading, source, then one row per
+    /// answer with Yes and No chips, the current answer highlighted.
+    fn integration_view(
+        &self,
+        s: &IntegrationStrip,
+        t: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let (ink, muted, line) = (color(&t.ink), color(&t.ink_muted), color(&t.line));
+        let (wash, accent, surface) = (color(&t.accent_wash), color(&t.accent), color(&t.surface));
+        let header = h_flex()
+            .gap_3()
+            .px_3()
+            .py_1p5()
+            .bg(color(&t.raised))
+            .border_b_1()
+            .border_color(line)
+            .text_xs()
+            .text_color(muted)
+            .child(s.title.clone())
+            .child(s.source.clone());
+        let rows = s.rows.iter().enumerate().map(|(i, r)| {
+            let chip = |id: &'static str, label: SharedString, on: bool| {
+                let base = if on {
+                    styled_chip(wash, accent)
+                } else {
+                    styled_chip(surface, line)
+                };
+                base.id((id, i))
+                    .cursor_pointer()
+                    .text_color(if on { ink } else { muted })
+                    .child(label)
+                    .when(!on, |c| {
+                        c.on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_integration(i, cx);
+                        }))
+                    })
+            };
+            h_flex()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .text_sm()
+                .child(div().flex_1().child(r.label.clone()))
+                .child(chip("integration-yes", s.yes.clone(), r.present))
+                .child(chip("integration-no", s.no.clone(), !r.present))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .border_b_1()
+            .border_color(line)
+            .child(header)
+            .children(rows)
+    }
 }
 
 fn paint_color(paint: Paint, t: &Tokens) -> Hsla {
@@ -159,7 +276,10 @@ impl Render for ItemTab {
             .flex_col()
             .bg(color(&t.sidebar))
             .text_color(ink)
-            .child(breadcrumb_bar(&crumbs, None, &t));
+            .child(breadcrumb_bar(&crumbs, None, &t))
+            .when_some(self.integration.clone(), |root, s| {
+                root.child(self.integration_view(&s, &t, cx))
+            });
         let Some(d) = &self.diagram else {
             return root.child(
                 div()
