@@ -54,8 +54,11 @@ use super::settings_tab::{SettingsTab, SettingsViews};
 use super::status_bar::{
     RiskPill, StatusSnapshot, render_notice_bar, render_status_bar, render_top_bar,
 };
+use super::summary_tab::SummaryTab;
 use super::table_tab::TableTab;
+use super::trace_tab::TraceTab;
 use super::tree_tab::TreeTab;
+use super::what_if_tab::{WhatIfTab, WhatIfView};
 use crate::local;
 use crate::sample::{SAMPLE_KEY, SAMPLE_NAME, workbench_sample};
 use crate::theme::{Tokens, dark, light};
@@ -117,6 +120,9 @@ pub struct Workbench {
     pub(super) tabs: HashMap<ExplorerKey, Tab>,
     shortcuts: Option<Entity<ShortcutsTab>>,
     reports: Option<Entity<ReportsTab>>,
+    trace: Option<Entity<TraceTab>>,
+    what_if: Option<Entity<WhatIfTab>>,
+    summary: Option<Entity<SummaryTab>>,
     project_settings: Option<Entity<SettingsTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
@@ -268,6 +274,7 @@ impl Workbench {
             can_undo: workspace.can_undo(),
             can_redo: workspace.can_redo(),
             read_only: None,
+            server: None,
         };
         let bottom =
             cx.new(|cx| BottomPanel::new(tr("workbench-bottom"), &workspace, init_changes, me, cx));
@@ -340,6 +347,9 @@ impl Workbench {
             tabs: HashMap::from([(OVERVIEW, overview)]),
             shortcuts: None,
             reports: None,
+            trace: None,
+            what_if: None,
+            summary: None,
             project_settings: None,
             palette: None,
             appearance,
@@ -456,6 +466,7 @@ impl Workbench {
             can_undo,
             can_redo,
             read_only: self.read_only.clone(),
+            server: self.hosted.as_ref().map(|link| link.server.clone()),
         }
     }
 
@@ -836,8 +847,12 @@ impl Workbench {
             let wb = cx.weak_entity();
             let ws = &self.workspace;
             let read_only = self.read_only.is_some();
-            let tree_tab =
-                cx.new(|cx| TreeTab::new(tree_id, segments, slot, sel_node, ws, read_only, wb, cx));
+            let catalog = Rc::clone(&self.catalog);
+            let tree_tab = cx.new(|cx| {
+                TreeTab::new(
+                    tree_id, segments, slot, sel_node, ws, read_only, wb, catalog, cx,
+                )
+            });
             let handle = panel_handle(tree_tab.clone());
             self.tabs.insert(
                 key,
@@ -1007,9 +1022,24 @@ impl Workbench {
             };
             let preview = self.report_preview(&opts);
             let systems = self.system_names();
-            tab.update(cx, |t, cx| {
-                t.set_preview(project_name, preview, systems, cx)
-            });
+            let name = project_name.clone();
+            tab.update(cx, |t, cx| t.set_preview(name, preview, systems, cx));
+        }
+        if let Some(tab) = self.trace.clone() {
+            let matrix = self.trace_matrix();
+            let name = project_name.clone();
+            tab.update(cx, |t, cx| t.set_matrix(name, matrix, cx));
+        }
+        if let Some(tab) = self.summary.clone() {
+            let blocks = self.summary_blocks();
+            let name = project_name.clone();
+            tab.update(cx, |t, cx| t.set_blocks(name, blocks, cx));
+        }
+        if let Some(tab) = self.what_if.clone()
+            && skip != Some(tab.entity_id())
+        {
+            let view = self.what_if_view(&tab.read(cx).view().picks);
+            tab.update(cx, |t, cx| t.set_view(project_name, view, cx));
         }
         self.refresh_overview(cx);
         self.refresh_bottom(cx);
@@ -1281,6 +1311,9 @@ impl Workbench {
             "show-shortcuts" => self.show_shortcuts(window, cx),
             "show-reports" => self.show_reports(window, cx),
             "show-settings" => self.show_settings(window, cx),
+            "show-traceability" => self.show_traceability(window, cx),
+            "show-what-if" => self.show_what_if(window, cx),
+            "show-summary" => self.show_summary(window, cx),
             "begin-edit" | "end-edit" | "reload-project" if self.hosted.is_none() => {
                 let note = self.catalog.tr("workbench-edit-lock-local");
                 self.set_note(Some(note), cx);
@@ -1521,6 +1554,24 @@ impl Workbench {
             self.reports = None;
             return remove(&self.area, &e, window, cx);
         }
+        if let Some(e) = self.trace.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.trace = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.what_if.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.what_if = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.summary.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.summary = None;
+            return remove(&self.area, &e, window, cx);
+        }
         let tab = self.tabs.values().find(|t| t.handle.panel_id(cx) == id);
         match tab.map(|t| &t.body) {
             Some(Body::Overview(e)) => remove(area, e, window, cx),
@@ -1745,6 +1796,117 @@ impl Workbench {
                 let wb = cx.weak_entity();
                 let e = cx.new(|cx| ReportsTab::new(title, project_name, preview, systems, wb, cx));
                 self.reports = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
+    /// The traceability matrix of the whole project.
+    fn trace_matrix(&self) -> aegis_client::traceability::Traceability {
+        aegis_client::traceability::traceability(&self.workspace, &|_| true)
+    }
+
+    /// The traceability tab, when it is open.
+    #[must_use]
+    pub fn trace_tab(&self) -> Option<&Entity<TraceTab>> {
+        self.trace.as_ref()
+    }
+
+    /// Opens (or shows) the traceability matrix.
+    fn show_traceability(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.trace {
+            Some(e) => e.clone(),
+            None => {
+                let matrix = self.trace_matrix();
+                let title = self.catalog.tr("cmd-show-traceability").into();
+                let project_name = SharedString::from(self.name.clone());
+                let catalog = Rc::clone(&self.catalog);
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| TraceTab::new(title, project_name, matrix, catalog, wb, cx));
+                self.trace = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
+    /// The what-if screen for `picks`, without those that no longer change
+    /// anything.
+    #[must_use]
+    pub fn what_if_view(&self, picks: &[aegis_client::what_if::Pick]) -> WhatIfView {
+        use aegis_client::what_if::{choices, preview};
+        let choices = choices(&self.workspace);
+        let picks: Vec<_> = picks
+            .iter()
+            .copied()
+            .filter(|p| choices.iter().any(|c| c.picks.contains(p)))
+            .collect();
+        let edits: Vec<_> = picks.iter().map(|p| p.edit()).collect();
+        let changes = preview(&self.workspace, &edits, &self.actor, now_ms())
+            .map(|w| w.changes)
+            .map_err(|e| e.to_string());
+        WhatIfView {
+            choices,
+            picks,
+            changes,
+            read_only: self.read_only.is_some(),
+        }
+    }
+
+    /// The what-if tab, when it is open.
+    #[must_use]
+    pub fn what_if_tab(&self) -> Option<&Entity<WhatIfTab>> {
+        self.what_if.as_ref()
+    }
+
+    /// Opens (or shows) the what-if tab.
+    fn show_what_if(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.what_if {
+            Some(e) => e.clone(),
+            None => {
+                let view = self.what_if_view(&[]);
+                let title = self.catalog.tr("cmd-show-what-if").into();
+                let project_name = SharedString::from(self.name.clone());
+                let catalog = Rc::clone(&self.catalog);
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| WhatIfTab::new(title, project_name, view, catalog, wb, cx));
+                self.what_if = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
+    /// The executive summary in the application's language.
+    fn summary_blocks(&self) -> Vec<aegis_client::report::doc::Block> {
+        let language = match self.catalog.language() {
+            aegis_client::i18n::Language::Ja => aegis_client::report::ReportLanguage::Japanese,
+            _ => aegis_client::report::ReportLanguage::English,
+        };
+        aegis_client::report::preview::management_summary(
+            &self.workspace,
+            &self.report_context(),
+            language,
+        )
+    }
+
+    /// The summary tab, when it is open.
+    #[must_use]
+    pub fn summary_tab(&self) -> Option<&Entity<SummaryTab>> {
+        self.summary.as_ref()
+    }
+
+    /// Opens (or shows) the management summary.
+    fn show_summary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.summary {
+            Some(e) => e.clone(),
+            None => {
+                let blocks = self.summary_blocks();
+                let title = self.catalog.tr("cmd-show-summary").into();
+                let project_name = SharedString::from(self.name.clone());
+                let e = cx.new(|cx| SummaryTab::new(title, project_name, blocks, cx));
+                self.summary = Some(e.clone());
                 e
             }
         };

@@ -17,11 +17,15 @@ mod settings_tab;
 mod shell;
 mod start;
 mod status_bar;
+mod summary_tab;
 mod table_chrome;
 mod table_edit;
 mod table_popovers;
 mod table_tab;
+mod trace_tab;
+mod tree_edit;
 mod tree_tab;
+mod what_if_tab;
 mod widgets;
 mod workbench;
 
@@ -55,8 +59,12 @@ pub use settings_tab::{SettingsTab, SettingsViews};
 pub use shell::{Screen, Shell};
 pub use start::{ServerSetup, StartConfig, StartEvent, StartScreen};
 pub use status_bar::{RiskPill, StatusSnapshot, TableTelemetry};
+pub use summary_tab::SummaryTab;
 pub use table_tab::TableTab;
+pub use trace_tab::TraceTab;
+pub use tree_edit::NodeAction;
 pub use tree_tab::TreeTab;
+pub use what_if_tab::{WhatIfTab, WhatIfView};
 pub use workbench::{Workbench, WorkbenchEvent};
 
 /// Opens the window on the start screen, opening the project folder

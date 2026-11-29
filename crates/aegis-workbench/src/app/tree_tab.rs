@@ -11,6 +11,7 @@ use aegis_canvas::{
     Scene, Size, Tone, Viewport, render as render_scene,
 };
 use aegis_client::commands::Edit;
+use aegis_client::i18n::Catalog;
 use aegis_client::library::{InsertMode, InsertOptions, LibraryView};
 use aegis_client::table::Tone as ClientTone;
 use aegis_client::view::{Selection, tree_scene};
@@ -19,14 +20,18 @@ use aegis_model::library::LibraryPack;
 use aegis_model::{GateKind, NodeId, TreeId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Bounds, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, canvas, div, point, px,
+    AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, canvas, div,
+    point, px,
 };
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
+use std::rc::Rc;
 
 use super::color;
 use super::panels::dock_panel;
+use super::tree_edit::{NodeMenu, Rename};
 use super::widgets::{bar_sep, breadcrumb_bar, styled_chip, tone_pill_colors};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
@@ -37,19 +42,24 @@ const DEFAULT_VIEW_H: f32 = 520.0;
 
 /// Interactive attack tree canvas view.
 pub struct TreeTab {
-    focus_handle: FocusHandle,
+    pub(super) focus_handle: FocusHandle,
     tree_id: TreeId,
     title: SharedString,
     breadcrumb: Vec<SharedString>,
     system_slot: Option<u8>,
-    scene: Scene,
+    pub(super) scene: Scene,
     node_ids: Vec<NodeId>,
-    selected: Option<NodeId>,
+    pub(super) selected: Option<NodeId>,
     viewport: Viewport,
-    read_only: bool,
+    pub(super) read_only: bool,
     library: Option<LibraryView>,
+    library_search: Option<(Entity<InputState>, Subscription)>,
     library_ratings: bool,
-    workbench: WeakEntity<Workbench>,
+    pub(super) rename: Option<Rename>,
+    pub(super) menu: Option<NodeMenu>,
+    pub(super) drag: Option<gpui::Point<Pixels>>,
+    catalog: Rc<Catalog>,
+    pub(super) workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
 }
@@ -65,6 +75,7 @@ impl TreeTab {
         ws: &Workspace,
         read_only: bool,
         workbench: WeakEntity<Workbench>,
+        catalog: Rc<Catalog>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut tab = Self {
@@ -84,7 +95,12 @@ impl TreeTab {
             viewport: Viewport::new(Size::new(DEFAULT_VIEW_W, DEFAULT_VIEW_H)),
             read_only,
             library: None,
+            library_search: None,
             library_ratings: false,
+            rename: None,
+            menu: None,
+            drag: None,
+            catalog,
             workbench,
             light: light(),
             dark: dark(),
@@ -107,7 +123,23 @@ impl TreeTab {
         self.system_slot = system_slot;
         self.read_only = read_only;
         self.rebuild(ws);
+        let gone = |n: NodeId| read_only || !self.node_ids.contains(&n);
+        if self.menu.as_ref().is_some_and(|m| gone(m.node)) {
+            self.menu = None;
+        }
+        if self.rename.as_ref().is_some_and(|r| gone(r.node)) {
+            self.rename = None;
+            // The workbench is updating this tab, so tell it afterwards.
+            let me = cx.entity();
+            cx.defer(move |cx| me.update(cx, |t, cx| t.notify_dirty(cx)));
+        }
         cx.notify();
+    }
+
+    /// The scene position of `node`.
+    pub(super) fn position(&self, node: NodeId) -> Option<u32> {
+        let at = self.node_ids.iter().position(|n| *n == node)?;
+        u32::try_from(at).ok()
     }
 
     /// Opens or closes the library drawer.
@@ -149,6 +181,12 @@ impl TreeTab {
             l.set_query(text);
             cx.notify();
         }
+    }
+
+    /// The drawer's search field, once the drawer is drawn.
+    #[must_use]
+    pub fn library_search_input(&self) -> Option<&Entity<InputState>> {
+        self.library_search.as_ref().map(|(input, _)| input)
     }
 
     /// Whether inserted steps bring the library's suggested ratings.
@@ -270,8 +308,28 @@ impl TreeTab {
         cx.notify();
     }
 
-    fn on_key(&mut self, key: &str, cx: &mut Context<Self>) {
+    fn on_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Keys typed in the rename or search field are text, not shortcuts.
+        if !self.focus_handle.is_focused(window) {
+            return;
+        }
+        let key = ev.keystroke.key.as_str();
+        if self.menu.is_some() {
+            self.menu_key(key, window, cx);
+            return;
+        }
         match key {
+            "f2" => {
+                if self.begin_rename(window, cx) {
+                    cx.stop_propagation();
+                }
+            }
+            "f10" if ev.keystroke.modifiers.shift => {
+                if let Some(node) = self.selected {
+                    self.open_menu(node, window, cx);
+                    cx.stop_propagation();
+                }
+            }
             "left" => self.navigate(Direction::Left, cx),
             "right" => self.navigate(Direction::Right, cx),
             "up" => self.navigate(Direction::Up, cx),
@@ -328,7 +386,7 @@ impl TreeTab {
 
     /// Applies an edit via the workbench without double-leasing `self`, then
     /// rebuilds the local scene if the edit succeeded.
-    fn run_edit(&mut self, edit: Edit, cx: &mut Context<Self>) {
+    pub(super) fn run_edit(&mut self, edit: Edit, cx: &mut Context<Self>) -> bool {
         let me = cx.entity_id();
         let wb = self.workbench.clone();
         let applied = wb
@@ -340,6 +398,7 @@ impl TreeTab {
             });
             cx.notify();
         }
+        applied
     }
 
     /// Adds a child step or gate under the selected node (or the root).
@@ -526,7 +585,20 @@ fn gate_label(kind: NodeKind) -> &'static str {
 }
 
 impl Render for TreeTab {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.library.is_none() {
+            self.library_search = None;
+        } else if self.library_search.is_none() {
+            let hint = self.catalog.tr("workbench-tree-search");
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+            let sub = cx.subscribe(&input, |this, input, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    let text = input.read(cx).value().to_string();
+                    this.library_search(&text, cx);
+                }
+            });
+            self.library_search = Some((input, sub));
+        }
         let dark_mode = cx.theme().is_dark();
         let t = self.tokens(cx).clone();
         let list = self.display_list();
@@ -731,6 +803,7 @@ impl Render for TreeTab {
                 .border_color(color(&t.line))
                 .text_color(color(&t.ink))
                 .child(div().text_sm().font_semibold().child("Library"))
+                .children(self.library_search.as_ref().map(|(s, _)| Input::new(s)))
                 .child(h_flex().flex_wrap().gap_1().children(facets))
                 .child(div().flex().flex_col().children(rows))
                 .child(
@@ -845,9 +918,23 @@ impl Render for TreeTab {
                 .border_1()
                 .border_color(border)
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
+                    let other = this.rename.as_ref().is_some_and(|r| r.node != node_id);
+                    if other && !this.commit_rename(window, cx) {
+                        return;
+                    }
                     this.select_node(node_id, cx);
+                    if ev.click_count() == 2 {
+                        this.begin_rename(window, cx);
+                    }
                 }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, _, window, cx| {
+                        this.open_menu(node_id, window, cx);
+                        cx.stop_propagation();
+                    }),
+                )
                 .child(div().w(px(5.)).h_full().bg(tone_color))
                 .child(
                     div()
@@ -927,6 +1014,72 @@ impl Render for TreeTab {
             nodes_layer = nodes_layer.child(card);
         }
 
+        let node_rect = |node: NodeId| {
+            let at = self.position(node)?;
+            list.items.iter().find_map(|item| match item {
+                Item::Rect {
+                    rect,
+                    node: Some(v),
+                    ..
+                } if *v == at => Some(*rect),
+                _ => None,
+            })
+        };
+        if let Some(r) = &self.rename
+            && let Some(rect) = node_rect(r.node)
+        {
+            nodes_layer = nodes_layer.child(
+                div()
+                    .id("tree-rename")
+                    .absolute()
+                    .left(px(rect.origin.x))
+                    .top(px(rect.origin.y))
+                    .w(px(rect.size.w.max(220.0)))
+                    .occlude()
+                    .bg(color(&t.surface))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(Input::new(&r.input)),
+            );
+        }
+        if let Some(menu) = &self.menu
+            && let Some(rect) = node_rect(menu.node)
+        {
+            let lines = self
+                .menu_actions()
+                .into_iter()
+                .enumerate()
+                .map(|(i, action)| {
+                    div()
+                        .id(("tree-menu-item", i))
+                        .px_3()
+                        .py_1()
+                        .text_xs()
+                        .cursor_pointer()
+                        .when(i == menu.highlight, |d| d.bg(color(&t.accent_wash)))
+                        .child(self.catalog.tr(action.text_key()))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.run_action(action, window, cx);
+                        }))
+                });
+            nodes_layer = nodes_layer.child(
+                div()
+                    .id("tree-node-menu")
+                    .absolute()
+                    .left(px(rect.origin.x))
+                    .top(px(rect.origin.y + rect.size.h.max(44.0)))
+                    .min_w(px(180.))
+                    .py_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(color(&t.line_strong))
+                    .bg(color(&t.surface))
+                    .text_color(color(&t.ink))
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(lines),
+            );
+        }
+
         let sys_color = self
             .system_slot
             .and_then(|s| t.systems.get(s.saturating_sub(1) as usize))
@@ -935,9 +1088,13 @@ impl Render for TreeTab {
         div()
             .id("tree-tab")
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                this.on_key(ev.keystroke.key.as_str(), cx);
+            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
+                if this.is_renaming() && ev.keystroke.key == "escape" {
+                    this.cancel_rename(window, cx);
+                    cx.stop_propagation();
+                }
             }))
+            .on_key_down(cx.listener(Self::on_key))
             .size_full()
             .flex()
             .flex_col()
@@ -953,6 +1110,7 @@ impl Render for TreeTab {
                     .child(
                         div()
                             .id("tree-canvas-viewport")
+                            .debug_selector(|| "tree-canvas".to_owned())
                             .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
                                 let d = ev.delta.pixel_delta(px(16.));
                                 if ev.modifiers.secondary(cx) {
@@ -967,6 +1125,25 @@ impl Render for TreeTab {
                                     this.pan(f32::from(d.x), f32::from(d.y), cx);
                                 }
                             }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                    this.menu = None;
+                                    this.drag_start(ev.position);
+                                    cx.notify();
+                                }),
+                            )
+                            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                                if ev.pressed_button == Some(MouseButton::Left) {
+                                    this.drag_to(ev.position, cx);
+                                } else {
+                                    this.drag_end();
+                                }
+                            }))
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, _| this.drag_end()),
+                            )
                             .flex_1()
                             .min_w_0()
                             .h_full()

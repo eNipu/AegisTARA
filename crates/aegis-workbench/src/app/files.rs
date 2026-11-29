@@ -114,6 +114,7 @@ impl Workbench {
         let dirty = tab_dirty
             || self.tabs.values().any(|tab| match &tab.body {
                 Body::Table(e) if e.entity_id() != changed_tab => e.read(cx).has_pending_edit(cx),
+                Body::Tree(e) if e.entity_id() != changed_tab => e.read(cx).has_pending_edit(cx),
                 _ => false,
             });
         if self.editor_dirty != dirty {
@@ -123,8 +124,8 @@ impl Workbench {
         }
     }
 
-    /// Validates and commits every open inline cell-editor draft into the
-    /// workspace before saving or leaving. On validation error, the editor
+    /// Validates and commits every open inline cell-editor and tree rename
+    /// draft into the workspace before saving or leaving. On validation error, the editor
     /// stays open and its error message is shown in the status bar.
     pub(super) fn commit_active_editors(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let pending: Vec<_> = self
@@ -160,6 +161,29 @@ impl Workbench {
                 return Err(msg);
             }
             tab.update(cx, |t, cx| t.clear_editor(cx));
+        }
+        let renames: Vec<_> = self
+            .tabs
+            .values()
+            .filter_map(|tab| match &tab.body {
+                Body::Tree(e) => {
+                    let t = e.read(cx);
+                    let (node, label) = t.rename_draft(cx)?;
+                    let tree = t.tree_id();
+                    let edit = aegis_client::commands::Edit::RenameTreeNode { tree, node, label };
+                    Some((e.clone(), edit))
+                }
+                _ => None,
+            })
+            .collect();
+        for (tab, edit) in renames {
+            if !self.apply_edit(&edit, cx) {
+                return Err(self
+                    .note
+                    .clone()
+                    .unwrap_or_else(|| "could not apply edit".to_owned()));
+            }
+            tab.update(cx, |t, cx| t.clear_rename(cx));
         }
         self.editor_dirty = false;
         Ok(())
