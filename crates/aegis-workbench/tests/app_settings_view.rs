@@ -256,6 +256,15 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
     assert_eq!(w.settings().expect("settings").entity_id(), first);
     assert_eq!(w.cx.windows().len(), 2);
 
+    // Closed, the workbench's own `run` arm must open a new window.
+    w.with_settings(|_, window, _| window.remove_window());
+    w.cx.run_until_parked();
+    w.run("app-settings");
+    let second = w.settings().expect("settings opened from the workbench");
+    let second = second.entity_id();
+    assert_ne!(second, first);
+    assert_eq!(w.cx.windows().len(), 2);
+
     let (categories, accounts, license) =
         w.with_settings(|v, _, _| (v.categories(), v.account_lines(), v.license_lines()));
     assert_eq!(categories, vec![Category::Accounts, Category::License]);
@@ -269,7 +278,7 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
 
     w.with_settings(|_, window, _| window.remove_window());
     w.open_settings();
-    assert_ne!(w.settings().expect("settings reopened").entity_id(), first);
+    assert_ne!(w.settings().expect("settings reopened").entity_id(), second);
     assert_eq!(w.cx.windows().len(), 2);
 }
 
