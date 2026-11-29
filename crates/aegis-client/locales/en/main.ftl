@@ -536,3 +536,6 @@ workbench-what-if-discard = Discard
 workbench-what-if-pick = Pick a change to see its effect.
 workbench-what-if-none = No risk would change.
 workbench-what-if-change = Change
+
+cmd-show-summary = Summary
+cmd-show-summary-tip = Read the executive summary the report prints.

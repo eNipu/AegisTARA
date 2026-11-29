@@ -54,6 +54,7 @@ use super::settings_tab::{SettingsTab, SettingsViews};
 use super::status_bar::{
     RiskPill, StatusSnapshot, render_notice_bar, render_status_bar, render_top_bar,
 };
+use super::summary_tab::SummaryTab;
 use super::table_tab::TableTab;
 use super::trace_tab::TraceTab;
 use super::tree_tab::TreeTab;
@@ -121,6 +122,7 @@ pub struct Workbench {
     reports: Option<Entity<ReportsTab>>,
     trace: Option<Entity<TraceTab>>,
     what_if: Option<Entity<WhatIfTab>>,
+    summary: Option<Entity<SummaryTab>>,
     project_settings: Option<Entity<SettingsTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
@@ -347,6 +349,7 @@ impl Workbench {
             reports: None,
             trace: None,
             what_if: None,
+            summary: None,
             project_settings: None,
             palette: None,
             appearance,
@@ -1027,6 +1030,11 @@ impl Workbench {
             let name = project_name.clone();
             tab.update(cx, |t, cx| t.set_matrix(name, matrix, cx));
         }
+        if let Some(tab) = self.summary.clone() {
+            let blocks = self.summary_blocks();
+            let name = project_name.clone();
+            tab.update(cx, |t, cx| t.set_blocks(name, blocks, cx));
+        }
         if let Some(tab) = self.what_if.clone()
             && skip != Some(tab.entity_id())
         {
@@ -1295,6 +1303,7 @@ impl Workbench {
             "show-settings" => self.show_settings(window, cx),
             "show-traceability" => self.show_traceability(window, cx),
             "show-what-if" => self.show_what_if(window, cx),
+            "show-summary" => self.show_summary(window, cx),
             "begin-edit" | "end-edit" | "reload-project" if self.hosted.is_none() => {
                 let note = self.catalog.tr("workbench-edit-lock-local");
                 self.set_note(Some(note), cx);
@@ -1545,6 +1554,12 @@ impl Workbench {
             && panel_handle(e.clone()).panel_id(cx) == id
         {
             self.what_if = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.summary.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.summary = None;
             return remove(&self.area, &e, window, cx);
         }
         let tab = self.tabs.values().find(|t| t.handle.panel_id(cx) == id);
@@ -1847,6 +1862,41 @@ impl Workbench {
                 let wb = cx.weak_entity();
                 let e = cx.new(|cx| WhatIfTab::new(title, project_name, view, catalog, wb, cx));
                 self.what_if = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
+    /// The executive summary in the application's language.
+    fn summary_blocks(&self) -> Vec<aegis_client::report::doc::Block> {
+        let language = match self.catalog.language() {
+            aegis_client::i18n::Language::Ja => aegis_client::report::ReportLanguage::Japanese,
+            _ => aegis_client::report::ReportLanguage::English,
+        };
+        aegis_client::report::preview::management_summary(
+            &self.workspace,
+            &self.report_context(),
+            language,
+        )
+    }
+
+    /// The summary tab, when it is open.
+    #[must_use]
+    pub fn summary_tab(&self) -> Option<&Entity<SummaryTab>> {
+        self.summary.as_ref()
+    }
+
+    /// Opens (or shows) the management summary.
+    fn show_summary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.summary {
+            Some(e) => e.clone(),
+            None => {
+                let blocks = self.summary_blocks();
+                let title = self.catalog.tr("cmd-show-summary").into();
+                let project_name = SharedString::from(self.name.clone());
+                let e = cx.new(|cx| SummaryTab::new(title, project_name, blocks, cx));
+                self.summary = Some(e.clone());
                 e
             }
         };

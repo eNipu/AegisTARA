@@ -64,6 +64,7 @@ command_actions! {
     "show-settings" => ShowSettings,
     "show-traceability" => ShowTraceability,
     "show-what-if" => ShowWhatIf,
+    "show-summary" => ShowSummary,
     "quit" => Quit,
     "grid-add-row" => GridAddRow,
     "grid-delete-rows" => GridDeleteRows,
