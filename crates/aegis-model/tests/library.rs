@@ -18,6 +18,7 @@ fn step(label: &str) -> ItemNode {
         feasibility: None,
         attack_type: None,
         children: vec![],
+        needs: vec![],
     }
 }
 
@@ -28,6 +29,7 @@ fn gate(kind: GateKind, label: &str, children: Vec<ItemNode>) -> ItemNode {
         feasibility: None,
         attack_type: None,
         children,
+        needs: vec![],
     }
 }
 
@@ -41,6 +43,7 @@ fn item(id: &str, name: &str) -> LibraryItem {
         facets: BTreeMap::new(),
         notes: String::new(),
         tree: gate(GateKind::Or, name, vec![step("a"), step("b")]),
+        system: None,
     }
 }
 
@@ -221,6 +224,7 @@ fn items_must_be_well_formed_and_unique() {
         feasibility: None,
         attack_type: None,
         children: vec![step("c")],
+        needs: vec![],
     };
     assert!(matches!(
         LibraryPack::new(meta(), vec![under_step]),
@@ -432,6 +436,54 @@ fn the_built_in_demo_pack_is_valid_open_and_useful() {
     assert!(
         !ix.search("denial of service", &FacetFilter::default())
             .is_empty()
+    );
+    // It holds one system template, the ECU, with its base tree.
+    let systems: Vec<_> = p
+        .items()
+        .iter()
+        .filter(|i| i.kind == ItemKind::System)
+        .collect();
+    assert_eq!(systems.len(), 1);
+    assert_eq!(systems[0].id, "ecu-template");
+    let switches: Vec<_> = systems[0]
+        .system
+        .as_ref()
+        .expect("block")
+        .switches()
+        .into_iter()
+        .map(|s| (s.key, s.label, s.on))
+        .collect();
+    let want: Vec<(String, String, bool)> = [
+        ("obd", "Physical diagnostic access (OBD)", true),
+        ("wireless:lte", "Wireless interfaces: LTE", true),
+        (
+            "wireless:bluetooth",
+            "Wireless interfaces: Bluetooth",
+            false,
+        ),
+        ("ota", "Software update over the air", true),
+        ("jtag", "Debug port (JTAG) reachable in production", false),
+    ]
+    .into_iter()
+    .map(|(k, l, on)| (k.to_owned(), l.to_owned(), on))
+    .collect();
+    assert_eq!(switches, want);
+    let (_, base) = p.item_by_id("ecu-base").expect("base tree");
+    assert_eq!(base.kind, ItemKind::Tree);
+    let mut count = 0;
+    let mut stack = vec![&base.tree];
+    while let Some(n) = stack.pop() {
+        count += 1;
+        stack.extend(n.children.iter());
+    }
+    assert_eq!(count, 10);
+}
+
+#[test]
+fn a_pack_without_templates_keeps_its_hash() {
+    assert_eq!(
+        pack(vec![item("x", "X")]).hash(),
+        "c13d20b32eadc319c80fc2a9dfeaadedb6bc68a05028232c0c5ca5a830ae1f67"
     );
 }
 
