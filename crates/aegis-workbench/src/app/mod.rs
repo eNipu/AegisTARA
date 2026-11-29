@@ -24,6 +24,7 @@ mod table_tab;
 mod trace_tab;
 mod tree_edit;
 mod tree_tab;
+mod what_if_tab;
 mod widgets;
 mod workbench;
 
@@ -61,6 +62,7 @@ pub use table_tab::TableTab;
 pub use trace_tab::TraceTab;
 pub use tree_edit::NodeAction;
 pub use tree_tab::TreeTab;
+pub use what_if_tab::{WhatIfTab, WhatIfView};
 pub use workbench::{Workbench, WorkbenchEvent};
 
 /// Opens the window on the start screen, opening the project folder

@@ -57,6 +57,7 @@ use super::status_bar::{
 use super::table_tab::TableTab;
 use super::trace_tab::TraceTab;
 use super::tree_tab::TreeTab;
+use super::what_if_tab::{WhatIfTab, WhatIfView};
 use crate::local;
 use crate::sample::{SAMPLE_KEY, SAMPLE_NAME, workbench_sample};
 use crate::theme::{Tokens, dark, light};
@@ -119,6 +120,7 @@ pub struct Workbench {
     shortcuts: Option<Entity<ShortcutsTab>>,
     reports: Option<Entity<ReportsTab>>,
     trace: Option<Entity<TraceTab>>,
+    what_if: Option<Entity<WhatIfTab>>,
     project_settings: Option<Entity<SettingsTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
@@ -344,6 +346,7 @@ impl Workbench {
             shortcuts: None,
             reports: None,
             trace: None,
+            what_if: None,
             project_settings: None,
             palette: None,
             appearance,
@@ -1021,7 +1024,14 @@ impl Workbench {
         }
         if let Some(tab) = self.trace.clone() {
             let matrix = self.trace_matrix();
-            tab.update(cx, |t, cx| t.set_matrix(project_name, matrix, cx));
+            let name = project_name.clone();
+            tab.update(cx, |t, cx| t.set_matrix(name, matrix, cx));
+        }
+        if let Some(tab) = self.what_if.clone()
+            && skip != Some(tab.entity_id())
+        {
+            let view = self.what_if_view(&tab.read(cx).view().picks);
+            tab.update(cx, |t, cx| t.set_view(project_name, view, cx));
         }
         self.refresh_overview(cx);
         self.refresh_bottom(cx);
@@ -1284,6 +1294,7 @@ impl Workbench {
             "show-reports" => self.show_reports(window, cx),
             "show-settings" => self.show_settings(window, cx),
             "show-traceability" => self.show_traceability(window, cx),
+            "show-what-if" => self.show_what_if(window, cx),
             "begin-edit" | "end-edit" | "reload-project" if self.hosted.is_none() => {
                 let note = self.catalog.tr("workbench-edit-lock-local");
                 self.set_note(Some(note), cx);
@@ -1528,6 +1539,12 @@ impl Workbench {
             && panel_handle(e.clone()).panel_id(cx) == id
         {
             self.trace = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.what_if.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.what_if = None;
             return remove(&self.area, &e, window, cx);
         }
         let tab = self.tabs.values().find(|t| t.handle.panel_id(cx) == id);
@@ -1783,6 +1800,53 @@ impl Workbench {
                 let wb = cx.weak_entity();
                 let e = cx.new(|cx| TraceTab::new(title, project_name, matrix, catalog, wb, cx));
                 self.trace = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
+    /// The what-if screen for `picks`, without those that no longer change
+    /// anything.
+    #[must_use]
+    pub fn what_if_view(&self, picks: &[aegis_client::what_if::Pick]) -> WhatIfView {
+        use aegis_client::what_if::{choices, preview};
+        let choices = choices(&self.workspace);
+        let picks: Vec<_> = picks
+            .iter()
+            .copied()
+            .filter(|p| choices.iter().any(|c| c.picks.contains(p)))
+            .collect();
+        let edits: Vec<_> = picks.iter().map(|p| p.edit()).collect();
+        let changes = preview(&self.workspace, &edits, &self.actor, now_ms())
+            .map(|w| w.changes)
+            .map_err(|e| e.to_string());
+        WhatIfView {
+            choices,
+            picks,
+            changes,
+            read_only: self.read_only.is_some(),
+        }
+    }
+
+    /// The what-if tab, when it is open.
+    #[must_use]
+    pub fn what_if_tab(&self) -> Option<&Entity<WhatIfTab>> {
+        self.what_if.as_ref()
+    }
+
+    /// Opens (or shows) the what-if tab.
+    fn show_what_if(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.what_if {
+            Some(e) => e.clone(),
+            None => {
+                let view = self.what_if_view(&[]);
+                let title = self.catalog.tr("cmd-show-what-if").into();
+                let project_name = SharedString::from(self.name.clone());
+                let catalog = Rc::clone(&self.catalog);
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| WhatIfTab::new(title, project_name, view, catalog, wb, cx));
+                self.what_if = Some(e.clone());
                 e
             }
         };

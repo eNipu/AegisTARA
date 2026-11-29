@@ -231,7 +231,7 @@ Later:
 
 - [x] Column chooser (UI-14, C): per table, which columns, their order and width, remembered per user (settings, not an op), reset to the page's `ColumnSpec`; tests: hide, reorder, reset, keyboard only; after 129 (129b-column-chooser)
 - [x] Attacker types (APL-07): an optional pack `attacker_types` list with ja labels, one per step and shared step, a subset in the attacker profile; tests: pack decode, profile excludes by type; after 137 (139-attacker-types)
-- [ ] What-if preview (APL-08), remaining part: the screen that picks the change, shows the risk changes and applies or discards, and tying it to a suggestion branch (089) if that screen needs one. Delivered (2026-11-28): `aegis_client::what_if::preview` works the edits out on a copy, lists the threats whose risk changes and returns the one batch to apply; tests: discard leaves the project unchanged, apply is one undo step; after 135 and 140 (157-what-if)
+- [x] What-if preview (APL-08), remaining part: the screen that picks the change, shows the risk changes and applies or discards, and tying it to a suggestion branch (089) if that screen needs one. Delivered (2026-11-28): `aegis_client::what_if::preview` works the edits out on a copy, lists the threats whose risk changes and returns the one batch to apply; tests: discard leaves the project unchanged, apply is one undo step; after 135 and 140. Delivered 2026-11-29, no factory review: the what-if tab in the GPUI workbench (conditions and control statuses, risk changes, Apply as one undo step, Discard); tested headless only; no suggestion branch, and the screen does not need one (157-what-if)
 
 ### Phase 6: traceability and integrations
 
