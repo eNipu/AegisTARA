@@ -1,0 +1,80 @@
+{
+  "job": "225-gpui-hosted-editing",
+  "slices": [
+    {
+      "id": "225a",
+      "title": "Publish the session's live project, command echoes and leave state",
+      "tier": "hard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/workspace.rs",
+        "crates/aegis-client/src/state.rs",
+        "crates/aegis-client/src/session.rs",
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/hosted.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/hosted_status.rs",
+        "crates/aegis-client/tests/session.rs"
+      ],
+      "max_lines": 540,
+      "new_deps": false,
+      "ci": ["crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test hosted_status",
+        "cargo test --locked -p aegis-client --test session hosted_",
+        "cargo build --locked -p aegis-shell -p aegis-workbench"
+      ]
+    },
+    {
+      "id": "225b",
+      "title": "Edit server projects in the GPUI workbench through the Session",
+      "tier": "hard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/server.rs",
+        "crates/aegis-workbench/src/app/shell.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/app/icons.rs",
+        "crates/aegis-workbench/tests/*",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/tests/palette.rs",
+        "crates/aegis-client/locales/*"
+      ],
+      "max_lines": 570,
+      "new_deps": false,
+      "ci": ["crates/aegis-client", "crates/aegis-workbench"],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test hosted_edit",
+        "cargo test --locked -p aegis-workbench --test start_server --test command_wiring --test read_only"
+      ]
+    },
+    {
+      "id": "225c",
+      "title": "Leave a hosted project safely: drain, dialog, disconnect and reconnect",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/shell.rs",
+        "crates/aegis-workbench/tests/hosted_leave.rs",
+        "crates/aegis-workbench/tests/hosted_edit.rs",
+        "crates/aegis-client/locales/*"
+      ],
+      "max_lines": 300,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test hosted_leave",
+        "cargo test --locked -p aegis-workbench --test hosted_edit --test folder_view --test start_server"
+      ]
+    }
+  ]
+}

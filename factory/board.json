@@ -3352,13 +3352,49 @@
       "id": "225-gpui-hosted-editing",
       "title": "GPUI hosted editing",
       "branch": "factory/225-gpui-hosted-editing",
-      "stage": "spec",
-      "slice": null,
-      "base": null,
-      "reviews": {},
-      "history": [],
+      "stage": "merged",
+      "slice": "225c",
+      "base": "bd4e6525e46bcc962343013eb11be24c879d5fc8",
+      "reviews": {
+        "slice": "225c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "225a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 398
+        },
+        {
+          "slice": "225b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 435
+        },
+        {
+          "slice": "225c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 213
+        }
+      ],
       "decision": null,
-      "updated": "2026-11-29T10:15:14Z"
+      "updated": "2026-11-29T11:18:12Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
