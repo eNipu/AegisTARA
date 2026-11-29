@@ -968,3 +968,187 @@ fn reports_tab_system_scope_and_exports_write_valid_files(cx: &mut TestAppContex
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Opens the sample's first attack tree with the keyboard on the canvas.
+fn focused_tree_tab(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Workbench>,
+    Entity<aegis_workbench::app::TreeTab>,
+    &mut VisualTestContext,
+) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let tree_id = vcx
+        .read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .attack_trees()
+                .next()
+                .map(|(_, id, _)| id)
+        })
+        .expect("sample has a tree");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_target(Selection::Tree(tree_id), window, cx)
+        });
+    });
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, cx| w.active_tree_tab(cx))
+        .expect("tree tab");
+    vcx.update(|window, cx| {
+        let handle = tab.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    vcx.run_until_parked();
+    (wb, tab, vcx)
+}
+
+/// The text of every node of the sample's first tree.
+fn tree_labels(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) -> Vec<String> {
+    vcx.read_entity(wb, |w, _| {
+        let (_, _, tree) = w.workspace().project().attack_trees().next().expect("tree");
+        tree.iter().map(|(_, _, n)| n.label().to_owned()).collect()
+    })
+}
+
+#[gpui::test]
+fn tree_tab_renames_in_place_and_typing_is_not_a_shortcut(cx: &mut TestAppContext) {
+    use aegis_canvas::Direction;
+    let (wb, tab, vcx) = focused_tree_tab(cx);
+    tab.update(vcx, |t, cx| t.navigate(Direction::Right, cx));
+    vcx.run_until_parked();
+    let before = tree_labels(&wb, vcx);
+    let nodes = vcx.read_entity(&tab, |t, _| t.node_count());
+
+    // Backspace and Escape inside the editor delete text, never the node.
+    vcx.simulate_keystrokes("f2");
+    assert!(vcx.read_entity(&tab, |t, _| t.is_renaming()));
+    vcx.simulate_keystrokes("backspace");
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), nodes);
+    assert!(vcx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
+    vcx.simulate_keystrokes("escape");
+    assert!(!vcx.read_entity(&tab, |t, _| t.is_renaming()));
+    assert_eq!(tree_labels(&wb, vcx), before);
+    assert!(!vcx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
+
+    // F2, type, Enter renames once and stays closed; undo restores.
+    vcx.simulate_keystrokes("f2");
+    vcx.update(|window, cx| {
+        tab.update(cx, |t, cx| t.set_rename_text("Renamed here", window, cx));
+    });
+    vcx.simulate_keystrokes("enter");
+    assert!(!vcx.read_entity(&tab, |t, _| t.is_renaming()));
+    let after = tree_labels(&wb, vcx);
+    assert_eq!(after.iter().filter(|l| *l == "Renamed here").count(), 1);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(tree_labels(&wb, vcx), before);
+}
+
+#[gpui::test]
+fn saving_commits_a_rename_that_was_not_entered(cx: &mut TestAppContext) {
+    use aegis_canvas::Direction;
+    let (wb, tab, vcx) = focused_tree_tab(cx);
+    tab.update(vcx, |t, cx| t.navigate(Direction::Right, cx));
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("f2");
+    vcx.update(|window, cx| {
+        tab.update(cx, |t, cx| t.set_rename_text("Kept by saving", window, cx));
+    });
+    assert!(vcx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
+
+    let dir = std::env::temp_dir().join(format!("aegis-tree-rename-{}", AssetId::new_v7()));
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.save_as(&dir, window, cx)))
+        .expect("saves");
+    vcx.run_until_parked();
+    assert!(!vcx.read_entity(&tab, |t, _| t.is_renaming()));
+    assert!(tree_labels(&wb, vcx).iter().any(|l| l == "Kept by saving"));
+    assert!(!vcx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
+    std::fs::remove_dir_all(&dir).expect("removes the test folder");
+}
+
+#[gpui::test]
+fn tree_tab_node_menu_works_by_keyboard(cx: &mut TestAppContext) {
+    use aegis_workbench::app::NodeAction;
+    let (wb, tab, vcx) = focused_tree_tab(cx);
+    let root = vcx.read_entity(&wb, |w, _| {
+        let (_, _, tree) = w.workspace().project().attack_trees().next().expect("tree");
+        tree.id_of(tree.root()).expect("root")
+    });
+    tab.update(vcx, |t, cx| t.select_node(root, cx));
+    vcx.run_until_parked();
+    let nodes = vcx.read_entity(&tab, |t, _| t.node_count());
+
+    vcx.simulate_keystrokes("shift-f10");
+    let actions = vcx.read_entity(&tab, |t, _| t.menu_actions());
+    assert_eq!(actions.get(1), Some(&NodeAction::AddStep));
+    assert!(!actions.contains(&NodeAction::Delete), "the root stays");
+    vcx.simulate_keystrokes("escape");
+    assert!(vcx.read_entity(&tab, |t, _| t.menu_actions()).is_empty());
+
+    vcx.simulate_keystrokes("shift-f10 down enter");
+    vcx.run_until_parked();
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), nodes + 1);
+    assert!(vcx.read_entity(&tab, |t, _| t.menu_actions()).is_empty());
+}
+
+#[gpui::test]
+fn dragging_the_canvas_pans_it(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    let (_wb, tab, vcx) = focused_tree_tab(cx);
+    let first = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&tab, |t, _| {
+            t.display_list()
+                .items
+                .iter()
+                .find_map(|i| match i {
+                    Item::Rect {
+                        rect,
+                        node: Some(_),
+                        ..
+                    } => Some(rect.origin),
+                    _ => None,
+                })
+                .expect("a node")
+        })
+    };
+    let before = first(vcx);
+    let canvas = vcx.debug_bounds("tree-canvas").expect("canvas is drawn");
+    // The bottom right corner holds no node.
+    let from = point(canvas.right() - px(8.), canvas.bottom() - px(8.));
+    let to = point(from.x - px(40.), from.y - px(25.));
+    vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    vcx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+    vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    let after = first(vcx);
+    assert!((after.x - (before.x - 40.0)).abs() < 0.5);
+    assert!((after.y - (before.y - 25.0)).abs() < 0.5);
+    // Moving without the button does nothing.
+    vcx.simulate_mouse_move(from, None, Modifiers::default());
+    assert_eq!(first(vcx), after);
+}
+
+#[gpui::test]
+fn typing_in_the_library_search_filters_and_leaves_the_tree_alone(cx: &mut TestAppContext) {
+    use aegis_canvas::Direction;
+    let (_wb, tab, vcx) = focused_tree_tab(cx);
+    tab.update(vcx, |t, cx| t.navigate(Direction::Right, cx));
+    tab.update(vcx, |t, cx| t.toggle_library(cx));
+    vcx.run_until_parked();
+    let nodes = vcx.read_entity(&tab, |t, _| t.node_count());
+    vcx.update(|window, cx| {
+        let input = tab.read(cx).library_search_input().expect("field").clone();
+        input.update(cx, |s, cx| s.focus(window, cx));
+    });
+    vcx.run_until_parked();
+    vcx.simulate_input("zzzz");
+    vcx.simulate_keystrokes("backspace");
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.library().expect("open").rows().len()),
+        0
+    );
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), nodes);
+}

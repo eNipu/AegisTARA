@@ -836,8 +836,12 @@ impl Workbench {
             let wb = cx.weak_entity();
             let ws = &self.workspace;
             let read_only = self.read_only.is_some();
-            let tree_tab =
-                cx.new(|cx| TreeTab::new(tree_id, segments, slot, sel_node, ws, read_only, wb, cx));
+            let catalog = Rc::clone(&self.catalog);
+            let tree_tab = cx.new(|cx| {
+                TreeTab::new(
+                    tree_id, segments, slot, sel_node, ws, read_only, wb, catalog, cx,
+                )
+            });
             let handle = panel_handle(tree_tab.clone());
             self.tabs.insert(
                 key,

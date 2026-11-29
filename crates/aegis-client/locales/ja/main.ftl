@@ -491,3 +491,14 @@ relation-control-bypass = バイパスツリー
 inspector-rev-control-bypass = バイパス対象の対策
 inspector-bypass-tree = バイパスツリー
 create-bypass-from-selection = 選択項目から作成
+
+workbench-tree-rename = 名前を変更
+workbench-tree-add-step = ステップを追加
+workbench-tree-add-or = ORゲートを追加
+workbench-tree-add-and = ANDゲートを追加
+workbench-tree-cycle-gate = ゲートの種類を変更
+workbench-tree-add-sibling = 兄弟ノードを追加
+workbench-tree-move-up = 上へ移動
+workbench-tree-move-down = 下へ移動
+workbench-tree-delete = 削除
+workbench-tree-search = ライブラリを検索

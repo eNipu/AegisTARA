@@ -500,3 +500,14 @@ relation-control-bypass = Bypass tree
 inspector-rev-control-bypass = Bypass tree for
 inspector-bypass-tree = Bypass tree
 create-bypass-from-selection = Create from selection
+
+workbench-tree-rename = Rename
+workbench-tree-add-step = Add step
+workbench-tree-add-or = Add OR gate
+workbench-tree-add-and = Add AND gate
+workbench-tree-cycle-gate = Change gate type
+workbench-tree-add-sibling = Add sibling
+workbench-tree-move-up = Move up
+workbench-tree-move-down = Move down
+workbench-tree-delete = Delete
+workbench-tree-search = Search the library

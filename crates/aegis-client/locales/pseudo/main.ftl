@@ -492,3 +492,14 @@ relation-control-bypass = ⟦Býpâss tréé␣⟧
 inspector-rev-control-bypass = ⟦Býpâss tréé fôr␣⟧
 inspector-bypass-tree = ⟦Býpâss tréé␣⟧
 create-bypass-from-selection = ⟦Créâté frôm séléctîôn␣⟧
+
+workbench-tree-rename = ⟦Rénâmé␣⟧
+workbench-tree-add-step = ⟦Âdd stép␣⟧
+workbench-tree-add-or = ⟦Âdd ÔR gâté␣⟧
+workbench-tree-add-and = ⟦Âdd ÂND gâté␣⟧
+workbench-tree-cycle-gate = ⟦Chângé gâté týpé␣⟧
+workbench-tree-add-sibling = ⟦Âdd sîblîng␣⟧
+workbench-tree-move-up = ⟦Môvé ûp␣⟧
+workbench-tree-move-down = ⟦Môvé dôwn␣⟧
+workbench-tree-delete = ⟦Délété␣⟧
+workbench-tree-search = ⟦Séârch thé lîbrârý␣⟧

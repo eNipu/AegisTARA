@@ -21,6 +21,7 @@ mod table_chrome;
 mod table_edit;
 mod table_popovers;
 mod table_tab;
+mod tree_edit;
 mod tree_tab;
 mod widgets;
 mod workbench;
@@ -56,6 +57,7 @@ pub use shell::{Screen, Shell};
 pub use start::{ServerSetup, StartConfig, StartEvent, StartScreen};
 pub use status_bar::{RiskPill, StatusSnapshot, TableTelemetry};
 pub use table_tab::TableTab;
+pub use tree_edit::NodeAction;
 pub use tree_tab::TreeTab;
 pub use workbench::{Workbench, WorkbenchEvent};
 
