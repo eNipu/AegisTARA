@@ -1,7 +1,7 @@
 # 207 GPUI spec: screens, backend features, test scale
 
 - Date: 2026-11-18
-- Status: draft for the owner. Builds start after the owner signs off the mockup (job 206), except the explicitly authorized jobs recorded in the backlog. Architecture-review acceptance update: 2026-11-22; v3 combined-workbench verification and UI refinements addendum: 2026-11-28.
+- Status: approved by the owner on 2026-11-29, with the mockup (job 206). Architecture-review acceptance update: 2026-11-22; v3 combined-workbench verification and UI refinements addendum: 2026-11-28.
 - Mockup: `docs/design/mockups/` (`v3 Combined workbench`, 16 screens `S1`–`S16`, exported from https://claude.ai/artifact/XrQjbEY2w4tXkgiumEN89m).
 - Reads with: `docs/design/workbench-breakdown.md` (group 5), `docs/design/workbench-gui-first.md`, `docs/design/project-explorer.md`, `docs/design/gpui-v3-refinements.md`, ADR 0066 (toolkit).
 

@@ -3347,6 +3347,18 @@
       ],
       "decision": "",
       "updated": "2026-11-28T21:42:24Z"
+    },
+    {
+      "id": "225-gpui-hosted-editing",
+      "title": "GPUI hosted editing",
+      "branch": "factory/225-gpui-hosted-editing",
+      "stage": "spec",
+      "slice": null,
+      "base": null,
+      "reviews": {},
+      "history": [],
+      "decision": null,
+      "updated": "2026-11-29T10:15:14Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
