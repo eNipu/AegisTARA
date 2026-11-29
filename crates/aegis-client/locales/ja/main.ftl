@@ -361,8 +361,8 @@ workbench-edit-lock-local = 編集ロックがあるのはサーバープロジ�
 workbench-hosted-busy = 変更を送信中のため処理できません。もう一度お試しください。
 workbench-hosted-closing = 閉じています: サーバーが { $count } 件の変更を確認するのを待っています…
 workbench-hosted-leave-title = 「{ $name }」は { $server } に完全には保存されていません
-workbench-hosted-leave-failed = { $error } 保存しない場合、サーバーが確認していない変更は失われます。
-workbench-hosted-leave-waiting = { $count } 件の変更がまだサーバーへ送信中です。保存しない場合、それらは失われます。
+workbench-hosted-leave-failed = { $error } 保存しない場合、サーバーが確認していない変更は失われる可能性があります。
+workbench-hosted-leave-waiting = { $count } 件の変更がまだサーバーへ送信中です。保存しない場合、それらは失われる可能性があります。
 workbench-hosted-leave-wait = 待ち続ける
 
 # Table tabs, picker, and inspector (job 189)
