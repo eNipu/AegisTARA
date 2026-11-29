@@ -7,8 +7,8 @@
 //! and live evaluation stay in `aegis-client`.
 
 use aegis_canvas::{
-    Direction, DisplayList, Item, LayoutConfig, NodeKind, NodeStyle, Paint, Point, RenderOptions,
-    Scene, Size, Tone, Viewport, render as render_scene,
+    Direction, DisplayList, Item, LayoutConfig, Minimap, NodeKind, NodeStyle, Paint, Point,
+    RenderOptions, Scene, Size, Tone, Viewport, render as render_scene,
 };
 use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
@@ -27,6 +27,7 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use super::color;
@@ -39,6 +40,10 @@ use crate::theme::{Tokens, dark, light};
 /// Default canvas viewport dimensions before the first layout measurement.
 const DEFAULT_VIEW_W: f32 = 960.0;
 const DEFAULT_VIEW_H: f32 = 520.0;
+
+/// The minimap's size and its distance from the canvas corner.
+const MINIMAP: Size = Size::new(180.0, 120.0);
+const MINIMAP_INSET: f32 = 8.0;
 
 /// Interactive attack tree canvas view.
 pub struct TreeTab {
@@ -58,6 +63,8 @@ pub struct TreeTab {
     pub(super) rename: Option<Rename>,
     pub(super) menu: Option<NodeMenu>,
     pub(super) drag: Option<gpui::Point<Pixels>>,
+    /// Where the minimap was last drawn, to read clicks on it.
+    minimap_origin: Rc<Cell<gpui::Point<Pixels>>>,
     catalog: Rc<Catalog>,
     pub(super) workbench: WeakEntity<Workbench>,
     light: Tokens,
@@ -100,6 +107,7 @@ impl TreeTab {
             rename: None,
             menu: None,
             drag: None,
+            minimap_origin: Rc::default(),
             catalog,
             workbench,
             light: light(),
@@ -354,6 +362,34 @@ impl TreeTab {
     pub fn fit(&mut self, cx: &mut Context<Self>) {
         self.fit_to_view();
         cx.notify();
+    }
+
+    /// The minimap, while part of the tree is out of view.
+    #[must_use]
+    pub fn minimap(&self) -> Option<Minimap> {
+        Minimap::new(&self.scene, &self.viewport, MINIMAP)
+    }
+
+    /// Centres the canvas on the place at `at` in the minimap.
+    pub fn minimap_pan(&mut self, at: Point, cx: &mut Context<Self>) {
+        if let Some(map) = self.minimap() {
+            map.pan(&mut self.viewport, at);
+            cx.notify();
+        }
+    }
+
+    fn minimap_pointer(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        let origin = self.minimap_origin.get();
+        let at = Point::new(f32::from(at.x - origin.x), f32::from(at.y - origin.y));
+        self.minimap_pan(at, cx);
+    }
+
+    /// Takes the canvas size the layout gave it.
+    fn measured(&mut self, size: Size, cx: &mut Context<Self>) {
+        if self.viewport.size != size {
+            self.viewport.size = size;
+            cx.notify();
+        }
     }
 
     /// Produces the current toolkit-neutral display list from `aegis-canvas`.
@@ -838,8 +874,12 @@ impl Render for TreeTab {
             })
             .collect();
 
+        let me = cx.entity();
         let edge_layer = canvas(
-            move |_, _, _| {},
+            move |bounds: Bounds<Pixels>, _, cx| {
+                let size = Size::new(f32::from(bounds.size.width), f32::from(bounds.size.height));
+                me.update(cx, |t, cx| t.measured(size, cx));
+            },
             move |bounds: Bounds<Pixels>, (), window, _cx| {
                 let ox = bounds.origin.x;
                 let oy = bounds.origin.y;
@@ -1080,6 +1120,71 @@ impl Render for TreeTab {
             );
         }
 
+        let minimap = self.minimap().map(|map| {
+            let list = map.render(&self.scene, &self.viewport);
+            let boxes = list.items.into_iter().filter_map(|item| {
+                let Item::Rect {
+                    rect, fill, stroke, ..
+                } = item
+                else {
+                    return None;
+                };
+                let el = div()
+                    .absolute()
+                    .left(px(rect.origin.x))
+                    .top(px(rect.origin.y))
+                    .w(px(rect.size.w.max(1.0)))
+                    .h(px(rect.size.h.max(1.0)));
+                let el = match fill {
+                    Some(paint) => el.bg(paint_color(paint, &t, dark_mode)),
+                    None => el,
+                };
+                Some(match stroke {
+                    Some(s) => el
+                        .border_1()
+                        .border_color(paint_color(s.paint, &t, dark_mode)),
+                    None => el,
+                })
+            });
+            let origin = Rc::clone(&self.minimap_origin);
+            let measure = canvas(
+                move |bounds: Bounds<Pixels>, _, _| origin.set(bounds.origin),
+                |_, (), _, _| {},
+            )
+            .size_full()
+            .absolute()
+            .top_0()
+            .left_0();
+            div()
+                .id("tree-minimap")
+                .debug_selector(|| "tree-minimap".to_owned())
+                .absolute()
+                .right(px(MINIMAP_INSET))
+                .bottom(px(MINIMAP_INSET))
+                .w(px(MINIMAP.w))
+                .h(px(MINIMAP.h))
+                .overflow_hidden()
+                .bg(color(&t.surface))
+                .border_1()
+                .border_color(color(&t.line_strong))
+                .occlude()
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                        this.minimap_pointer(ev.position, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                    if ev.pressed_button == Some(MouseButton::Left) {
+                        this.minimap_pointer(ev.position, cx);
+                    }
+                }))
+                .child(measure)
+                .children(boxes)
+        });
+
         let sys_color = self
             .system_slot
             .and_then(|s| t.systems.get(s.saturating_sub(1) as usize))
@@ -1147,9 +1252,11 @@ impl Render for TreeTab {
                             .flex_1()
                             .min_w_0()
                             .h_full()
+                            .relative()
                             .overflow_hidden()
                             .bg(color(&t.sidebar))
-                            .child(nodes_layer),
+                            .child(nodes_layer)
+                            .when_some(minimap, |d, m| d.child(m)),
                     )
                     .when_some(drawer, |d, x| d.child(x)),
             )
