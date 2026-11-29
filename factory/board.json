@@ -3395,6 +3395,44 @@
       ],
       "decision": null,
       "updated": "2026-11-29T11:18:12Z"
+    },
+    {
+      "id": "210-system-folders",
+      "title": "System folders",
+      "branch": "factory/210-system-folders",
+      "stage": "merged",
+      "slice": "210b",
+      "base": "4a1b40f06d3bd0103ccf2e572ab5fe1025eb5c3d",
+      "reviews": {
+        "slice": "210b",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "210a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 160
+        },
+        {
+          "slice": "210b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 122
+        }
+      ],
+      "decision": "210a gate: crates/aegis-model/tests/elements.rs (system_row) must change with the slice but is not on its allow list; owner to approve adding it",
+      "updated": "2026-11-29T13:38:33Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
