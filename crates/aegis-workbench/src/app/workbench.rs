@@ -55,6 +55,7 @@ use super::status_bar::{
     RiskPill, StatusSnapshot, render_notice_bar, render_status_bar, render_top_bar,
 };
 use super::table_tab::TableTab;
+use super::trace_tab::TraceTab;
 use super::tree_tab::TreeTab;
 use crate::local;
 use crate::sample::{SAMPLE_KEY, SAMPLE_NAME, workbench_sample};
@@ -117,6 +118,7 @@ pub struct Workbench {
     pub(super) tabs: HashMap<ExplorerKey, Tab>,
     shortcuts: Option<Entity<ShortcutsTab>>,
     reports: Option<Entity<ReportsTab>>,
+    trace: Option<Entity<TraceTab>>,
     project_settings: Option<Entity<SettingsTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
@@ -341,6 +343,7 @@ impl Workbench {
             tabs: HashMap::from([(OVERVIEW, overview)]),
             shortcuts: None,
             reports: None,
+            trace: None,
             project_settings: None,
             palette: None,
             appearance,
@@ -1013,9 +1016,12 @@ impl Workbench {
             };
             let preview = self.report_preview(&opts);
             let systems = self.system_names();
-            tab.update(cx, |t, cx| {
-                t.set_preview(project_name, preview, systems, cx)
-            });
+            let name = project_name.clone();
+            tab.update(cx, |t, cx| t.set_preview(name, preview, systems, cx));
+        }
+        if let Some(tab) = self.trace.clone() {
+            let matrix = self.trace_matrix();
+            tab.update(cx, |t, cx| t.set_matrix(project_name, matrix, cx));
         }
         self.refresh_overview(cx);
         self.refresh_bottom(cx);
@@ -1277,6 +1283,7 @@ impl Workbench {
             "show-shortcuts" => self.show_shortcuts(window, cx),
             "show-reports" => self.show_reports(window, cx),
             "show-settings" => self.show_settings(window, cx),
+            "show-traceability" => self.show_traceability(window, cx),
             "begin-edit" | "end-edit" | "reload-project" if self.hosted.is_none() => {
                 let note = self.catalog.tr("workbench-edit-lock-local");
                 self.set_note(Some(note), cx);
@@ -1517,6 +1524,12 @@ impl Workbench {
             self.reports = None;
             return remove(&self.area, &e, window, cx);
         }
+        if let Some(e) = self.trace.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.trace = None;
+            return remove(&self.area, &e, window, cx);
+        }
         let tab = self.tabs.values().find(|t| t.handle.panel_id(cx) == id);
         match tab.map(|t| &t.body) {
             Some(Body::Overview(e)) => remove(area, e, window, cx),
@@ -1741,6 +1754,35 @@ impl Workbench {
                 let wb = cx.weak_entity();
                 let e = cx.new(|cx| ReportsTab::new(title, project_name, preview, systems, wb, cx));
                 self.reports = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
+    /// The traceability matrix of the whole project.
+    fn trace_matrix(&self) -> aegis_client::traceability::Traceability {
+        aegis_client::traceability::traceability(&self.workspace, &|_| true)
+    }
+
+    /// The traceability tab, when it is open.
+    #[must_use]
+    pub fn trace_tab(&self) -> Option<&Entity<TraceTab>> {
+        self.trace.as_ref()
+    }
+
+    /// Opens (or shows) the traceability matrix.
+    fn show_traceability(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.trace {
+            Some(e) => e.clone(),
+            None => {
+                let matrix = self.trace_matrix();
+                let title = self.catalog.tr("cmd-show-traceability").into();
+                let project_name = SharedString::from(self.name.clone());
+                let catalog = Rc::clone(&self.catalog);
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| TraceTab::new(title, project_name, matrix, catalog, wb, cx));
+                self.trace = Some(e.clone());
                 e
             }
         };

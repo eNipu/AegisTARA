@@ -10,6 +10,8 @@ use crate::{pages, table};
 /// visual IDs (empty when nothing is linked).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraceRow {
+    /// The threat scenario, to open it.
+    pub target: Selection,
     /// The threat as `visual id · name`.
     pub threat: String,
     /// Damage scenarios it leads to.
@@ -103,6 +105,7 @@ pub fn traceability(ws: &Workspace, shows: &dyn Fn(Selection) -> bool) -> Tracea
         with_tree.push(!tree.is_empty());
         answered.push(!goals.is_empty() || !claim.is_empty());
         rows.push(TraceRow {
+            target: threat,
             threat: format!(
                 "{} · {}",
                 pages::selection_visual_id(project, threat),
