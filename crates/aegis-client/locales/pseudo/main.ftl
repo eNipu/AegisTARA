@@ -356,6 +356,10 @@ workbench-hosted-numbers-checked = ⟦Rîsk nûmbérs mâtch thé sérvér␣⟧
 workbench-hosted-numbers-checking = ⟦Chéckîng rîsk nûmbérs…␣⟧
 workbench-hosted-numbers-server = ⟦Rîsk nûmbérs dîffér frôm thé sérvér's␣⟧
 workbench-hosted-numbers-not-comparable = ⟦Rîsk nûmbérs cânnôt bé cômpâréd wîth thîs sérvér␣⟧
+workbench-hosted-save = ⟦Chângés ôn { $server } âré sâvéd âûtômâtîcâllý.␣⟧
+workbench-hosted-no-folder = ⟦Gô bâck tô Stârt tô wôrk ôn â prôjéct fôldér.␣⟧
+workbench-edit-lock-local = ⟦Ônlý sérvér prôjécts hâvé ân édît lôck.␣⟧
+workbench-hosted-busy = ⟦Thé âpp îs bûsý séndîng chângés. Trý âgâîn.␣⟧
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = ⟦Côlûmns␣⟧
@@ -376,6 +380,12 @@ picker-edit-links = ⟦Édît lînks␣⟧
 inspector-relations = ⟦Rélâtîôns␣⟧
 cmd-go-to-cause = ⟦Gô tô câûsé␣⟧
 cmd-go-to-cause-tip = ⟦Jûmp tô thé décîdîng âttâck stép, dâmâgé scénârîô, côntrôl ôr ôff côndîtîôn.␣⟧
+cmd-begin-edit = ⟦Édît␣⟧
+cmd-begin-edit-tip = ⟦Tâké thé édît lôck ôf thîs sérvér prôjéct.␣⟧
+cmd-end-edit = ⟦Stôp édîtîng␣⟧
+cmd-end-edit-tip = ⟦Sâvé whât îs péndîng ând gîvé thé édît lôck bâck.␣⟧
+cmd-reload-project = ⟦Rélôâd␣⟧
+cmd-reload-project-tip = ⟦Lôâd thé néwést sâvéd vérsîôn frôm thé sérvér.␣⟧
 inspector-details = ⟦Détâîls␣⟧
 inspector-explain-why = ⟦Éxplâîn whý␣⟧
 inspector-used-by = ⟦Ûséd bý␣⟧

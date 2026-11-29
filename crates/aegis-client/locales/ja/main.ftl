@@ -355,6 +355,10 @@ workbench-hosted-numbers-checked = リスク値はサーバーと一致してい
 workbench-hosted-numbers-checking = リスク値を確認中…
 workbench-hosted-numbers-server = リスク値がサーバーと異なります
 workbench-hosted-numbers-not-comparable = このサーバーとはリスク値を比較できません
+workbench-hosted-save = { $server } 上の変更は自動的に保存されます。
+workbench-hosted-no-folder = プロジェクトフォルダーで作業するには、スタートに戻ってください。
+workbench-edit-lock-local = 編集ロックがあるのはサーバープロジェクトだけです。
+workbench-hosted-busy = 変更を送信中のため処理できません。もう一度お試しください。
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = 列
@@ -375,6 +379,12 @@ picker-edit-links = リンクを編集
 inspector-relations = 関連
 cmd-go-to-cause = 決定要因へ移動
 cmd-go-to-cause-tip = 決定的な攻撃ステップ、損害シナリオ、セキュリティ対策、または無効条件へジャンプします。
+cmd-begin-edit = 編集
+cmd-begin-edit-tip = このサーバープロジェクトの編集ロックを取得します。
+cmd-end-edit = 編集を終了
+cmd-end-edit-tip = 保留中の変更を保存し、編集ロックを返します。
+cmd-reload-project = 再読み込み
+cmd-reload-project-tip = サーバーから最新の保存済みバージョンを読み込みます。
 inspector-details = 詳細
 inspector-explain-why = 算出根拠
 inspector-used-by = 参照元

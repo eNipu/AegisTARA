@@ -71,6 +71,9 @@ command_actions! {
     "grid-columns" => GridColumns,
     "toggle-developer-source" => ToggleDeveloperSource,
     "go-to-cause" => GoToCause,
+    "begin-edit" => BeginEdit,
+    "end-edit" => EndEdit,
+    "reload-project" => ReloadProject,
 }
 
 /// The key binding of every command with keys, on this platform's

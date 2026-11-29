@@ -1,0 +1,498 @@
+//! Editing a server project in the workbench through the shared session:
+//! edits, undo and reopen agree with the server, a second editor is named,
+//! a broken lock rolls back, and read-only edits are never sent (job 225,
+//! slice 225b).
+#![cfg(any(target_os = "macos", target_os = "windows"))]
+
+use std::fs;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use aegis_client::commands::{Command, Edit};
+use aegis_client::connection::{PasswordLogin, Public};
+use aegis_client::hosted::HostedStatus;
+use aegis_client::i18n::{Catalog, Language};
+use aegis_client::provider::memory_secrets;
+use aegis_client::session::{Session, SessionConfig};
+use aegis_client::settings::Appearance;
+use aegis_client::signin::{LoginForm, SignInView, Stage};
+use aegis_client::state::{Mode, NumbersCheck, ViewModel};
+use aegis_client::transport::TransportKind;
+use aegis_client::workspace::Workspace;
+use aegis_license::TrustedKeys;
+use aegis_model::{AssetId, Project};
+use aegis_server::accounts::service::{AccountsService, LoginOptions};
+use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
+use aegis_server::auth_layer::{AuthLayer, PasswordAuthn};
+use aegis_server::config::ServerConfig;
+use aegis_server::methodologies::Methodologies;
+use aegis_server::{AegisService, MemoryStore, Registry, server};
+use aegis_workbench::app::{
+    ServerPane, ServerSetup, Shell, StartConfig, StatusSnapshot, Workbench, apply_appearance,
+    bind_all,
+};
+use gpui::{App, Entity, TestAppContext, VisualTestContext};
+use tokio::net::TcpListener;
+use tokio::runtime::{Builder, Runtime};
+use tokio::task::JoinHandle;
+use tokio_stream::wrappers::TcpListenerStream;
+
+fn runtime() -> Runtime {
+    Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("runtime")
+}
+
+/// An in-process password server ("Test server") with two admins: `admin`
+/// and `bob`.
+async fn password_server() -> (String, tokio::sync::oneshot::Sender<()>, JoinHandle<()>) {
+    let registry = Arc::new(Registry::new(
+        Arc::new(MemoryStore::new()),
+        Arc::new(Methodologies::builtin().expect("builtin")),
+        Arc::new(ServerConfig::default()),
+    ));
+    let accounts = Arc::new(
+        Accounts::open(
+            AccountBackend::Memory(MemoryAccounts::new()),
+            AccountsConfig::default(),
+        )
+        .await
+        .expect("accounts"),
+    );
+    accounts
+        .bootstrap_admin("admin", "a long admin password")
+        .await
+        .expect("admin");
+    accounts
+        .create_user("bootstrap", "bob", "", "another long password", true)
+        .await
+        .expect("bob");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let service = AegisService::new(Arc::clone(&registry)).with_accounts(Arc::clone(&accounts));
+    let public = AccountsService::new(
+        Some(Arc::clone(&accounts)),
+        LoginOptions::password("Test server"),
+    );
+    let auth = AuthLayer::new(Arc::new(PasswordAuthn(Arc::clone(&accounts))), "");
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let task = tokio::spawn(async move {
+        server::router(service, public, auth)
+            .serve_with_incoming_shutdown(TcpListenerStream::new(listener), async {
+                let _ = stopped.await;
+                registry.shutdown().await;
+            })
+            .await
+            .expect("serve");
+    });
+    (url, stop, task)
+}
+
+/// A second session, logged in as `bob`, outside any window.
+fn bob_session(rt: &Runtime, url: &str) -> Session {
+    let token = rt.block_on(async {
+        let public = Public::connect(url, TransportKind::Grpc)
+            .await
+            .expect("connect");
+        public
+            .log_in("bob", "another long password", "test")
+            .await
+            .expect("bob logs in")
+            .token
+    });
+    let login = PasswordLogin::new();
+    login.set(url, Some(token)).expect("token");
+    let _g = rt.enter();
+    let (session, _task) = Session::start(url, Arc::new(login), SessionConfig::new("bob"));
+    session
+}
+
+/// Waits up to 10 s for `ready` on the session's view.
+fn wait(session: &Session, what: &str, ready: impl Fn(&ViewModel) -> bool) -> Arc<ViewModel> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let vm = session.view();
+        if ready(&vm) {
+            return vm;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Opens project `id` in `session` and waits for its download.
+fn open_in(session: &Session, id: &str) -> Arc<ViewModel> {
+    wait(session, "bob online", |vm| !vm.projects.is_empty());
+    session
+        .send(Command::OpenProject { id: id.to_owned() })
+        .expect("open");
+    wait(session, "bob's download", |vm| {
+        vm.project.as_ref().is_some_and(|p| p.entry.id == id)
+    })
+}
+
+fn has(project: &Project, name: &str) -> bool {
+    project.assets().any(|(_, _, a)| a.name() == name)
+}
+
+fn add_asset(name: &str) -> Edit {
+    Edit::AddAsset {
+        id: AssetId::new_v7(),
+        name: name.into(),
+        properties: vec![0],
+    }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("aegis-hosted-edit-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+struct Window<'a> {
+    shell: Entity<Shell>,
+    cx: &'a mut VisualTestContext,
+    dir: PathBuf,
+}
+
+fn open<'a>(cx: &'a mut TestAppContext, rt: &Runtime, name: &str) -> Window<'a> {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        bind_all(cx);
+    });
+    let dir = scratch(name);
+    let config = StartConfig {
+        catalog: Rc::new(Catalog::load(Language::En)),
+        appearance: Appearance::Light,
+        settings_path: Some(dir.join("settings.json")),
+        keys: TrustedKeys::vendor(),
+        server: Some(ServerSetup {
+            runtime: rt.handle().clone(),
+            secrets: memory_secrets(),
+            keep: None,
+        }),
+    };
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Shell::new(config, window, cx)
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    Window { shell, cx, dir }
+}
+
+impl Drop for Window<'_> {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Window<'_> {
+    fn pane(&mut self) -> Entity<ServerPane> {
+        let shell = self.shell.clone();
+        self.cx
+            .update(|_, cx| shell.read(cx).server_pane().cloned())
+            .expect("server pane")
+    }
+
+    fn view(&mut self) -> SignInView {
+        let pane = self.pane();
+        self.cx.update(|_, cx| pane.read(cx).view())
+    }
+
+    fn workbench(&mut self) -> Option<Entity<Workbench>> {
+        let shell = self.shell.clone();
+        self.cx.update(|_, cx| shell.read(cx).workbench().cloned())
+    }
+
+    fn pump(&mut self) {
+        let shell = self.shell.clone();
+        shell.update_in(self.cx, |s, window, cx| s.pump(window, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn until(&mut self, what: &str, ready: impl Fn(&mut Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            self.pump();
+            if ready(self) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for: {what}; last view: {:?}",
+                self.view()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn connect(&mut self, url: &str) {
+        let pane = self.pane();
+        pane.update_in(self.cx, |p, window, cx| {
+            p.set_address(url, window, cx);
+            p.connect(cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn log_in(&mut self, user: &str, password: &str) {
+        let pane = self.pane();
+        pane.update_in(self.cx, |p, window, cx| {
+            p.set_user(user, window, cx);
+            p.set_password(password, window, cx);
+            p.log_in(window, cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn run(&mut self, id: &str) {
+        let wb = self.workbench().expect("workbench");
+        wb.update_in(self.cx, |w, window, cx| w.run(id, window, cx));
+        self.cx.run_until_parked();
+    }
+
+    /// Reads the shown workbench; panics when none is shown.
+    fn wb<R>(&mut self, f: impl FnOnce(&Workbench, &App) -> R) -> R {
+        let wb = self.workbench().expect("workbench");
+        self.cx.update(|_, cx| f(wb.read(cx), cx))
+    }
+
+    fn shows(&mut self, name: &str) -> bool {
+        self.wb(|w, _| has(w.workspace().project(), name))
+    }
+
+    fn status(&mut self) -> HostedStatus {
+        self.wb(|w, _| w.hosted_status()).expect("hosted status")
+    }
+
+    fn read_only(&mut self) -> Option<String> {
+        self.wb(|w, _| w.read_only().map(str::to_owned))
+    }
+
+    fn note(&mut self) -> Option<String> {
+        self.wb(|w, _| w.note().map(str::to_owned))
+    }
+
+    fn apply(&mut self, edit: &Edit) -> bool {
+        let wb = self.workbench().expect("workbench");
+        wb.update(self.cx, |w, cx| w.apply_edit(edit, cx))
+    }
+
+    /// The window's own session.
+    fn session(&mut self) -> Session {
+        let pane = self.pane();
+        self.cx
+            .update(|_, cx| pane.read(cx).session().cloned())
+            .expect("session")
+    }
+
+    /// Connects and logs in as `admin`.
+    fn admin(&mut self, url: &str) {
+        self.connect(url);
+        self.until("password form", |w| {
+            w.view().stage == Stage::LoginRequired && w.view().form == Some(LoginForm::Password)
+        });
+        self.log_in("admin", "a long admin password");
+        self.until("online", |w| w.view().stage == Stage::Online);
+    }
+
+    /// Creates `name` on the server and waits for it in the workbench;
+    /// returns its id.
+    fn create(&mut self, name: &str) -> String {
+        let pane = self.pane();
+        let owned = name.to_owned();
+        pane.update_in(self.cx, |p, window, cx| {
+            p.set_new_name(&owned, window, cx);
+            p.create_project(window, cx);
+        });
+        self.until("project shown", |w| {
+            w.workbench().is_some() && w.wb(|w, _| w.hosted_status().is_some())
+        });
+        self.session()
+            .view()
+            .project
+            .as_ref()
+            .expect("open project")
+            .entry
+            .id
+            .clone()
+    }
+
+    /// Opens project `id` from the start screen.
+    fn reopen(&mut self, id: &str) {
+        let pane = self.pane();
+        pane.update(self.cx, |p, cx| p.open_project(id, cx));
+        self.until("project reopened", |w| {
+            w.workbench().is_some() && w.wb(|w, _| w.hosted_status().is_some())
+        });
+    }
+
+    fn back_to_start(&mut self) {
+        self.run("back-to-start");
+        self.until("back at start", |w| w.workbench().is_none());
+    }
+
+    fn begin_edit(&mut self) {
+        self.run("begin-edit");
+        self.until("editing", |w| w.read_only().is_none());
+    }
+}
+
+#[gpui::test]
+fn an_edit_reaches_the_server_and_undo_and_reopen_agree(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let catalog = Catalog::load(Language::En);
+    let mut w = open(cx, &rt, "edit");
+    w.admin(&url);
+    let id = w.create("Gateway");
+    w.begin_edit();
+
+    assert!(w.apply(&add_asset("Hosted Asset")));
+    assert!(
+        w.shows("Hosted Asset"),
+        "the replica shows the edit at once"
+    );
+    let session = w.session();
+    w.until("saved and checked", |w| {
+        w.status().saved()
+            && session
+                .view()
+                .project
+                .as_ref()
+                .is_some_and(|p| p.numbers == NumbersCheck::Checked)
+    });
+    let vm = session.view();
+    let p = vm.project.as_ref().expect("project");
+    assert_eq!(p.numbers, NumbersCheck::Checked);
+    assert_eq!(p.risks_verified_seq, Some(p.confirmed_seq));
+    let location = w.wb(|w, cx| w.status_snapshot(cx).location);
+    assert!(location.contains("Saved on"), "{location}");
+
+    let bob = bob_session(&rt, &url);
+    let bvm = open_in(&bob, &id);
+    let bp = bvm.project.as_ref().expect("bob's project");
+    assert!(has(&bp.current.project, "Hosted Asset"));
+    let fresh = Workspace::new(bp.current.project.clone(), bp.current.confirmed_seq);
+    let expected =
+        StatusSnapshot::build(&fresh, &catalog, None, false, None, None, None, None, &[])
+            .risk_pills;
+    let shown = w.wb(|w, cx| w.status_snapshot(cx).risk_pills);
+    assert_eq!(shown, expected);
+
+    w.run("undo");
+    w.until("undo saved", |w| {
+        w.status().saved() && !w.shows("Hosted Asset")
+    });
+    let confirmed = w.status().confirmed_seq;
+    w.back_to_start();
+    w.reopen(&id);
+    assert!(!w.shows("Hosted Asset"), "the undo reached the server");
+    assert_eq!(w.status().confirmed_seq, confirmed);
+
+    let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn a_second_editor_is_named_and_reload_shows_their_change(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "second");
+    w.admin(&url);
+    let id = w.create("Gateway");
+    w.back_to_start();
+
+    let bob = bob_session(&rt, &url);
+    open_in(&bob, &id);
+    bob.send(Command::BeginEdit).expect("bob begins");
+    let bvm = wait(&bob, "bob editing", |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::Editing && p.lock_holder.is_some())
+    });
+    let holder = bvm
+        .project
+        .as_ref()
+        .and_then(|p| p.lock_holder.clone())
+        .expect("holder");
+    assert!(!holder.is_empty());
+
+    w.reopen(&id);
+    let reason = w.read_only().expect("read-only");
+    assert!(reason.contains(&holder), "{reason} names {holder}");
+    w.run("begin-edit");
+    w.until("refusal shown", |w| w.note().is_some_and(|n| !n.is_empty()));
+    assert!(w.read_only().is_some(), "still read-only");
+
+    bob.send(Command::Edit(add_asset("Bob Asset")))
+        .expect("bob edits");
+    bob.send(Command::EndEdit).expect("bob ends");
+    wait(&bob, "bob saved", |vm| {
+        vm.project.as_ref().is_some_and(|p| {
+            HostedStatus::of(p).saved()
+                && p.mode == Mode::ReadOnly
+                && has(&p.current.project, "Bob Asset")
+        })
+    });
+    w.run("reload-project");
+    w.until("bob's asset shown", |w| w.shows("Bob Asset"));
+
+    let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn a_broken_lock_rolls_the_edit_back_and_goes_read_only(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "broken");
+    w.admin(&url);
+    let id = w.create("Gateway");
+    w.begin_edit();
+
+    let bob = bob_session(&rt, &url);
+    open_in(&bob, &id);
+    bob.send(Command::BreakLock).expect("break");
+    let done = wait(&bob, "lock broken", |vm| vm.admin_text.is_some());
+    assert_eq!(
+        done.admin_text.as_deref(),
+        Some("Break the edit lock: done.")
+    );
+
+    w.apply(&add_asset("Lost Asset"));
+    w.until("read-only again", |w| {
+        w.read_only().is_some() && !w.shows("Lost Asset")
+    });
+    assert!(!w.shows("Lost Asset"));
+    assert!(!w.status().can_undo);
+    let note = w.note().unwrap_or_default();
+    assert!(note.contains("edit lock"), "{note}");
+
+    let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn read_only_edits_are_refused_without_sending(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "refused");
+    w.admin(&url);
+    w.create("Gateway");
+    let session = w.session();
+    let handled = session.view().handled;
+
+    assert!(!w.apply(&add_asset("Refused Asset")));
+    let reason = w.read_only().expect("read-only");
+    assert_eq!(w.note(), Some(reason));
+    assert!(!w.shows("Refused Asset"));
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(session.view().handled, handled, "nothing was sent");
+
+    let _ = stop.send(());
+}

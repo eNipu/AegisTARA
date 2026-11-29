@@ -364,6 +364,10 @@ workbench-hosted-numbers-checked = Risk numbers match the server
 workbench-hosted-numbers-checking = Checking risk numbers…
 workbench-hosted-numbers-server = Risk numbers differ from the server's
 workbench-hosted-numbers-not-comparable = Risk numbers cannot be compared with this server
+workbench-hosted-save = Changes on { $server } are saved automatically.
+workbench-hosted-no-folder = Go back to Start to work on a project folder.
+workbench-edit-lock-local = Only server projects have an edit lock.
+workbench-hosted-busy = The app is busy sending changes. Try again.
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = Columns
@@ -384,6 +388,12 @@ picker-edit-links = Edit links
 inspector-relations = Relations
 cmd-go-to-cause = Go to cause
 cmd-go-to-cause-tip = Jump to the deciding attack step, damage scenario, control or off condition.
+cmd-begin-edit = Edit
+cmd-begin-edit-tip = Take the edit lock of this server project.
+cmd-end-edit = Stop editing
+cmd-end-edit-tip = Save what is pending and give the edit lock back.
+cmd-reload-project = Reload
+cmd-reload-project-tip = Load the newest saved version from the server.
 inspector-details = Details
 inspector-explain-why = Explain why
 inspector-used-by = Used by
