@@ -9,12 +9,31 @@
 //! an insert marks it "needs review" (see `Op::SetReviewMark`). A step may also
 //! suggest an attack type by key, which an insert fills in as a normal value.
 //!
+//! An item of kind `system` is a system template (job 211): its `system`
+//! block declares integration properties (yes/no questions and sets of
+//! values, each with a default), an item skeleton (components with
+//! interfaces), typical assets and threats, and a threat may name a `tree`
+//! item of the same pack as its base attack tree. The properties give the
+//! template's switches ([`SystemTemplate::switches`]): one per yes/no
+//! property, one per value of a set (`"<property>:<value>"`). A tree node or
+//! a template interface may list the switch keys it `needs`; on a gate they
+//! apply to every step below it. A pack is refused when a `needs` key is not
+//! a switch of every template that uses the tree, or when no template uses
+//! a tree that has `needs`.
+//!
 //! # Caps (R3)
 //!
 //! A file is read up to [`MAX_LIBRARY_PACK_BYTES`]; a pack has at most
 //! [`MAX_LIBRARY_ITEMS`] items; an item has at most
 //! [`MAX_LIBRARY_ITEM_NODES`] nodes, [`MAX_LIBRARY_ITEM_DEPTH`] levels deep,
 //! and strings and lists of bounded size. Unknown fields are refused.
+//! A system template has at most [`MAX_TEMPLATE_PROPERTIES`] properties of
+//! at most [`MAX_PROPERTY_VALUES`] values, [`MAX_TEMPLATE_SWITCHES`]
+//! switches in all, [`MAX_TEMPLATE_COMPONENTS`] components of at most
+//! [`MAX_TEMPLATE_INTERFACES`] interfaces, [`MAX_TEMPLATE_ASSETS`] assets and
+//! [`MAX_TEMPLATE_THREATS`] threats; a node or interface needs at most
+//! [`MAX_NEEDS`] keys, and a property or value key has at most
+//! [`MAX_TEMPLATE_KEY_CHARS`] characters.
 //! The hash covers the items, so a pack that was edited by hand no longer
 //! matches; it detects accident and tampering, it is not a signature.
 //!
@@ -44,6 +63,26 @@ pub const MAX_LIBRARY_ITEMS: usize = 5_000;
 pub const MAX_LIBRARY_ITEM_NODES: usize = 256;
 /// Deepest item tree, the root counting as level 1.
 pub const MAX_LIBRARY_ITEM_DEPTH: usize = 32;
+/// Most integration properties in one system template.
+pub const MAX_TEMPLATE_PROPERTIES: usize = 16;
+/// Most values of one set property.
+pub const MAX_PROPERTY_VALUES: usize = 16;
+/// Most switches of one system template, all properties together. A system
+/// has 32 attribute slots, so the switches must leave room for others.
+pub const MAX_TEMPLATE_SWITCHES: usize = 24;
+/// Most components in one system template.
+pub const MAX_TEMPLATE_COMPONENTS: usize = 32;
+/// Most interfaces of one template component.
+pub const MAX_TEMPLATE_INTERFACES: usize = 32;
+/// Most assets in one system template.
+pub const MAX_TEMPLATE_ASSETS: usize = 64;
+/// Most threats in one system template.
+pub const MAX_TEMPLATE_THREATS: usize = 64;
+/// Most `needs` keys of one node or interface.
+pub const MAX_NEEDS: usize = 8;
+/// Longest property or value key of a system template, in characters.
+pub const MAX_TEMPLATE_KEY_CHARS: usize = 24;
+const MAX_ASSET_PROPERTIES: usize = 32;
 const MAX_NAME_CHARS: usize = 256;
 const MAX_ID_CHARS: usize = 64;
 const MAX_TAGS: usize = 32;
@@ -91,6 +130,9 @@ pub enum ItemKind {
     Tree,
     /// A tree to be filled in. Phase 0 inserts its text as it is.
     Template,
+    /// A system template (job 211): its `system` block says what a system
+    /// made from it gets; its `tree` is one step named like the item.
+    System,
 }
 
 /// A facet an item can be filtered by.
@@ -131,6 +173,10 @@ pub struct ItemNode {
     /// Children in order (gates only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<ItemNode>,
+    /// Switch keys this node needs; on a gate they apply to every step
+    /// below it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
 }
 
 /// One reusable item.
@@ -139,7 +185,7 @@ pub struct ItemNode {
 pub struct LibraryItem {
     /// Stable ID within the pack: letters, digits, `-`, `_`, `.`.
     pub id: String,
-    /// Leaf, fragment, tree or template.
+    /// Leaf, fragment, tree, template or system template.
     pub kind: ItemKind,
     /// Display name.
     pub name: String,
@@ -157,6 +203,174 @@ pub struct LibraryItem {
     pub notes: String,
     /// The tree.
     pub tree: ItemNode,
+    /// What a system made from this item gets (kind `system` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<SystemTemplate>,
+}
+
+// serde's `skip_serializing_if` fixes this signature.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// What a system made from a template gets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemTemplate {
+    /// Integration properties, answered for each system made from it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<IntegrationProperty>,
+    /// The item skeleton: components with interfaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<TemplateComponent>,
+    /// Typical assets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assets: Vec<TemplateAsset>,
+    /// Typical threats, each with an optional base attack tree.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub threats: Vec<TemplateThreat>,
+}
+
+/// A question about how a system is integrated: yes/no without values (`on`
+/// is the default), a set of values with them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntegrationProperty {
+    /// Lower-case key, `[a-z][a-z0-9-]*`.
+    pub key: String,
+    /// Display name.
+    pub name: String,
+    /// The values of a set; empty for a yes/no property.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<PropertyValue>,
+    /// Default answer of a yes/no property; always false for a set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub on: bool,
+}
+
+/// One value of a set property.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PropertyValue {
+    /// Lower-case key, unique within its property.
+    pub key: String,
+    /// Display name.
+    pub name: String,
+    /// Whether the value is chosen by default.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub on: bool,
+}
+
+/// A component of the item skeleton.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateComponent {
+    /// Name, unique within the template.
+    pub name: String,
+    /// Its interfaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interfaces: Vec<TemplateInterface>,
+}
+
+/// An interface of a template component.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateInterface {
+    /// Name, unique within its component.
+    pub name: String,
+    /// A methodology interface kind key.
+    pub kind: String,
+    /// Switch keys the interface needs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+}
+
+/// A typical asset of a template.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateAsset {
+    /// Name, unique within the template.
+    pub name: String,
+    /// The name of a template component.
+    pub component: String,
+    /// Methodology security property keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<String>,
+}
+
+/// A typical threat of a template.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateThreat {
+    /// Name, unique within the template.
+    pub name: String,
+    /// The name of a template asset.
+    pub asset: String,
+    /// A methodology threat category key.
+    pub category: String,
+    /// The id of a `tree` item of the same pack: the base attack tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<String>,
+}
+
+/// One on/off answer a system made from a template carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Switch {
+    /// `"<property>"` or `"<property>:<value>"`.
+    pub key: String,
+    /// `"<property name>"` or `"<property name>: <value name>"`.
+    pub label: String,
+    /// The default.
+    pub on: bool,
+}
+
+impl SystemTemplate {
+    /// The switches, in property order: one per yes/no property, one per
+    /// value of a set. Time O(properties + values).
+    ///
+    /// ```
+    /// use aegis_model::library::{IntegrationProperty, PropertyValue, SystemTemplate};
+    /// let t = SystemTemplate {
+    ///     properties: vec![
+    ///         IntegrationProperty { key: "obd".into(), name: "OBD".into(), values: vec![], on: true },
+    ///         IntegrationProperty {
+    ///             key: "radio".into(),
+    ///             name: "Radio".into(),
+    ///             values: vec![PropertyValue { key: "lte".into(), name: "LTE".into(), on: false }],
+    ///             on: false,
+    ///         },
+    ///     ],
+    ///     components: vec![],
+    ///     assets: vec![],
+    ///     threats: vec![],
+    /// };
+    /// let s = t.switches();
+    /// assert_eq!((s[0].key.as_str(), s[0].label.as_str(), s[0].on), ("obd", "OBD", true));
+    /// assert_eq!((s[1].key.as_str(), s[1].label.as_str(), s[1].on), ("radio:lte", "Radio: LTE", false));
+    /// assert_eq!(s.len(), 2);
+    /// ```
+    #[must_use]
+    pub fn switches(&self) -> Vec<Switch> {
+        let mut out = Vec::new();
+        for p in &self.properties {
+            if p.values.is_empty() {
+                out.push(Switch {
+                    key: p.key.clone(),
+                    label: p.name.clone(),
+                    on: p.on,
+                });
+            }
+            for v in &p.values {
+                out.push(Switch {
+                    key: format!("{}:{}", p.key, v.key),
+                    label: format!("{}: {}", p.name, v.name),
+                    on: v.on,
+                });
+            }
+        }
+        out
+    }
 }
 
 /// What a pack says about itself.
@@ -316,7 +530,210 @@ fn check_items(meta: &PackMeta, items: &[LibraryItem]) -> Result<(), LibraryErro
             }
         }
         check_text(&it.notes, MAX_NOTES_CHARS, "an item's notes are too long")?;
+        match (it.kind == ItemKind::System, it.system.is_some()) {
+            (false, true) => {
+                return Err(LibraryError::Invalid(
+                    "only a system item has a system block",
+                ));
+            }
+            (true, false) => {
+                return Err(LibraryError::Invalid("a system item has no system block"));
+            }
+            _ => {}
+        }
         check_tree(it)?;
+    }
+    check_templates(items)
+}
+
+/// The nodes of an item's tree, without recursion. Time O(nodes).
+fn tree_nodes(root: &ItemNode) -> Vec<&ItemNode> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        out.push(node);
+        stack.extend(node.children.iter());
+    }
+    out
+}
+
+fn is_template_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && key.chars().count() <= MAX_TEMPLATE_KEY_CHARS
+}
+
+fn check_template_key(key: &str) -> Result<(), LibraryError> {
+    if is_template_key(key) {
+        Ok(())
+    } else {
+        Err(LibraryError::Invalid(
+            "a template key is not a lower-case key",
+        ))
+    }
+}
+
+fn check_template_name(name: &str) -> Result<(), LibraryError> {
+    if name.trim().is_empty() {
+        return Err(LibraryError::Invalid("a template part has no name"));
+    }
+    check_text(name, MAX_NAME_CHARS, "a template name is too long")
+}
+
+fn check_methodology_key(key: &str) -> Result<(), LibraryError> {
+    if key.trim().is_empty() {
+        return Err(LibraryError::Invalid("a template methodology key is empty"));
+    }
+    check_text(
+        key,
+        MAX_SHORT_CHARS,
+        "a template methodology key is too long",
+    )
+}
+
+fn unique<'a>(seen: &mut BTreeSet<&'a str>, name: &'a str) -> Result<(), LibraryError> {
+    if seen.insert(name) {
+        Ok(())
+    } else {
+        Err(LibraryError::Invalid("a template repeats a name or key"))
+    }
+}
+
+/// Checks the system templates of a pack and the `needs` keys of every
+/// item. Time O(items × nodes).
+fn check_templates(items: &[LibraryItem]) -> Result<(), LibraryError> {
+    let kinds: HashMap<&str, (ItemKind, &ItemNode)> = items
+        .iter()
+        .map(|it| (it.id.as_str(), (it.kind, &it.tree)))
+        .collect();
+    let mut used = BTreeSet::new();
+    for t in items.iter().filter_map(|it| it.system.as_ref()) {
+        check_template(t)?;
+        let switches: BTreeSet<String> = t.switches().into_iter().map(|s| s.key).collect();
+        let lacks = |needs: &[String]| needs.iter().any(|k| !switches.contains(k));
+        for i in t.components.iter().flat_map(|c| &c.interfaces) {
+            if lacks(&i.needs) {
+                return Err(LibraryError::Invalid(
+                    "a branch needs a property the template does not have",
+                ));
+            }
+        }
+        for th in &t.threats {
+            let Some(id) = &th.tree else { continue };
+            let Some((ItemKind::Tree, root)) = kinds.get(id.as_str()) else {
+                return Err(LibraryError::Invalid(
+                    "a template threat names no tree item",
+                ));
+            };
+            if tree_nodes(root).iter().any(|n| lacks(&n.needs)) {
+                return Err(LibraryError::Invalid(
+                    "a branch needs a property the template does not have",
+                ));
+            }
+            used.insert(id.as_str());
+        }
+    }
+    for it in items {
+        if !used.contains(it.id.as_str())
+            && tree_nodes(&it.tree).iter().any(|n| !n.needs.is_empty())
+        {
+            return Err(LibraryError::Invalid(
+                "an item needs a property but no template uses it",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Checks one template on its own: caps, keys, names and references.
+fn check_template(t: &SystemTemplate) -> Result<(), LibraryError> {
+    if t.properties.len() > MAX_TEMPLATE_PROPERTIES
+        || t.properties
+            .iter()
+            .any(|p| p.values.len() > MAX_PROPERTY_VALUES)
+    {
+        return Err(LibraryError::Limit(
+            "too many template properties or values",
+        ));
+    }
+    if t.components.len() > MAX_TEMPLATE_COMPONENTS
+        || t.components
+            .iter()
+            .any(|c| c.interfaces.len() > MAX_TEMPLATE_INTERFACES)
+    {
+        return Err(LibraryError::Limit(
+            "too many template components or interfaces",
+        ));
+    }
+    if t.assets.len() > MAX_TEMPLATE_ASSETS
+        || t.threats.len() > MAX_TEMPLATE_THREATS
+        || t.assets
+            .iter()
+            .any(|a| a.properties.len() > MAX_ASSET_PROPERTIES)
+    {
+        return Err(LibraryError::Limit("too many template assets or threats"));
+    }
+    let switches: usize = t.properties.iter().map(|p| p.values.len().max(1)).sum();
+    if switches > MAX_TEMPLATE_SWITCHES {
+        return Err(LibraryError::Limit("a template has too many switches"));
+    }
+    let mut keys = BTreeSet::new();
+    for p in &t.properties {
+        check_template_key(&p.key)?;
+        check_template_name(&p.name)?;
+        unique(&mut keys, &p.key)?;
+        if !p.values.is_empty() && p.on {
+            return Err(LibraryError::Invalid(
+                "a set property is switched on as a whole",
+            ));
+        }
+        let mut values = BTreeSet::new();
+        for v in &p.values {
+            check_template_key(&v.key)?;
+            check_template_name(&v.name)?;
+            unique(&mut values, &v.key)?;
+        }
+    }
+    let mut components = BTreeSet::new();
+    for c in &t.components {
+        check_template_name(&c.name)?;
+        unique(&mut components, &c.name)?;
+        let mut interfaces = BTreeSet::new();
+        for i in &c.interfaces {
+            check_template_name(&i.name)?;
+            unique(&mut interfaces, &i.name)?;
+            check_methodology_key(&i.kind)?;
+            if i.needs.len() > MAX_NEEDS {
+                return Err(LibraryError::Limit(
+                    "an interface needs too many properties",
+                ));
+            }
+        }
+    }
+    let mut assets = BTreeSet::new();
+    for a in &t.assets {
+        check_template_name(&a.name)?;
+        unique(&mut assets, &a.name)?;
+        for k in &a.properties {
+            check_methodology_key(k)?;
+        }
+        if !components.contains(a.component.as_str()) {
+            return Err(LibraryError::Invalid(
+                "a template refers to a part it does not have",
+            ));
+        }
+    }
+    let mut threats = BTreeSet::new();
+    for th in &t.threats {
+        check_template_name(&th.name)?;
+        unique(&mut threats, &th.name)?;
+        check_methodology_key(&th.category)?;
+        if !assets.contains(th.asset.as_str()) {
+            return Err(LibraryError::Invalid(
+                "a template refers to a part it does not have",
+            ));
+        }
     }
     Ok(())
 }
@@ -355,6 +772,15 @@ fn check_tree(it: &LibraryItem) -> Result<(), LibraryError> {
             }
             check_text(key, MAX_SHORT_CHARS, "an attack type key is too long")?;
         }
+        if node.needs.len() > MAX_NEEDS {
+            return Err(LibraryError::Limit("a node needs too many properties"));
+        }
+        for key in &node.needs {
+            if key.trim().is_empty() {
+                return Err(LibraryError::Invalid("a needs key is empty"));
+            }
+            check_text(key, MAX_SHORT_CHARS, "a needs key is too long")?;
+        }
         stack.extend(node.children.iter().map(|c| (c, depth + 1)));
     }
     if it.kind == ItemKind::Leaf && (it.tree.gate.is_some() || !it.tree.children.is_empty()) {
@@ -363,6 +789,11 @@ fn check_tree(it: &LibraryItem) -> Result<(), LibraryError> {
     if matches!(it.kind, ItemKind::Fragment | ItemKind::Tree) && it.tree.gate.is_none() {
         return Err(LibraryError::Invalid(
             "a fragment or tree starts with a gate",
+        ));
+    }
+    if it.kind == ItemKind::System && (it.tree.gate.is_some() || !it.tree.children.is_empty()) {
+        return Err(LibraryError::Invalid(
+            "a system template's tree is one step",
         ));
     }
     Ok(())
@@ -508,6 +939,12 @@ impl LibraryPack {
     #[must_use]
     pub fn items(&self) -> &[LibraryItem] {
         &self.items
+    }
+
+    /// The item with this id and its position in the pack. Time O(items).
+    #[must_use]
+    pub fn item_by_id(&self, id: &str) -> Option<(usize, &LibraryItem)> {
+        self.items.iter().enumerate().find(|(_, it)| it.id == id)
     }
 
     /// SHA-256 of the items, as hex.

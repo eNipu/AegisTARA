@@ -829,6 +829,17 @@ pub enum Edit {
         /// Ratings and sharing.
         options: crate::library::InsertOptions,
     },
+    /// Makes a system from a library system template (job 211).
+    DeriveSystem {
+        /// The pack.
+        pack: std::sync::Arc<aegis_model::library::LibraryPack>,
+        /// Position of the template in the pack.
+        item: usize,
+        /// New system ID.
+        id: ElementId,
+        /// Name of the system.
+        name: String,
+    },
     /// Says a person has checked a rating that came from the library.
     MarkReviewed {
         /// The tree.
@@ -3408,6 +3419,12 @@ impl Edit {
                 mode,
                 options,
             } => crate::library::insert_ops(project, pack, *item, mode, options, actor, now_ms)?,
+            Edit::DeriveSystem {
+                pack,
+                item,
+                id,
+                name,
+            } => crate::templates::derive_ops(project, pack, *item, *id, name, actor, now_ms)?,
             Edit::MarkReviewed { tree, node } => vec![Op::SetReviewMark {
                 tree: *tree,
                 node: *node,
@@ -3785,6 +3802,22 @@ impl Edit {
             Edit::RemoveCondition { condition } => {
                 let idx = project.condition_idx(condition).ok_or(EditError::Missing)?;
                 let mut ops = Vec::new();
+                // Answer attributes of systems made from a template (job 211).
+                let text = condition.to_string();
+                for (system, el) in project.elements(ElementKind::System) {
+                    for (key, value) in el.attributes() {
+                        if key.starts_with("ip-")
+                            && matches!(value, aegis_model::AttrValue::Text(t) if **t == *text)
+                        {
+                            ops.push(Op::SetElementAttribute {
+                                id: system,
+                                key: key.clone(),
+                                value: None,
+                                provenance: p.clone(),
+                            });
+                        }
+                    }
+                }
                 for (element, list) in condition_needers(project) {
                     if list.contains(&idx) {
                         ops.push(Op::UnneedCondition {

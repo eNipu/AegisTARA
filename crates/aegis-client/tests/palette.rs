@@ -299,3 +299,18 @@ fn developer_source_toggle_in_palette_and_grid_commands_hidden() {
         );
     }
 }
+
+#[test]
+fn template_entries_offer_one_new_system_per_system_template() {
+    use aegis_client::palette::{PaletteSection, template_entries};
+    use aegis_model::library::LibraryPack;
+    let pack = LibraryPack::builtin_demo();
+    let (ecu, _) = pack
+        .item_by_id("ecu-template")
+        .expect("the demo has ecu-template");
+    let got = template_entries(&pack, &Catalog::load(Language::En));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].title, "New system from template: ECU");
+    assert_eq!(got[0].target, PaletteTarget::Template(ecu));
+    assert_eq!(got[0].section(), PaletteSection::BaseLibrary);
+}

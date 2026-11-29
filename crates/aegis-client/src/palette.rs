@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use aegis_model::ThreatId;
+use aegis_model::library::{ItemKind, LibraryPack};
 
 use crate::command_table::{commands, shortcut_label};
 use crate::i18n::Catalog;
@@ -20,6 +21,8 @@ pub enum PaletteTarget {
     Command(&'static str),
     /// Selects this element.
     Element(Selection),
+    /// Makes a system from the system template at this position of the pack.
+    Template(usize),
 }
 
 /// Grouping section shown in the v3 command palette (`Palette3.dc.html`).
@@ -70,6 +73,7 @@ impl PaletteEntry {
             PaletteTarget::Command(_) => PaletteSection::Commands,
             PaletteTarget::Element(Selection::SharedStep(_)) => PaletteSection::BaseLibrary,
             PaletteTarget::Element(_) => PaletteSection::Elements,
+            PaletteTarget::Template(_) => PaletteSection::BaseLibrary,
         }
     }
 }
@@ -130,6 +134,25 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
         }
     }));
     out
+}
+
+/// One "New system from template" entry per system template of `pack`, in
+/// pack order (job 211).
+#[must_use]
+pub fn template_entries(pack: &LibraryPack, catalog: &Catalog) -> Vec<PaletteEntry> {
+    pack.items()
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.kind == ItemKind::System)
+        .map(|(i, item)| PaletteEntry {
+            title: catalog.tr_with("palette-new-system-from-template", &[("name", &item.name)]),
+            detail: "Base library".to_owned(),
+            visual_id: String::new(),
+            catalog: Vec::new(),
+            keys: String::new(),
+            target: PaletteTarget::Template(i),
+        })
+        .collect()
 }
 
 /// The best (lowest) match tier of `entry` for a trimmed, lower-cased

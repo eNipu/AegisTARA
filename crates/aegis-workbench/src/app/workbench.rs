@@ -16,7 +16,7 @@ use aegis_client::folder::WorkspaceFolder;
 use aegis_client::i18n::Catalog;
 use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{problems, selection_visual_id};
-use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search};
+use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
 use aegis_client::report::preview::ReportPreview;
 use aegis_client::report::{ExportKind, ReportContext, ReportOptions, export_report_bytes};
 use aegis_client::settings::{Appearance, Settings, WorkbenchLayout, default_export_dir};
@@ -24,7 +24,7 @@ use aegis_client::systems::system_rows;
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
-use aegis_model::{ElementNamesDef, Methodology};
+use aegis_model::{ElementId, ElementKind, ElementNamesDef, Methodology};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
@@ -157,6 +157,8 @@ pub struct Workbench {
     saved: Option<WorkbenchLayout>,
     /// The session of a server project; `None` for a folder or the sample.
     pub(super) hosted: Option<HostedLink>,
+    /// The base library the palette offers system templates from.
+    library: Arc<aegis_model::library::LibraryPack>,
     _skin: Rc<DockSkin>,
     _subscriptions: [Subscription; 3],
 }
@@ -372,6 +374,7 @@ impl Workbench {
             settings_path,
             saved: Some(saved),
             hosted: None,
+            library: Arc::new(aegis_model::library::LibraryPack::builtin_demo()),
             _skin: skin,
             _subscriptions: [changed, follow, filtered],
         };
@@ -872,8 +875,15 @@ impl Workbench {
             let project_name = SharedString::from(self.name.clone());
             let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
             let wb = cx.weak_entity();
-            let e =
-                cx.new(|cx| super::item_tab::ItemTab::new(title, project_name, diagram, wb, cx));
+            let strip = match key {
+                ExplorerKey::Folder(Owner::System(s), _) => self.integration_strip(s),
+                _ => None,
+            };
+            let e = cx.new(|cx| {
+                let mut t = super::item_tab::ItemTab::new(title, project_name, diagram, wb, cx);
+                t.set_integration(strip, cx);
+                t
+            });
             let handle = panel_handle(e.clone());
             self.tabs.insert(
                 key,
@@ -996,17 +1006,24 @@ impl Workbench {
         }
         let items: Vec<_> = self
             .tabs
-            .values()
-            .filter_map(|t| match &t.body {
-                Body::Item(e) if skip != Some(e.entity_id()) => Some(e.clone()),
+            .iter()
+            .filter_map(|(k, t)| match &t.body {
+                Body::Item(e) if skip != Some(e.entity_id()) => Some((*k, e.clone())),
                 _ => None,
             })
             .collect();
         let project_name = SharedString::from(self.name.clone());
-        for e in items {
+        for (key, e) in items {
             let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
             let pname = project_name.clone();
-            e.update(cx, |t, cx| t.set_diagram(pname, diagram, cx));
+            let strip = match key {
+                ExplorerKey::Folder(Owner::System(s), _) => self.integration_strip(s),
+                _ => None,
+            };
+            e.update(cx, |t, cx| {
+                t.set_diagram(pname, diagram, cx);
+                t.set_integration(strip, cx);
+            });
         }
         self.refresh_tables(None, skip, cx);
         self.refresh_trees(skip, cx);
@@ -1779,6 +1796,71 @@ impl Workbench {
         self.show_tab(panel_handle(entity), window, cx);
     }
 
+    /// Makes a system from system template `item` of the base library and
+    /// selects it. The name is the template's, with ` (2)`, ` (3)`, … when a
+    /// live system already has it. `None` when the project is read-only or
+    /// the edit fails.
+    pub fn derive_system(&mut self, item: usize, cx: &mut Context<Self>) -> Option<ElementId> {
+        if self.refuse_read_only(cx) {
+            return None;
+        }
+        let base = self.library.items().get(item)?.name.clone();
+        let project = self.workspace.project();
+        let taken = |n: &str| {
+            project
+                .elements(ElementKind::System)
+                .any(|(_, e)| e.name() == n)
+        };
+        let mut name = base.clone();
+        let mut n = 2;
+        while taken(&name) {
+            name = format!("{base} ({n})");
+            n += 1;
+        }
+        let id = ElementId::new_v7();
+        let edit = aegis_client::commands::Edit::DeriveSystem {
+            pack: Arc::clone(&self.library),
+            item,
+            id,
+            name,
+        };
+        if !self.apply_edit(&edit, cx) {
+            return None;
+        }
+        self.select(ExplorerKey::System(id), cx);
+        Some(id)
+    }
+
+    /// The integration properties strip of `system`'s Item definition tab;
+    /// `None` for a system not made from a template.
+    #[must_use]
+    pub fn integration_strip(
+        &self,
+        system: ElementId,
+    ) -> Option<super::item_tab::IntegrationStrip> {
+        let project = self.workspace.project();
+        let (pinned, version) = aegis_client::templates::template_of(project, system)?;
+        let template = pinned
+            .split_once('/')
+            .and_then(|(_, iid)| self.library.item_by_id(iid))
+            .map_or_else(|| pinned.clone(), |(_, it)| it.name.clone());
+        let tr = |id: &str| SharedString::from(self.catalog.tr(id));
+        Some(super::item_tab::IntegrationStrip {
+            system,
+            title: tr("item-integration-title"),
+            source: self
+                .catalog
+                .tr_with(
+                    "item-integration-from",
+                    &[("template", &template), ("version", &version)],
+                )
+                .into(),
+            yes: tr("item-integration-yes"),
+            no: tr("item-integration-no"),
+            rows: aegis_client::templates::integration_rows(project, &self.library, system),
+        })
+    }
+
     /// The item definition schematic tab opened for `key`, if any.
     #[must_use]
     pub fn item_tab(&self, key: ExplorerKey) -> Option<&Entity<super::item_tab::ItemTab>> {
@@ -1949,7 +2031,10 @@ impl Workbench {
             return;
         }
         let mac = cfg!(target_os = "macos");
-        let entries = entries(Some(&self.workspace), &self.catalog, mac);
+        let mut entries = entries(Some(&self.workspace), &self.catalog, mac);
+        if self.read_only.is_none() {
+            entries.extend(template_entries(&self.library, &self.catalog));
+        }
         let back = window.focused(cx);
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |s, cx| s.focus(window, cx));
@@ -2011,6 +2096,9 @@ impl Workbench {
                 if let Some(action) = dispatch_id(id) {
                     window.dispatch_action(action, cx);
                 }
+            }
+            PaletteTarget::Template(item) => {
+                self.derive_system(item, cx);
             }
         }
     }
