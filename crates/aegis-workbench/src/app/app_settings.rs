@@ -75,11 +75,7 @@ impl AppSettingsView {
         let current = input("app-settings-current-password", true, cx);
         let new_password = input("app-settings-new-password", true, cx);
         let repeat = input("app-settings-repeat-password", true, cx);
-        let sub = cx.subscribe(&search, |_, _, ev: &InputEvent, cx| {
-            if matches!(ev, InputEvent::Change) {
-                cx.notify();
-            }
-        });
+        let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
         Self {
             catalog,
             source,
@@ -293,11 +289,6 @@ impl AppSettingsView {
 
     fn render_accounts(&self, cx: &mut Context<Self>) -> Div {
         let password = self.me().is_some_and(|me| me.method == "password");
-        let lines = self
-            .account_lines()
-            .into_iter()
-            .map(|l| muted(cx, l))
-            .collect::<Vec<_>>();
         let form = password.then(|| {
             let danger = cx.theme().danger;
             let error = self.form_error.clone();
@@ -319,7 +310,7 @@ impl AppSettingsView {
             .btn("app-settings-sign-out", cx, |s, _, cx| s.sign_out(cx))
             .disabled(!self.can_sign_out());
         col()
-            .children(lines)
+            .children(self.account_lines().into_iter().map(|l| muted(cx, l)))
             .children(form)
             .child(row(sign_out))
             .children(close_first)
@@ -367,9 +358,7 @@ impl Render for AppSettingsView {
         let pending = self.pending.clone().map(|c| self.render_pending(&c, cx));
         let body = match self.category {
             Category::Accounts => self.render_accounts(cx),
-            Category::License => {
-                col().children(self.license_lines().into_iter().map(|l| div().child(l)))
-            }
+            Category::License => col().children(self.license_lines()),
             Category::Administration | Category::Project => col(),
         };
         let right = col()
