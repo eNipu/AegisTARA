@@ -1,7 +1,8 @@
 //! The App settings window (job 213, slice 213b): opening it once from the
 //! start screen and the workbench, the Accounts and License lines, changing
 //! the password and signing out; Administration (slice 213c): users and the
-//! password-login switch.
+//! password-login switch; slice 213d: sessions, the event log and Project
+//! access.
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
 use std::fs;
@@ -11,12 +12,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aegis_client::app_settings::{Category, Confirm};
+use aegis_client::audit::EventGroup;
 use aegis_client::connection::Public;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::provider::memory_secrets;
 use aegis_client::settings::Appearance;
 use aegis_client::signin::{LoginForm, SignInView, Stage};
-use aegis_client::state::{ServerSettingsView, UserRow};
+use aegis_client::state::{MembershipRow, ServerSettingsView, UserRow};
 use aegis_client::transport::TransportKind;
 use aegis_license::TrustedKeys;
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
@@ -552,5 +554,144 @@ fn a_user_without_admin_rights_sees_no_administration(cx: &mut TestAppContext) {
     });
     let categories = w.with_settings(|v, _, _| v.categories());
     assert_eq!(categories, vec![Category::Accounts, Category::License]);
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn sessions_event_log_and_project_access(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "access");
+    w.signed_in_admin(&url);
+    w.administration();
+    w.create("bob", "Bob", "bobs long password");
+    w.until("bob created", |w| w.user("bob").is_some());
+    rt.block_on(async {
+        let public = Public::connect(&url, TransportKind::Grpc)
+            .await
+            .expect("public");
+        assert!(
+            public
+                .log_in("bob", "bobs long password", "test")
+                .await
+                .is_ok()
+        );
+    });
+
+    // (a) Sessions: ending bob's asks first, admin's stays.
+    w.with_settings(|v, _, cx| {
+        v.select(Category::Administration, cx);
+        v.refresh_admin(cx);
+    });
+    w.until("bob's session", |w| {
+        w.with_settings(|v, _, _| v.sessions())
+            .iter()
+            .any(|s| s.user == "bob")
+    });
+    let sessions = w.with_settings(|v, _, _| v.sessions());
+    let id = sessions
+        .iter()
+        .find(|s| s.user == "bob")
+        .map(|s| s.id.clone())
+        .expect("bob's session");
+    let asked = id.clone();
+    w.with_settings(move |v, _, cx| v.ask_revoke(&asked, cx));
+    let pending = w.with_settings(|v, _, _| v.pending().cloned());
+    assert_eq!(
+        pending,
+        Some(Confirm::RevokeSession {
+            id,
+            username: "bob".into()
+        })
+    );
+    w.with_settings(|v, _, cx| v.confirm(cx));
+    w.until("bob's session ended", |w| {
+        let sessions = w.with_settings(|v, _, _| v.sessions());
+        !sessions.iter().any(|s| s.user == "bob") && sessions.iter().any(|s| s.user == "admin")
+    });
+
+    // (b) The event log and its filter.
+    w.until("events loaded", |w| {
+        !w.with_settings(|v, _, _| v.events()).is_empty()
+    });
+    let logins = w.with_settings(|v, _, cx| {
+        v.set_event_group(Some(EventGroup::Logins), cx);
+        v.events()
+    });
+    assert!(!logins.is_empty());
+    assert!(logins.iter().all(|e| e.group == EventGroup::Logins));
+    assert!(logins.iter().any(|e| e.who == "admin"));
+    let exports = w.with_settings(|v, _, cx| {
+        v.set_event_group(Some(EventGroup::Exports), cx);
+        v.events()
+    });
+    assert!(exports.is_empty());
+    let all = w.with_settings(|v, _, cx| {
+        v.set_event_group(None, cx);
+        v.events()
+    });
+    assert!(all.len() >= logins.len());
+
+    // (c) Project access on a server project.
+    let pane = w.pane();
+    pane.update_in(w.cx, |p, window, cx| {
+        p.set_new_name("Gateway", window, cx);
+        p.create_project(window, cx);
+    });
+    w.until("workbench shown for Gateway", |w| w.workbench().is_some());
+    w.until("Project category", |w| {
+        w.with_settings(|v, _, _| v.categories()).last() == Some(&Category::Project)
+    });
+    w.with_settings(|v, _, cx| v.select(Category::Project, cx));
+    w.with_settings(|v, window, cx| v.add_member(window, cx));
+    let error = w.with_settings(|v, _, _| v.form_error().map(str::to_owned));
+    assert_eq!(error.as_deref(), Some("Type a user or group name."));
+    let member = |w: &mut Window| -> Option<MembershipRow> {
+        let members = w.with_settings(|v, _, _| v.members());
+        members.into_iter().find(|m| m.member == "user:bob")
+    };
+    w.with_settings(|v, window, cx| {
+        v.set_member_fields("bob", false, 1, window, cx);
+        v.add_member(window, cx);
+    });
+    w.until("bob a reviewer", |w| {
+        member(w)
+            == Some(MembershipRow {
+                member: "user:bob".into(),
+                name: "bob".into(),
+                role: "reviewer".into(),
+            })
+    });
+    w.with_settings(|v, _, cx| v.set_member_role("user:bob", "analyst", cx));
+    w.until("bob an analyst", |w| {
+        member(w).is_some_and(|m| m.role == "analyst")
+    });
+    w.with_settings(|v, _, cx| v.remove_member("user:bob", cx));
+    w.until("bob no member", |w| member(w).is_none());
+    w.with_settings(|v, _, cx| v.check_audit(cx));
+    w.until("audit intact", |w| {
+        w.admin_text()
+            .is_some_and(|t| t.starts_with("The audit chain is intact:"))
+    });
+    w.with_settings(|v, _, cx| v.ask_break_lock(cx));
+    let pending = w.with_settings(|v, _, _| v.pending().cloned());
+    assert_eq!(
+        pending,
+        Some(Confirm::BreakLock {
+            project: "Gateway".into()
+        })
+    );
+    w.with_settings(|v, _, cx| v.confirm(cx));
+    w.until("lock broken", |w| {
+        w.admin_text()
+            .is_some_and(|t| t.starts_with("Break the edit lock:"))
+    });
+
+    // (d) Back to start: Project goes away.
+    w.run("back-to-start");
+    w.until("no Project category", |w| {
+        let (categories, category) = w.with_settings(|v, _, _| (v.categories(), v.category()));
+        !categories.contains(&Category::Project) && category != Category::Project
+    });
     let _ = stop.send(());
 }

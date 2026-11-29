@@ -1,9 +1,10 @@
 //! The rules of the App settings window (job 213, slice 213a).
 
 use aegis_client::app_settings::{
-    Category, Confirm, FormError, account_lines, categories, change_password, create_user,
-    license_lines, search,
+    Category, Confirm, FormError, ROLE_KEYS, account_lines, categories, change_password,
+    create_user, event_group_label_id, license_lines, member_key, role_label_id, search,
 };
+use aegis_client::audit::EventGroup;
 use aegis_client::commands::Command;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::license_file::LocalLicense;
@@ -356,4 +357,72 @@ fn form_errors_have_their_message_ids() {
         FormError::EmptyMember.message_id(),
         "app-settings-error-member"
     );
+}
+
+#[test]
+fn roles_member_keys_and_labels() {
+    assert_eq!(ROLE_KEYS, aegis_server::access::ROLE_NAMES);
+    assert_eq!(
+        role_label_id("project_owner"),
+        "app-settings-role-project-owner"
+    );
+    assert_eq!(member_key(" bob ", false), Ok("user:bob".to_owned()));
+    assert_eq!(
+        member_key("tara-team", true),
+        Ok("group:tara-team".to_owned())
+    );
+    assert_eq!(member_key("  ", false), Err(FormError::EmptyMember));
+    let groups = [
+        (None, "app-settings-events-all"),
+        (Some(EventGroup::Logins), "app-settings-events-logins"),
+        (Some(EventGroup::Exports), "app-settings-events-exports"),
+        (
+            Some(EventGroup::AdminActions),
+            "app-settings-events-admin-actions",
+        ),
+        (Some(EventGroup::Other), "app-settings-events-other"),
+    ];
+    for (group, id) in groups {
+        assert_eq!(event_group_label_id(group), id);
+    }
+    for language in [Language::En, Language::Ja, Language::Pseudo] {
+        let catalog = Catalog::load(language);
+        let roles = ROLE_KEYS.iter().map(|k| role_label_id(k));
+        let chips = groups
+            .iter()
+            .map(|(g, _)| event_group_label_id(*g).to_owned());
+        for id in roles.chain(chips) {
+            let text = catalog.tr(&id);
+            assert!(!text.starts_with('['), "{id} missing in {language:?}");
+        }
+    }
+}
+
+const EN: &str = include_str!("../locales/en/main.ftl");
+
+#[test]
+fn every_job_213_id_resolves_in_ja_and_pseudo() {
+    let mut lines = EN.lines();
+    assert!(
+        lines.any(|l| l == "# App settings (job 213)"),
+        "the job-213 block heading is missing"
+    );
+    let ids: Vec<&str> = lines
+        .filter_map(|l| l.split_once(" =").map(|(id, _)| id))
+        .filter(|id| id.starts_with("app-settings-"))
+        .collect();
+    assert!(ids.len() >= 90, "only {} ids collected", ids.len());
+    for id in [
+        "app-settings-check-audit",
+        "app-settings-reset-password-field",
+        "app-settings-sign-out-close-project",
+    ] {
+        assert!(ids.contains(&id), "{id} not collected");
+    }
+    let ja = Catalog::load(Language::Ja);
+    let pseudo = Catalog::load(Language::Pseudo);
+    for id in ids {
+        assert!(!ja.tr(id).starts_with('['), "{id} missing in ja");
+        assert!(!pseudo.tr(id).starts_with('['), "{id} missing in pseudo");
+    }
 }

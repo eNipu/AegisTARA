@@ -1,8 +1,10 @@
 //! The Administration category of the App settings window (job 213, slice
-//! 213c): the password-login switch and the server's users. Passwords typed
-//! here are cleared from their inputs as soon as they are sent or asked for.
+//! 213c): the password-login switch and the server's users; slice 213d: the
+//! open sessions and the event log. Passwords typed here are cleared from
+//! their inputs as soon as they are sent or asked for.
 
-use aegis_client::app_settings::{self, Confirm, FormError};
+use aegis_client::app_settings::{self, Category, Confirm, FormError};
+use aegis_client::audit::{self, EventGroup, EventRow, SessionRow};
 use aegis_client::commands::Command;
 use aegis_client::state::{ServerSettingsView, UserRow};
 use aegis_client::view::AdminAction;
@@ -143,7 +145,52 @@ impl AppSettingsView {
         }
     }
 
+    /// The open sessions, as last loaded.
+    #[must_use]
+    pub fn sessions(&self) -> Vec<SessionRow> {
+        self.view_model()
+            .map(|vm| vm.sessions.clone())
+            .unwrap_or_default()
+    }
+
+    /// Asks before ending the session `id`; an unknown id does nothing.
+    pub fn ask_revoke(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(row) = self.sessions().into_iter().find(|s| s.id == id) {
+            let (id, username) = (row.id, row.user);
+            self.ask(Confirm::RevokeSession { id, username }, cx);
+        }
+    }
+
+    /// The event log rows of the chosen group.
+    #[must_use]
+    pub fn events(&self) -> Vec<EventRow> {
+        self.view_model()
+            .map(|vm| audit::filter(&vm.events, self.event_group))
+            .unwrap_or_default()
+    }
+
+    /// Why the event log could not be read.
+    #[must_use]
+    pub fn events_error(&self) -> Option<String> {
+        self.view_model().and_then(|vm| vm.events_error.clone())
+    }
+
+    /// Chooses the event log filter; `None` shows every event.
+    pub fn set_event_group(&mut self, group: Option<EventGroup>, cx: &mut Context<Self>) {
+        self.event_group = group;
+        cx.notify();
+    }
+
+    /// Loads the users, sessions and event log again.
+    pub fn refresh_admin(&mut self, cx: &mut Context<Self>) {
+        self.on_enter(Category::Administration);
+        cx.notify();
+    }
+
     pub(super) fn render_admin(&mut self, cx: &mut Context<Self>) -> Div {
+        let refresh = Button::new("app-settings-refresh")
+            .label(self.tr("app-settings-refresh"))
+            .on_click(cx.listener(|s, _, _, cx| s.refresh_admin(cx)));
         let login = self.render_password_login(cx);
         let danger = cx.theme().danger;
         let error = self.form_error.clone();
@@ -183,7 +230,95 @@ impl AppSettingsView {
             .child(form)
             .child(reset)
             .children(rows);
-        col().child(login).child(users)
+        let sessions = self.render_sessions(cx);
+        let events = self.render_events(cx);
+        col()
+            .child(row(refresh))
+            .child(login)
+            .child(users)
+            .child(sessions)
+            .child(events)
+    }
+
+    fn render_sessions(&self, cx: &mut Context<Self>) -> Div {
+        let sessions = self.sessions();
+        let empty = sessions
+            .is_empty()
+            .then(|| muted(cx, self.tr("app-settings-no-sessions")));
+        let rows: Vec<Div> = sessions
+            .into_iter()
+            .enumerate()
+            .map(|(ix, s)| {
+                let facts = self.catalog.tr_with(
+                    "app-settings-session-facts",
+                    &[
+                        ("device", &s.device),
+                        ("started", &s.started),
+                        ("expires", &s.expires),
+                    ],
+                );
+                let id = s.id.clone();
+                let end = Button::new(("app-settings-revoke-session", ix))
+                    .small()
+                    .danger()
+                    .label(self.tr("app-settings-revoke-session"))
+                    .on_click(cx.listener(move |v, _, _, cx| v.ask_revoke(&id, cx)));
+                row(div().font_semibold().child(s.user))
+                    .child(muted(cx, facts).flex_1())
+                    .child(end)
+            })
+            .collect();
+        col()
+            .child(
+                div()
+                    .font_semibold()
+                    .child(self.tr("app-settings-sessions")),
+            )
+            .children(rows)
+            .children(empty)
+    }
+
+    fn render_events(&self, cx: &mut Context<Self>) -> Div {
+        let groups = [
+            None,
+            Some(EventGroup::Logins),
+            Some(EventGroup::Exports),
+            Some(EventGroup::AdminActions),
+            Some(EventGroup::Other),
+        ];
+        let chips = groups.into_iter().enumerate().map(|(k, g)| {
+            let chip = Button::new(("app-settings-events-chip", k))
+                .small()
+                .label(self.tr(app_settings::event_group_label_id(g)))
+                .on_click(cx.listener(move |s, _, _, cx| s.set_event_group(g, cx)));
+            if g == self.event_group {
+                chip.primary()
+            } else {
+                chip
+            }
+        });
+        let events = self.events();
+        let note = match self.events_error() {
+            Some(e) => Some(muted(cx, e)),
+            None => events
+                .is_empty()
+                .then(|| muted(cx, self.tr("app-settings-no-events"))),
+        };
+        let rows = events.into_iter().map(|e| {
+            row(muted(cx, e.when))
+                .child(div().font_semibold().child(e.who))
+                .child(div().flex_1().child(e.what))
+                .child(muted(cx, e.about))
+        });
+        col()
+            .child(
+                div()
+                    .font_semibold()
+                    .child(self.tr("app-settings-event-log")),
+            )
+            .child(div().flex().gap_2().children(chips))
+            .children(rows)
+            .children(note)
     }
 
     fn render_password_login(&self, cx: &mut Context<Self>) -> Div {

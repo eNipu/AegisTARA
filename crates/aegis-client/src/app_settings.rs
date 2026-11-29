@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use crate::audit::EventGroup;
 use crate::commands::Command;
 use crate::i18n::Catalog;
 use crate::license_file::LocalLicense;
@@ -216,6 +217,47 @@ impl FormError {
             Self::EmptyUsername => "app-settings-error-username",
             Self::EmptyMember => "app-settings-error-member",
         }
+    }
+}
+
+/// The server's built-in roles (ACC-01), least to most capable.
+pub const ROLE_KEYS: [&str; 6] = [
+    "viewer",
+    "reviewer",
+    "analyst",
+    "project_owner",
+    "methodology_owner",
+    "admin",
+];
+
+/// The Fluent id of a role's name.
+#[must_use]
+pub fn role_label_id(key: &str) -> String {
+    format!("app-settings-role-{}", key.replace('_', "-"))
+}
+
+/// The wire member key for a typed user or group name.
+///
+/// # Errors
+/// `EmptyMember` when the trimmed name is empty.
+pub fn member_key(name: &str, group: bool) -> Result<String, FormError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(FormError::EmptyMember);
+    }
+    let kind = if group { "group" } else { "user" };
+    Ok(format!("{kind}:{name}"))
+}
+
+/// The Fluent id of an event-log filter chip; `None` is all events.
+#[must_use]
+pub const fn event_group_label_id(group: Option<EventGroup>) -> &'static str {
+    match group {
+        None => "app-settings-events-all",
+        Some(EventGroup::Logins) => "app-settings-events-logins",
+        Some(EventGroup::Exports) => "app-settings-events-exports",
+        Some(EventGroup::AdminActions) => "app-settings-events-admin-actions",
+        Some(EventGroup::Other) => "app-settings-events-other",
     }
 }
 

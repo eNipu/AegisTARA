@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use aegis_client::app_settings::{self, Category, Confirm};
+use aegis_client::audit::EventGroup;
 use aegis_client::commands::Command;
 use aegis_client::i18n::Catalog;
 use aegis_client::license_file::LocalLicense;
@@ -58,6 +59,10 @@ pub struct AppSettingsView {
     pub(super) new_user_password: Entity<InputState>,
     pub(super) reset_password: Entity<InputState>,
     pub(super) new_user_admin: bool,
+    pub(super) event_group: Option<EventGroup>,
+    pub(super) member_name: Entity<InputState>,
+    pub(super) member_group: bool,
+    pub(super) member_role: usize,
     seen: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
@@ -84,6 +89,7 @@ impl AppSettingsView {
         let new_display = input("app-settings-display-name", false, cx);
         let new_user_password = input("app-settings-password", true, cx);
         let reset_password = input("app-settings-reset-password-field", true, cx);
+        let member_name = input("app-settings-member-name", false, cx);
         let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
         Self {
             catalog,
@@ -100,6 +106,10 @@ impl AppSettingsView {
             new_user_password,
             reset_password,
             new_user_admin: false,
+            event_group: None,
+            member_name,
+            member_group: false,
+            member_role: 1,
             seen: None,
             _subscriptions: vec![sub],
         }
@@ -161,8 +171,17 @@ impl AppSettingsView {
     /// Loads what `category` shows when it is entered.
     pub(super) fn on_enter(&self, category: Category) {
         match category {
-            Category::Administration => self.send(Command::LoadUsers),
-            Category::Accounts | Category::License | Category::Project => {}
+            Category::Administration => {
+                for c in [
+                    Command::LoadUsers,
+                    Command::LoadSessions,
+                    Command::LoadEvents,
+                ] {
+                    self.send(c);
+                }
+            }
+            Category::Project => self.send(Command::LoadMemberships),
+            Category::Accounts | Category::License => {}
         }
     }
 
@@ -372,7 +391,7 @@ impl Render for AppSettingsView {
             Category::Accounts => self.render_accounts(cx),
             Category::License => col().children(self.license_lines()),
             Category::Administration => self.render_admin(cx),
-            Category::Project => col(),
+            Category::Project => self.render_project(cx),
         };
         let right = col()
             .id("app-settings-body")
