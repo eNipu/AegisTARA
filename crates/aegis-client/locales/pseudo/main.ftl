@@ -528,3 +528,6 @@ workbench-what-if-discard = ⟦Dîscârd␣⟧
 workbench-what-if-pick = ⟦Pîck â chângé tô séé îts éfféct.␣⟧
 workbench-what-if-none = ⟦Nô rîsk wôûld chângé.␣⟧
 workbench-what-if-change = ⟦Chângé␣⟧
+
+cmd-show-summary = ⟦Sûmmârý␣⟧
+cmd-show-summary-tip = ⟦Réâd thé éxécûtîvé sûmmârý thé répôrt prînts.␣⟧

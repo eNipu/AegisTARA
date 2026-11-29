@@ -527,3 +527,6 @@ workbench-what-if-discard = 破棄
 workbench-what-if-pick = 変更を選ぶと影響が表示されます。
 workbench-what-if-none = 変わるリスクはありません。
 workbench-what-if-change = 変更
+
+cmd-show-summary = サマリー
+cmd-show-summary-tip = レポートに出力されるエグゼクティブサマリーを確認します。

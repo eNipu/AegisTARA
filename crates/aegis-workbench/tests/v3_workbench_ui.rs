@@ -1249,3 +1249,32 @@ fn what_if_previews_without_changing_then_applies_as_one_undo_step(cx: &mut Test
     vcx.run_until_parked();
     assert!(offered(vcx));
 }
+
+#[gpui::test]
+fn summary_tab_shows_the_report_summary_and_follows_edits(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-summary", window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.summary_tab().cloned())
+        .expect("tab");
+    let before = vcx.read_entity(&tab, |t, _| t.blocks().to_vec());
+    assert!(before.len() > 1, "the summary has text and tables");
+
+    // Removing every threat changes the numbers the summary prints.
+    let threats: Vec<_> = vcx.read_entity(&wb, |w, _| {
+        w.workspace()
+            .project()
+            .threat_scenarios()
+            .map(|(_, id, _)| id)
+            .collect()
+    });
+    for threat in threats {
+        assert!(wb.update(vcx, |w, cx| {
+            w.apply_edit(&Edit::RemoveThreat { threat }, cx)
+        }));
+    }
+    vcx.run_until_parked();
+    assert_ne!(vcx.read_entity(&tab, |t, _| t.blocks().to_vec()), before);
+}
