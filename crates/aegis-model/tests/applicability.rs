@@ -484,7 +484,10 @@ fn step_out(p: &Project, t: TreeIdx, tid: TreeId, n: NodeIdx, nid: NodeId) -> bo
     let profile = p.attack_filter().has_excluded_levels()
         && p.step_factors(t, n)
             .any(|(f, l)| p.attack_filter().is_excluded(f, l));
-    own || via || profile
+    let attacker = p
+        .step_attacker_type(t, n)
+        .is_some_and(|a| p.attack_filter().is_attacker_type_excluded(a));
+    own || via || profile || attacker
 }
 
 /// Naive recursion over gates; `true` means excluded.
