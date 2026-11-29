@@ -2,6 +2,7 @@
 
 mod app_settings;
 mod app_settings_admin;
+mod app_settings_project;
 mod bottom_dock;
 mod commands;
 mod files;
