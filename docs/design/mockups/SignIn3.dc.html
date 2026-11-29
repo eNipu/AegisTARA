@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld label{font-size:13px;font-weight:600}
+.fld input,.fld select{font:inherit;font-size:14px;padding:10px 12px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;min-height:44px;box-sizing:border-box}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.seg button{font:inherit;font-size:13px;border:0;background:#fff;color:#1E2A36;min-height:40px;cursor:pointer}
+.seg button+button{border-left:1px solid #9AA5B1}
+.seg button.on{background:#2F6DB5;color:#fff;font-weight:600}
+.pbtn{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:6px;background:#2F6DB5;color:#fff;font-weight:600;text-decoration:none;font-size:14px}
+.pbtn:hover{background:#255A97;color:#fff}
+.sbtn{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:6px;border:1px solid #9AA5B1;color:#1E2A36;text-decoration:none;font-size:14px;background:#fff}
+</style>
+</helmet>
+<div style="min-height: 900px; width: 100%; box-sizing: border-box; background: #F4F6F8; font-family: 'Atkinson Hyperlegible Next', system-ui, sans-serif; color: #1E2A36; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; font-size: 13px; color: #4F5D6B; flex-wrap: wrap; gap: 8px">
+<span>AegisTARA · Desktop</span>
+<span style="display: flex; gap: 12px"><a href="#">English</a><a href="#">日本語</a></span>
+</div>
+<div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 16px">
+<div style="width: 100%; max-width: 440px; background: #fff; border: 1px solid #DCE2E8; border-radius: 10px; padding: 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; box-shadow: 0 1px 3px rgba(30,42,54,.08)">
+<div style="display: flex; align-items: center; gap: 12px">
+<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M18 3 L31 8 V17 C31 25 25 30 18 33 C11 30 5 25 5 17 V8 Z" fill="#E7EFF9" stroke="#2F6DB5" stroke-width="2.5"></path><path d="M12 18 L16.5 22.5 L24 14" fill="none" stroke="#1E2A36" stroke-width="2.5"></path></svg>
+<div><h1 style="margin: 0; font-size: 22px">Sign in to AegisTARA</h1><p style="margin: 2px 0 0; font-size: 13px; color: #4F5D6B">Threat analysis and risk assessment</p></div>
+</div>
+<div class="seg" role="group" aria-label="Where you work">
+<button class="{{sso.cls}}" onClick="{{sso.pick}}">Company</button>
+<button class="{{pw.cls}}" onClick="{{pw.pick}}">Password</button>
+<button class="{{local.cls}}" onClick="{{local.pick}}">This computer</button>
+</div>
+<sc-if value="{{isServer}}" hint-placeholder-val="{{ true }}">
+<div class="fld"><label for="srv">Server</label>
+<select id="srv"><option>tara.company.internal</option><option>staging-tara.company.internal</option><option>Add a server…</option></select></div>
+</sc-if>
+<sc-if value="{{isSso}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<a class="pbtn" href="Projects3.dc.html">Sign in with company account</a>
+<p style="margin: 0; font-size: 13px; color: #4F5D6B">Opens your company sign-in page in the browser. You come back here when you are signed in.</p>
+</div>
+</sc-if>
+<sc-if value="{{isPw}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div class="fld"><label for="u">User name</label><input id="u" value="a.analyst"></div>
+<div class="fld"><label for="p">Password</label><input id="p" type="password" value="xxxxxxxxxx"></div>
+<a class="pbtn" href="Projects3.dc.html">Sign in</a>
+</div>
+</sc-if>
+<sc-if value="{{isLocal}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div class="fld"><label for="f">Project folder</label><input id="f" value="~/TARA/E-platform 2028"></div>
+<div class="fld"><label for="l">License</label><input id="l" value="Professional · valid to 2027-11-30"></div>
+<a class="pbtn" href="Overview3.dc.html">Open project</a>
+<a class="sbtn" href="Projects3.dc.html">New project…</a>
+</div>
+</sc-if>
+<label style="display: flex; gap: 8px; align-items: center; font-size: 13px"><input type="checkbox" checked="" style="width: 18px; height: 18px"> Keep me signed in on this computer</label>
+<div style="border-top: 1px solid #DCE2E8; padding-top: 14px; display: flex; justify-content: space-between; font-size: 12px; color: #4F5D6B; flex-wrap: wrap; gap: 8px">
+<span>{{statusText}}</span>
+<a href="#">App settings ⌘,</a>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const m = (this.state && this.state.m) || 'sso';
+    const opt = (k) => ({ cls: m === k ? 'on' : '', pick: () => this.setState({ m: k }) });
+    const status = { sso: 'Server online · company sign-in', pw: 'Server online · user name and password', local: 'No server · files stay on this computer' };
+    return { sso: opt('sso'), pw: opt('pw'), local: opt('local'), isSso: m === 'sso', isPw: m === 'pw', isLocal: m === 'local', isServer: m !== 'local', statusText: status[m] };
+  }
+}
+</script>
+</body>
+</html>

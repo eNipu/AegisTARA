@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reports</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1D2733;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:12px;padding:0 12px;min-height:44px;border-bottom:1px solid #C3CBD3;background:#F3F5F7;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #8C98A4;border-radius:14px;font-size:12px;background:#fff;color:#1D2733;text-decoration:none}
+.find{display:flex;align-items:center;justify-content:space-between;gap:24px;min-width:240px;padding:6px 10px;border:1px solid #8C98A4;border-radius:4px;background:#fff;color:#5B6875;text-decoration:none}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;border:1px solid #C3CBD3;border-radius:3px;padding:0 4px;color:#3B4652}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid #8C98A4;border-radius:4px;color:#1D2733;text-decoration:none;font-size:13px;background:#fff;font-family:inherit}
+.btn.p{background:#1D2733;color:#fff;border-color:#1D2733;font-weight:600}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.tree{flex:0 1 228px;border-right:1px solid #C3CBD3;padding:4px 0 12px;box-sizing:border-box;background:#FAFBFC}
+.tree .grp{font-size:11px;font-weight:600;color:#5B6875;padding:12px 14px 4px;letter-spacing:.04em;text-transform:uppercase}
+.tree a{display:flex;align-items:center;gap:8px;padding:5px 14px;color:#1D2733;text-decoration:none}
+.tree a .n{margin-left:auto;font-size:12px;color:#5B6875}
+.tree a.on{background:#ECE8FA;font-weight:600}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid #C3CBD3;flex-wrap:wrap}
+.bar h1{margin:0;font-size:18px}
+.sp{flex:1}
+.status{display:flex;gap:16px;align-items:center;padding:5px 12px;border-top:1px solid #C3CBD3;background:#F3F5F7;font-size:12px;color:#3B4652;flex-wrap:wrap}
+fieldset{border:1px solid #C3CBD3;border-radius:6px;padding:10px 14px;margin:0;display:flex;flex-direction:column;gap:6px}
+legend{font-weight:700;padding:0 4px}
+.opt{display:flex;gap:8px;align-items:center}
+.fld{font:inherit;font-size:13px;padding:6px 8px;border:1px solid #8C98A4;border-radius:4px;background:#fff}
+.pg{background:#fff;border:1px solid #C3CBD3;box-shadow:0 2px 8px rgba(29,39,51,.12);padding:22px;display:flex;flex-direction:column;gap:8px;width:300px;aspect-ratio:1/1.414;box-sizing:border-box;font-size:9px}
+.ln{height:5px;background:#E1E6EB;border-radius:2px}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="#">View: all systems ▾</a>
+<a class="find" href="Palette.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions.dc.html">Save version</a>
+<span style="font-size: 12px">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="tree" aria-label="Project tree">
+<sc-for list="{{nav}}" as="s" hint-placeholder-count="5">
+<div class="grp">{{s.g}}</div>
+<sc-for list="{{s.items}}" as="i" hint-placeholder-count="3"><a class="{{i.cls}}" href="{{i.href}}">{{i.label}}<span class="n">{{i.n}}</span></a></sc-for>
+</sc-for>
+</nav>
+<main class="main">
+<div class="bar"><h1>Reports</h1><label for="prof" style="margin-left: 12px">Profile</label><select id="prof" class="fld"><option>Customer concept review</option><option>Internal full TARA</option><option>R155 type approval evidence</option></select><span class="sp"></span><a class="btn" href="#">Export XLSX</a><a class="btn p" href="#">Create PDF</a></div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px; padding: 16px; flex: 1">
+<div style="flex: 1 1 360px; display: flex; flex-direction: column; gap: 12px">
+<fieldset><legend>Which part and which version</legend>
+<label class="opt"><input type="radio" name="sc" checked> Systems: Gateway, Brake domain</label>
+<label class="opt"><input type="radio" name="sc"> Whole project</label>
+<label class="opt">Version <select class="fld"><option>Baseline B2 (2026-11-04)</option><option>Current, not saved</option></select></label>
+</fieldset>
+<fieldset><legend>What goes in</legend>
+<label class="opt"><input type="checkbox" checked> Management summary</label>
+<label class="opt"><input type="checkbox" checked> Item definition with diagram</label>
+<label class="opt"><input type="checkbox" checked> Assets and damage scenarios</label>
+<label class="opt"><input type="checkbox" checked> Threats, risk matrix and risk register</label>
+<label class="opt"><input type="checkbox"> Attack trees (19 pages)</label>
+<label class="opt"><input type="checkbox" checked> Controls, goals and claims</label>
+<label class="opt"><input type="checkbox"> Change since previous baseline</label>
+</fieldset>
+<fieldset><legend>Language</legend>
+<label class="opt"><input type="radio" name="lg" checked> English</label>
+<label class="opt"><input type="radio" name="lg"> 日本語</label>
+<label class="opt"><input type="radio" name="lg"> Both, side by side</label>
+</fieldset>
+<fieldset><legend>Check before creating</legend>
+<span style="color: #7A2E00">✕ 2 threats not rated: TS44, TS45 (shown as "not rated")</span>
+<span style="color: #00573F">✓ Every number matches the engine</span>
+<span style="color: #00573F">✓ All goals have a responsible party</span>
+</fieldset>
+</div>
+<div style="flex: 1 1 340px; display: flex; flex-direction: column; gap: 10px; align-items: center; background: #E9EDF0; border-radius: 6px; padding: 18px">
+<span style="font-size: 12px; color: #3B4652; align-self: flex-start">Preview · page 3 of 42</span>
+<div class="pg">
+<strong style="font-size: 12px">E-platform 2028: cybersecurity risk posture</strong>
+<span style="color: #5B6875">Baseline B2 · Gateway, Brake domain</span>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-top: 6px">
+<div style="height: 18px; background: #CCEBE0"></div><div style="height: 18px; background: #D3ECF9"></div><div style="height: 18px; background: #FBE7B5"></div><div style="height: 18px; background: #F9D9C2"></div>
+<div style="height: 18px; background: #D3ECF9"></div><div style="height: 18px; background: #FBE7B5"></div><div style="height: 18px; background: #F9D9C2"></div><div style="height: 18px; background: #F9D9C2"></div>
+<div style="height: 18px; background: #FBE7B5"></div><div style="height: 18px; background: #F9D9C2"></div><div style="height: 18px; background: #F9D9C2"></div><div style="height: 18px; background: #F9D9C2"></div>
+</div>
+<strong style="margin-top: 6px">Top five risks today</strong>
+<div class="ln"></div><div class="ln" style="width: 85%"></div><div class="ln" style="width: 92%"></div><div class="ln" style="width: 70%"></div><div class="ln" style="width: 80%"></div>
+</div>
+</div>
+</div>
+</main>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = 'Reports.dc.html';
+    const NAV = [
+      ['Project', [['Overview', 'Overview.dc.html', ''], ['Item definition', 'Item.dc.html', '4']]],
+      ['Analysis', [['Assets', 'Assets.dc.html', '38'], ['Damage scenarios', 'Damage.dc.html', '21'], ['Threats and risks', 'Threats.dc.html', '46'], ['Attack trees', 'Tree.dc.html', '19']]],
+      ['Treatment', [['Controls', 'Controls.dc.html', '27'], ['Goals, claims, parties', 'Goals.dc.html', '15']]],
+      ['Outputs', [['Reports', 'Reports.dc.html', ''], ['Versions', 'Versions.dc.html', '']]],
+      ['Workspace', [['Settings', 'Settings.dc.html', ''], ['Administration', 'Admin.dc.html', '']]]
+    ];
+    return { nav: NAV.map(s => ({ g: s[0], items: s[1].map(i => ({ label: i[0], href: i[1], n: i[2], cls: i[1] === cur ? 'on' : '' })) })) };
+  }
+}
+</script>
+</body>
+</html>

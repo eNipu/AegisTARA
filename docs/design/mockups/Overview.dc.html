@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overview</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1D2733;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:12px;padding:0 12px;min-height:44px;border-bottom:1px solid #C3CBD3;background:#F3F5F7;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #8C98A4;border-radius:14px;font-size:12px;background:#fff;color:#1D2733;text-decoration:none}
+.find{display:flex;align-items:center;justify-content:space-between;gap:24px;min-width:240px;padding:6px 10px;border:1px solid #8C98A4;border-radius:4px;background:#fff;color:#5B6875;text-decoration:none}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;border:1px solid #C3CBD3;border-radius:3px;padding:0 4px;color:#3B4652}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid #8C98A4;border-radius:4px;color:#1D2733;text-decoration:none;font-size:13px;background:#fff;font-family:inherit}
+.btn.p{background:#1D2733;color:#fff;border-color:#1D2733;font-weight:600}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.tree{flex:0 1 228px;border-right:1px solid #C3CBD3;padding:4px 0 12px;box-sizing:border-box;background:#FAFBFC}
+.tree .grp{font-size:11px;font-weight:600;color:#5B6875;padding:12px 14px 4px;letter-spacing:.04em;text-transform:uppercase}
+.tree a{display:flex;align-items:center;gap:8px;padding:5px 14px;color:#1D2733;text-decoration:none}
+.tree a .n{margin-left:auto;font-size:12px;color:#5B6875}
+.tree a.on{background:#ECE8FA;font-weight:600}
+.tree a:hover{background:#F0F2F5}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid #C3CBD3;flex-wrap:wrap}
+.bar h1{margin:0;font-size:18px}
+.sp{flex:1}
+.insp{flex:1 1 300px;border-left:1px solid #C3CBD3;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.insp h2{margin:0;font-size:16px}
+.insp h3{margin:0;font-size:11px;color:#5B6875;text-transform:uppercase;letter-spacing:.04em}
+.status{display:flex;gap:16px;align-items:center;padding:5px 12px;border-top:1px solid #C3CBD3;background:#F3F5F7;font-size:12px;color:#3B4652;flex-wrap:wrap}
+.rk{display:inline-block;padding:1px 8px;border-radius:3px;font-size:12px;font-weight:600;white-space:nowrap}
+.rh{background:#F9D9C2;color:#7A2E00}.rm{background:#FBE7B5;color:#6B4A00}.rl{background:#D3ECF9;color:#0B4F73}.rv{background:#CCEBE0;color:#00573F}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 10px;margin:0}
+.kv dt{color:#5B6875}.kv dd{margin:0}
+.box{border:1px solid #C3CBD3;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:6px;text-decoration:none;color:#1D2733;background:#fff}
+.box:hover{border-color:#5A3FC0}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#3B4652}
+.prob{display:flex;gap:10px;padding:6px 16px;border-bottom:1px solid #E1E6EB;align-items:baseline}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="#">View: all systems ▾</a>
+<a class="find" href="Palette.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#" aria-label="Undo">↶ Undo</a>
+<a class="btn" href="Versions.dc.html">Save version</a>
+<span style="font-size: 12px">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="tree" aria-label="Project tree">
+<sc-for list="{{nav}}" as="s" hint-placeholder-count="5">
+<div class="grp">{{s.g}}</div>
+<sc-for list="{{s.items}}" as="i" hint-placeholder-count="3"><a class="{{i.cls}}" href="{{i.href}}">{{i.label}}<span class="n">{{i.n}}</span></a></sc-for>
+</sc-for>
+</nav>
+<main class="main">
+<div class="bar"><h1>Overview</h1><span style="color: #5B6875">ISO/SAE 21434 + UN R155 · 4 systems</span><span class="sp"></span><a class="btn" href="Reports.dc.html">Create report…</a></div>
+<div style="padding: 16px; display: flex; flex-direction: column; gap: 18px; flex: 1">
+<section>
+<h2 style="margin: 0 0 10px; font-size: 14px">Process map</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px">
+<a class="box" href="Item.dc.html"><span style="font-size: 11px; color: #5B6875">1 · RQ-15-01 to 03</span><strong>Item definition</strong><span>4 systems, 31 components</span><span style="color: #00573F; font-weight: 600">✓ Complete</span></a>
+<a class="box" href="Assets.dc.html"><span style="font-size: 11px; color: #5B6875">2 · RQ-15-04, 05</span><strong>Assets and damage</strong><span>38 assets, 21 damage</span><span style="color: #6B4A00; font-weight: 600">⚠ 2 assets with no damage</span></a>
+<a class="box" href="Threats.dc.html"><span style="font-size: 11px; color: #5B6875">3 · RQ-15-06 to 09</span><strong>Threats and feasibility</strong><span>46 threats, 19 trees</span><span style="color: #7A2E00; font-weight: 600">✕ 2 threats not rated</span></a>
+<a class="box" href="Threats.dc.html"><span style="font-size: 11px; color: #5B6875">4 · RQ-15-10, 11</span><strong>Risk and treatment</strong><span>46 risks, 43 decided</span><span style="color: #6B4A00; font-weight: 600">⚠ 3 untreated</span></a>
+<a class="box" href="Goals.dc.html"><span style="font-size: 11px; color: #5B6875">5 · RQ-09-01 to 05</span><strong>Goals and claims</strong><span>11 goals, 4 claims</span><span style="color: #00573F; font-weight: 600">✓ Complete</span></a>
+</div>
+</section>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px">
+<section>
+<h2 style="margin: 0 0 10px; font-size: 14px">Risks by level (initial → residual)</h2>
+<div style="display: grid; grid-template-columns: 80px 1fr 1fr; gap: 6px 10px; align-items: center">
+<span class="rk rh">High</span><div style="height: 14px; background: #D55E00; width: 80%"></div><div style="height: 14px; background: #D55E00; width: 18%"></div>
+<span class="rk rm">Medium</span><div style="height: 14px; background: #E69F00; width: 60%"></div><div style="height: 14px; background: #E69F00; width: 40%"></div>
+<span class="rk rl">Low</span><div style="height: 14px; background: #56B4E9; width: 30%"></div><div style="height: 14px; background: #56B4E9; width: 70%"></div>
+<span class="rk rv">Very low</span><div style="height: 14px; background: #009E73; width: 10%"></div><div style="height: 14px; background: #009E73; width: 50%"></div>
+<span></span><span style="font-size: 12px; color: #5B6875">Initial: 16 · 12 · 6 · 2</span><span style="font-size: 12px; color: #5B6875">Residual: 3 · 8 · 14 · 10</span>
+</div>
+</section>
+<section>
+<h2 style="margin: 0 0 10px; font-size: 14px">Highest residual risks</h2>
+<ol style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px">
+<li><a href="Threats.dc.html"><span class="id">TS07</span> Spoofed brake request on CAN-2</a> <span class="rk rh">High</span></li>
+<li><a href="Threats.dc.html"><span class="id">TS12</span> Malicious OTA image</a> <span class="rk rh">High</span></li>
+<li><a href="Threats.dc.html"><span class="id">TS03</span> Diagnostic session hijack over DoIP</a> <span class="rk rh">High</span></li>
+<li><a href="Threats.dc.html"><span class="id">TS21</span> Key extraction from the HSM</a> <span class="rk rm">Medium</span></li>
+</ol>
+</section>
+</div>
+</div>
+<section class="dock" aria-label="Problems" style="border-top: 1px solid #C3CBD3">
+<div style="display: flex; gap: 16px; padding: 6px 16px; background: #F3F5F7; border-bottom: 1px solid #C3CBD3; font-size: 12px"><strong>Problems 7</strong><span>Changes 3</span><span>Tasks</span><span class="sp"></span><span>Bottom dock</span></div>
+<div class="prob"><span style="color: #7A2E00; font-weight: 700">✕</span><a href="Threats.dc.html"><span class="id">TS44</span></a><span>Threat has no feasibility rating and no attack tree.</span><span class="sp"></span><a href="#">Rate now</a></div>
+<div class="prob"><span style="color: #7A2E00; font-weight: 700">✕</span><a href="Threats.dc.html"><span class="id">TS45</span></a><span>Threat has no feasibility rating and no attack tree.</span><span class="sp"></span><a href="#">Rate now</a></div>
+<div class="prob"><span style="color: #6B4A00; font-weight: 700">⚠</span><a href="Assets.dc.html"><span class="id">A17</span></a><span>Asset has integrity but no damage scenario for it.</span><span class="sp"></span><a href="#">Add damage</a></div>
+</section>
+</main>
+<aside class="insp" aria-label="Inspector">
+<h3>Project</h3>
+<h2>E-platform 2028</h2>
+<dl class="kv">
+<dt>Methodology</dt><dd>ISO/SAE 21434 + R155 (pack 2.1)</dd>
+<dt>Phase</dt><dd>Concept</dd>
+<dt>Baseline</dt><dd>B2 · 2026-11-04</dd>
+<dt>Since baseline</dt><dd>14 changes · <a href="Versions.dc.html">Compare</a></dd>
+<dt>Edit lease</dt><dd>You, since 13:40</dd>
+<dt>Content language</dt><dd>English, 日本語</dd>
+</dl>
+<h3>Systems</h3>
+<dl class="kv">
+<dt>Gateway</dt><dd>9 components · 2 high</dd>
+<dt>Brake domain</dt><dd>8 components · 1 high</dd>
+<dt>Telematics</dt><dd>7 components</dd>
+<dt>Infotainment</dt><dd>7 components</dd>
+</dl>
+</aside>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = 'Overview.dc.html';
+    const NAV = [
+      ['Project', [['Overview', 'Overview.dc.html', ''], ['Item definition', 'Item.dc.html', '4']]],
+      ['Analysis', [['Assets', 'Assets.dc.html', '38'], ['Damage scenarios', 'Damage.dc.html', '21'], ['Threats and risks', 'Threats.dc.html', '46'], ['Attack trees', 'Tree.dc.html', '19']]],
+      ['Treatment', [['Controls', 'Controls.dc.html', '27'], ['Goals, claims, parties', 'Goals.dc.html', '15']]],
+      ['Outputs', [['Reports', 'Reports.dc.html', ''], ['Versions', 'Versions.dc.html', '']]],
+      ['Workspace', [['Settings', 'Settings.dc.html', ''], ['Administration', 'Admin.dc.html', '']]]
+    ];
+    return { nav: NAV.map(s => ({ g: s[0], items: s[1].map(i => ({ label: i[0], href: i[1], n: i[2], cls: i[1] === cur ? 'on' : '' })) })) };
+  }
+}
+</script>
+</body>
+</html>

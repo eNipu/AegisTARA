@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Command palette</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.it{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:8px 14px;color:#1D2733;text-decoration:none}
+.it:hover{background:#F0F2F5}
+.it.on{background:#ECE8FA}
+.ic{color:#3B4652;font-weight:700;text-align:center}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#3B4652}
+.k{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;border:1px solid #C3CBD3;border-radius:3px;padding:0 5px;color:#3B4652}
+.gh{font-size:11px;font-weight:600;color:#5B6875;padding:10px 14px 4px;text-transform:uppercase;letter-spacing:.04em}
+</style>
+</helmet>
+<div style="min-height: 900px; width: 100%; box-sizing: border-box; font-family: 'Atkinson Hyperlegible Next', system-ui, sans-serif; color: #1D2733; font-size: 13px; background: #6B7580; display: flex; justify-content: center; align-items: flex-start; padding: 90px 16px">
+<div role="dialog" aria-label="Go to anything" style="width: 100%; max-width: 640px; background: #fff; border-radius: 8px; box-shadow: 0 16px 48px rgba(0,0,0,.35); overflow: hidden">
+<label for="q" style="position: absolute; left: -9999px">Go to anything</label>
+<input id="q" value="brake" style="font: inherit; font-size: 16px; width: 100%; box-sizing: border-box; border: 0; border-bottom: 1px solid #C3CBD3; padding: 14px 16px; outline: none">
+<div class="gh">Elements</div>
+<a class="it on" href="Threats.dc.html"><span class="ic">◆</span><span><span class="id">TS07</span> Spoofed <strong>brake</strong> request on CAN-2</span><span style="color: #5B6875">Threat · High</span></a>
+<a class="it" href="Assets.dc.html"><span class="ic">▣</span><span><span class="id">A04</span> <strong>Brake</strong> request on CAN-2</span><span style="color: #5B6875">Asset</span></a>
+<a class="it" href="Item.dc.html"><span class="ic">▢</span><span><span class="id">C04</span> <strong>Brake</strong> ECU</span><span style="color: #5B6875">Component</span></a>
+<a class="it" href="Damage.dc.html"><span class="ic">!</span><span><span class="id">DS02</span> Loss of <strong>brak</strong>ing while driving</span><span style="color: #5B6875">Damage</span></a>
+<div class="gh">Commands</div>
+<a class="it" href="#"><span class="ic">⇄</span><span>Switch view to system: <strong>Brake</strong> domain</span><span class="k">⌘⇧V</span></a>
+<a class="it" href="Reports.dc.html"><span class="ic">▤</span><span>Create report for <strong>Brake</strong> domain</span><span></span></a>
+<div class="gh">Catalog and library</div>
+<a class="it" href="#"><span class="ic">⇪</span><span>R155 4.3.1 Spoofing of messages (e.g. <strong>brake</strong> commands)</span><span style="color: #5B6875">Catalog</span></a>
+<div style="display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid #E1E6EB; font-size: 12px; color: #5B6875; flex-wrap: wrap"><span>↑↓ move</span><span>Enter open</span><span>Tab show commands only</span><span>Esc close</span></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Goals and claims</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1E2A36;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:42px;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;text-decoration:none;font-size:12px}
+.find{display:flex;justify-content:space-between;gap:24px;min-width:230px;padding:4px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;text-decoration:none;font-size:12px}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.btn.p{background:#2F6DB5;border-color:#2F6DB5;color:#fff;font-weight:600}
+.sp{flex:1}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.ex{flex:0 1 250px;background:#F4F6F8;border-right:1px solid #DCE2E8;display:flex;flex-direction:column;min-width:0;padding-bottom:8px}
+.mode{display:grid;grid-template-columns:1fr 1fr;margin:8px 8px 0;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.mode a{text-align:center;padding:4px 0;font-size:12px;color:#1E2A36;text-decoration:none;background:#fff}
+.mode a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.fl{margin:8px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;font-size:12px}
+.row{display:flex;align-items:center;gap:6px;padding-top:3px;padding-bottom:3px;padding-right:10px;color:#1E2A36;text-decoration:none;white-space:nowrap;min-height:20px}
+.row:hover{background:#E9EDF1;color:#1E2A36}
+.row.on{background:#E7EFF9;font-weight:600}
+.ca{width:10px;color:#4F5D6B;font-size:10px;flex:none}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;box-sizing:border-box}
+.ic{width:14px;text-align:center;color:#4F5D6B;flex:none}
+.lb{overflow:hidden;text-overflow:ellipsis}
+.ct{margin-left:auto;font-size:11px;color:#4F5D6B}
+.main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column}
+.tabs{display:flex;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.tab{padding:7px 14px;border-right:1px solid #DCE2E8;color:#4F5D6B;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tab.on{background:#fff;color:#1E2A36;font-weight:600;box-shadow:inset 0 2px #2F6DB5}
+.hd{display:flex;gap:8px;align-items:center;padding:8px 16px 10px;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.crumb{width:100%;font-size:12px;color:#4F5D6B}
+.hd h1{margin:0;font-size:18px}
+.sub{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid #DCE2E8}
+.sub a{padding:7px 12px;color:#4F5D6B;text-decoration:none;border-bottom:2px solid transparent}
+.sub a.on{color:#1E2A36;font-weight:600;border-bottom-color:#2F6DB5}
+.insp{flex:1 1 280px;background:#F4F6F8;border-left:1px solid #DCE2E8;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.insp h3{margin:0;font-size:11px;color:#4F5D6B;text-transform:uppercase;letter-spacing:.05em}
+.status{display:flex;gap:16px;padding:5px 12px;background:#EDF0F3;border-top:1px solid #DCE2E8;font-size:12px;color:#4F5D6B;flex-wrap:wrap}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:3px}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#4F5D6B}
+table.g{border-collapse:collapse;width:100%}
+.g th{background:#F4F6F8;text-align:left;font-size:12px;font-weight:600;color:#4F5D6B;padding:7px 10px;border-bottom:1px solid #DCE2E8;border-right:1px solid #EDF0F3;white-space:nowrap}
+.g td{padding:7px 10px;border-bottom:1px solid #DCE2E8;border-right:1px solid #EDF0F3;vertical-align:top}
+.g td.c{background:#F4F6F8;color:#4F5D6B}
+.g tr.on td{background:#E7EFF9}
+.lk{display:inline-block;font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;padding:1px 6px;border:1px solid #B9CDE8;border-radius:10px;color:#1F4E85;background:#E7EFF9;text-decoration:none;margin:0 3px 3px 0}
+.pt{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;background:#EDF0F3;color:#1E2A36;margin:0 3px 3px 0}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin:0}
+.kv dt{color:#4F5D6B}.kv dd{margin:0}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects3.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="Template.dc.html">Configuration: EU base ▾</a>
+<a class="find" href="Palette3.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions3.dc.html">Save version</a>
+<a class="chip" href="#">A. Analyst ▾</a>
+</div>
+<div class="body">
+<nav class="ex" aria-label="Explorer">
+<div class="mode" role="tablist" aria-label="Explorer mode"><a class="on" href="#" role="tab" aria-selected="true">Project</a><a href="Overview3.dc.html" role="tab">TARA steps</a></div>
+<div class="fl">Filter by ID or name</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="24">
+<a class="row {{r.cls}}" href="{{r.href}}" style="padding-left: {{r.pad}}px"><span class="ca">{{r.caret}}</span><span class="sw" style="{{r.sw}}"></span><span class="ic">{{r.ico}}</span><span class="lb">{{r.label}}</span><span class="ct">{{r.count}}</span></a>
+</sc-for>
+</nav>
+<main class="main">
+<div class="tabs"><a class="tab" href="Controls3.dc.html">▥ Security controls</a><a class="tab on" href="#">◎ Goals and claims ×</a></div>
+<div class="hd"><span class="crumb">E-platform 2028 › Shared analysis › Goals and claims</span><h1>Goals and claims</h1><a class="chip" href="#">System: all ▾</a><span class="sp"></span><a class="btn" href="#">+ Claim</a><a class="btn p" href="#">+ Goal</a></div>
+<div class="sub"><a class="on" href="#">Goals 11</a><a href="#">Claims 4</a></div>
+<div style="overflow: auto; flex: 1">
+<table class="g">
+<thead><tr><th>ID</th><th>Cybersecurity goal</th><th>Used in</th><th>Threats</th><th>Controls</th><th>Responsible</th><th>ƒ CAL</th></tr></thead>
+<tbody>
+<tr class="on"><td class="id">CG03</td><td>Brake requests are accepted only from authentic senders</td><td><span class="sq" style="background: #5560C8"></span><span class="sq" style="background: #94508F"></span></td><td><a class="lk" href="Threats3.dc.html">TS07</a><a class="lk" href="Threats3.dc.html">TS08</a></td><td><a class="lk" href="Controls3.dc.html">SC02</a><a class="lk" href="Controls3.dc.html">SC05</a></td><td><span class="pt">Us</span></td><td class="c">CAL 4</td></tr>
+<tr><td class="id">CG05</td><td>Diagnostic services need an authenticated tester</td><td><span class="sq" style="background: #5560C8"></span><span class="sq" style="background: #94508F"></span><span class="sq" style="background: #2A7C8C"></span></td><td><a class="lk" href="Threats3.dc.html">TS03</a></td><td><a class="lk" href="Controls3.dc.html">SC04</a></td><td><span class="pt">Us</span><span class="pt">Supplier A</span></td><td class="c">CAL 3</td></tr>
+<tr><td class="id">CG07</td><td>Only OEM-signed software is installed</td><td><span class="sq" style="background: #5560C8"></span><span class="sq" style="background: #94508F"></span><span class="sq" style="background: #2A7C8C"></span><span class="sq" style="background: #B8577A"></span></td><td><a class="lk" href="Threats3.dc.html">TS10</a><a class="lk" href="Threats3.dc.html">TS12</a></td><td><a class="lk" href="Controls3.dc.html">SC09</a></td><td><span class="pt">Us</span></td><td class="c">CAL 4</td></tr>
+<tr><td class="id">CG09</td><td>Location history is confidential at rest</td><td><span class="sq" style="background: #2A7C8C"></span><span class="sq" style="background: #B8577A"></span></td><td><a class="lk" href="Threats3.dc.html">TS30</a></td><td><a class="lk" href="Controls3.dc.html">SC14</a></td><td><span class="pt">Supplier B</span></td><td class="c">CAL 2</td></tr>
+</tbody>
+</table>
+</div>
+</main>
+<aside class="insp" aria-label="Inspector">
+<h3>Cybersecurity goal</h3>
+<strong style="font-size: 16px"><span class="id">CG03</span> Authentic brake requests</strong>
+<dl class="kv"><dt>Used in</dt><dd><span class="sq" style="background: #5560C8"></span>Gateway · <span class="sq" style="background: #94508F"></span>Brake</dd><dt>Treatment</dt><dd>Reduce, for TS07 and TS08</dd><dt>CAL</dt><dd>4, from impact Severe</dd><dt>Responsible</dt><dd><span class="pt">Us</span> <a href="#">+ Party</a></dd></dl>
+<h3>Statement</h3>
+<p style="margin: 0; line-height: 1.5">The brake ECU shall accept a brake request only when its <strong>freshness</strong> and <strong>MAC</strong> are valid. See <a href="#">@SC02</a>.</p>
+<h3>Problems</h3><span style="color: #00573F">✓ every linked threat is Reduce</span>
+</aside>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const SEL = 'Goals and claims@2';
+    const G = '#5560C8', B = '#94508F', T = '#2A7C8C', I = '#B8577A';
+    const R = [
+      [0, '▾', '◆', 'E-platform 2028', '', 'Explorer.dc.html'],
+      [1, '', '◉', 'Overview', '', 'Overview3.dc.html'],
+      [1, '▸', '▤', 'Project definition', ''],
+      [1, '▸', '◇', 'Configurations', '3', 'Template.dc.html'],
+      [1, '', '△', 'Attacker profile', ''],
+      [1, '▸', '▣', 'Base library', '', 'Inherited.dc.html'],
+      [1, '▾', '⇢', 'Shared analysis', ''],
+      [2, '', '!', 'Damage scenarios', '21', 'Damage3.dc.html'],
+      [2, '', '▥', 'Security controls', '27', 'Controls3.dc.html'],
+      [2, '', '◎', 'Goals and claims', '15', 'Goals3.dc.html'],
+      [1, '▾', '▧', 'Systems', '5', 'Explorer.dc.html'],
+      [2, '▸', '', 'Gateway', '', 'Explorer.dc.html', G],
+      [2, '▸', '', 'Brake domain', '', '#', B],
+      [2, '▸', '', 'Telematics', '', '#', T],
+      [2, '▸', '', 'Infotainment', '', '#', I],
+      [2, '▸', '', 'OEM back end', '', '#', 'ext'],
+      [1, '▸', '⇄', 'External results', '1'],
+      [1, '▸', '⋔', 'Traceability', ''],
+      [1, '', '⎙', 'Reports', '3', 'Reports3.dc.html'],
+      [1, '', '⟲', 'Versions', '', 'Versions3.dc.html'],
+      [1, '', '◍', 'Project settings', '', 'ProjectSettings.dc.html']
+    ];
+    const sw = (c) => !c ? 'display: none' : c === 'ext' ? 'border: 1.5px solid #5A6F86' : 'background: ' + c;
+    return { rows: R.map(r => ({ pad: 8 + r[0] * 14, caret: r[1], ico: r[2], label: r[3], count: r[4], href: r[5] || '#', cls: (r[3] + '@' + r[0]) === SEL ? 'on' : '', sw: sw(r[6]) })) };
+  }
+}
+</script>
+</body>
+</html>

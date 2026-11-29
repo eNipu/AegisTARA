@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Projects</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.g{border-collapse:collapse;width:100%;font-size:14px}
+.g th{text-align:left;font-size:12px;color:#4F5D6B;font-weight:600;padding:8px 12px;border-bottom:1px solid #DCE2E8;background:#F4F6F8}
+.g td{padding:12px;border-bottom:1px solid #DCE2E8;vertical-align:middle}
+.g tr.on td{background:#E7EFF9}
+.rk{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:600}
+.btn{display:inline-flex;align-items:center;min-height:34px;padding:0 14px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.btn.p{background:#2F6DB5;color:#fff;border-color:#2F6DB5;font-weight:600}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:3px;vertical-align:middle}
+.step{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start}
+.num{width:24px;height:24px;border-radius:50%;background:#2F6DB5;color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}
+</style>
+</helmet>
+<div style="min-height: 900px; width: 100%; box-sizing: border-box; background: #fff; font-family: 'Atkinson Hyperlegible Next', system-ui, sans-serif; color: #1E2A36; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 14px; padding: 0 16px; min-height: 42px; border-bottom: 1px solid #DCE2E8; background: #EDF0F3; flex-wrap: wrap">
+<strong style="font-size: 14px">AegisTARA</strong>
+<span style="color: #4F5D6B; font-size: 12px">tara.company.internal</span>
+<span style="flex: 1"></span>
+<a href="#" style="font-size: 12px">App settings ⌘,</a>
+<span style="font-size: 12px; color: #4F5D6B">A. Analyst</span>
+<a href="SignIn3.dc.html" style="font-size: 12px">Sign out</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; flex: 1; min-height: 0">
+<div style="flex: 999 1 640px; min-width: 0; padding: 28px 32px; box-sizing: border-box">
+<div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px">
+<h1 style="margin: 0; font-size: 24px">Projects</h1>
+<span style="flex: 1"></span>
+<label for="q" style="position: absolute; left: -9999px">Find a project</label>
+<input id="q" placeholder="Find a project" style="font: inherit; font-size: 14px; padding: 7px 12px; border: 1px solid #9AA5B1; border-radius: 6px; width: 240px; min-height: 34px; box-sizing: border-box">
+<a class="btn" href="#">Import from Excel…</a>
+<a class="btn" href="#">Open bundle…</a>
+<a class="btn p" href="#">New project…</a>
+</div>
+<div style="overflow-x: auto">
+<table class="g">
+<thead><tr><th>Project</th><th>Methodology</th><th>Systems</th><th>Highest residual</th><th>Problems</th><th>Last change</th><th>Editing now</th></tr></thead>
+<tbody>
+<tr class="on"><td><a href="Overview3.dc.html" style="font-weight: 600">E-platform 2028</a><div style="font-size: 12px; color: #4F5D6B">Baseline B2 · 14 changes since</div></td><td>ISO/SAE 21434 + R155</td><td><span class="sq" style="background: #5560C8"></span><span class="sq" style="background: #94508F"></span><span class="sq" style="background: #2A7C8C"></span><span class="sq" style="background: #B8577A"></span><span class="sq" style="border: 1.5px solid #5A6F86; box-sizing: border-box"></span> 5</td><td><span class="rk" style="background: #F9D9C2; color: #7A2E00">High · 3</span></td><td>2 errors, 5 warnings</td><td>Today 14:02 · you</td><td>nobody</td></tr>
+<tr><td><a href="Overview3.dc.html" style="font-weight: 600">Telematics unit TCU-5</a><div style="font-size: 12px; color: #4F5D6B">Concept phase</div></td><td>ISO/SAE 21434 + R155</td><td><span class="sq" style="background: #5560C8"></span><span class="sq" style="background: #94508F"></span> 2</td><td><span class="rk" style="background: #FBE7B5; color: #6B4A00">Medium · 7</span></td><td>0</td><td>Yesterday · K. Sato</td><td>K. Sato</td></tr>
+<tr><td><a href="Overview3.dc.html" style="font-weight: 600">Body controller BCM-3</a><div style="font-size: 12px; color: #4F5D6B">Baseline 1.0 released</div></td><td>ISO/SAE 21434</td><td><span class="sq" style="background: #5560C8"></span> 1</td><td><span class="rk" style="background: #D3ECF9; color: #0B4F73">Low · 12</span></td><td>1 warning</td><td>2026-10-30 · M. Tanaka</td><td>nobody</td></tr>
+<tr><td><a href="Overview3.dc.html" style="font-weight: 600">EU CRA radio module</a><div style="font-size: 12px; color: #4F5D6B">Cyber Resilience Act</div></td><td>EU CRA Annex I</td><td><span class="sq" style="background: #5560C8"></span> 1</td><td><span class="rk" style="background: #EDF0F3; color: #4F5D6B">Not rated yet</span></td><td>14 warnings</td><td>2026-10-12 · you</td><td>nobody</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div style="flex: 1 1 320px; border-left: 1px solid #DCE2E8; padding: 28px 24px; box-sizing: border-box; background: #F4F6F8; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-size: 16px">New project in three steps</h2>
+<div class="step"><span class="num">1</span><div><strong>Methodology</strong><div style="color: #4F5D6B; font-size: 13px">ISO/SAE 21434 + R155, ISO/SAE 21434, or EU CRA. Chosen once; it cannot change later.</div></div></div>
+<div class="step"><span class="num">2</span><div><strong>First system</strong><div style="color: #4F5D6B; font-size: 13px">From a template (ECU, Gateway, Telematics, Back end), empty, or from an Excel file. Answer its integration properties.</div></div></div>
+<div class="step"><span class="num">3</span><div><strong>Name</strong><div style="color: #4F5D6B; font-size: 13px">Then the project opens on its Overview. More systems are added from the explorer.</div></div></div>
+<p style="margin: 0; font-size: 13px; color: #4F5D6B">A project someone else is editing opens read-only with their name shown.</p>
+</div>
+</div>
+<div style="display: flex; gap: 16px; padding: 5px 16px; border-top: 1px solid #DCE2E8; background: #EDF0F3; font-size: 12px; color: #4F5D6B; flex-wrap: wrap"><span>● Online</span><span>4 projects</span><span style="flex: 1"></span><span>English</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

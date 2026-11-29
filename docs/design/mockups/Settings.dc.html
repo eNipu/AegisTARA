@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1D2733;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:12px;padding:0 12px;min-height:44px;border-bottom:1px solid #C3CBD3;background:#F3F5F7;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #8C98A4;border-radius:14px;font-size:12px;background:#fff;color:#1D2733;text-decoration:none}
+.find{display:flex;align-items:center;justify-content:space-between;gap:24px;min-width:240px;padding:6px 10px;border:1px solid #8C98A4;border-radius:4px;background:#fff;color:#5B6875;text-decoration:none}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;border:1px solid #C3CBD3;border-radius:3px;padding:0 4px;color:#3B4652}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid #8C98A4;border-radius:4px;color:#1D2733;text-decoration:none;font-size:13px;background:#fff;font-family:inherit}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.tree{flex:0 1 228px;border-right:1px solid #C3CBD3;padding:4px 0 12px;box-sizing:border-box;background:#FAFBFC}
+.tree .grp{font-size:11px;font-weight:600;color:#5B6875;padding:12px 14px 4px;letter-spacing:.04em;text-transform:uppercase}
+.tree a{display:flex;align-items:center;gap:8px;padding:5px 14px;color:#1D2733;text-decoration:none}
+.tree a .n{margin-left:auto;font-size:12px;color:#5B6875}
+.tree a.on{background:#ECE8FA;font-weight:600}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid #C3CBD3;flex-wrap:wrap}
+.bar h1{margin:0;font-size:18px}
+.sp{flex:1}
+.status{display:flex;gap:16px;align-items:center;padding:5px 12px;border-top:1px solid #C3CBD3;background:#F3F5F7;font-size:12px;color:#3B4652;flex-wrap:wrap}
+.side a{display:block;padding:7px 16px;color:#1D2733;text-decoration:none}
+.side a.on{background:#ECE8FA;font-weight:600}
+.row{display:grid;grid-template-columns:minmax(160px,1fr) minmax(160px,1fr) minmax(140px,auto) 70px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #E1E6EB}
+.fld{font:inherit;font-size:13px;padding:6px 8px;border:1px solid #8C98A4;border-radius:4px;background:#fff;width:100%;box-sizing:border-box}
+.src{font-size:12px;padding:2px 8px;border-radius:10px;background:#E9EDF0;color:#3B4652;justify-self:start}
+.src.o{background:#ECE8FA;color:#3E2A8F;font-weight:600}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="#">View: all systems ▾</a>
+<a class="find" href="Palette.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions.dc.html">Save version</a>
+<span style="font-size: 12px">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="tree" aria-label="Project tree">
+<sc-for list="{{nav}}" as="s" hint-placeholder-count="5">
+<div class="grp">{{s.g}}</div>
+<sc-for list="{{s.items}}" as="i" hint-placeholder-count="3"><a class="{{i.cls}}" href="{{i.href}}">{{i.label}}<span class="n">{{i.n}}</span></a></sc-for>
+</sc-for>
+</nav>
+<main class="main">
+<div class="bar"><h1>Settings</h1><span style="color: #5B6875">Layers: company → project → system → configuration → you</span></div>
+<div style="display: flex; flex-wrap: wrap; flex: 1">
+<div class="side" style="flex: 0 1 200px; border-right: 1px solid #C3CBD3; padding-top: 8px">
+<a class="on" href="#">Configuration</a><a href="#">Attacker profile</a><a href="#">Risk acceptance</a><a href="#">Methodology (read-only)</a><a href="#">Report defaults</a><a href="#">Appearance and language</a><a href="#">Developer</a>
+</div>
+<div style="flex: 999 1 520px; padding: 8px 20px; min-width: 0">
+<div style="display: flex; gap: 10px; align-items: center; padding: 8px 0; flex-wrap: wrap"><label for="cfg"><strong>Configuration</strong></label><select id="cfg" class="fld" style="width: auto"><option>EU base</option><option>EU premium</option><option>Japan</option></select><a class="btn" href="#">Copy as new…</a></div>
+<div class="row" style="font-size: 12px; color: #5B6875; font-weight: 600"><span>Setting</span><span>Value</span><span>Comes from</span><span></span></div>
+<div class="row"><span>SD card slot present</span><select class="fld"><option>Off</option></select><span class="src o">This configuration</span><a href="#">Reset</a></div>
+<div class="row"><span>Remote unlock feature</span><select class="fld"><option>On</option></select><span class="src">Project</span><span></span></div>
+<div class="row"><span>OBD port reachable while driving</span><select class="fld"><option>Yes</option></select><span class="src">Company default</span><span></span></div>
+<div class="row"><span>Risk acceptance level</span><select class="fld"><option>2 Low</option></select><span class="src o">Project</span><a href="#">Reset</a></div>
+<div class="row"><span>Attacker: maximum expertise</span><select class="fld"><option>Expert</option></select><span class="src">Company default</span><span></span></div>
+<div class="row"><span>CAL from impact</span><select class="fld"><option>Pack table</option></select><span class="src">Methodology</span><span></span></div>
+<div class="row"><span>Density</span><select class="fld"><option>Compact</option></select><span class="src o">You</span><a href="#">Reset</a></div>
+<p style="margin: 12px 0 0; color: #5B6875">Switching the SD slot off took 1 asset and 2 threats out of the analysis. They are hatched in the grids with this reason.</p>
+</div>
+</div>
+</main>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = 'Settings.dc.html';
+    const NAV = [
+      ['Project', [['Overview', 'Overview.dc.html', ''], ['Item definition', 'Item.dc.html', '4']]],
+      ['Analysis', [['Assets', 'Assets.dc.html', '38'], ['Damage scenarios', 'Damage.dc.html', '21'], ['Threats and risks', 'Threats.dc.html', '46'], ['Attack trees', 'Tree.dc.html', '19']]],
+      ['Treatment', [['Controls', 'Controls.dc.html', '27'], ['Goals, claims, parties', 'Goals.dc.html', '15']]],
+      ['Outputs', [['Reports', 'Reports.dc.html', ''], ['Versions', 'Versions.dc.html', '']]],
+      ['Workspace', [['Settings', 'Settings.dc.html', ''], ['Administration', 'Admin.dc.html', '']]]
+    ];
+    return { nav: NAV.map(s => ({ g: s[0], items: s[1].map(i => ({ label: i[0], href: i[1], n: i[2], cls: i[1] === cur ? 'on' : '' })) })) };
+  }
+}
+</script>
+</body>
+</html>

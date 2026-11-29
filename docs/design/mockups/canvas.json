@@ -1,0 +1,402 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 Sign in",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Projects.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 Projects",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Overview.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "3 Overview and process map",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Item.dc.html",
+      "x": 0,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "4 Item definition",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Assets.dc.html",
+      "x": 1520,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "5 Assets grid",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Damage.dc.html",
+      "x": 3040,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "6 Damage scenarios",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Threats.dc.html",
+      "x": 0,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "7 Threats and risk register",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Tree.dc.html",
+      "x": 1520,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "8 Attack tree canvas",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Controls.dc.html",
+      "x": 3040,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "9 Controls",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Goals.dc.html",
+      "x": 0,
+      "y": 3060,
+      "w": 1440,
+      "h": 900,
+      "title": "10 Goals, claims and parties",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Versions.dc.html",
+      "x": 1520,
+      "y": 3060,
+      "w": 1440,
+      "h": 900,
+      "title": "11 Versions",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Reports.dc.html",
+      "x": 3040,
+      "y": 3060,
+      "w": 1440,
+      "h": 900,
+      "title": "12 Reports",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Settings.dc.html",
+      "x": 0,
+      "y": 4080,
+      "w": 1440,
+      "h": 900,
+      "title": "13 Settings with layers",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Admin.dc.html",
+      "x": 1520,
+      "y": 4080,
+      "w": 1440,
+      "h": 900,
+      "title": "14 Administration",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Palette.dc.html",
+      "x": 3040,
+      "y": 4080,
+      "w": 1440,
+      "h": 900,
+      "title": "15 Command palette",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Artboard-7o7k.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 600,
+      "title": "Artboard 1",
+      "page": "page-4xb912",
+      "handmade": true
+    },
+    {
+      "file": "SignIn3.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "S1 Sign in",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Projects3.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "S2 Projects",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Overview3.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "S3 Overview, explorer in TARA steps mode",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Explorer.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 1240,
+      "title": "S4 Explorer: project, shared, systems",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "SystemItem.dc.html",
+      "x": 0,
+      "y": 1360,
+      "w": 1440,
+      "h": 900,
+      "title": "S5 System item definition: Markdown and schematic",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Template.dc.html",
+      "x": 1520,
+      "y": 1360,
+      "w": 1440,
+      "h": 900,
+      "title": "S6 TOE configuration: template and integration properties",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Assets3.dc.html",
+      "x": 3040,
+      "y": 1360,
+      "w": 1440,
+      "h": 900,
+      "title": "S7 Assets of a system",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Damage3.dc.html",
+      "x": 4560,
+      "y": 1360,
+      "w": 1440,
+      "h": 900,
+      "title": "S8 Damage scenarios, project level",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Threats3.dc.html",
+      "x": 0,
+      "y": 2380,
+      "w": 1440,
+      "h": 900,
+      "title": "S9 Threat scenarios and risk",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Inherited.dc.html",
+      "x": 1520,
+      "y": 2380,
+      "w": 1440,
+      "h": 900,
+      "title": "S10 Attack tree inherited from a base tree",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Controls3.dc.html",
+      "x": 3040,
+      "y": 2380,
+      "w": 1440,
+      "h": 900,
+      "title": "S11 Security controls, status per system",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Goals3.dc.html",
+      "x": 4560,
+      "y": 2380,
+      "w": 1440,
+      "h": 900,
+      "title": "S12 Goals and claims",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Versions3.dc.html",
+      "x": 0,
+      "y": 3400,
+      "w": 1440,
+      "h": 900,
+      "title": "S13 Versions",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Reports3.dc.html",
+      "x": 1520,
+      "y": 3400,
+      "w": 1440,
+      "h": 900,
+      "title": "S14 Reports",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "ProjectSettings.dc.html",
+      "x": 3040,
+      "y": 3400,
+      "w": 1440,
+      "h": 900,
+      "title": "S15 Project settings",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    },
+    {
+      "file": "Palette3.dc.html",
+      "x": 4560,
+      "y": 3400,
+      "w": 1440,
+      "h": 900,
+      "title": "S16 Go to anything",
+      "expand": "fill",
+      "page": "v2-explorer",
+      "is_interactive": true
+    }
+  ],
+  "annotations": [
+    {
+      "id": "head",
+      "x": 0,
+      "y": -300,
+      "w": 240,
+      "maxW": 4480,
+      "text": "AegisTARA on GPUI: every screen",
+      "kind": "title1"
+    },
+    {
+      "id": "v2head",
+      "x": 0,
+      "y": -300,
+      "w": 240,
+      "maxW": 5920,
+      "text": "v3: the combined workbench",
+      "kind": "title1",
+      "page": "v2-explorer"
+    },
+    {
+      "id": "v2how",
+      "x": 6080,
+      "y": 0,
+      "w": 360,
+      "text": "v3 = the v2 explorer and palette + the v1 screens.\n\nExplorer has two modes: Project (the hierarchy) and TARA steps (v1 order).\n\nAnything that changes a risk number lives in the tree. Project settings never do. App settings never belong to a project.\n\nOutline: docs/design/project-explorer.md sections 9a to 9c.",
+      "page": "v2-explorer"
+    },
+    {
+      "id": "appsettings",
+      "x": 6080,
+      "y": 640,
+      "w": 360,
+      "text": "Later: App settings window (like Zed)\n\nOpened with Cmd+, or the account menu. Categories: Appearance, Language, Keymap, Editor, Accounts and servers, License, Administration (users, roles, permissions, tokens, audit; admins only), AI providers, Developer.\n\nSearch on top, reset per value, two layers: default and you. Mostly later; the Administration part must exist before Slint is removed.",
+      "page": "v2-explorer"
+    },
+    {
+      "id": "how",
+      "x": 4560,
+      "y": 0,
+      "w": 360,
+      "text": "Click Play on any screen: the left project tree and the sign-in buttons move between screens.\n\nSample data only (E-platform 2028).\n\nComment on any screen to change it before we build."
+    }
+  ],
+  "launch": {
+    "view": "canvas",
+    "page": "v2-explorer"
+  },
+  "pages": [
+    {
+      "id": "page-1",
+      "name": "v1 First mockup"
+    },
+    {
+      "id": "page-4xb912",
+      "name": "Page 2"
+    },
+    {
+      "id": "v2-explorer",
+      "name": "v3 Combined workbench"
+    }
+  ]
+}

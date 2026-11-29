@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project settings</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1E2A36;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:42px;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;text-decoration:none;font-size:12px}
+.find{display:flex;justify-content:space-between;gap:24px;min-width:230px;padding:4px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;text-decoration:none;font-size:12px}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.sp{flex:1}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.ex{flex:0 1 250px;background:#F4F6F8;border-right:1px solid #DCE2E8;display:flex;flex-direction:column;min-width:0;padding-bottom:8px}
+.mode{display:grid;grid-template-columns:1fr 1fr;margin:8px 8px 0;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.mode a{text-align:center;padding:4px 0;font-size:12px;color:#1E2A36;text-decoration:none;background:#fff}
+.mode a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.fl{margin:8px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;font-size:12px}
+.row{display:flex;align-items:center;gap:6px;padding-top:3px;padding-bottom:3px;padding-right:10px;color:#1E2A36;text-decoration:none;white-space:nowrap;min-height:20px}
+.row:hover{background:#E9EDF1;color:#1E2A36}
+.row.on{background:#E7EFF9;font-weight:600}
+.ca{width:10px;color:#4F5D6B;font-size:10px;flex:none}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;box-sizing:border-box}
+.ic{width:14px;text-align:center;color:#4F5D6B;flex:none}
+.lb{overflow:hidden;text-overflow:ellipsis}
+.ct{margin-left:auto;font-size:11px;color:#4F5D6B}
+.main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column}
+.tabs{display:flex;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.tab{padding:7px 14px;border-right:1px solid #DCE2E8;color:#4F5D6B;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tab.on{background:#fff;color:#1E2A36;font-weight:600;box-shadow:inset 0 2px #2F6DB5}
+.hd{display:flex;gap:8px;align-items:center;padding:8px 16px 10px;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.crumb{width:100%;font-size:12px;color:#4F5D6B}
+.hd h1{margin:0;font-size:18px}
+.status{display:flex;gap:16px;padding:5px 12px;background:#EDF0F3;border-top:1px solid #DCE2E8;font-size:12px;color:#4F5D6B;flex-wrap:wrap}
+.nav{flex:0 1 210px;border-right:1px solid #DCE2E8;padding:8px 0;display:flex;flex-direction:column}
+.nav button{font:inherit;font-size:13px;text-align:left;border:0;background:transparent;color:#1E2A36;padding:7px 16px;cursor:pointer}
+.nav button:hover{background:#F0F2F5}
+.nav button.on{background:#E7EFF9;font-weight:600}
+.pane{flex:999 1 480px;min-width:0;padding:6px 24px 24px;max-width:820px}
+.pane h2{font-size:16px;margin:12px 0 2px}
+.pane .note{color:#4F5D6B;margin:0 0 8px}
+.set{display:grid;grid-template-columns:minmax(200px,1fr) minmax(180px,260px) 56px;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #DCE2E8}
+.set strong{display:block}
+.set span.d{display:block;color:#4F5D6B;font-size:12px;margin-top:2px}
+.fld{font:inherit;font-size:13px;padding:6px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;width:100%;box-sizing:border-box}
+.ro{padding:6px 8px;border-radius:6px;background:#F4F6F8;color:#4F5D6B}
+.chg{color:#2F6DB5;font-size:12px}
+.badge{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:10px;background:#FDF3DC;color:#6B4A00;border:1px solid #E8D29E}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:4px}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects3.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="Template.dc.html">Configuration: EU base ▾</a>
+<a class="find" href="Palette3.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions3.dc.html">Save version</a>
+<a class="chip" href="#">A. Analyst ▾</a>
+</div>
+<div class="body">
+<nav class="ex" aria-label="Explorer">
+<div class="mode" role="tablist" aria-label="Explorer mode"><a class="on" href="#" role="tab" aria-selected="true">Project</a><a href="Overview3.dc.html" role="tab">TARA steps</a></div>
+<div class="fl">Filter by ID or name</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="24">
+<a class="row {{r.cls}}" href="{{r.href}}" style="padding-left: {{r.pad}}px"><span class="ca">{{r.caret}}</span><span class="sw" style="{{r.sw}}"></span><span class="ic">{{r.ico}}</span><span class="lb">{{r.label}}</span><span class="ct">{{r.count}}</span></a>
+</sc-for>
+</nav>
+<main class="main">
+<div class="tabs"><a class="tab on" href="#">◍ Project settings ×</a></div>
+<div class="hd"><span class="crumb">E-platform 2028 › Project settings</span><h1>Project settings</h1><span style="color: #4F5D6B">Never change a risk number. Variants and integration properties are in Configurations and each system's TOE configuration.</span></div>
+<div style="display: flex; flex-wrap: wrap; flex: 1">
+<div class="nav" role="tablist" aria-label="Settings sections">
+<sc-for list="{{pages}}" as="p" hint-placeholder-count="9"><button class="{{p.cls}}" onClick="{{p.pick}}" role="tab">{{p.label}}</button></sc-for>
+</div>
+<div class="pane">
+<sc-if value="{{is.general}}" hint-placeholder-val="{{ true }}">
+<h2>General</h2><p class="note">About this project.</p>
+<div class="set"><div><strong>Name</strong></div><input class="fld" value="E-platform 2028"><span></span></div>
+<div class="set"><div><strong>Product</strong><span class="d">Shown on report covers</span></div><input class="fld" value="E-platform, model year 2028"><span></span></div>
+<div class="set"><div><strong>Phase</strong></div><select class="fld"><option>Concept</option><option>Development</option><option>Post-development</option></select><span></span></div>
+<div class="set"><div><strong>Project owner</strong></div><select class="fld"><option>M. Tanaka</option></select><span></span></div>
+<div class="set"><div><strong>Description</strong><span class="d">Markdown, in Project definition</span></div><a href="#">Open description</a><span></span></div>
+</sc-if>
+<sc-if value="{{is.method}}" hint-placeholder-val="{{ false }}">
+<h2>Methodology and scales</h2><p class="note">Pinned when the project was created. Read-only.</p>
+<div class="set"><div><strong>Methodology pack</strong></div><span class="ro">ISO/SAE 21434 + UN R155 · 2.1</span><span></span></div>
+<div class="set"><div><strong>Impact scale</strong></div><span class="ro">Negligible, Moderate, Major, Severe</span><span></span></div>
+<div class="set"><div><strong>Feasibility</strong></div><span class="ro">Attack potential (Annex G)</span><span></span></div>
+<div class="set"><div><strong>Risk matrix and CAL table</strong></div><a href="#">Show tables</a><span></span></div>
+</sc-if>
+<sc-if value="{{is.risk}}" hint-placeholder-val="{{ false }}">
+<h2>Risk acceptance</h2><p class="note">Which risks may be retained, and who may accept them.</p>
+<div class="set"><div><strong>Retain without a claim up to</strong><span class="d">A higher risk needs Reduce, Share, or a claim</span></div><select class="fld"><option>2 Low</option><option>1 Very low</option></select><span class="chg">changed</span></div>
+<div class="set"><div><strong>Who may accept</strong></div><select class="fld"><option>Lead and project owner</option></select><span></span></div>
+<div class="set"><div><strong>Acceptance needs a rationale</strong></div><select class="fld"><option>Yes</option></select><span></span></div>
+</sc-if>
+<sc-if value="{{is.ids}}" hint-placeholder-val="{{ false }}">
+<h2>Identifiers</h2><p class="note">Prefix and number width per element kind. Existing IDs never change.</p>
+<div class="set"><div><strong>Threat scenario</strong></div><input class="fld" value="TS ·· 2 digits"><span></span></div>
+<div class="set"><div><strong>Damage scenario</strong></div><input class="fld" value="DS ·· 2 digits"><span></span></div>
+<div class="set"><div><strong>Security control</strong></div><input class="fld" value="SC ·· 2 digits"><span></span></div>
+</sc-if>
+<sc-if value="{{is.lang}}" hint-placeholder-val="{{ false }}">
+<h2>Languages</h2><p class="note">Languages the analysis text is written in.</p>
+<div class="set"><div><strong>Content languages</strong></div><span class="ro">English, 日本語</span><span></span></div>
+<div class="set"><div><strong>Default report language</strong></div><select class="fld"><option>English</option><option>日本語</option></select><span></span></div>
+</sc-if>
+<sc-if value="{{is.lib}}" hint-placeholder-val="{{ false }}">
+<h2>Base library versions</h2><p class="note">Pinned templates and catalogues. Updating shows each system what changes first.</p>
+<div class="set"><div><strong>Gateway template</strong><span class="d">Used by <span class="sq" style="background: #5560C8"></span>Gateway</span></div><span class="ro">2.0 <span class="badge">2.1 available</span></span><a href="Template.dc.html">Review</a></div>
+<div class="set"><div><strong>ECU template</strong><span class="d">Used by <span class="sq" style="background: #94508F"></span>Brake domain</span></div><span class="ro">1.2</span><span></span></div>
+<div class="set"><div><strong>Control catalogue</strong></div><span class="ro">CAN security 1.2</span><span></span></div>
+</sc-if>
+<sc-if value="{{is.members}}" hint-placeholder-val="{{ false }}">
+<h2>Members and roles</h2><p class="note">Who can open, edit or review this project. Server accounts and permissions are in App settings.</p>
+<div class="set"><div><strong>M. Tanaka</strong></div><select class="fld"><option>Owner</option></select><span></span></div>
+<div class="set"><div><strong>A. Analyst</strong></div><select class="fld"><option>Editor</option></select><span></span></div>
+<div class="set"><div><strong>K. Sato</strong></div><select class="fld"><option>Editor</option></select><span></span></div>
+<div class="set"><div><strong>Supplier A reviewer</strong></div><select class="fld"><option>Reviewer</option></select><span><a href="#">Remove</a></span></div>
+</sc-if>
+<sc-if value="{{is.checks}}" hint-placeholder-val="{{ false }}">
+<h2>Checks</h2><p class="note">Which linter rules run, and how loud they are.</p>
+<div class="set"><div><strong>Threat not rated</strong></div><select class="fld"><option>Error</option></select><span></span></div>
+<div class="set"><div><strong>Asset with no damage scenario</strong></div><select class="fld"><option>Warning</option></select><span></span></div>
+<div class="set"><div><strong>Project-level element used by no system</strong></div><select class="fld"><option>Warning</option></select><span></span></div>
+<div class="set"><div><strong>Share treatment names no other party</strong></div><select class="fld"><option>Warning</option></select><span></span></div>
+</sc-if>
+<sc-if value="{{is.report}}" hint-placeholder-val="{{ false }}">
+<h2>Report defaults</h2><p class="note">Starting values for new report profiles.</p>
+<div class="set"><div><strong>Default profile</strong></div><select class="fld"><option>Customer concept review</option></select><span></span></div>
+<div class="set"><div><strong>Cover logo</strong></div><a href="#">Choose image…</a><span></span></div>
+<div class="set"><div><strong>Confidentiality line</strong></div><input class="fld" value="Confidential, customer use only"><span></span></div>
+</sc-if>
+</div>
+</div>
+</main>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = (this.state && this.state.p) || 'general';
+    const P = [['general', 'General'], ['method', 'Methodology and scales'], ['risk', 'Risk acceptance'], ['ids', 'Identifiers'], ['lang', 'Languages'], ['lib', 'Base library versions'], ['members', 'Members and roles'], ['checks', 'Checks'], ['report', 'Report defaults']];
+    const is = {};
+    P.forEach(p => { is[p[0]] = p[0] === cur; });
+    const SEL = 'Project settings@1';
+    const G = '#5560C8', B = '#94508F', T = '#2A7C8C', I = '#B8577A';
+    const R = [
+      [0, '▾', '◆', 'E-platform 2028', '', 'Explorer.dc.html'],
+      [1, '', '◉', 'Overview', '', 'Overview3.dc.html'],
+      [1, '▸', '▤', 'Project definition', ''],
+      [1, '▸', '◇', 'Configurations', '3', 'Template.dc.html'],
+      [1, '', '△', 'Attacker profile', ''],
+      [1, '▸', '▣', 'Base library', '', 'Inherited.dc.html'],
+      [1, '▸', '⇢', 'Shared analysis', '', 'Damage3.dc.html'],
+      [1, '▾', '▧', 'Systems', '5', 'Explorer.dc.html'],
+      [2, '▸', '', 'Gateway', '', 'Explorer.dc.html', G],
+      [2, '▸', '', 'Brake domain', '', '#', B],
+      [2, '▸', '', 'Telematics', '', '#', T],
+      [2, '▸', '', 'Infotainment', '', '#', I],
+      [2, '▸', '', 'OEM back end', '', '#', 'ext'],
+      [1, '▸', '⇄', 'External results', '1'],
+      [1, '▸', '⋔', 'Traceability', ''],
+      [1, '', '⎙', 'Reports', '3', 'Reports3.dc.html'],
+      [1, '', '⟲', 'Versions', '', 'Versions3.dc.html'],
+      [1, '', '◍', 'Project settings', '', 'ProjectSettings.dc.html']
+    ];
+    const sw = (c) => !c ? 'display: none' : c === 'ext' ? 'border: 1.5px solid #5A6F86' : 'background: ' + c;
+    return {
+      is,
+      pages: P.map(p => ({ label: p[1], cls: p[0] === cur ? 'on' : '', pick: () => this.setState({ p: p[0] }) })),
+      rows: R.map(r => ({ pad: 8 + r[0] * 14, caret: r[1], ico: r[2], label: r[3], count: r[4], href: r[5] || '#', cls: (r[3] + '@' + r[0]) === SEL ? 'on' : '', sw: sw(r[6]) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Item definition</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5A3FC0}a:hover{color:#3E2A8F}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1D2733;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:12px;padding:0 12px;min-height:44px;border-bottom:1px solid #C3CBD3;background:#F3F5F7;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #8C98A4;border-radius:14px;font-size:12px;background:#fff;color:#1D2733;text-decoration:none}
+.find{display:flex;align-items:center;justify-content:space-between;gap:24px;min-width:240px;padding:6px 10px;border:1px solid #8C98A4;border-radius:4px;background:#fff;color:#5B6875;text-decoration:none}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;border:1px solid #C3CBD3;border-radius:3px;padding:0 4px;color:#3B4652}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:1px solid #8C98A4;border-radius:4px;color:#1D2733;text-decoration:none;font-size:13px;background:#fff;font-family:inherit}
+.btn.p{background:#1D2733;color:#fff;border-color:#1D2733;font-weight:600}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.tree{flex:0 1 228px;border-right:1px solid #C3CBD3;padding:4px 0 12px;box-sizing:border-box;background:#FAFBFC}
+.tree .grp{font-size:11px;font-weight:600;color:#5B6875;padding:12px 14px 4px;letter-spacing:.04em;text-transform:uppercase}
+.tree a{display:flex;align-items:center;gap:8px;padding:5px 14px;color:#1D2733;text-decoration:none}
+.tree a .n{margin-left:auto;font-size:12px;color:#5B6875}
+.tree a.on{background:#ECE8FA;font-weight:600}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid #C3CBD3;flex-wrap:wrap}
+.bar h1{margin:0;font-size:18px}
+.sp{flex:1}
+.insp{flex:1 1 300px;border-left:1px solid #C3CBD3;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.insp h2{margin:0;font-size:16px}
+.insp h3{margin:0;font-size:11px;color:#5B6875;text-transform:uppercase;letter-spacing:.04em}
+.status{display:flex;gap:16px;align-items:center;padding:5px 12px;border-top:1px solid #C3CBD3;background:#F3F5F7;font-size:12px;color:#3B4652;flex-wrap:wrap}
+.tabs{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid #C3CBD3}
+.tabs a{padding:8px 12px;color:#3B4652;text-decoration:none;border-bottom:3px solid transparent}
+.tabs a.on{color:#1D2733;font-weight:600;border-bottom-color:#1D2733}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#3B4652}
+.sec{border:1px solid #C3CBD3;border-radius:6px}
+.sec h2{margin:0;font-size:13px;padding:8px 12px;border-bottom:1px solid #E1E6EB;background:#F3F5F7;display:flex;gap:8px}
+.sec p{margin:0;padding:10px 12px;line-height:1.5}
+.ment{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;padding:0 5px;border-radius:8px;background:#F5F3FD;color:#3E2A8F;border:1px solid #B9AEE6}
+.cmp{position:absolute;background:#fff;border:1.5px solid #1D2733;border-radius:4px;padding:6px 8px;font-size:12px;width:120px;box-sizing:border-box}
+.cmp.on{border-color:#5A3FC0;box-shadow:0 0 0 3px #D9D1F5}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin:0}
+.kv dt{color:#5B6875}.kv dd{margin:0}
+.fld{font:inherit;font-size:13px;padding:6px 8px;border:1px solid #8C98A4;border-radius:4px;width:100%;box-sizing:border-box;background:#fff}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="#">View: all systems ▾</a>
+<a class="find" href="Palette.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions.dc.html">Save version</a>
+<span style="font-size: 12px">A. Analyst</span>
+</div>
+<div class="body">
+<nav class="tree" aria-label="Project tree">
+<sc-for list="{{nav}}" as="s" hint-placeholder-count="5">
+<div class="grp">{{s.g}}</div>
+<sc-for list="{{s.items}}" as="i" hint-placeholder-count="3"><a class="{{i.cls}}" href="{{i.href}}">{{i.label}}<span class="n">{{i.n}}</span></a></sc-for>
+</sc-for>
+</nav>
+<main class="main">
+<div class="bar"><h1>Item definition</h1><span class="sp"></span><a class="btn" href="#">+ Component</a><a class="btn" href="#">+ System</a><a class="btn" href="#">Auto-layout</a></div>
+<div class="tabs"><a class="on" href="#">Text and diagram</a><a href="#">Systems 4</a><a href="#">Components 31</a><a href="#">Interfaces 22</a><a href="#">Data flows 40</a></div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; flex: 1">
+<div style="flex: 1 1 340px; display: flex; flex-direction: column; gap: 12px; min-width: 0">
+<section class="sec"><h2>Description <span class="sp"></span><span style="font-weight: 400; color: #5B6875">B  I  • list  @ mention</span></h2><p>The E-platform connects the powertrain, chassis and body domains through a <span class="ment">@C01 Central gateway</span>. Brake requests reach the <span class="ment">@C04 Brake ECU</span> over <span class="ment">@IF-2 CAN-2</span>.</p></section>
+<section class="sec"><h2>Scope</h2><p>Gateway, brake domain controller, telematics unit and the head unit, including OTA update and remote diagnostics.</p></section>
+<section class="sec"><h2>Out of scope</h2><p>Cloud back end (covered by the OEM IT TARA). Charging station communication.</p></section>
+<section class="sec"><h2>Assumptions</h2><p>The vehicle is in the owner's control; workshop testers are authenticated.</p></section>
+</div>
+<div style="flex: 2 1 460px; min-width: 0; border: 1px solid #C3CBD3; border-radius: 6px; position: relative; min-height: 460px; background-color: #FAFBFC; background-image: radial-gradient(#D5DBE1 1px, transparent 1px); background-size: 16px 16px; overflow: hidden">
+<div style="position: absolute; left: 20px; top: 20px; right: 20px; bottom: 150px; border: 2px dashed #5A3FC0; border-radius: 8px"></div>
+<span style="position: absolute; left: 30px; top: 8px; background: #FAFBFC; padding: 0 6px; color: #3E2A8F; font-weight: 600; font-size: 12px">Trust boundary: vehicle</span>
+<div class="cmp" style="left: 50px; top: 60px"><span class="id">C01</span><br><strong>Central gateway</strong><br><span style="color: #5B6875">Gateway</span></div>
+<div class="cmp on" style="left: 290px; top: 60px"><span class="id">C04</span><br><strong>Brake ECU</strong><br><span style="color: #5B6875">Brake domain</span></div>
+<div class="cmp" style="left: 50px; top: 200px"><span class="id">C07</span><br><strong>Telematics unit</strong><br><span style="color: #5B6875">Telematics</span></div>
+<div class="cmp" style="left: 290px; top: 200px"><span class="id">C10</span><br><strong>Head unit</strong><br><span style="color: #5B6875">Infotainment</span></div>
+<div class="cmp" style="left: 50px; bottom: 30px"><span class="id">E01</span><br><strong>OEM back end</strong><br><span style="color: #5B6875">External</span></div>
+<div class="cmp" style="left: 290px; bottom: 30px"><span class="id">E02</span><br><strong>Workshop tester</strong><br><span style="color: #5B6875">External</span></div>
+<div style="position: absolute; left: 170px; top: 88px; width: 120px; height: 2px; background: #1D2733"></div>
+<span style="position: absolute; left: 190px; top: 70px; font-size: 11px; background: #FAFBFC" class="id">IF-2 CAN-2</span>
+<div style="position: absolute; left: 108px; top: 128px; width: 2px; height: 72px; background: #1D2733"></div>
+<span style="position: absolute; left: 114px; top: 150px; font-size: 11px; background: #FAFBFC" class="id">IF-4 Ethernet</span>
+<div style="position: absolute; left: 108px; top: 268px; width: 2px; bottom: 100px; background: #1D2733"></div>
+<span style="position: absolute; left: 114px; bottom: 112px; font-size: 11px; background: #FAFBFC" class="id">IF-7 LTE</span>
+<div style="position: absolute; left: 348px; top: 268px; width: 2px; bottom: 100px; background: #1D2733"></div>
+<span style="position: absolute; left: 354px; bottom: 112px; font-size: 11px; background: #FAFBFC" class="id">IF-1 OBD DoIP</span>
+<div style="position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 4px"><a class="btn" href="#" aria-label="Zoom in">+</a><a class="btn" href="#" aria-label="Zoom out">−</a></div>
+</div>
+</div>
+</main>
+<aside class="insp" aria-label="Inspector">
+<h3>Component</h3>
+<h2><span class="id">C04</span> Brake ECU</h2>
+<label>Name<input class="fld" value="Brake ECU"></label>
+<label>System<select class="fld"><option>Brake domain</option><option>Gateway</option><option>Telematics</option><option>Infotainment</option></select></label>
+<label>Description<textarea class="fld" rows="3">Executes brake requests from the ESC and the gateway.</textarea></label>
+<h3>Interfaces</h3>
+<div><span class="ment">IF-2 CAN-2</span> <span class="ment">IF-3 FlexRay</span> <a href="#">+ Add</a></div>
+<h3>Linked</h3>
+<dl class="kv"><dt>Assets</dt><dd>4 · <a href="Assets.dc.html">show</a></dd><dt>Threats</dt><dd>9 · <a href="Threats.dc.html">show</a></dd><dt>Highest risk</dt><dd>High (TS07)</dd></dl>
+</aside>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = 'Item.dc.html';
+    const NAV = [
+      ['Project', [['Overview', 'Overview.dc.html', ''], ['Item definition', 'Item.dc.html', '4']]],
+      ['Analysis', [['Assets', 'Assets.dc.html', '38'], ['Damage scenarios', 'Damage.dc.html', '21'], ['Threats and risks', 'Threats.dc.html', '46'], ['Attack trees', 'Tree.dc.html', '19']]],
+      ['Treatment', [['Controls', 'Controls.dc.html', '27'], ['Goals, claims, parties', 'Goals.dc.html', '15']]],
+      ['Outputs', [['Reports', 'Reports.dc.html', ''], ['Versions', 'Versions.dc.html', '']]],
+      ['Workspace', [['Settings', 'Settings.dc.html', ''], ['Administration', 'Admin.dc.html', '']]]
+    ];
+    return { nav: NAV.map(s => ({ g: s[0], items: s[1].map(i => ({ label: i[0], href: i[1], n: i[2], cls: i[1] === cur ? 'on' : '' })) })) };
+  }
+}
+</script>
+</body>
+</html>

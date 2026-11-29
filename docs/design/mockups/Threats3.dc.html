@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gateway threat scenarios</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1E2A36;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:42px;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;text-decoration:none;font-size:12px}
+.find{display:flex;justify-content:space-between;gap:24px;min-width:230px;padding:4px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;text-decoration:none;font-size:12px}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.btn.p{background:#2F6DB5;border-color:#2F6DB5;color:#fff;font-weight:600}
+.sp{flex:1}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.ex{flex:0 1 250px;background:#F4F6F8;border-right:1px solid #DCE2E8;display:flex;flex-direction:column;min-width:0;padding-bottom:8px}
+.mode{display:grid;grid-template-columns:1fr 1fr;margin:8px 8px 0;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.mode a{text-align:center;padding:4px 0;font-size:12px;color:#1E2A36;text-decoration:none;background:#fff}
+.mode a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.fl{margin:8px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;font-size:12px}
+.row{display:flex;align-items:center;gap:6px;padding-top:3px;padding-bottom:3px;padding-right:10px;color:#1E2A36;text-decoration:none;white-space:nowrap;min-height:20px}
+.row:hover{background:#E9EDF1;color:#1E2A36}
+.row.on{background:#E7EFF9;font-weight:600}
+.ca{width:10px;color:#4F5D6B;font-size:10px;flex:none}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;box-sizing:border-box}
+.ic{width:14px;text-align:center;color:#4F5D6B;flex:none}
+.lb{overflow:hidden;text-overflow:ellipsis}
+.ct{margin-left:auto;font-size:11px;color:#4F5D6B}
+.main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column}
+.tabs{display:flex;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.tab{padding:7px 14px;border-right:1px solid #DCE2E8;color:#4F5D6B;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tab.on{background:#fff;color:#1E2A36;font-weight:600;box-shadow:inset 0 2px #2F6DB5}
+.hd{display:flex;gap:8px;align-items:center;padding:8px 16px 10px;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.crumb{width:100%;font-size:12px;color:#4F5D6B}
+.hd h1{margin:0;font-size:18px}
+.insp{flex:1 1 300px;background:#F4F6F8;border-left:1px solid #DCE2E8;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.insp h3{margin:0;font-size:11px;color:#4F5D6B;text-transform:uppercase;letter-spacing:.05em}
+.status{display:flex;gap:16px;padding:5px 12px;background:#EDF0F3;border-top:1px solid #DCE2E8;font-size:12px;color:#4F5D6B;flex-wrap:wrap}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#4F5D6B}
+.mk{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#2F6DB5;font-weight:600}
+.rk{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap}
+.rh{background:#F9D9C2;color:#7A2E00}.rm{background:#FBE7B5;color:#6B4A00}.rl{background:#D3ECF9;color:#0B4F73}
+.gw{overflow:auto;flex:1}
+table.g{border-collapse:collapse;width:100%}
+.g th{background:#F4F6F8;text-align:left;font-size:12px;font-weight:600;color:#4F5D6B;padding:7px 10px;border-bottom:1px solid #DCE2E8;border-right:1px solid #EDF0F3;white-space:nowrap}
+.g td{padding:7px 10px;border-bottom:1px solid #DCE2E8;border-right:1px solid #EDF0F3;vertical-align:top}
+.g td.c{background:#F4F6F8;color:#4F5D6B}
+.g tr.on td{background:#E7EFF9}
+.g tr.on td.c{background:#DCE7F5}
+.lk{display:inline-block;font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;padding:1px 6px;border:1px solid #B9CDE8;border-radius:10px;color:#1F4E85;background:#E7EFF9;text-decoration:none;margin:0 3px 3px 0}
+.why{display:flex;flex-direction:column;border:1px solid #DCE2E8;border-radius:8px;background:#fff}
+.why div{padding:7px 10px;border-bottom:1px solid #DCE2E8;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.why div:last-child{border-bottom:0}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects3.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="Template.dc.html">Configuration: EU base ▾</a>
+<a class="find" href="Palette3.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions3.dc.html">Save version</a>
+<a class="chip" href="#">A. Analyst ▾</a>
+</div>
+<div class="body">
+<nav class="ex" aria-label="Explorer">
+<div class="mode" role="tablist" aria-label="Explorer mode"><a class="on" href="#" role="tab" aria-selected="true">Project</a><a href="Overview3.dc.html" role="tab">TARA steps</a></div>
+<div class="fl">Filter by ID or name</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="30">
+<a class="row {{r.cls}}" href="{{r.href}}" style="padding-left: {{r.pad}}px"><span class="ca">{{r.caret}}</span><span class="sw" style="{{r.sw}}"></span><span class="ic">{{r.ico}}</span><span class="lb">{{r.label}}</span><span class="ct">{{r.count}}</span></a>
+</sc-for>
+</nav>
+<main class="main">
+<div class="tabs"><a class="tab" href="Overview3.dc.html">◉ Overview</a><a class="tab on" href="#"><span class="sq" style="background: #5560C8; margin: 0"></span> Gateway · Threat scenarios ×</a></div>
+<div class="hd"><span class="crumb">E-platform 2028 › Systems › <span class="sq" style="background: #5560C8"></span>Gateway › Threat scenarios</span><h1>Threat scenarios and risk</h1><span style="color: #4F5D6B">14</span><a class="chip" href="#">Residual ≥ Medium ✕</a><span class="sp"></span><a class="btn" href="#">Suggest from catalog…</a><a class="btn" href="#">Columns…</a><a class="btn p" href="#">+ Threat</a></div>
+<div class="gw">
+<table class="g">
+<thead><tr><th>ID</th><th>Threat scenario</th><th>STRIDE</th><th>R155</th><th>Assets</th><th>Damage ⇢</th><th>Tree</th><th>ƒ Feasibility</th><th>ƒ Initial</th><th>Treatment</th><th>Controls ⇢</th><th>ƒ Residual</th></tr></thead>
+<tbody>
+<tr class="on"><td class="id">TS07</td><td>Spoofed brake request on CAN-2</td><td>S</td><td class="id">4.3.1</td><td><a class="lk" href="Assets3.dc.html">A01</a></td><td><a class="lk" href="Damage3.dc.html">DS02</a><a class="lk" href="Damage3.dc.html">DS03</a></td><td><span class="mk">↳•</span> <a class="lk" href="Inherited.dc.html">AT07</a></td><td class="c">Medium</td><td class="c"><span class="rk rh">5 High</span></td><td>Reduce</td><td><a class="lk" href="Controls3.dc.html">SC02</a><a class="lk" href="Controls3.dc.html">SC05</a></td><td class="c"><span class="rk rh">4 High</span></td></tr>
+<tr><td class="id">TS08</td><td>Replay of brake release frame</td><td>T</td><td class="id">4.3.1</td><td><a class="lk" href="Assets3.dc.html">A01</a></td><td><a class="lk" href="Damage3.dc.html">DS02</a></td><td><span class="mk">↳</span> <a class="lk" href="Inherited.dc.html">AT08</a></td><td class="c">Medium</td><td class="c"><span class="rk rh">4 High</span></td><td>Reduce</td><td><a class="lk" href="Controls3.dc.html">SC02</a></td><td class="c"><span class="rk rl">2 Low</span></td></tr>
+<tr><td class="id">TS03</td><td>Diagnostic session hijack over DoIP</td><td>E</td><td class="id">4.3.6</td><td><a class="lk" href="Assets3.dc.html">A02</a></td><td><a class="lk" href="Damage3.dc.html">DS05</a></td><td><span class="mk">↳</span> <a class="lk" href="Inherited.dc.html">AT03</a></td><td class="c">High</td><td class="c"><span class="rk rh">4 High</span></td><td>Reduce</td><td><a class="lk" href="Controls3.dc.html">SC04</a></td><td class="c"><span class="rk rh">4 High</span></td></tr>
+<tr><td class="id">TS10</td><td>Firmware replaced via OBD flashing</td><td>T</td><td class="id">4.3.4</td><td><a class="lk" href="Assets3.dc.html">A03</a></td><td><a class="lk" href="Damage3.dc.html">DS02</a></td><td><span class="mk">↳</span> <a class="lk" href="Inherited.dc.html">AT10</a></td><td class="c">Low</td><td class="c"><span class="rk rm">3 Medium</span></td><td>Reduce</td><td><a class="lk" href="Controls3.dc.html">SC09</a></td><td class="c"><span class="rk rl">2 Low</span></td></tr>
+<tr><td class="id">TS14</td><td>Charging session manipulated over PLC</td><td>T</td><td class="id">4.3.2</td><td><a class="lk" href="Assets3.dc.html">A06</a></td><td><a class="lk" href="Damage3.dc.html">DS12</a></td><td><a class="lk" href="#">AT14</a></td><td class="c">Medium</td><td class="c"><span class="rk rm">3 Medium</span></td><td>Retain</td><td>none</td><td class="c"><span class="rk rm">3 Medium</span></td></tr>
+</tbody>
+</table>
+</div>
+</main>
+<aside class="insp" aria-label="Inspector">
+<h3>Threat scenario</h3>
+<strong style="font-size: 16px"><span class="id">TS07</span> Spoofed brake request on CAN-2</strong>
+<h3>Why residual risk is 4 High</h3>
+<div class="why">
+<div><span class="rk rh">4 High</span><span>= risk matrix (Severe × Medium)</span></div>
+<div><strong>Impact Severe</strong><span>from <a class="lk" href="Damage3.dc.html">DS02</a> Safety</span></div>
+<div><strong>Feasibility Medium</strong><span>easiest path in <a class="lk" href="Inherited.dc.html">AT07</a></span></div>
+<div><span>Deciding step</span><a class="lk" href="Inherited.dc.html">AT07.1.1 Inject frames via OBD</a><span><span class="mk">↳•</span> changed here: ≤ 1 week</span></div>
+<div><span>Control <a class="lk" href="Controls3.dc.html">SC02</a> lowers AT07.3 only; the OBD path bypasses it</span></div>
+</div>
+<a class="btn p" href="Inherited.dc.html" style="align-self: flex-start">Go to cause</a>
+<h3>Rationale</h3>
+<p style="margin: 0; line-height: 1.5">OBD is reachable in every workshop. <strong>Reduce</strong> with <a href="#">@SC04</a> once authenticated diagnostics ship.</p>
+</aside>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const SEL = 'Threat scenarios@3';
+    const G = '#5560C8', B = '#94508F', T = '#2A7C8C', I = '#B8577A';
+    const R = [
+      [0, '▾', '◆', 'E-platform 2028', '', 'Explorer.dc.html'],
+      [1, '', '◉', 'Overview', '', 'Overview3.dc.html'],
+      [1, '▸', '▤', 'Project definition', ''],
+      [1, '▸', '◇', 'Configurations', '3', 'Template.dc.html'],
+      [1, '', '△', 'Attacker profile', ''],
+      [1, '▸', '▣', 'Base library', '', 'Inherited.dc.html'],
+      [1, '▾', '⇢', 'Shared analysis', ''],
+      [2, '', '!', 'Damage scenarios', '21', 'Damage3.dc.html'],
+      [2, '', '▥', 'Security controls', '27', 'Controls3.dc.html'],
+      [2, '', '◎', 'Goals and claims', '15', 'Goals3.dc.html'],
+      [1, '▾', '▧', 'Systems', '5', 'Explorer.dc.html'],
+      [2, '▾', '', 'Gateway', '', 'Explorer.dc.html', G],
+      [3, '▸', '▤', 'Item definition', '', 'SystemItem.dc.html'],
+      [3, '', '▣', 'Assets', '11', 'Assets3.dc.html'],
+      [3, '', '!', 'Damage scenarios', '5 ⇢', 'Damage3.dc.html'],
+      [3, '', '◈', 'Threat scenarios', '14', 'Threats3.dc.html'],
+      [3, '', '⋀', 'Attack trees', '14', 'Inherited.dc.html'],
+      [3, '', '▥', 'Security controls', '9', 'Controls3.dc.html'],
+      [3, '', '⤳', 'Circumvent trees', '3'],
+      [3, '', '▤', 'Risk treatment', '14', 'Threats3.dc.html'],
+      [3, '', '◎', 'Goals and claims', '5 ⇢', 'Goals3.dc.html'],
+      [2, '▸', '', 'Brake domain', '', '#', B],
+      [2, '▸', '', 'Telematics', '', '#', T],
+      [2, '▸', '', 'Infotainment', '', '#', I],
+      [2, '▸', '', 'OEM back end', '', '#', 'ext'],
+      [1, '▸', '⋔', 'Traceability', ''],
+      [1, '', '⎙', 'Reports', '3', 'Reports3.dc.html'],
+      [1, '', '⟲', 'Versions', '', 'Versions3.dc.html'],
+      [1, '', '◍', 'Project settings', '', 'ProjectSettings.dc.html']
+    ];
+    const sw = (c) => !c ? 'display: none' : c === 'ext' ? 'border: 1.5px solid #5A6F86' : 'background: ' + c;
+    return { rows: R.map(r => ({ pad: 8 + r[0] * 14, caret: r[1], ico: r[2], label: r[3], count: r[4], href: r[5] || '#', cls: (r[3] + '@' + r[0]) === SEL ? 'on' : '', sw: sw(r[6]) })) };
+  }
+}
+</script>
+</body>
+</html>

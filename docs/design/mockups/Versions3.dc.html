@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Versions</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1E2A36;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:42px;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;text-decoration:none;font-size:12px}
+.find{display:flex;justify-content:space-between;gap:24px;min-width:230px;padding:4px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;text-decoration:none;font-size:12px}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.btn.p{background:#2F6DB5;border-color:#2F6DB5;color:#fff;font-weight:600}
+.sp{flex:1}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.ex{flex:0 1 250px;background:#F4F6F8;border-right:1px solid #DCE2E8;display:flex;flex-direction:column;min-width:0;padding-bottom:8px}
+.mode{display:grid;grid-template-columns:1fr 1fr;margin:8px 8px 0;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.mode a{text-align:center;padding:4px 0;font-size:12px;color:#1E2A36;text-decoration:none;background:#fff}
+.mode a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.fl{margin:8px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;font-size:12px}
+.row{display:flex;align-items:center;gap:6px;padding-top:3px;padding-bottom:3px;padding-right:10px;color:#1E2A36;text-decoration:none;white-space:nowrap;min-height:20px}
+.row:hover{background:#E9EDF1;color:#1E2A36}
+.row.on{background:#E7EFF9;font-weight:600}
+.ca{width:10px;color:#4F5D6B;font-size:10px;flex:none}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;box-sizing:border-box}
+.ic{width:14px;text-align:center;color:#4F5D6B;flex:none}
+.lb{overflow:hidden;text-overflow:ellipsis}
+.ct{margin-left:auto;font-size:11px;color:#4F5D6B}
+.main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column}
+.tabs{display:flex;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.tab{padding:7px 14px;border-right:1px solid #DCE2E8;color:#4F5D6B;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tab.on{background:#fff;color:#1E2A36;font-weight:600;box-shadow:inset 0 2px #2F6DB5}
+.hd{display:flex;gap:8px;align-items:center;padding:8px 16px 10px;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.crumb{width:100%;font-size:12px;color:#4F5D6B}
+.hd h1{margin:0;font-size:18px}
+.status{display:flex;gap:16px;padding:5px 12px;background:#EDF0F3;border-top:1px solid #DCE2E8;font-size:12px;color:#4F5D6B;flex-wrap:wrap}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#4F5D6B}
+.rk{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap}
+.rh{background:#F9D9C2;color:#7A2E00}.rm{background:#FBE7B5;color:#6B4A00}.rl{background:#D3ECF9;color:#0B4F73}
+.v{display:grid;grid-template-columns:18px 1fr auto;gap:10px;padding:10px 16px;border-bottom:1px solid #DCE2E8;align-items:start}
+.v.on{background:#E7EFF9}
+.dot{width:12px;height:12px;border-radius:50%;border:2px solid #2F6DB5;margin-top:3px;box-sizing:border-box;background:#fff}
+.dot.b{background:#2F6DB5}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:10px;background:#2F6DB5;color:#fff;margin-left:6px}
+.d{display:grid;grid-template-columns:20px 22px 70px 1fr;gap:6px 8px;padding:7px 0;border-bottom:1px solid #DCE2E8;align-items:baseline}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects3.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="Template.dc.html">Configuration: EU base ▾</a>
+<a class="find" href="Palette3.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions3.dc.html">Save version</a>
+<a class="chip" href="#">A. Analyst ▾</a>
+</div>
+<div class="body">
+<nav class="ex" aria-label="Explorer">
+<div class="mode" role="tablist" aria-label="Explorer mode"><a class="on" href="#" role="tab" aria-selected="true">Project</a><a href="Overview3.dc.html" role="tab">TARA steps</a></div>
+<div class="fl">Filter by ID or name</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="24">
+<a class="row {{r.cls}}" href="{{r.href}}" style="padding-left: {{r.pad}}px"><span class="ca">{{r.caret}}</span><span class="sw" style="{{r.sw}}"></span><span class="ic">{{r.ico}}</span><span class="lb">{{r.label}}</span><span class="ct">{{r.count}}</span></a>
+</sc-for>
+</nav>
+<main class="main">
+<div class="tabs"><a class="tab on" href="#">⟲ Versions ×</a></div>
+<div class="hd"><span class="crumb">E-platform 2028 › Versions</span><h1>Versions</h1><span class="sp"></span><a class="btn" href="#">Export bundle…</a><a class="btn p" href="#">Save version…</a></div>
+<div style="display: flex; flex-wrap: wrap; flex: 1">
+<div style="flex: 1 1 360px; border-right: 1px solid #DCE2E8">
+<div class="v"><span class="dot"></span><div><strong>Not saved yet</strong><div style="color: #4F5D6B">3 changes in <span class="sq" style="background: #5560C8"></span>Gateway, 1 in Shared</div></div><a class="btn" href="#">Save</a></div>
+<div class="v on"><span class="dot"></span><div><strong>Today 14:02</strong> · A. Analyst<div>Rated OBD injection, added SC14</div><div style="color: #4F5D6B"><span class="sq" style="background: #5560C8"></span><span class="sq" style="background: #2A7C8C"></span>6 changes</div></div><span style="color: #4F5D6B">selected</span></div>
+<div class="v"><span class="dot"></span><div><strong>Today 10:15</strong> · K. Sato<div>Imported supplier threat list</div><div style="color: #4F5D6B"><span class="sq" style="background: #94508F"></span>12 changes</div></div><span></span></div>
+<div class="v"><span class="dot b"></span><div><strong>2026-11-04</strong> · M. Tanaka<span class="tag">Baseline B2</span><div>Concept review with the customer</div></div><span></span></div>
+<div class="v"><span class="dot"></span><div><strong>2026-10-28</strong> · A. Analyst<div>Gateway template 2.0 applied</div></div><span></span></div>
+<div class="v"><span class="dot b"></span><div><strong>2026-10-12</strong> · M. Tanaka<span class="tag">Baseline B1</span><div>First release</div></div><span></span></div>
+</div>
+<div style="flex: 1 1 440px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><h2 style="margin: 0; font-size: 15px">Compare with Baseline B2</h2><a class="chip" href="#">System: all ▾</a><span class="sp"></span><a class="btn" href="#">Mark as baseline</a><a class="btn" href="#">Restore as new version</a></div>
+<p style="margin: 0; color: #4F5D6B">18 changes since B2 · 3 risks changed</p>
+<h3 style="margin: 6px 0 0; font-size: 12px; color: #4F5D6B">Risk changes</h3>
+<div class="d"><span>↓</span><span class="sq" style="background: #5560C8"></span><span class="id">TS08</span><span><span class="rk rh">4 High</span> → <span class="rk rl">2 Low</span> because SC02 is now Implemented in Gateway</span></div>
+<div class="d"><span>+</span><span class="sq" style="background: #2A7C8C"></span><span class="id">TS44</span><span>New threat, not rated yet</span></div>
+<div class="d"><span>↓</span><span class="sq" style="background: #2A7C8C"></span><span class="id">TS30</span><span><span class="rk rh">4 High</span> → <span class="rk rm">3 Medium</span> because SC14 is Planned</span></div>
+<h3 style="margin: 6px 0 0; font-size: 12px; color: #4F5D6B">Element changes</h3>
+<div class="d"><span>+</span><span></span><span class="id">SC14</span><span>Control "Encrypted location storage" added (project level)</span></div>
+<div class="d"><span>~</span><span class="sq" style="background: #5560C8"></span><span class="id">AT07.1.1</span><span>Elapsed time overridden: ≤ 1 month → ≤ 1 week</span></div>
+<div class="d"><span>~</span><span class="sq" style="background: #5560C8"></span><span class="id">SC02</span><span>Gateway status: Planned → Implemented</span></div>
+<div class="d"><span>−</span><span class="sq" style="background: #5560C8"></span><span class="id">A31</span><span>Asset "Debug UART" removed</span></div>
+<p style="margin: 0; font-size: 12px; color: #4F5D6B">Versions are kept inside the project. No git knowledge or installation needed; nothing is ever rewritten.</p>
+</div>
+</div>
+</main>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const SEL = 'Versions@1';
+    const G = '#5560C8', B = '#94508F', T = '#2A7C8C', I = '#B8577A';
+    const R = [
+      [0, '▾', '◆', 'E-platform 2028', '', 'Explorer.dc.html'],
+      [1, '', '◉', 'Overview', '', 'Overview3.dc.html'],
+      [1, '▸', '▤', 'Project definition', ''],
+      [1, '▸', '◇', 'Configurations', '3', 'Template.dc.html'],
+      [1, '', '△', 'Attacker profile', ''],
+      [1, '▸', '▣', 'Base library', '', 'Inherited.dc.html'],
+      [1, '▸', '⇢', 'Shared analysis', '', 'Damage3.dc.html'],
+      [1, '▾', '▧', 'Systems', '5', 'Explorer.dc.html'],
+      [2, '▸', '', 'Gateway', '', 'Explorer.dc.html', G],
+      [2, '▸', '', 'Brake domain', '', '#', B],
+      [2, '▸', '', 'Telematics', '', '#', T],
+      [2, '▸', '', 'Infotainment', '', '#', I],
+      [2, '▸', '', 'OEM back end', '', '#', 'ext'],
+      [1, '▸', '⇄', 'External results', '1'],
+      [1, '▸', '⋔', 'Traceability', ''],
+      [1, '', '⎙', 'Reports', '3', 'Reports3.dc.html'],
+      [1, '', '⟲', 'Versions', '', 'Versions3.dc.html'],
+      [1, '', '◍', 'Project settings', '', 'ProjectSettings.dc.html']
+    ];
+    const sw = (c) => !c ? 'display: none' : c === 'ext' ? 'border: 1.5px solid #5A6F86' : 'background: ' + c;
+    return { rows: R.map(r => ({ pad: 8 + r[0] * 14, caret: r[1], ico: r[2], label: r[3], count: r[4], href: r[5] || '#', cls: (r[3] + '@' + r[0]) === SEL ? 'on' : '', sw: sw(r[6]) })) };
+  }
+}
+</script>
+</body>
+</html>

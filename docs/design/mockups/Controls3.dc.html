@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Security controls</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&amp;family=Atkinson+Hyperlegible+Next:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2F6DB5}a:hover{color:#1F4E85}
+.w{min-height:900px;width:100%;box-sizing:border-box;background:#fff;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#1E2A36;display:flex;flex-direction:column;font-size:13px}
+.top{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:42px;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#1E2A36;text-decoration:none;font-size:12px}
+.find{display:flex;justify-content:space-between;gap:24px;min-width:230px;padding:4px 10px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;text-decoration:none;font-size:12px}
+.kbd{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;color:#4F5D6B}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px solid #9AA5B1;border-radius:6px;color:#1E2A36;text-decoration:none;font-size:13px;background:#fff}
+.btn.p{background:#2F6DB5;border-color:#2F6DB5;color:#fff;font-weight:600}
+.sp{flex:1}
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+.ex{flex:0 1 250px;background:#F4F6F8;border-right:1px solid #DCE2E8;display:flex;flex-direction:column;min-width:0;padding-bottom:8px}
+.mode{display:grid;grid-template-columns:1fr 1fr;margin:8px 8px 0;border:1px solid #9AA5B1;border-radius:6px;overflow:hidden}
+.mode a{text-align:center;padding:4px 0;font-size:12px;color:#1E2A36;text-decoration:none;background:#fff}
+.mode a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.fl{margin:8px;padding:5px 8px;border:1px solid #9AA5B1;border-radius:6px;background:#fff;color:#4F5D6B;font-size:12px}
+.row{display:flex;align-items:center;gap:6px;padding-top:3px;padding-bottom:3px;padding-right:10px;color:#1E2A36;text-decoration:none;white-space:nowrap;min-height:20px}
+.row:hover{background:#E9EDF1;color:#1E2A36}
+.row.on{background:#E7EFF9;font-weight:600}
+.ca{width:10px;color:#4F5D6B;font-size:10px;flex:none}
+.sw{width:10px;height:10px;border-radius:2px;flex:none;box-sizing:border-box}
+.ic{width:14px;text-align:center;color:#4F5D6B;flex:none}
+.lb{overflow:hidden;text-overflow:ellipsis}
+.ct{margin-left:auto;font-size:11px;color:#4F5D6B}
+.main{flex:999 1 520px;min-width:0;display:flex;flex-direction:column}
+.tabs{display:flex;background:#EDF0F3;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.tab{padding:7px 14px;border-right:1px solid #DCE2E8;color:#4F5D6B;text-decoration:none;display:flex;gap:6px;align-items:center}
+.tab.on{background:#fff;color:#1E2A36;font-weight:600;box-shadow:inset 0 2px #2F6DB5}
+.hd{display:flex;gap:8px;align-items:center;padding:8px 16px 10px;border-bottom:1px solid #DCE2E8;flex-wrap:wrap}
+.crumb{width:100%;font-size:12px;color:#4F5D6B}
+.hd h1{margin:0;font-size:18px}
+.insp{flex:1 1 300px;background:#F4F6F8;border-left:1px solid #DCE2E8;padding:14px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.insp h3{margin:0;font-size:11px;color:#4F5D6B;text-transform:uppercase;letter-spacing:.05em}
+.status{display:flex;gap:16px;padding:5px 12px;background:#EDF0F3;border-top:1px solid #DCE2E8;font-size:12px;color:#4F5D6B;flex-wrap:wrap}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.id{font-family:'Atkinson Hyperlegible Mono',monospace;font-size:12px;color:#4F5D6B}
+.gw{overflow:auto;flex:1}
+table.g{border-collapse:collapse;width:100%}
+.g th{background:#F4F6F8;text-align:left;font-size:12px;font-weight:600;color:#4F5D6B;padding:7px 10px;border-bottom:1px solid #DCE2E8;border-right:1px solid #EDF0F3;white-space:nowrap}
+.g td{padding:7px 10px;border-bottom:1px solid #DCE2E8;border-right:1px solid #EDF0F3;vertical-align:middle}
+.g td.c{background:#F4F6F8;color:#4F5D6B}
+.g tr.on td{background:#E7EFF9}
+.g tr.on td.c{background:#DCE7F5}
+.st{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;border:1px solid;white-space:nowrap}
+.si{color:#00573F;border-color:#2E8B6A;background:#EAF6F1}.spl{color:#6B4A00;border-color:#C39A3A;background:#FDF5E2}.so{color:#4F5D6B;border-color:#9AA5B1;border-style:dashed}.sn{color:#9AA5B1;border-color:transparent}
+.lk{display:inline-block;font-family:'Atkinson Hyperlegible Mono',monospace;font-size:11px;padding:1px 6px;border:1px solid #B9CDE8;border-radius:10px;color:#1F4E85;background:#E7EFF9;text-decoration:none;margin:0 3px 3px 0}
+.seg{display:inline-grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #9AA5B1;border-radius:6px;overflow:hidden;background:#fff}
+.seg a{padding:4px 10px;text-align:center;text-decoration:none;color:#1E2A36;font-size:12px}
+.seg a+a{border-left:1px solid #9AA5B1}
+.seg a.on{background:#2F6DB5;color:#fff;font-weight:600}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin:0}
+.kv dt{color:#4F5D6B}.kv dd{margin:0}
+.ap{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center}
+</style>
+</helmet>
+<div class="w">
+<div class="top">
+<strong style="font-size: 14px">AegisTARA</strong>
+<a class="chip" href="Projects3.dc.html">E-platform 2028 ▾</a>
+<a class="chip" href="Template.dc.html">Configuration: EU base ▾</a>
+<a class="find" href="Palette3.dc.html"><span>Go to anything</span><span class="kbd">⌘K</span></a>
+<span class="sp"></span>
+<a class="btn" href="#">↶ Undo</a>
+<a class="btn" href="Versions3.dc.html">Save version</a>
+<a class="chip" href="#">A. Analyst ▾</a>
+</div>
+<div class="body">
+<nav class="ex" aria-label="Explorer">
+<div class="mode" role="tablist" aria-label="Explorer mode"><a class="on" href="#" role="tab" aria-selected="true">Project</a><a href="Overview3.dc.html" role="tab">TARA steps</a></div>
+<div class="fl">Filter by ID or name</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="30">
+<a class="row {{r.cls}}" href="{{r.href}}" style="padding-left: {{r.pad}}px"><span class="ca">{{r.caret}}</span><span class="sw" style="{{r.sw}}"></span><span class="ic">{{r.ico}}</span><span class="lb">{{r.label}}</span><span class="ct">{{r.count}}</span></a>
+</sc-for>
+</nav>
+<main class="main">
+<div class="tabs"><a class="tab" href="Threats3.dc.html"><span class="sq" style="background: #5560C8; margin: 0"></span> Gateway · Threat scenarios</a><a class="tab on" href="#">▥ Security controls ×</a></div>
+<div class="hd"><span class="crumb">E-platform 2028 › Shared analysis › Security controls</span><h1>Security controls</h1><span style="color: #4F5D6B">27 · status per system</span><span class="sp"></span><a class="btn" href="#">From control catalogue…</a><a class="btn" href="#">Columns…</a><a class="btn p" href="#">+ Control</a></div>
+<div class="gw">
+<table class="g">
+<thead><tr><th>ID</th><th>Control</th><th><span class="sq" style="background: #5560C8"></span>Gateway</th><th><span class="sq" style="background: #94508F"></span>Brake</th><th><span class="sq" style="background: #2A7C8C"></span>Telematics</th><th><span class="sq" style="background: #B8577A"></span>Infotainment</th><th>Goals</th><th>Circumvent tree</th><th>ƒ Risks lowered</th></tr></thead>
+<tbody>
+<tr class="on"><td class="id">SC02</td><td>SecOC message authentication</td><td><span class="st si">Implemented</span></td><td><span class="st si">Implemented</span></td><td><span class="st sn">not applied</span></td><td><span class="st sn">not applied</span></td><td><a class="lk" href="Goals3.dc.html">CG03</a></td><td><a class="lk" href="#">CT02</a></td><td class="c">5</td></tr>
+<tr><td class="id">SC04</td><td>Authenticated diagnostics (UDS 0x29)</td><td><span class="st spl">Planned</span></td><td><span class="st spl">Planned</span></td><td><span class="st spl">Planned</span></td><td><span class="st sn">not applied</span></td><td><a class="lk" href="Goals3.dc.html">CG05</a></td><td>none</td><td class="c">3</td></tr>
+<tr><td class="id">SC05</td><td>Gateway firewall for brake IDs</td><td><span class="st si">Implemented</span></td><td><span class="st sn">not applied</span></td><td><span class="st sn">not applied</span></td><td><span class="st sn">not applied</span></td><td><a class="lk" href="Goals3.dc.html">CG03</a></td><td>none</td><td class="c">3</td></tr>
+<tr><td class="id">SC09</td><td>Signed OTA images, rollback guard</td><td><span class="st si">Implemented</span></td><td><span class="st si">Implemented</span></td><td><span class="st si">Implemented</span></td><td><span class="st spl">Planned</span></td><td><a class="lk" href="Goals3.dc.html">CG07</a></td><td><a class="lk" href="#">CT09</a></td><td class="c">6</td></tr>
+<tr><td class="id">SC14</td><td>Encrypted location storage</td><td><span class="st sn">not applied</span></td><td><span class="st sn">not applied</span></td><td><span class="st spl">Planned</span></td><td><span class="st spl">Planned</span></td><td><a class="lk" href="Goals3.dc.html">CG09</a></td><td>none</td><td class="c">2</td></tr>
+<tr><td class="id">SC17</td><td>Intrusion detection on CAN-1</td><td><span class="st so">Off</span></td><td><span class="st so">Off</span></td><td><span class="st sn">not applied</span></td><td><span class="st sn">not applied</span></td><td>none</td><td>none</td><td class="c">Off: counts for nothing</td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin: 0; padding: 8px 16px; font-size: 12px; color: #4F5D6B; border-top: 1px solid #DCE2E8">A control is defined once for the project. Each system column is its application there: Implemented counts for initial and residual risk, Planned for residual only, Off for nothing. Space cycles the status in a cell.</p>
+</main>
+<aside class="insp" aria-label="Inspector">
+<h3>Security control</h3>
+<strong style="font-size: 16px"><span class="id">SC02</span> SecOC message authentication</strong>
+<span style="color: #4F5D6B">From control catalogue "CAN security" 1.2</span>
+<h3>Applied in</h3>
+<div class="ap"><span><span class="sq" style="background: #5560C8"></span>Gateway</span><span class="seg"><a class="on" href="#">Impl.</a><a href="#">Planned</a><a href="#">Off</a></span></div>
+<div class="ap"><span><span class="sq" style="background: #94508F"></span>Brake domain</span><span class="seg"><a class="on" href="#">Impl.</a><a href="#">Planned</a><a href="#">Off</a></span></div>
+<a href="#">+ Apply in another system</a>
+<dl class="kv"><dt>Circumvent tree</dt><dd><a class="lk" href="#">CT02</a> feasibility Low: lowering is capped at Low</dd><dt>Responsible</dt><dd>Us</dd></dl>
+<h3>If switched off in Gateway</h3>
+<p style="margin: 0">TS07 stays High · TS08 Low → High · TS09 Medium → High</p>
+</aside>
+</div>
+<div class="status"><span>● Online · tara.company.internal</span><span>Evaluated in 3 ms</span><span>2 errors · 5 warnings</span><span class="sp"></span><span>English</span><span>Light</span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const SEL = 'Security controls@2';
+    const G = '#5560C8', B = '#94508F', T = '#2A7C8C', I = '#B8577A';
+    const R = [
+      [0, '▾', '◆', 'E-platform 2028', '', 'Explorer.dc.html'],
+      [1, '', '◉', 'Overview', '', 'Overview3.dc.html'],
+      [1, '▸', '▤', 'Project definition', ''],
+      [1, '▸', '◇', 'Configurations', '3', 'Template.dc.html'],
+      [1, '', '△', 'Attacker profile', ''],
+      [1, '▸', '▣', 'Base library', '', 'Inherited.dc.html'],
+      [1, '▾', '⇢', 'Shared analysis', ''],
+      [2, '', '!', 'Damage scenarios', '21', 'Damage3.dc.html'],
+      [2, '', '▥', 'Security controls', '27', 'Controls3.dc.html'],
+      [2, '', '◎', 'Goals and claims', '15', 'Goals3.dc.html'],
+      [1, '▾', '▧', 'Systems', '5', 'Explorer.dc.html'],
+      [2, '▸', '', 'Gateway', '', 'Explorer.dc.html', G],
+      [2, '▸', '', 'Brake domain', '', '#', B],
+      [2, '▸', '', 'Telematics', '', '#', T],
+      [2, '▸', '', 'Infotainment', '', '#', I],
+      [2, '▸', '', 'OEM back end', '', '#', 'ext'],
+      [1, '▸', '⇄', 'External results', '1'],
+      [1, '▸', '⋔', 'Traceability', ''],
+      [1, '', '⎙', 'Reports', '3', 'Reports3.dc.html'],
+      [1, '', '⟲', 'Versions', '', 'Versions3.dc.html'],
+      [1, '', '◍', 'Project settings', '', 'ProjectSettings.dc.html']
+    ];
+    const sw = (c) => !c ? 'display: none' : c === 'ext' ? 'border: 1.5px solid #5A6F86' : 'background: ' + c;
+    return { rows: R.map(r => ({ pad: 8 + r[0] * 14, caret: r[1], ico: r[2], label: r[3], count: r[4], href: r[5] || '#', cls: (r[3] + '@' + r[0]) === SEL ? 'on' : '', sw: sw(r[6]) })) };
+  }
+}
+</script>
+</body>
+</html>
