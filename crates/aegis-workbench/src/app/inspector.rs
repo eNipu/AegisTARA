@@ -10,6 +10,7 @@ pub use aegis_client::inspector::{
 use aegis_client::picker::MultiLinkPicker;
 use aegis_client::relations::{self, ElementKind, RelationKey};
 use aegis_client::view::Selection;
+use aegis_client::what_if::{WhatIf, if_condition_off};
 use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -37,6 +38,7 @@ pub struct InspectorPanel {
     workbench: WeakEntity<Workbench>,
     selection: Option<Selection>,
     view: Option<InspectorView>,
+    if_off: Option<WhatIf>,
     active_picker: Option<(RelationKey, Entity<MultiLinkPickerView>)>,
     light: Tokens,
     dark: Tokens,
@@ -59,6 +61,7 @@ impl InspectorPanel {
             workbench,
             selection: None,
             view: None,
+            if_off: None,
             active_picker: None,
             light: light(),
             dark: dark(),
@@ -98,12 +101,50 @@ impl InspectorPanel {
         cx: &mut Context<Self>,
     ) {
         let built = sel.and_then(|s| inspector_view(ws, s, &self.catalog));
+        self.if_off = match sel {
+            Some(Selection::Condition(id)) => if_condition_off(ws, id),
+            _ => None,
+        };
         if self.apply_built(sel, built, cx)
             && let Some((_, picker)) = &self.active_picker
             && Some(picker.entity_id()) != skip
         {
             picker.update(cx, |p, cx| p.refresh(ws.project(), cx));
         }
+    }
+
+    /// What switching the selected condition off would change, when it is on.
+    #[must_use]
+    pub fn if_switched_off(&self) -> Option<&WhatIf> {
+        self.if_off.as_ref()
+    }
+
+    /// Switches the selected condition off, as one undoable edit.
+    pub fn switch_off(&mut self, cx: &mut Context<Self>) {
+        let (Some(Selection::Condition(condition)), Some(wb)) =
+            (self.selection, self.workbench.upgrade())
+        else {
+            return;
+        };
+        let me = cx.entity_id();
+        let edit = aegis_client::commands::Edit::SetConditionPresent {
+            condition,
+            present: false,
+        };
+        let applied = wb.update(cx, |w, cx| w.apply_edit_skipping(&edit, Some(me), cx));
+        if !applied {
+            return;
+        }
+        let sel = self.selection;
+        let (built, off) = wb.read_with(cx, |w, _| {
+            let ws = w.workspace();
+            (
+                sel.and_then(|s| inspector_view(ws, s, &self.catalog)),
+                if_condition_off(ws, condition),
+            )
+        });
+        self.if_off = off;
+        self.apply_built(sel, built, cx);
     }
 
     /// Opens the inline [`MultiLinkPickerView`] for `key`, refusing in read-only mode.
@@ -360,6 +401,45 @@ impl InspectorPanel {
             .children(rows)
     }
 
+    fn render_if_off(
+        &self,
+        what: &WhatIf,
+        read_only: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (muted, fg) = (cx.theme().muted_foreground, cx.theme().foreground);
+        let n = what.changes.len();
+        let summary = if n == 0 {
+            "No risk changes.".to_owned()
+        } else {
+            format!("{n} risk(s) change.")
+        };
+        let rows = what.changes.iter().map(|c| {
+            div()
+                .text_xs()
+                .text_color(fg)
+                .child(format!("{}: {} -> {}", c.name, c.residual.0, c.residual.1))
+        });
+        let button = Button::new("inspector-switch-off")
+            .ghost()
+            .xsmall()
+            .label("Switch off")
+            .disabled(read_only)
+            .on_click(cx.listener(|this, _, _, cx| this.switch_off(cx)));
+        v_flex()
+            .id("inspector-if-off")
+            .gap_1p5()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .items_center()
+                    .child(section_heading("If switched off", muted))
+                    .child(button),
+            )
+            .child(div().text_xs().text_color(fg).child(summary))
+            .children(rows)
+    }
+
     fn render_explain(
         &self,
         explain: &InspectorExplain,
@@ -527,6 +607,10 @@ impl Render for InspectorPanel {
             .explain
             .as_ref()
             .map(|ex| self.render_explain(ex, view.primary_cause.is_some(), cx));
+        let if_off = self
+            .if_off
+            .as_ref()
+            .map(|w| self.render_if_off(w, read_only, cx));
         let fwd_rows: Vec<_> = view
             .relations
             .iter()
@@ -544,6 +628,7 @@ impl Render for InspectorPanel {
             .children(shared_note)
             .children(fields)
             .children(explain)
+            .children(if_off)
             .when(!fwd_rows.is_empty(), |d| {
                 let head = section_heading(self.catalog.tr("inspector-relations"), muted);
                 d.child(v_flex().gap_2().child(head).children(fwd_rows))
