@@ -1,0 +1,106 @@
+{
+  "job": "213-app-settings",
+  "slices": [
+    {
+      "id": "213a",
+      "title": "App settings rules in the client core",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 500,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test app_settings"
+      ]
+    },
+    {
+      "id": "213b",
+      "title": "App settings window with Accounts and License",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/shell.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 540,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test app_settings_view --test command_wiring",
+        "cargo test --locked -p aegis-client --test command_table"
+      ]
+    },
+    {
+      "id": "213c",
+      "title": "Administration: users and the password-login switch",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings_admin.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 430,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test app_settings_view",
+        "cargo test --locked -p aegis-client --test app_settings"
+      ]
+    },
+    {
+      "id": "213d",
+      "title": "Sessions, event log and Project access",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings_admin.rs",
+        "crates/aegis-workbench/src/app/app_settings_project.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs",
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 580,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test app_settings_view",
+        "cargo test --locked -p aegis-client --test app_settings"
+      ]
+    }
+  ]
+}
