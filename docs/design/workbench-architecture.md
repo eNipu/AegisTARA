@@ -1,5 +1,9 @@
 # Workbench architecture: the whole system, before the breakdown
 
+> **2026-11-29 (D44):** the Slint app (`aegis-shell`) was removed from `master` and
+> replaced by the GPUI app (`aegis-workbench`). Statements below about the Slint
+> app describe branch `slint-shell`.
+
 - Date: 2026-11-10
 - Status: for agreement with the owner. No code changed. After agreement this is cut into requirements and jobs.
 - Builds on: [brainstorm-workbench-v2.md](../brainstorm-workbench-v2.md) (accepted direction), [decisions.md](../decisions.md) D1 to D31, [architecture.md](../architecture.md), [reference-ui-review.md](reference-ui-review.md).

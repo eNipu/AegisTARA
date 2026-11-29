@@ -6,13 +6,8 @@ Run this list for every release build. Tick each line in the release notes.
 
 - [ ] `scripts/deny.sh` passes (licenses, bans, advisories, sources).
 - [ ] `tools/deny-fixtures/run.sh` passes (the rules still reject what they should).
-- [ ] The About window shows the Slint notice (`AboutSlint`). It is the
-      Royalty-free License 2.0 condition (D7, D9).
-- [ ] The download page shows the "Made with Slint" badge with a link to
-      https://slint.dev. This is the second condition. It cannot be checked
-      from the repo, so check the live page.
-- [ ] The owner has confirmed D4 and D7. If D7 was rejected, `aegis-shell`
-      and its `deny.toml` exceptions are gone.
+- [ ] No Slint crate is in the build (`scripts/deny.sh` bans it, D44), so no
+      Slint notice or badge is needed.
 
 ## License keys
 

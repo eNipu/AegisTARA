@@ -67,16 +67,10 @@ aegis-canvas = { path = "crates/aegis-canvas" }
 aegis-client = { path = "crates/aegis-client" }
 aegis-server = { path = "crates/aegis-server" }
 aegis-license = { path = "crates/aegis-license" }
-# aegis-shell and aegis-workbench are binaries nobody depends on, so they are
-# not listed here (an unused entry triggers `unused_workspace_dependencies`).
-# Add the entry back with the first crate that depends on one of them.
-png = "0.18"
+# aegis-workbench is a binary nobody depends on, so it is not listed here (an
+# unused entry triggers `unused_workspace_dependencies`). Add the entry with
+# the first crate that depends on it.
 rstar = "0.12"
-# Skia is the default GPU renderer (ADR 0063, D25); the software renderer
-# stays compiled in as the fallback, the `AEGIS_RENDERER=software` escape
-# hatch, and the renderer of the headless test platform.
-slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "renderer-software", "software-renderer-path", "accessibility"] }
-slint-build = "=1.18.1"
 insta = "1"
 fluent-bundle = "0.15"
 # GPUI workbench toolkit (job 182, ADR 0066); only aegis-workbench may use it.
@@ -92,7 +86,7 @@ codegen-units = 1
 strip = "symbols"
 
 # Keep dev builds responsive: optimize third-party rendering/crypto crates
-# (Slint software renderer, path rasterizer, font shaping) while keeping fast
+# (rendering, path rasterizer, font shaping, password hashing) while keeping fast
 # incremental compiles for workspace crates.
 [profile.dev]
 opt-level = 1

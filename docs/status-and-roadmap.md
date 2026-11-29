@@ -1,5 +1,9 @@
 # AegisTARA — Project Status & Handoff Roadmap
 
+> **2026-11-29 (D44):** the Slint app (`aegis-shell`) was removed from `master` and
+> replaced by the GPUI app (`aegis-workbench`). Statements below about the Slint
+> app describe branch `slint-shell`.
+
 - **Date:** 2026-10-26
 - **Baseline Commit:** branch `claude/inspiring-clarke-phmv4u` (jobs 037 to 051). Earlier baselines: `202f296` (job 036), `b7ca167` (job 026).
 - **Audience:** the next maintainer or agent picking up this repository.

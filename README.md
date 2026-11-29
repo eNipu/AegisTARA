@@ -24,9 +24,10 @@ record: [docs/adr/0076-repository-license.md](docs/adr/0076-repository-license.m
 ## Status
 
 The deterministic core, the server, password and OIDC login, the canvas
-engine, the client core, a desktop app with every TARA page, offline
-licensing, baselines, reports and release scaffolding are built and tested
-end to end. Reports share one document model (HTML, PDF and XLSX) with
+engine, the client core, offline licensing, baselines, reports and release
+scaffolding are built and tested end to end. The desktop app is being moved to
+GPUI (decision D44): some screens, including server administration, are not in
+it yet. Reports share one document model (HTML, PDF and XLSX) with
 selectable sections, filters, branding and a per-export audit record, and the
 UI and reports are translated into English and Japanese (with a pseudo-locale
 for layout tests). A test server runs on Railway
@@ -42,12 +43,11 @@ Running the server: [docs/deployment.md](docs/deployment.md).
 | [`aegis-auth`](crates/aegis-auth) | Login: OIDC with PKCE, DPoP, keychain, shared TLS setup |
 | [`aegis-canvas`](crates/aegis-canvas) | Attack tree layout, hit testing, display list, SVG |
 | [`aegis-client`](crates/aegis-client) | Client core with no UI toolkit: editing, sync, view model, update checks |
-| [`aegis-shell`](crates/aegis-shell) | Current full-workflow Slint desktop window (hosted and embedded standalone; slated for retirement after GPUI parity) |
-| [`aegis-workbench`](crates/aegis-workbench) | Next-generation GPUI desktop workbench (standalone workspace folders, server sign-in/preview, grids, inspector) |
+| [`aegis-workbench`](crates/aegis-workbench) | The GPUI desktop app for macOS and Windows (standalone workspace folders, server sign-in and editing). The earlier Slint app is on branch `slint-shell`; what it did and this app does not yet do is listed in decision D44 |
 | [`aegis-license`](crates/aegis-license) | License files and signed update manifests |
 
 Start with [docs/current-architecture.md](docs/current-architecture.md) for the
-post-hardening overview of all nine crates, runtime modes, authoritative state,
+post-hardening overview of the crates, runtime modes, authoritative state,
 and recovery paths. Struct-level detail lives in
 [docs/architecture.md](docs/architecture.md) (Part I: `aegis-model`, Part II:
 the rest of the system). Build and test from the repo
@@ -70,12 +70,10 @@ Use the Run Configuration dropdown in the top-right toolbar and click the green
 
 | Run Configuration | Purpose |
 |---|---|
-| **`1. Run Server + GUI (Auto-Login)`** | Starts the local in-memory server on `127.0.0.1:50051` and launches the desktop GUI already logged in as `admin` (skips the login screen). |
 | **`2. Run Server + GUI (Password Login)`** | Starts the local server with password authentication and opens the desktop GUI at the login screen. Log in with user **`admin`** and password **`aegis-admin-dev`**. |
 | **`3. Server (Password Login)`** | Starts `aegis-server` alone on `127.0.0.1:50051` with password login (`admin` / `aegis-admin-dev`). |
-| **`4. GUI (Desktop App)`** | Starts `aegis-shell` alone, pointed at `http://127.0.0.1:50051`. |
+| **`4. GUI (Desktop App)`** | Starts `aegis-workbench`; enter `http://127.0.0.1:50051` as the server address. |
 | **`5. Server (Dev Auto-Login)`** | Starts `aegis-server` alone on `127.0.0.1:50051` with development auth (`AEGIS_AUTH=dev`). |
-| **`6. GUI (Dev Auto-Login)`** | Starts `aegis-shell` alone, auto-logged in as `admin` against `http://127.0.0.1:50051`. |
 | **`7. Build Workspace`** | Builds all workspace targets (`build --workspace --features aegis-server/dev-license,aegis-auth/os-keychain`). |
 | **`8. Test Workspace`** | Runs the full test suite (`test --workspace`). |
 | **`9. Smoke Test Server`** | Runs the `smoke` example client against `http://127.0.0.1:50051` (`admin` / `aegis-admin-dev`) to verify a running password-login server. |
@@ -93,16 +91,13 @@ recreate or customize them manually in **Run → Edit Configurations…**
      `AEGIS_DEV_LICENSE=1`; `AEGIS_AUTH=password`; `AEGIS_ADMIN_USERNAME=admin`; `AEGIS_ADMIN_PASSWORD=aegis-admin-dev`; `AEGIS_LISTEN=127.0.0.1:50051`; `AEGIS_SERVER_NAME=AegisTARA Local`; `RUST_LOG=info`
    - **Environment variables (Dev Auto-Login — rejected in normal builds without `dev-auth`):**
      `AEGIS_DEV_LICENSE=1`; `AEGIS_AUTH=dev`; `AEGIS_LISTEN=127.0.0.1:50051`; `AEGIS_SERVER_NAME=AegisTARA Dev`; `RUST_LOG=info`
-2. **GUI (`aegis-shell`)**
-   - **Command:** `run --package aegis-shell --bin aegis-shell --features aegis-server/dev-license,aegis-auth/os-keychain`
-   - **Environment variables (Password Login):**
-     `AEGIS_URL=http://127.0.0.1:50051`; `RUST_LOG=info`
-   - **Environment variables (Dev Auto-Login):**
-     `AEGIS_URL=http://127.0.0.1:50051`; `AEGIS_DEV_USER=admin`; `AEGIS_DEV_ADMIN=1`; `RUST_LOG=info`
+2. **GUI (`aegis-workbench`)**
+   - **Command:** `run --package aegis-workbench --bin aegis-workbench`
+   - **Environment variables:** `RUST_LOG=info`. Type the server address in the app.
 3. **Both at once (`Compound`)**
    - Add a **Compound** configuration containing the Server and matching GUI configurations so both launch with one click.
 
-> **Tip:** Passing `--features aegis-server/dev-license,aegis-auth/os-keychain` to both the server and GUI configurations keeps a single unified Cargo feature graph, preventing recompilation when switching between targets. The root `Cargo.toml` also sets `[profile.dev.package."*"] opt-level = 2` (and `opt-level = 1` for workspace crates) so Slint's CPU software renderer, path rasterizer, and font shaping run smoothly even in debug/dev runs.
+> **Tip:** Passing `--features aegis-server/dev-license,aegis-auth/os-keychain` to both the server and GUI configurations keeps a single unified Cargo feature graph, preventing recompilation when switching between targets. The root `Cargo.toml` also sets `[profile.dev.package."*"] opt-level = 2` (and `opt-level = 1` for workspace crates) so rendering, path rasterizing and font shaping run smoothly even in debug/dev runs.
 
 ## Documents
 

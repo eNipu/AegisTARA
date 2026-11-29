@@ -1,5 +1,9 @@
 # AegisTARA — Current-State Architecture Overview
 
+> **2026-11-29 (D44):** the Slint app (`aegis-shell`) was removed from `master` and
+> replaced by the GPUI app (`aegis-workbench`). Statements below about the Slint
+> app describe branch `slint-shell`.
+
 - **Status:** Post-hardening baseline (jobs `214`–`224` complete on `master`)
 - **Scope:** Concise entry point for all nine workspace crates, runtime modes, authoritative state, save/acknowledgement semantics, identity, methodology/engine compatibility, and deployment boundaries.
 - **Deep dives:** Detailed struct-by-struct references live in [`docs/architecture.md`](architecture.md) and the decision records in [`docs/adr/`](adr/).

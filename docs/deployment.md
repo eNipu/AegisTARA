@@ -70,8 +70,7 @@ The compose file and `.env.example` come from the vendor with the bundle.
 
 ### Desktop
 
-Install the file for your platform from `installers/`. Leave `update_url`
-empty.
+Install the file for your platform (macOS or Windows) from `installers/`.
 
 ### Updates
 
@@ -111,13 +110,8 @@ docker compose -f deploy/compose.test.yaml up --build
 
 ## Updates
 
-Clients check a signed update manifest (`AEGIS-UPDATE-1...`). It is signed with
-a key that is different from the license key. Help, "Check for updates" fetches
-it from `update_url` (settings file) or `AEGIS_UPDATE_URL`, over HTTPS. A
-client only offers a release that is newer than the one it runs. Help,
-"Download update" then saves the installer to the user's Downloads folder
-(`AEGIS_UPDATE_DIR` changes it; with no Downloads folder it makes a new private folder in the temporary folder for each download) and checks its size and SHA-256 against the
-manifest while it arrives. A file that fails is deleted. The app never runs
-the installer: the user closes the app and opens the file (ADR 0048). A site
-without internet leaves `update_url` empty and installs each release from the
-offline bundle (see "Offline install (air-gapped sites)").
+The desktop app makes no update check in this version (D44): hand the new
+installers to users, or ship them in the offline bundle (see "Offline install
+(air-gapped sites)"). The signed update manifest (`AEGIS-UPDATE-1...`, signed
+with a key that is different from the license key) and the client code that
+checks it (ADR 0048) remain for the screen that will use them.

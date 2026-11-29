@@ -1,5 +1,9 @@
 # Review requirements
 
+> **2026-11-29 (D44):** the Slint app (`aegis-shell`) was removed from `master` and
+> replaced by the GPUI app (`aegis-workbench`). Statements below about the Slint
+> app describe branch `slint-shell`.
+
 This page lists what must be reviewed before the work on this branch is
 accepted. The owner asked for the build first and the review after. All completed jobs (`027`–`041`, `045`–`057`, `060`–`068`, `070`–`074`, `080`, `089`, `107`–`111`) have now been reviewed; see `factory/jobs/<job-id>/` and `docs/security-and-architecture-review.md` for full architectural and security findings.
 

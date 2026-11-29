@@ -36,7 +36,7 @@ tab Variables.
 
 ## Connect the desktop app
 
-1. Start the app: `cargo run -p aegis-shell --release`.
+1. Start the app: `cargo run -p aegis-workbench --release`.
 2. Server address: `https://aegis-server-production-2bf0.up.railway.app`.
    Leave the transport on **Automatic** (it picks gRPC-Web for `https://`).
    Railway's edge forwards HTTP/1.1 only, so plain gRPC does not work here.
@@ -44,7 +44,7 @@ tab Variables.
 4. Open **Admin**, change your password, and create users for the testers.
 
 Or skip the server screen with
-`AEGIS_URL=https://aegis-server-production-2bf0.up.railway.app cargo run -p aegis-shell --release`.
+`cargo run -p aegis-workbench --release`, then enter `https://aegis-server-production-2bf0.up.railway.app` as the server address.
 
 ## Check it from a terminal
 

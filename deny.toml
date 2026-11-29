@@ -39,27 +39,6 @@ unused-allowed-license = "allow"
 # crate and version, with a comment pointing to the approving decision, e.g.
 #   { crate = "name@1.2.3", allow = ["<SPDX-ID>"] },  # approved in D<N>
 exceptions = [
-    # The desktop shell's toolkit, Slint, under its Royalty-free License 2.0
-    # (decision D7). The licence expression of every Slint crate is
-    # "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR
-    # LicenseRef-Slint-Software-3.0"; the GPL option is not usable for a
-    # proprietary product, so the royalty-free option is the one in force. It
-    # requires an "About Slint" notice in the app and the Slint badge on the
-    # download page (docs/release-checklist.md). Approval is a working
-    # assumption pending the owner (decision D9): if D7 is rejected, delete
-    # crates/aegis-shell and these eleven lines. One entry per crate and
-    # version, so a Slint upgrade is reviewed, not inherited.
-    { crate = "i-slint-backend-selector@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "i-slint-backend-winit@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "i-slint-common@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "i-slint-compiler@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "i-slint-core@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "i-slint-core-macros@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "i-slint-renderer-skia@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "i-slint-renderer-software@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "slint@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "slint-build@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
-    { crate = "slint-macros@1.18.1", allow = ["LicenseRef-Slint-Royalty-free-2.0"] },
     # GPUI workbench (job 182): approved by the owner, see factory/jobs/182-workbench-skeleton/spec.md open question 1.
     # MPL-2.0 is file-level copyleft; the files ship unmodified and the
     # third-party notices name crates.io as their source. 0BSD is public-domain-like.
@@ -81,19 +60,13 @@ yanked = "deny"
 # A new advisory is fixed or explicitly reviewed, not silenced. Each entry
 # names the advisory, the reason, and where it comes from.
 #
-# Reviewed 2026-10-25 (job 033). All four are "unmaintained" notices, not
-# vulnerabilities, and all four enter only through the Slint desktop shell
-# (winit window frame text, and the Linux accessibility bridge over D-Bus).
-# No upgrade exists. They are ignored for the shell only in practice, because
-# `[bans]` keeps Slint out of every other crate. Re-check at each Slint bump.
 ignore = [
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; via slint > winit > sctk-adwaita (title bar font), no safe upgrade" },
-    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; via slint > accesskit_unix (Linux accessibility over D-Bus), no safe upgrade" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; via slint > accesskit_unix, no safe upgrade" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; via slint > accesskit_unix, no safe upgrade" },
-    # Reviewed 2026-11-07: a notice, not a vulnerability; pin-utils is the
-    # `pin_mut!` macro only. Slint 1.18.1 and spin_on 0.1.1 are the latest.
-    { id = "RUSTSEC-2026-0441", reason = "pin-utils unmaintained; via slint > spin_on (slint-macros, skia renderer), no safe upgrade" },
+    # Reviewed 2026-11-29 (D44): "unmaintained" notices, not vulnerabilities,
+    # reached through the GPUI set's Linux parts. Re-check at each GPUI bump.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; via gpui (font handling), no safe upgrade" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; via gpui > zbus (Linux D-Bus), no safe upgrade" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; via gpui > zbus, no safe upgrade" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; via gpui > zbus, no safe upgrade" },
     # Reviewed 2026-11-18 (job 182): "unmaintained" notices, not
     # vulnerabilities, reached only through the GPUI workbench set, which
     # `[bans]` keeps in aegis-workbench. Re-check at each GPUI bump.
@@ -101,9 +74,9 @@ ignore = [
     { id = "RUSTSEC-2024-0436", reason = "paste unmaintained (proc macro); via gpui-component, no safe upgrade" },
     { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile unmaintained; via gpui-component > gpui-kit-assets > gpui-pre-reqwest, no safe upgrade" },
     # Reviewed 2026-11-28: a notice, not a vulnerability. Third-party only
-    # (slint > i-slint-core, and gpui-pre and gpui-component); no crate of
-    # ours depends on chrono. Re-check at each Slint or GPUI bump.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; via slint and gpui, no safe upgrade" },
+    # (gpui-pre and gpui-component); no crate of ours depends on chrono.
+    # Re-check at each GPUI bump.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; via gpui, no safe upgrade" },
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained; via gpui-pre and gpui-component > resvg > usvg (SVG text), no safe upgrade" },
 ]
 
@@ -121,9 +94,8 @@ wildcards = "deny"
 # shipped crate cannot pick it up unnoticed.
 deny = [
     { crate = "libfuzzer-sys", wrappers = ["aegis-model-fuzz"], reason = "fuzzing runtime (NCSA), non-shipped tooling only (D5)" },
-    # Slint is confined to the desktop shell (D7, D9): the client core, the
-    # server, and every other crate stay free of the UI toolkit.
-    { crate = "slint", wrappers = ["aegis-shell"], reason = "UI toolkit, desktop shell only (D7)" },
+    # Slint was replaced by GPUI (D44); it must not come back unnoticed.
+    { crate = "slint", reason = "replaced by GPUI (D44); kept on branch slint-shell" },
     # GPUI is confined to the workbench (job 182, ADR 0066). gpui-pre's other
     # direct dependents are its own platform crates and gpui-component's
     # parts (`cargo tree -i gpui-pre -e normal --depth 1`).

@@ -18,7 +18,7 @@ user name as typed (4.3).
 | ID | Log | What it records | Where it is stored | Who can read it | How long it is kept |
 |---|---|---|---|---|---|
 | LG-01 | Event log | Security and administration events (4.3), each with time, actor, kind, target and detail | PostgreSQL table `aegis_event`. Without a database (memory only), in server memory | Server administrators in the app. `Customer` reads the table with its own database tools | 365 days and 1,000,000 events by default (4.5) |
-| LG-02 | Project operation history | Every change to a project: its sequence number, time, the actor, the change, and the chain hashes | PostgreSQL table `aegis_project_op`. In standalone mode, files in the project folder | Users who may read the project see who changed what. `Customer` reads the table with its own tools | As long as the project. Never trimmed |
+| LG-02 | Project operation history | Every change to a server project: its sequence number, time, the actor, the change, and the chain hashes. A standalone folder keeps no operation history, only the author and time stored with each element | PostgreSQL table `aegis_project_op` | Users who may read the project see who changed what. `Customer` reads the table with its own tools | As long as the project. Never trimmed |
 | LG-03 | Server process log | Start and stop, license and login mode, database connection, migrations, errors and warnings, refused requests (text of the error, no token), project IDs in error lines | Standard output of the server. `Customer` collects it with its platform | `Customer` | `Customer` sets it |
 | LG-04 | Desktop app | Warnings and errors about the window, the keychain, the saved settings and sync. The app writes no log file | Standard error of the app process, which is not kept anywhere by the app | The person who starts the app from a terminal | Not kept |
 
@@ -124,4 +124,4 @@ right is `Customer`.
 - `crates/aegis-server/src/accounts/events.rs`
 - `crates/aegis-server/src/store/audit.rs`
 - `crates/aegis-server/migrations/004_event_chain.sql`
-- `crates/aegis-shell/src/main.rs`
+- `crates/aegis-workbench/src/main.rs`

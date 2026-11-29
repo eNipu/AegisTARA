@@ -4,7 +4,6 @@
     <option name="command" value="run --package aegis-workbench --bin aegis-workbench" />
     <option name="workingDirectory" value="file://$PROJECT_DIR$" />
     <envs>
-      <env name="AEGIS_URL" value="http://127.0.0.1:50051" />
       <env name="RUST_LOG" value="info" />
     </envs>
     <option name="emulateTerminal" value="true" />

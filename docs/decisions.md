@@ -288,7 +288,7 @@ Details live in [direction-v1.md](direction-v1.md) and [ai-backlog.md](ai-backlo
 ## D37. A workbench instead of pages; the shell toolkit is decided by a spike
 
 - **Date:** 2026-11-10
-- **Status:** agreed by the owner. Changes D7, D25 and the navigation part of D30.
+- **Status:** agreed by the owner. Changes D7, D25 and the navigation part of D30. Its removal condition for the Slint app is changed by D44.
 - **Decision:** the app becomes a workbench: a project tree, tabs and splits, docks, a command palette, settings with layers. Pages become tabs; the relation registry stays. GPUI with gpui-component is the first candidate for the shell, decided by a spike on macOS, a Windows laptop and Windows over RDP. Zed's source may be read for ideas; code from its GPL crates is not copied (D5). The Slint shell ships until the new shell covers the consultancy's daily work, then it is removed.
 - **Accepted for now:** a weaker screen-reader path and no CPU-only rendering; revisit at the first customer deployment.
 - **Spike result (2026-11-11, provisional):** macOS only: within the budgets. The pass bar is on a Windows laptop and over RDP, not measured yet (no Windows machine), so GPUI is neither chosen nor rejected; job 182 waits for that follow-up. Numbers: [ADR 0066](adr/0066-workbench-shell-toolkit.md).
@@ -332,6 +332,15 @@ Details live in [direction-v1.md](direction-v1.md) and [ai-backlog.md](ai-backlo
 - **Date:** 2026-11-10
 - **Status:** steer from the owner. Sharpens D40.
 - **Decision:** adding, changing or deleting anything (an asset, a misuse case, a damage scenario, or a property of one) is done by the business logic in the model, which checks it and keeps the links between elements correct. The editor never writes to the files directly and never shows JSON. Lists are edited in a grid that behaves like a spreadsheet: add a row, delete a row, type in a cell, with no extra steps. The workspace files (job 162) are only what the business logic saves.
+
+## D44. GPUI replaces Slint now, before parity
+
+- **Date:** 2026-11-29
+- **Status:** decided by the owner. Changes D37 (the Slint app ships until the new shell covers daily work) and ends D7, D9 and D25.
+- **Decision:** `aegis-shell` is removed from `master`; `aegis-workbench` (GPUI) is the only desktop app. The Slint app is kept unchanged on branch `slint-shell` (commit `67f893f`). The parity and migration gate of job 207 section 2.2 and job 192 no longer blocks the removal; the missing parts are accepted and each is a backlog job.
+- **Not in the app until its job lands:** server administration (users, sign-in settings, sessions, event log, audit check, project members, edit-lock break, password change; job 213); server project rename and delete, and the sample project on a server (229); figures (230); Excel TARA import (231); review of suggestion branches (232); update check and download (233); versions, baselines, compare, history and undo-to (203); safe conversion of old standalone folders, whose history, baselines and figures stay in the old files and are not shown (227).
+- **Platforms:** the app runs on macOS and Windows only; there is no Linux desktop app. GitHub CI runs on Linux and so tests no GUI; GUI tests run in the local pre-push check on macOS (234).
+- **Details:** [ADR 0077](adr/0077-gpui-replaces-slint.md).
 
 ## Open
 

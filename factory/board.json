@@ -3481,6 +3481,18 @@
       ],
       "decision": null,
       "updated": "2026-11-29T16:26:02Z"
+    },
+    {
+      "id": "192-retire-slint",
+      "title": "Retire Slint",
+      "branch": "factory/192-retire-slint",
+      "stage": "merged",
+      "slice": null,
+      "base": null,
+      "reviews": {},
+      "history": [],
+      "decision": "Owner 2026-11-29 (D44): Slint replaced by GPUI before parity; built outside the factory; the Slint app is on branch slint-shell; gaps are jobs 203, 213, 227, 229-234",
+      "updated": "2026-11-29T16:50:07Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

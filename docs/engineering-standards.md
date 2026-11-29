@@ -1,5 +1,9 @@
 # Engineering Standards
 
+> **2026-11-29 (D44):** the Slint app (`aegis-shell`) was removed from `master` and
+> replaced by the GPUI app (`aegis-workbench`). Statements below about the Slint
+> app describe branch `slint-shell`.
+
 - Status: requirements. They apply to all production code from the first commit.
 - Date: 2026-10-15
 - Scope: every crate in AegisTARA: model, engine, store, server, desktop client, CLI.

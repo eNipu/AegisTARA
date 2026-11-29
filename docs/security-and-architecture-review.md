@@ -1,5 +1,9 @@
 # AegisTARA — Security & Rust Systems Architecture Review
 
+> **2026-11-29 (D44):** the Slint app (`aegis-shell`) was removed from `master` and
+> replaced by the GPUI app (`aegis-workbench`). Statements below about the Slint
+> app describe branch `slint-shell`.
+
 **Date:** 2026-10-26  
 **Author:** Principal Rust Systems & Security Architect  
 **Scope:** Full workspace audit across all 8 production crates (`aegis-model`, `aegis-proto`, `aegis-server`, `aegis-auth`, `aegis-license`, `aegis-canvas`, `aegis-client`, `aegis-shell`), supply-chain configuration ([`deny.toml`](file:///Users/lamda/Documents/GitHub/AegisTARA/deny.toml)), container deployment ([`Containerfile`](file:///Users/lamda/Documents/GitHub/AegisTARA/Containerfile)), and factory governance (`001`–`055`).

@@ -36,7 +36,7 @@ not legal advice.
 | PD-10 | Desktop settings file: the server address, the last user name typed at the password login, and saved report profiles, which can hold approver names and revision entries that the user types | A file in the user's own settings folder, readable only by that user | Fill the login form again; fill the report title page | Until the user deletes the file or the app is removed | The user deletes the profile or the file |
 | PD-11 | Operating system keychain: with password login, the session token, when "keep me logged in" is ticked; the entry is named after the server and the user name. With company login, the device key and the refresh token from the identity provider. Never the password | The keychain of the user's computer | Keep the person logged in | Until logout (an expired password-login token stays until the next logout) | Logout, or the user clears the keychain |
 | PD-12 | Server process log: no user names (except a server built without an event log, tests only, see 4.2), no network addresses, no passwords or tokens. Project IDs and error text only (chapter 4, LG-03) | Standard output, collected by the customer's platform | Run and repair the server | `Customer` sets it | `Customer` |
-| PD-13 | Standalone project folder: the actor of each change, which is the fixed name `standalone`, not a person | Files in the project folder on the user's computer | Operation history of a local project | As long as the folder exists | The user deletes the folder |
+| PD-13 | Standalone project folder: the author of each element, which is the operating system user name (`USER` or `USERNAME`), or `local` when neither is set | Files in the project folder on the user's computer | Show who made a change in a local project | As long as the folder exists | The user deletes the folder |
 | PD-14 | AI audit log. `Planned`: not built, and no AI feature ships in this release. When built it will record the user, the feature, the provider, the model, the context references, the response, and whether it was accepted or rejected. Its retention will be stated here | Not applicable | Not applicable | Not applicable | Not applicable |
 
 ## 5.3 Retention and deletion
@@ -133,5 +133,5 @@ Described by duty, not by legal text.
 - `crates/aegis-server/src/store/audit.rs`
 - `crates/aegis-client/src/settings.rs`
 - `crates/aegis-client/src/report/profile.rs`
-- `crates/aegis-shell/src/launcher.rs`
-- `crates/aegis-shell/src/standalone.rs`
+- `crates/aegis-client/src/signin/flow.rs`
+- `crates/aegis-client/src/folder.rs`

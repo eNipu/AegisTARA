@@ -6,9 +6,9 @@ Users log in in one of two ways. Company login uses the customer's identity
 provider (OpenID Connect) and is the way to run the product in production.
 Password login is built in, for tests, trials and small sites. Both can run
 side by side, and an administrator can turn password login off. After login,
-every call is checked against the user's role in the project. There are six
+every call is checked against the user's role in that project. There are six
 built-in roles. One person edits a project at a time. Standalone mode has no
-login and listens only on the loopback address of the user's own computer.
+login and starts no server.
 The product has no multi-factor login of its own; that comes from the
 company identity provider.
 
@@ -102,11 +102,12 @@ a lock.
 ## 3.7 Standalone mode
 
 - There is no login.
-- The embedded server listens on `127.0.0.1` only, on a random port.
-- It starts only after the license file checks out.
-- The trade-off: any process of the same operating system user on that
-  machine that finds the port can act as the user. The port is not reachable
-  from the network.
+- The app starts no server and opens no network port; it reads and writes the
+  project folder itself.
+- A folder opens only with a license file that checks out. With an expired
+  license it opens read-only.
+- The trade-off: anyone who can use that operating system account can open
+  and change the folder.
 
 ## 3.8 Limits to know
 
@@ -131,4 +132,4 @@ a lock.
 - `crates/aegis-server/src/access.rs`
 - `crates/aegis-server/src/accounts/mod.rs`
 - `crates/aegis-server/src/accounts/password.rs`
-- `crates/aegis-shell/src/standalone.rs`
+- `crates/aegis-client/src/folder.rs`
