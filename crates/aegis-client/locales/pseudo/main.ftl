@@ -360,6 +360,11 @@ workbench-hosted-save = ⟦Chângés ôn { $server } âré sâvéd âûtômâtî
 workbench-hosted-no-folder = ⟦Gô bâck tô Stârt tô wôrk ôn â prôjéct fôldér.␣⟧
 workbench-edit-lock-local = ⟦Ônlý sérvér prôjécts hâvé ân édît lôck.␣⟧
 workbench-hosted-busy = ⟦Thé âpp îs bûsý séndîng chângés. Trý âgâîn.␣⟧
+workbench-hosted-closing = ⟦Clôsîng: wâîtîng fôr thé sérvér tô cônfîrm { $count } chângés…␣⟧
+workbench-hosted-leave-title = ⟦“{ $name }” îs nôt fûllý sâvéd ôn { $server }␣⟧
+workbench-hosted-leave-failed = ⟦{ $error } Îf ýôû dôn't sâvé, thé chângés thé sérvér hâs nôt cônfîrméd âré lôst.␣⟧
+workbench-hosted-leave-waiting = ⟦{ $count } chângés âré stîll ôn théîr wâý tô thé sérvér. Îf ýôû dôn't sâvé, théý âré lôst.␣⟧
+workbench-hosted-leave-wait = ⟦Kéép wâîtîng␣⟧
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = ⟦Côlûmns␣⟧

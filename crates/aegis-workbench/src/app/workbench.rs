@@ -1052,6 +1052,9 @@ impl Workbench {
         skip: Option<gpui::EntityId>,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.hosted_leaving() {
+            return false;
+        }
         if self.refuse_read_only(cx) {
             return false;
         }
@@ -1128,7 +1131,7 @@ impl Workbench {
 
     /// Drops `dragged` on `target`: moves a component to another system.
     pub fn drop_on(&mut self, dragged: ExplorerKey, target: ExplorerKey, cx: &mut Context<Self>) {
-        if self.refuse_read_only(cx) {
+        if self.hosted_leaving() || self.refuse_read_only(cx) {
             return;
         }
         let Some(edit) = drop_edit(self.workspace.project(), &dragged, &target) else {
