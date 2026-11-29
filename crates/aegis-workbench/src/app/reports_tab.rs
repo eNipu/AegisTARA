@@ -5,16 +5,20 @@
 use aegis_client::report::preview::{
     ReportPreview, SECTION_SWITCHES, section_enabled, set_section,
 };
-use aegis_client::report::{Classification, ReportLanguage, ReportOptions, ReportProfile};
+use aegis_client::report::{
+    Classification, ExportKind, ReportLanguage, ReportOptions, ReportProfile,
+};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_component::button::Button;
+use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{section_heading, styled_chip};
+use super::widgets::{breadcrumb_bar, section_heading, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -31,12 +35,21 @@ const CLASSIFICATIONS: [(&str, Classification); 4] = [
     ("Secret", Classification::Secret),
 ];
 
+const EXPORTS: [(&str, ExportKind); 4] = [
+    ("HTML", ExportKind::Report),
+    ("PDF", ExportKind::ReportPdf),
+    ("XLSX", ExportKind::ReportXlsx),
+    ("CSV", ExportKind::RiskRegister),
+];
+
 /// The report profile form with a live summary.
 pub struct ReportsTab {
     focus_handle: FocusHandle,
     title: SharedString,
+    project_name: SharedString,
     profile: ReportProfile,
     preview: ReportPreview,
+    systems: Vec<String>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -48,15 +61,19 @@ impl ReportsTab {
     /// Builds the tab with the default profile and `preview` of it.
     pub fn new(
         title: SharedString,
+        project_name: SharedString,
         preview: ReportPreview,
+        systems: Vec<String>,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             title,
+            project_name,
             profile: ReportProfile::default(),
             preview,
+            systems,
             workbench,
             light: light(),
             dark: dark(),
@@ -81,18 +98,31 @@ impl ReportsTab {
             profile: self.profile.clone(),
             ..ReportOptions::default()
         };
-        if let Ok(p) = self
-            .workbench
-            .read_with(cx, |wb, _| wb.report_preview(&opts))
-        {
+        if let Ok((p, systems, name)) = self.workbench.read_with(cx, |wb, _| {
+            (
+                wb.report_preview(&opts),
+                wb.system_names(),
+                SharedString::from(wb.project_name().to_owned()),
+            )
+        }) {
             self.preview = p;
+            self.systems = systems;
+            self.project_name = name;
         }
         cx.notify();
     }
 
     /// Shows `preview`, built by the workbench after an edit.
-    pub fn set_preview(&mut self, preview: ReportPreview, cx: &mut Context<Self>) {
+    pub fn set_preview(
+        &mut self,
+        project_name: SharedString,
+        preview: ReportPreview,
+        systems: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.project_name = project_name;
         self.preview = preview;
+        self.systems = systems;
         cx.notify();
     }
 
@@ -113,6 +143,36 @@ impl ReportsTab {
     pub fn set_classification(&mut self, c: Classification, cx: &mut Context<Self>) {
         self.profile.branding.classification = c;
         self.refresh(cx);
+    }
+
+    /// Includes or excludes `name` from the system scope filter.
+    pub fn toggle_system(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Some(pos) = self.profile.filters.systems.iter().position(|s| s == name) {
+            self.profile.filters.systems.remove(pos);
+        } else {
+            self.profile.filters.systems.push(name.to_owned());
+        }
+        self.refresh(cx);
+    }
+
+    /// Clears the system filter so every system is included.
+    pub fn clear_systems(&mut self, cx: &mut Context<Self>) {
+        if !self.profile.filters.systems.is_empty() {
+            self.profile.filters.systems.clear();
+            self.refresh(cx);
+        }
+    }
+
+    /// Prompts for a destination path and writes the selected export format.
+    pub fn export(&mut self, kind: ExportKind, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(wb) = self.workbench.upgrade() else {
+            return;
+        };
+        let opts = ReportOptions {
+            profile: self.profile.clone(),
+            ..ReportOptions::default()
+        };
+        wb.update(cx, |w, cx| w.export_report(kind, opts, window, cx));
     }
 
     fn tokens(&self, cx: &Context<Self>) -> &Tokens {
@@ -169,20 +229,52 @@ impl Render for ReportsTab {
             )
             .on_click(cx.listener(move |this, _, _, cx| this.set_classification(c, cx)))
         });
+        let all_systems = chip(
+            "report-systems-all".into(),
+            "All systems",
+            self.profile.filters.systems.is_empty(),
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.clear_systems(cx)));
+        let system_chips = self.systems.iter().enumerate().map(|(ix, name)| {
+            let selected = self.profile.filters.systems.iter().any(|s| s == name);
+            let sys_name = name.clone();
+            chip(format!("report-system-{ix}").into(), name, selected)
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_system(&sys_name, cx)))
+        });
+        let export_buttons = EXPORTS.iter().map(|(label, kind)| {
+            let kind = *kind;
+            Button::new(format!("report-export-{label}"))
+                .xsmall()
+                .label(*label)
+                .on_click(cx.listener(move |this, _, window, cx| this.export(kind, window, cx)))
+        });
 
         let form = v_flex()
+            .id("report-form")
             .w(px(340.))
             .flex_shrink_0()
+            .overflow_y_scroll()
             .gap_2()
             .p_3()
             .border_r_1()
             .border_color(line)
             .child(section_heading("LANGUAGE", muted))
             .child(h_flex().flex_wrap().gap_1().children(languages))
+            .when(!self.systems.is_empty(), |d| {
+                d.child(section_heading("SYSTEMS", muted)).child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(all_systems)
+                        .children(system_chips),
+                )
+            })
             .child(section_heading("SECTIONS", muted))
             .child(h_flex().flex_wrap().gap_1().children(sections))
             .child(section_heading("CLASSIFICATION", muted))
-            .child(h_flex().flex_wrap().gap_1().children(marks));
+            .child(h_flex().flex_wrap().gap_1().children(marks))
+            .child(section_heading("EXPORT", muted))
+            .child(h_flex().flex_wrap().gap_1().children(export_buttons));
 
         let rows = self.preview.sections.iter().map(|s| {
             h_flex()
@@ -217,13 +309,14 @@ impl Render for ReportsTab {
             )
             .children(rows);
 
-        h_flex()
+        let crumbs = [self.project_name.clone(), self.title.clone()];
+        v_flex()
             .id("reports-tab")
             .size_full()
             .text_sm()
             .text_color(ink)
             .bg(color(&t.surface))
-            .child(form)
-            .child(preview)
+            .child(breadcrumb_bar(&crumbs, None, &t))
+            .child(h_flex().flex_1().min_h_0().child(form).child(preview))
     }
 }

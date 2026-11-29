@@ -90,6 +90,25 @@ impl ExportKind {
 /// # Errors
 ///
 /// The PDF builder's message, or that there is nothing to export.
+pub fn export_report_bytes(
+    ws: &Workspace,
+    kind: ExportKind,
+    ctx: &ReportContext,
+    opts: &ReportOptions,
+    tree: Option<aegis_model::TreeId>,
+    residual: bool,
+) -> Result<Vec<u8>, String> {
+    export_bytes(ws, kind, ctx, opts, tree, residual)
+}
+
+/// Builds the file of one export. `tree` and `residual` pick what
+/// [`ExportKind::TreeSvg`] draws; the other kinds ignore them.
+///
+/// Time O(project size); run it on the blocking pool (R5).
+///
+/// # Errors
+///
+/// The PDF builder's message, or that there is nothing to export.
 pub(crate) fn export_bytes(
     ws: &Workspace,
     kind: ExportKind,

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -17,8 +17,9 @@ use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{problems, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search};
 use aegis_client::report::preview::ReportPreview;
-use aegis_client::report::{ReportContext, ReportOptions};
-use aegis_client::settings::{Appearance, Settings, WorkbenchLayout};
+use aegis_client::report::{ExportKind, ReportContext, ReportOptions, export_report_bytes};
+use aegis_client::settings::{Appearance, Settings, WorkbenchLayout, default_export_dir};
+use aegis_client::systems::system_rows;
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
@@ -382,6 +383,41 @@ impl Workbench {
         self.bottom
             .update(cx, |b, cx| b.set_tab(BottomTab::Problems, cx));
         window.focus(&gpui::Focusable::focus_handle(&self.bottom, cx), cx);
+    }
+
+    /// Opens the project Risk register and toggles an exact residual-risk
+    /// filter on `"after"` for `level` (clears it if already filtered solely
+    /// to `level`).
+    pub fn open_risks_filtered(
+        &mut self,
+        level: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = ExplorerKey::Folder(Owner::Project, Folder::Risks);
+        self.open(key, window, cx);
+        let Some(tab) = self.table_tab(key) else {
+            return;
+        };
+        tab.update(cx, |t, cx| {
+            let already_only_level = t.filters().column("after").is_some_and(|col| {
+                col.query().is_empty() && col.allowed().len() == 1 && col.allowed().contains(level)
+            });
+            t.clear_filters(cx);
+            if !already_only_level {
+                t.toggle_column_filter_value("after", level.to_owned(), cx);
+            }
+        });
+        cx.notify();
+    }
+
+    /// Resets the active attack-tree canvas zoom back to 100%.
+    pub fn reset_active_tree_zoom(&mut self, cx: &mut Context<Self>) {
+        let Some(tree) = self.active_tree_tab(cx) else {
+            return;
+        };
+        tree.update(cx, |t, cx| t.zoom_reset(cx));
+        cx.notify();
     }
 
     /// Builds a [`ChangesSnapshot`] for the bottom dock Changes tab.
@@ -794,8 +830,9 @@ impl Workbench {
                 .content(key)
                 .map(|(t, _)| t)
                 .unwrap_or_else(|| SharedString::from("Item definition"));
+            let project_name = SharedString::from(self.name.clone());
             let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
-            let e = cx.new(|cx| super::item_tab::ItemTab::new(title, diagram, cx));
+            let e = cx.new(|cx| super::item_tab::ItemTab::new(title, project_name, diagram, cx));
             let handle = panel_handle(e.clone());
             self.tabs.insert(
                 key,
@@ -924,9 +961,11 @@ impl Workbench {
                 _ => None,
             })
             .collect();
+        let project_name = SharedString::from(self.name.clone());
         for e in items {
             let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
-            e.update(cx, |t, cx| t.set_diagram(diagram, cx));
+            let pname = project_name.clone();
+            e.update(cx, |t, cx| t.set_diagram(pname, diagram, cx));
         }
         self.refresh_tables(None, skip, cx);
         self.refresh_trees(skip, cx);
@@ -934,7 +973,8 @@ impl Workbench {
             && skip != Some(tab.entity_id())
         {
             let views = self.settings_views();
-            tab.update(cx, |t, cx| t.set_views(views, cx));
+            let pname = project_name.clone();
+            tab.update(cx, |t, cx| t.set_views(pname, views, cx));
         }
         if let Some(tab) = self.reports.clone() {
             let opts = ReportOptions {
@@ -942,7 +982,10 @@ impl Workbench {
                 ..ReportOptions::default()
             };
             let preview = self.report_preview(&opts);
-            tab.update(cx, |t, cx| t.set_preview(preview, cx));
+            let systems = self.system_names();
+            tab.update(cx, |t, cx| {
+                t.set_preview(project_name, preview, systems, cx)
+            });
         }
         self.refresh_overview(cx);
         self.refresh_bottom(cx);
@@ -1462,17 +1505,93 @@ impl Workbench {
         self.show_tab(panel_handle(entity), window, cx);
     }
 
-    /// What the report of `opts` would print, for the Reports tab.
-    #[must_use]
-    pub fn report_preview(&self, opts: &ReportOptions) -> ReportPreview {
-        let ctx = ReportContext {
+    fn report_context(&self) -> ReportContext {
+        ReportContext {
             project: self.project_name().to_owned(),
             user: self.actor.clone(),
             now_ms: now_ms(),
-            seq: 0,
-            unsaved: false,
-        };
+            seq: self.workspace.confirmed_seq(),
+            unsaved: self.has_unsaved_changes(),
+        }
+    }
+
+    /// What the report of `opts` would print, for the Reports tab.
+    #[must_use]
+    pub fn report_preview(&self, opts: &ReportOptions) -> ReportPreview {
+        let ctx = self.report_context();
         aegis_client::report::preview::report_preview(&self.workspace, &ctx, opts)
+    }
+
+    /// System names in the open project, in explorer order.
+    #[must_use]
+    pub fn system_names(&self) -> Vec<String> {
+        system_rows(&self.workspace)
+            .into_iter()
+            .map(|r| r.name)
+            .collect()
+    }
+
+    /// Exports `kind` using `opts` to `path`, returning the written byte count.
+    ///
+    /// # Errors
+    ///
+    /// Returns the report-builder or filesystem error string if export fails.
+    pub fn export_report_to_path(
+        &self,
+        kind: ExportKind,
+        opts: &ReportOptions,
+        path: &Path,
+    ) -> Result<usize, String> {
+        let ctx = self.report_context();
+        let bytes = export_report_bytes(&self.workspace, kind, &ctx, opts, None, true)?;
+        std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
+        Ok(bytes.len())
+    }
+
+    /// Prompts for a save path and writes the selected report export format.
+    pub fn export_report(
+        &mut self,
+        kind: ExportKind,
+        opts: ReportOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stem: String = self
+            .name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let stem = stem.trim_matches('-');
+        let stem = if stem.is_empty() { "aegis-tara" } else { stem };
+        let filename = format!("{stem}.{}", kind.extension());
+        let dir = self
+            .folder()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(default_export_dir);
+        let rx = cx.prompt_for_new_path(&dir, Some(&filename));
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(path))) = rx.await {
+                let _ = this.update_in(cx, |w, _, cx| {
+                    match w.export_report_to_path(kind, &opts, &path) {
+                        Ok(_) => {
+                            let label = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| path.display().to_string());
+                            w.set_note(Some(format!("Exported {label}")), cx);
+                        }
+                        Err(err) => w.set_note(Some(err), cx),
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// The attacker profile and conditions, for the settings tab.
@@ -1494,8 +1613,9 @@ impl Workbench {
             None => {
                 let views = self.settings_views();
                 let title = self.catalog.tr("cmd-show-settings").into();
+                let project_name = SharedString::from(self.name.clone());
                 let wb = cx.weak_entity();
-                let e = cx.new(|cx| SettingsTab::new(title, views, wb, cx));
+                let e = cx.new(|cx| SettingsTab::new(title, project_name, views, wb, cx));
                 self.project_settings = Some(e.clone());
                 e
             }
@@ -1525,8 +1645,10 @@ impl Workbench {
             None => {
                 let preview = self.report_preview(&ReportOptions::default());
                 let title = self.catalog.tr("cmd-show-reports").into();
+                let project_name = SharedString::from(self.name.clone());
+                let systems = self.system_names();
                 let wb = cx.weak_entity();
-                let e = cx.new(|cx| ReportsTab::new(title, preview, wb, cx));
+                let e = cx.new(|cx| ReportsTab::new(title, project_name, preview, systems, wb, cx));
                 self.reports = Some(e.clone());
                 e
             }

@@ -6,7 +6,6 @@
 
 use aegis_client::attacker_profile::attacker_profile_view;
 use aegis_client::command_table::{command, shortcut_label};
-use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::overview;
 use aegis_client::table::Tone;
@@ -247,6 +246,23 @@ pub(super) fn render_top_bar(
                     .child(hazard_pill("Read-only", true, dark_mode)),
             )
         })
+        .when(snap.attacker_filtered, |d| {
+            let text = if snap.attacker_excluded > 0 {
+                format!("Attacker filter: -{}", snap.attacker_excluded)
+            } else {
+                "Attacker filter active".to_owned()
+            };
+            d.child(
+                div()
+                    .id("top-bar-attacker-filter")
+                    .cursor_pointer()
+                    .tooltip(|window, cx| {
+                        Tooltip::new("Open Project settings (Attacker profile)").build(window, cx)
+                    })
+                    .on_click(cx.listener(|w, _, window, cx| w.run("show-settings", window, cx)))
+                    .child(hazard_pill(text, false, dark_mode)),
+            )
+        })
         .child(search_pill)
         .child(div().flex_1())
         .children(tools)
@@ -314,17 +330,15 @@ pub(super) fn render_status_bar(
             } else {
                 format!("{} {}", pill.label, pill.count)
             };
-            let tip = SharedString::from(format!("Open risks ({}: {})", pill.label, pill.count));
+            let tip =
+                SharedString::from(format!("Filter risks by {} ({})", pill.label, pill.count));
+            let level = pill.label.clone();
             div()
                 .id(("status-risk-pill", ix))
                 .cursor_pointer()
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .on_click(cx.listener(|w, _, window, cx| {
-                    w.open(
-                        ExplorerKey::Folder(Owner::Project, Folder::Risks),
-                        window,
-                        cx,
-                    );
+                .on_click(cx.listener(move |w, _, window, cx| {
+                    w.open_risks_filtered(&level, window, cx);
                 }))
                 .child(pill_box(bg, fg).child(text))
         })
@@ -412,6 +426,11 @@ pub(super) fn render_status_bar(
             d.child(bar_sep(line)).child(
                 div()
                     .id("status-attacker-filter")
+                    .cursor_pointer()
+                    .tooltip(|window, cx| {
+                        Tooltip::new("Open Project settings (Attacker profile)").build(window, cx)
+                    })
+                    .on_click(cx.listener(|w, _, window, cx| w.run("show-settings", window, cx)))
                     .child(hazard_pill(text, false, dark_mode)),
             )
         })
@@ -435,7 +454,10 @@ pub(super) fn render_status_bar(
             d.child(
                 div()
                     .id("status-tree-zoom")
+                    .cursor_pointer()
                     .text_color(muted)
+                    .tooltip(|window, cx| Tooltip::new("Reset zoom to 100%").build(window, cx))
+                    .on_click(cx.listener(|w, _, _, cx| w.reset_active_tree_zoom(cx)))
                     .child(format!("Zoom {pct}%")),
             )
             .child(bar_sep(line))

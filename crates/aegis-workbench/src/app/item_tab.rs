@@ -13,12 +13,14 @@ use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
 
 use super::color;
 use super::panels::dock_panel;
+use super::widgets::breadcrumb_bar;
 use crate::theme::{Tokens, dark, light};
 
 /// The item definition schematic.
 pub struct ItemTab {
     focus_handle: FocusHandle,
     title: SharedString,
+    project_name: SharedString,
     diagram: Option<ItemDiagram>,
     light: Tokens,
     dark: Tokens,
@@ -28,10 +30,16 @@ dock_panel!(ItemTab, "ItemTab");
 
 impl ItemTab {
     /// Builds the tab around `diagram`.
-    pub fn new(title: SharedString, diagram: Option<ItemDiagram>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        title: SharedString,
+        project_name: SharedString,
+        diagram: Option<ItemDiagram>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             title,
+            project_name,
             diagram,
             light: light(),
             dark: dark(),
@@ -45,7 +53,13 @@ impl ItemTab {
     }
 
     /// Shows `diagram`, built by the workbench after an edit.
-    pub fn set_diagram(&mut self, diagram: Option<ItemDiagram>, cx: &mut Context<Self>) {
+    pub fn set_diagram(
+        &mut self,
+        project_name: SharedString,
+        diagram: Option<ItemDiagram>,
+        cx: &mut Context<Self>,
+    ) {
+        self.project_name = project_name;
         self.diagram = diagram;
         cx.notify();
     }
@@ -73,19 +87,23 @@ impl Render for ItemTab {
         }
         .clone();
         let (ink, muted, line) = (color(&t.ink), color(&t.ink_muted), color(&t.line));
+        let crumbs = [self.project_name.clone(), self.title.clone()];
         let root = div()
             .id("item-tab")
             .size_full()
             .flex()
             .flex_col()
             .bg(color(&t.sidebar))
-            .text_color(ink);
+            .text_color(ink)
+            .child(breadcrumb_bar(&crumbs, None, &t));
         let Some(d) = &self.diagram else {
-            return root
-                .p_3()
-                .text_sm()
-                .text_color(muted)
-                .child("No components yet.");
+            return root.child(
+                div()
+                    .p_3()
+                    .text_sm()
+                    .text_color(muted)
+                    .child("No components yet."),
+            );
         };
         let header = h_flex()
             .gap_3()

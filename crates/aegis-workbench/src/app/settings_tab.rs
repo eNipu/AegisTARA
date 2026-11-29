@@ -19,7 +19,7 @@ use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{section_heading, styled_chip};
+use super::widgets::{breadcrumb_bar, section_heading, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -47,6 +47,7 @@ impl SettingsViews {
 pub struct SettingsTab {
     focus_handle: FocusHandle,
     title: SharedString,
+    project_name: SharedString,
     views: SettingsViews,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
@@ -59,6 +60,7 @@ impl SettingsTab {
     /// Builds the tab around `views`.
     pub fn new(
         title: SharedString,
+        project_name: SharedString,
         views: SettingsViews,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
@@ -66,6 +68,7 @@ impl SettingsTab {
         Self {
             focus_handle: cx.focus_handle(),
             title,
+            project_name,
             views,
             workbench,
             light: light(),
@@ -80,7 +83,13 @@ impl SettingsTab {
     }
 
     /// Shows `views`, built by the workbench after an edit.
-    pub fn set_views(&mut self, views: SettingsViews, cx: &mut Context<Self>) {
+    pub fn set_views(
+        &mut self,
+        project_name: SharedString,
+        views: SettingsViews,
+        cx: &mut Context<Self>,
+    ) {
+        self.project_name = project_name;
         self.views = views;
         cx.notify();
     }
@@ -254,19 +263,27 @@ impl Render for SettingsTab {
             .child(div().text_color(muted).child(cv.explainer.clone()))
             .children(rows);
 
-        div()
-            .id("settings-tab")
+        let crumbs = [self.project_name.clone(), self.title.clone()];
+        v_flex()
             .size_full()
-            .overflow_y_scroll()
+            .bg(surface)
+            .child(breadcrumb_bar(&crumbs, None, &t))
             .child(
-                v_flex()
-                    .gap_4()
-                    .p_3()
-                    .max_w(px(760.))
-                    .text_sm()
-                    .text_color(ink)
-                    .child(attacker)
-                    .child(conditions),
+                div()
+                    .id("settings-tab")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        v_flex()
+                            .gap_4()
+                            .p_3()
+                            .max_w(px(760.))
+                            .text_sm()
+                            .text_color(ink)
+                            .child(attacker)
+                            .child(conditions),
+                    ),
             )
     }
 }
