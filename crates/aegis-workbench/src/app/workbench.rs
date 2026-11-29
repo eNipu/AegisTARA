@@ -1269,6 +1269,16 @@ impl Workbench {
                 }
             }
             "pick-up" => self.pick_up(cx),
+            "toggle-system-kind" => {
+                if let Some(ExplorerKey::System(system)) = self.state.selected {
+                    let external =
+                        !aegis_client::systems::is_external(self.workspace.project(), system);
+                    let edit = aegis_client::commands::Edit::SetSystemKind { system, external };
+                    self.apply_edit(&edit, cx);
+                } else {
+                    self.set_note(Some(self.catalog.tr("workbench-system-kind-pick")), cx);
+                }
+            }
             "drop-here" => {
                 if let (Some((dragged, _)), Some(target)) =
                     (self.picked.clone(), self.state.selected)
