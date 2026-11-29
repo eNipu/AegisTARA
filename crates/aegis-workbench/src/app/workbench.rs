@@ -1690,6 +1690,10 @@ impl Workbench {
         opts: &ReportOptions,
         path: &Path,
     ) -> Result<usize, String> {
+        if self.hosted.is_some() {
+            // Writing it here would leave the server's event log without it.
+            return Err("a server project is exported through its session".to_owned());
+        }
         let ctx = self.report_context();
         let bytes = export_report_bytes(&self.workspace, kind, &ctx, opts, None, true)?;
         std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
@@ -1726,6 +1730,10 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(path))) = rx.await {
                 let _ = this.update_in(cx, |w, _, cx| {
+                    if w.hosted.is_some() {
+                        w.export_hosted(kind, opts, path, cx);
+                        return;
+                    }
                     match w.export_report_to_path(kind, &opts, &path) {
                         Ok(_) => {
                             let label = path
