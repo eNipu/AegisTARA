@@ -1,5 +1,6 @@
-//! The traceability graph as a report figure (TRC-05): panels of as many
-//! threat scenarios as fit a page, each with what leads to it and from it.
+//! The traceability graph (TRC-05): as a report figure, in panels of as many
+//! threat scenarios as fit a page, each with what leads to it and from it; and
+//! whole, for the screen.
 
 use std::sync::Arc;
 
@@ -100,19 +101,8 @@ impl Sheet {
         }
     }
 
-    fn fits(&self) -> bool {
-        self.columns.iter().all(|c| c.len() <= ROWS)
-    }
-
-    /// The drawing. A column longer than a page ends with `+N`.
-    fn panel(mut self, titles: &[String], caption: String) -> Panel {
-        for column in &mut self.columns {
-            if column.len() > ROWS {
-                let hidden = column.len() - (ROWS - 1);
-                column.truncate(ROWS - 1);
-                column.push((None, format!("+{hidden}")));
-            }
-        }
+    /// Lays the boxes out, column by column.
+    fn lay_out(&self, titles: &[String], config: GraphConfig) -> TraceGraph {
         let mut start = [0_usize; COLUMNS];
         let mut boxes = Vec::new();
         for (c, column) in self.columns.iter().enumerate() {
@@ -129,12 +119,88 @@ impl Sheet {
             .iter()
             .filter_map(|&(a, b)| Some((at(a)?, at(b)?)))
             .collect();
-        let graph = TraceGraph::new(titles.to_vec(), boxes, links, CONFIG);
+        TraceGraph::new(titles.to_vec(), boxes, links, config)
+    }
+
+    fn fits(&self) -> bool {
+        self.columns.iter().all(|c| c.len() <= ROWS)
+    }
+
+    /// The drawing. A column longer than a page ends with `+N`.
+    fn panel(mut self, titles: &[String], caption: String) -> Panel {
+        for column in &mut self.columns {
+            if column.len() > ROWS {
+                let hidden = column.len() - (ROWS - 1);
+                column.truncate(ROWS - 1);
+                column.push((None, format!("+{hidden}")));
+            }
+        }
+        let graph = self.lay_out(titles, CONFIG);
         Panel {
             caption,
             size: (graph.size().w, graph.size().h),
             list: Arc::new(graph.render(None)),
         }
+    }
+}
+
+fn titles(names: &ElementNamesDef, catalog: &Catalog) -> [String; COLUMNS] {
+    [
+        names.damage_scenario.plural.to_string(),
+        names.threat_scenario.plural.to_string(),
+        catalog.tr("risk-after-controls"),
+        catalog.tr("section-goals-claims-short"),
+        names.security_control.plural.to_string(),
+    ]
+}
+
+/// The whole graph for a screen, not cut into pages. Boxes are numbered
+/// column by column.
+#[derive(Debug)]
+pub struct ScreenGraph {
+    /// The laid out boxes and links.
+    pub graph: TraceGraph,
+    /// The column titles.
+    pub titles: Vec<String>,
+    /// Per box: its column, the element it opens and its text. A risk box
+    /// opens its threat.
+    pub boxes: Vec<(usize, Selection, String)>,
+}
+
+/// The graph of the elements `shows` accepts.
+// ponytail: finds a box by scanning its column, O(boxes²) at worst; index by
+// element if a large project makes opening the graph slow.
+#[must_use]
+pub fn screen_graph(
+    ws: &Workspace,
+    shows: &dyn Fn(Selection) -> bool,
+    names: &ElementNamesDef,
+    catalog: &Catalog,
+) -> ScreenGraph {
+    let titles = titles(names, catalog);
+    let mut sheet = Sheet::default();
+    for row in pages::risk_rows(ws) {
+        let threat = Selection::Threat(row.id);
+        if shows(threat) {
+            let risk = format!("{} {}", row.visual_id, risk_text(row.residual.as_ref()));
+            sheet.add(ws, shows, threat, risk);
+        }
+    }
+    let graph = sheet.lay_out(&titles, GraphConfig::default());
+    let boxes = sheet
+        .columns
+        .into_iter()
+        .enumerate()
+        .flat_map(|(c, column)| {
+            column
+                .into_iter()
+                .filter_map(move |(element, label)| Some((c, element?, label)))
+        })
+        .collect();
+    ScreenGraph {
+        graph,
+        titles: titles.to_vec(),
+        boxes,
     }
 }
 
@@ -146,13 +212,7 @@ pub(crate) fn trace_figure(
     names: &ElementNamesDef,
     catalog: &Catalog,
 ) -> Option<Figure> {
-    let titles = [
-        names.damage_scenario.plural.to_string(),
-        names.threat_scenario.plural.to_string(),
-        catalog.tr("risk-after-controls"),
-        catalog.tr("section-goals-claims-short"),
-        names.security_control.plural.to_string(),
-    ];
+    let titles = titles(names, catalog);
     let mut sheets: Vec<Sheet> = Vec::new();
     let mut sheet = Sheet::default();
     for row in pages::risk_rows(ws) {

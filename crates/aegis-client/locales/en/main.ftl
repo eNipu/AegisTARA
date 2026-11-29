@@ -542,3 +542,6 @@ workbench-what-if-change = Change
 
 cmd-show-summary = Summary
 cmd-show-summary-tip = Read the executive summary the report prints.
+
+workbench-trace-matrix = Matrix
+workbench-trace-graph = Graph
