@@ -31,8 +31,8 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::command::{Command, CommandItem, CommandState};
 use gpui_component::dock::{
-    BasePanel, BasePanelView, DockArea, DockEvent, DockLayout, DockPlacement, DockSkin, PaneRef,
-    PanelId, panel_handle,
+    BasePanel, BasePanelView, DockArea, DockEvent, DockLayout, DockPlacement, DockSkin,
+    InsertTarget, NodeId, PaneRef, PanelId, panel_handle,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _};
@@ -1201,6 +1201,58 @@ impl Workbench {
         }
     }
 
+    /// Opens `key` in a new tab group to the right of the first center group.
+    /// Without another tab in that group there is nothing to be beside, so
+    /// the tab opens as usual.
+    pub fn open_beside(&mut self, key: ExplorerKey, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(key, window, cx);
+        let Some((node, panels, at)) = self.center_group(cx) else {
+            return;
+        };
+        let Some(&panel) = panels.get(at) else {
+            return;
+        };
+        if panels.len() < 2 {
+            return;
+        }
+        self.area.update(cx, |area, cx| {
+            let target = InsertTarget::Split {
+                node,
+                placement: gpui_component::Placement::Right,
+                size: None,
+            };
+            area.move_panel(panel, target, window, cx);
+        });
+    }
+
+    /// The number of tab groups in the center.
+    #[must_use]
+    pub fn center_group_count(&self, cx: &App) -> usize {
+        let mut n = 0;
+        if let Some(tree) = self.area.read(cx).layout(DockPlacement::Center) {
+            tree.root().walk(&mut |node| {
+                if matches!(node.kind(), PaneRef::Tabs { .. }) {
+                    n += 1;
+                }
+            });
+        }
+        n
+    }
+
+    fn center_group(&self, cx: &App) -> Option<(NodeId, Vec<PanelId>, usize)> {
+        let mut found = None;
+        let tree = self.area.read(cx).layout(DockPlacement::Center)?;
+        tree.root().walk(&mut |node| {
+            if let PaneRef::Tabs { panels, active_ix } = node.kind()
+                && found.is_none()
+                && !panels.is_empty()
+            {
+                found = Some((node.id(), panels.to_vec(), active_ix));
+            }
+        });
+        found
+    }
+
     /// The panels of the first center tab group and the shown one's index.
     fn center_tabs(&self, cx: &App) -> Option<(Vec<PanelId>, usize)> {
         let mut found = None;
@@ -1520,6 +1572,18 @@ impl Workbench {
 
     /// Picks result `row` of the palette.
     fn pick(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_in(row, false, window, cx);
+    }
+
+    /// Picks result `row` of the palette; with `beside`, an element opens in
+    /// a new tab group to the right of the current one.
+    pub fn pick_in(
+        &mut self,
+        row: usize,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(target) = self.palette.as_ref().and_then(|p| {
             let hits = search(&p.entries, &p.query, PALETTE_LIMIT);
             hits.get(row).map(|e| e.target.clone())
@@ -1533,7 +1597,11 @@ impl Workbench {
                 if let Some(key @ ExplorerKey::Element(_, _, s)) = self.state.selected
                     && s == sel
                 {
-                    self.open(key, window, cx);
+                    if beside {
+                        self.open_beside(key, window, cx);
+                    } else {
+                        self.open(key, window, cx);
+                    }
                 }
             }
             PaletteTarget::Command(id) => {
@@ -1624,6 +1692,7 @@ impl Workbench {
             .text_color(theme.muted_foreground)
             .child("↑↓ move")
             .child("Enter open")
+            .child("\u{2318}Enter open beside")
             .child("> commands only")
             .child("Esc close");
         let panel = div()
@@ -1636,6 +1705,7 @@ impl Workbench {
             .overflow_hidden()
             .child(command.bordered(false))
             .child(footer);
+        let state = p.state.clone();
         Some(
             div()
                 .absolute()
@@ -1643,6 +1713,16 @@ impl Workbench {
                 .flex()
                 .justify_center()
                 .pt(px(80.))
+                .capture_key_down(
+                    cx.listener(move |this, ev: &gpui::KeyDownEvent, window, cx| {
+                        if ev.keystroke.key == "enter" && ev.keystroke.modifiers.secondary(cx) {
+                            if let Some(row) = state.read(cx).selected_index().map(|i| i.row) {
+                                this.pick_in(row, true, window, cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    }),
+                )
                 .child(panel)
                 .into_any_element(),
         )

@@ -686,3 +686,89 @@ fn item_definition_folder_opens_the_schematic_and_it_follows_edits(cx: &mut Test
     let after = vcx.read_entity(&tab, |t, _| t.diagram().map(|d| (d.components, d.flows)));
     assert_eq!(after, Some((parts + 1, flows)));
 }
+
+#[gpui::test]
+fn tree_tab_library_drawer_searches_and_inserts_with_undo(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let tree_id = vcx
+        .read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .attack_trees()
+                .next()
+                .map(|(_, id, _)| id)
+        })
+        .expect("tree");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_target(Selection::Tree(tree_id), window, cx)
+        });
+    });
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, cx| w.active_tree_tab(cx))
+        .expect("tab");
+    assert!(vcx.read_entity(&tab, |t, _| t.library().is_none()));
+    tab.update(vcx, |t, cx| t.toggle_library(cx));
+    let all = vcx.read_entity(&tab, |t, _| t.library().expect("open").rows().len());
+    assert!(all > 1, "the demo pack lists items");
+
+    tab.update(vcx, |t, cx| t.library_search("zzz-no-such-item", cx));
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows().len()),
+        0
+    );
+    tab.update(vcx, |t, cx| t.library_search("", cx));
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows().len()),
+        all
+    );
+
+    let n = vcx.read_entity(&tab, |t, _| t.node_count());
+    tab.update(vcx, |t, cx| {
+        t.library_pick(Some(0), cx);
+        t.insert_library(cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.read_entity(&tab, |t, _| t.node_count()) > n);
+
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), n);
+
+    tab.update(vcx, |t, cx| t.toggle_library(cx));
+    assert!(vcx.read_entity(&tab, |t, _| t.library().is_none()));
+}
+
+#[gpui::test]
+fn open_beside_puts_the_tab_in_a_new_group_to_the_right(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let tree_id = vcx
+        .read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .attack_trees()
+                .next()
+                .map(|(_, id, _)| id)
+        })
+        .expect("tree");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_target(Selection::Tree(tree_id), window, cx)
+        });
+    });
+    vcx.run_until_parked();
+    assert_eq!(vcx.read_entity(&wb, |w, cx| w.center_group_count(cx)), 1);
+
+    let problems = ExplorerKey::Folder(Owner::Project, Folder::Problems);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.open_beside(problems, window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(vcx.read_entity(&wb, |w, cx| w.center_group_count(cx)), 2);
+    // The tree tab is still open and still the active tab of the first group.
+    assert!(
+        vcx.read_entity(&wb, |w, cx| w.active_tree_tab(cx))
+            .is_some()
+    );
+}
