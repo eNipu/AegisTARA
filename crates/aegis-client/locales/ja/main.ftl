@@ -344,8 +344,17 @@ server-new-name = 新しいプロジェクト名
 server-create = プロジェクトを作成
 server-open = 開く
 server-sign-out = サインアウト
-workbench-read-only-server = 読み取り専用: { $server } に保存されているバージョンです。サーバープロジェクトの編集は今後のバージョンで対応します。
+workbench-read-only-server = 読み取り専用: { $server } に保存されているバージョンです。変更するには「編集」を選んでください。
 workbench-read-only-server-held = 読み取り専用: { $server } に保存されているバージョンです。{ $holder } が編集中です。
+workbench-hosted-reloading = { $server } からプロジェクトを再読み込みしている間は読み取り専用です。
+workbench-hosted-incompatible = 読み取り専用: このアプリのリスクエンジンが { $server } と一致しません。
+workbench-hosted-status-reloading = 再読み込み中…
+workbench-hosted-status-saving = { $server } · { $count } 件の変更を保存中…
+workbench-hosted-status-saved = { $server } に保存済み
+workbench-hosted-numbers-checked = リスク値はサーバーと一致しています
+workbench-hosted-numbers-checking = リスク値を確認中…
+workbench-hosted-numbers-server = リスク値がサーバーと異なります
+workbench-hosted-numbers-not-comparable = このサーバーとはリスク値を比較できません
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = 列

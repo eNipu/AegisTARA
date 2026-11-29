@@ -345,8 +345,17 @@ server-new-name = ⟦Néw prôjéct nâmé␣⟧
 server-create = ⟦Créâté prôjéct␣⟧
 server-open = ⟦Opén␣⟧
 server-sign-out = ⟦Sîgn ôût␣⟧
-workbench-read-only-server = ⟦Réâd-ônlý: thé sâvéd vérsîôn ôn { $server }. Edîtîng sérvér prôjécts cômés în â lâtér vérsîôn ôf thîs âpp.␣⟧
+workbench-read-only-server = ⟦Réâd-ônlý: thé sâvéd vérsîôn ôn { $server }. Chôôsé Édît tô chângé ît.␣⟧
 workbench-read-only-server-held = ⟦Réâd-ônlý: thé sâvéd vérsîôn ôn { $server }; { $holder } îs édîtîng ît.␣⟧
+workbench-hosted-reloading = ⟦Réâd-ônlý whîlé thé prôjéct rélôâds frôm { $server }.␣⟧
+workbench-hosted-incompatible = ⟦Réâd-ônlý: thîs âpp's rîsk éngîné dôés nôt mâtch { $server }.␣⟧
+workbench-hosted-status-reloading = ⟦Rélôâdîng…␣⟧
+workbench-hosted-status-saving = ⟦{ $server } · Sâvîng { $count } chângés…␣⟧
+workbench-hosted-status-saved = ⟦Sâvéd ôn { $server }␣⟧
+workbench-hosted-numbers-checked = ⟦Rîsk nûmbérs mâtch thé sérvér␣⟧
+workbench-hosted-numbers-checking = ⟦Chéckîng rîsk nûmbérs…␣⟧
+workbench-hosted-numbers-server = ⟦Rîsk nûmbérs dîffér frôm thé sérvér's␣⟧
+workbench-hosted-numbers-not-comparable = ⟦Rîsk nûmbérs cânnôt bé cômpâréd wîth thîs sérvér␣⟧
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = ⟦Côlûmns␣⟧

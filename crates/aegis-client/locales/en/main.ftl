@@ -353,8 +353,17 @@ server-new-name = New project name
 server-create = Create project
 server-open = Open
 server-sign-out = Sign out
-workbench-read-only-server = Read-only: the saved version on { $server }. Editing server projects comes in a later version of this app.
+workbench-read-only-server = Read-only: the saved version on { $server }. Choose Edit to change it.
 workbench-read-only-server-held = Read-only: the saved version on { $server }; { $holder } is editing it.
+workbench-hosted-reloading = Read-only while the project reloads from { $server }.
+workbench-hosted-incompatible = Read-only: this app's risk engine does not match { $server }.
+workbench-hosted-status-reloading = Reloading…
+workbench-hosted-status-saving = { $server } · Saving { $count } changes…
+workbench-hosted-status-saved = Saved on { $server }
+workbench-hosted-numbers-checked = Risk numbers match the server
+workbench-hosted-numbers-checking = Checking risk numbers…
+workbench-hosted-numbers-server = Risk numbers differ from the server's
+workbench-hosted-numbers-not-comparable = Risk numbers cannot be compared with this server
 
 # Table tabs, picker, and inspector (job 189)
 grid-columns = Columns

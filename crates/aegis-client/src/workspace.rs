@@ -29,12 +29,37 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::undo_label::{Label, describe};
 use aegis_model::{
     Methodology, ModelError, Op, Project, ProjectEvalCache, SuggestionBranch, SuggestionError,
     SuggestionId,
 };
+
+/// Source of [`Workspace::revision`] values, shared by every workspace so two
+/// different workspaces never report the same revision.
+static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+
+fn fresh_revision() -> u64 {
+    NEXT_REVISION.fetch_add(1, Ordering::Relaxed)
+}
+
+/// A read-only copy of a workspace's project and evaluation cache, for a UI
+/// to read without going through the session actor. Making one costs
+/// O(project size): the project and cache are cloned, nothing is
+/// recomputed.
+#[derive(Clone, Debug)]
+pub struct Replica {
+    /// The project as the user sees it, pending edits included.
+    pub project: Project,
+    /// The evaluation cache, current with `project`.
+    pub cache: ProjectEvalCache,
+    /// The last sequence number the server confirmed.
+    pub confirmed_seq: u64,
+    /// The [`Workspace::revision`] the copy was taken at.
+    pub revision: u64,
+}
 
 /// Most edits that may wait for the server at once (R4). Past it, edits are
 /// refused until the server catches up.
@@ -134,6 +159,8 @@ pub struct Workspace {
     /// [`take_cleared`](Self::take_cleared), to tell the user (UI-10.7).
     cleared: usize,
     suggestions: Option<SuggestionBranch>,
+    /// Changes whenever `project` does; unique across workspaces.
+    revision: u64,
 }
 
 impl Workspace {
@@ -152,7 +179,47 @@ impl Workspace {
             redo: Vec::new(),
             cleared: 0,
             suggestions: None,
+            revision: fresh_revision(),
         }
+    }
+
+    /// A workspace over a replica's project and cache, with no pending edits
+    /// and no undo or redo history, at a fresh revision. Costs O(project
+    /// size): both are cloned, the cache is not recomputed.
+    #[must_use]
+    pub fn from_replica(r: &Replica) -> Self {
+        Workspace {
+            project: r.project.clone(),
+            cache: r.cache.clone(),
+            confirmed_seq: r.confirmed_seq,
+            pending: VecDeque::new(),
+            in_flight: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            cleared: 0,
+            suggestions: None,
+            revision: fresh_revision(),
+        }
+    }
+
+    /// A read-only copy of the project and its cache. Costs O(project
+    /// size): both are cloned, nothing is recomputed.
+    #[must_use]
+    pub fn replica(&self) -> Replica {
+        Replica {
+            project: self.project.clone(),
+            cache: self.cache.clone(),
+            confirmed_seq: self.confirmed_seq,
+            revision: self.revision,
+        }
+    }
+
+    /// A number that changes every time the project changes (an edit, undo,
+    /// redo, rollback or reset) and that no other workspace shares. A
+    /// refused edit leaves it as it was. O(1).
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// An empty project of a methodology at sequence 0.
@@ -279,6 +346,9 @@ impl Workspace {
             Origin::Redo => push_bounded(&mut self.undo, step),
         }
         self.pending.push_back(Batch { ops, inverses });
+        // Covers `apply`, `undo`, `undo_to`, `redo` and accepting
+        // suggestions, which all change the project through here.
+        self.revision = fresh_revision();
         if let Some(branch) = &self.suggestions
             && (branch.is_empty() || branch.validate(&self.project).is_err())
         {
@@ -546,6 +616,9 @@ impl Workspace {
         self.undo.clear();
         self.redo.clear();
         self.suggestions = None;
+        if count > 0 {
+            self.revision = fresh_revision();
+        }
         count
     }
 
