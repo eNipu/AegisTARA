@@ -1,6 +1,7 @@
 //! The GPUI window: theme set-up, the `Workbench` view and its panels.
 
 mod app_settings;
+mod app_settings_admin;
 mod bottom_dock;
 mod commands;
 mod files;
