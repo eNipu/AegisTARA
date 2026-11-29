@@ -168,6 +168,8 @@ pub struct Workbench {
 pub enum WorkbenchEvent {
     /// The project was left; show the start screen.
     BackToStart,
+    /// Open the App settings window.
+    OpenAppSettings,
 }
 
 impl EventEmitter<WorkbenchEvent> for Workbench {}
@@ -1359,6 +1361,7 @@ impl Workbench {
             "save" | "save-as" => self.prompt_save_as(None, window, cx),
             "back-to-start" => self.leave(Leave::Start, window, cx),
             "quit" => self.leave(Leave::Quit, window, cx),
+            "app-settings" => cx.emit(WorkbenchEvent::OpenAppSettings),
             _ => {}
         }
     }
