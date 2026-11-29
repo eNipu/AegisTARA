@@ -57,6 +57,22 @@ fn risks(ws: &Workspace) -> Vec<(ThreatId, String, String, String)> {
         .collect()
 }
 
+/// What switching the condition `id` off would do; `None` when the project has
+/// no such condition, it is off already, or the edit cannot be previewed.
+#[must_use]
+pub fn if_condition_off(ws: &Workspace, id: aegis_model::ConditionId) -> Option<WhatIf> {
+    let project = ws.project();
+    let condition = project.condition(project.condition_idx(&id)?)?;
+    if !condition.present() {
+        return None;
+    }
+    let edit = Edit::SetConditionPresent {
+        condition: id,
+        present: false,
+    };
+    preview(ws, &[edit], "what-if", 0).ok()
+}
+
 /// Previews `edits`, each built on the result of the ones before it. `ws` is
 /// not changed. Time O(project size) for the copy and both evaluations.
 ///

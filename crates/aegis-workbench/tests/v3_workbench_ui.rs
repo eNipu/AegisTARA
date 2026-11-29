@@ -772,3 +772,42 @@ fn open_beside_puts_the_tab_in_a_new_group_to_the_right(cx: &mut TestAppContext)
             .is_some()
     );
 }
+
+#[gpui::test]
+fn inspector_if_switched_off_card_previews_and_applies_with_undo(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let id = aegis_model::ConditionId::new_v7();
+    vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            let edit = Edit::AddCondition {
+                id,
+                name: "Debug port fitted".into(),
+            };
+            assert!(w.apply_edit(&edit, cx));
+        })
+    });
+    vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            w.select_element(Some(Selection::Condition(id)), cx)
+        })
+    });
+    vcx.run_until_parked();
+    let inspector = vcx.read_entity(&wb, |w, _| w.inspector().clone());
+    assert!(vcx.read_entity(&inspector, |i, _| i.if_switched_off().is_some()));
+
+    inspector.update(vcx, |i, cx| i.switch_off(cx));
+    vcx.run_until_parked();
+    assert!(vcx.read_entity(&inspector, |i, _| i.if_switched_off().is_none()));
+    let present = vcx.read_entity(&wb, |w, _| {
+        let p = w.workspace().project();
+        p.condition(p.condition_idx(&id).unwrap())
+            .unwrap()
+            .present()
+    });
+    assert!(!present);
+
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    assert!(vcx.read_entity(&inspector, |i, _| i.if_switched_off().is_some()));
+}
