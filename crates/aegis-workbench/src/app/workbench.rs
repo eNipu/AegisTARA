@@ -268,6 +268,7 @@ impl Workbench {
             can_undo: workspace.can_undo(),
             can_redo: workspace.can_redo(),
             read_only: None,
+            server: None,
         };
         let bottom =
             cx.new(|cx| BottomPanel::new(tr("workbench-bottom"), &workspace, init_changes, me, cx));
@@ -456,6 +457,7 @@ impl Workbench {
             can_undo,
             can_redo,
             read_only: self.read_only.clone(),
+            server: self.hosted.as_ref().map(|link| link.server.clone()),
         }
     }
 
