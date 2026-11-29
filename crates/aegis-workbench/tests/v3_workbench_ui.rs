@@ -1278,3 +1278,51 @@ fn summary_tab_shows_the_report_summary_and_follows_edits(cx: &mut TestAppContex
     vcx.run_until_parked();
     assert_ne!(vcx.read_entity(&tab, |t, _| t.blocks().to_vec()), before);
 }
+
+#[gpui::test]
+fn traceability_graph_lights_a_chain_counts_columns_and_opens_a_box(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-traceability", window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.trace_tab().cloned())
+        .expect("tab");
+    tab.update(vcx, |t, cx| t.set_graph_mode(true, cx));
+    vcx.run_until_parked();
+    let threats = vcx.read_entity(&wb, |w, _| {
+        w.workspace().project().threat_scenarios().count()
+    });
+    // One threat box and one risk box per threat.
+    let all = vcx.read_entity(&tab, |t, _| t.column_counts());
+    assert_eq!((all[1], all[2]), ((threats, threats), (threats, threats)));
+
+    // Lighting a threat box narrows the threat column to that one.
+    let first_threat = vcx.read_entity(&tab, |t, _| {
+        t.graph()
+            .boxes
+            .iter()
+            .position(|(column, _, _)| *column == 1)
+            .expect("a threat box")
+    });
+    let first_threat = u32::try_from(first_threat).expect("small");
+    tab.update(vcx, |t, cx| t.light_box(first_threat, cx));
+    let lit = vcx.read_entity(&tab, |t, _| t.column_counts());
+    assert_eq!(lit[1], (1, threats));
+    assert_eq!(lit[2], (1, threats));
+
+    vcx.update(|window, cx| {
+        let handle = tab.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    vcx.run_until_parked();
+    let target = vcx.read_entity(&tab, |t, _| t.graph().boxes[first_threat as usize].1);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    let shown = vcx.update(|_, cx| wb.read(cx).inspector().read(cx).selection());
+    assert_eq!(shown, Some(target));
+
+    // The same box again puts the chain out.
+    tab.update(vcx, |t, cx| t.light_box(first_threat, cx));
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.lit_box()), None);
+}

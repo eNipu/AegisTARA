@@ -534,3 +534,6 @@ workbench-what-if-change = ⟦Chângé␣⟧
 
 cmd-show-summary = ⟦Sûmmârý␣⟧
 cmd-show-summary-tip = ⟦Réâd thé éxécûtîvé sûmmârý thé répôrt prînts.␣⟧
+
+workbench-trace-matrix = ⟦Mâtrîx␣⟧
+workbench-trace-graph = ⟦Grâph␣⟧

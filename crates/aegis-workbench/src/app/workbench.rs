@@ -1026,9 +1026,9 @@ impl Workbench {
             tab.update(cx, |t, cx| t.set_preview(name, preview, systems, cx));
         }
         if let Some(tab) = self.trace.clone() {
-            let matrix = self.trace_matrix();
+            let (matrix, graph) = (self.trace_matrix(), self.trace_graph());
             let name = project_name.clone();
-            tab.update(cx, |t, cx| t.set_matrix(name, matrix, cx));
+            tab.update(cx, |t, cx| t.set_matrix(name, matrix, graph, cx));
         }
         if let Some(tab) = self.summary.clone() {
             let blocks = self.summary_blocks();
@@ -1807,6 +1807,13 @@ impl Workbench {
         aegis_client::traceability::traceability(&self.workspace, &|_| true)
     }
 
+    /// The traceability graph of the whole project.
+    fn trace_graph(&self) -> aegis_client::report::ScreenGraph {
+        let methodology = self.workspace.project().methodology();
+        let names = methodology.element_names_for_lang(self.catalog.language().code());
+        aegis_client::report::screen_graph(&self.workspace, &|_| true, names, &self.catalog)
+    }
+
     /// The traceability tab, when it is open.
     #[must_use]
     pub fn trace_tab(&self) -> Option<&Entity<TraceTab>> {
@@ -1818,12 +1825,13 @@ impl Workbench {
         let entity = match &self.trace {
             Some(e) => e.clone(),
             None => {
-                let matrix = self.trace_matrix();
+                let (matrix, graph) = (self.trace_matrix(), self.trace_graph());
                 let title = self.catalog.tr("cmd-show-traceability").into();
                 let project_name = SharedString::from(self.name.clone());
                 let catalog = Rc::clone(&self.catalog);
                 let wb = cx.weak_entity();
-                let e = cx.new(|cx| TraceTab::new(title, project_name, matrix, catalog, wb, cx));
+                let e =
+                    cx.new(|cx| TraceTab::new(title, project_name, matrix, graph, catalog, wb, cx));
                 self.trace = Some(e.clone());
                 e
             }

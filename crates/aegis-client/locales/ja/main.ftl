@@ -533,3 +533,6 @@ workbench-what-if-change = 変更
 
 cmd-show-summary = サマリー
 cmd-show-summary-tip = レポートに出力されるエグゼクティブサマリーを確認します。
+
+workbench-trace-matrix = マトリクス
+workbench-trace-graph = グラフ
