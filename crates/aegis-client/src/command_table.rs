@@ -112,7 +112,7 @@ macro_rules! command_table {
     };
 }
 
-static COMMANDS: [CommandSpec; 39] = command_table! {
+static COMMANDS: [CommandSpec; 40] = command_table! {
     "palette"            General  "search"           -          "cmd-k"          -        false;
     "open-folder"        File     "folder-open"      -          "cmd-o"          -        true;
     "save"               File     "hard-drive"       -          "cmd-s"          -        true;
@@ -152,6 +152,7 @@ static COMMANDS: [CommandSpec; 39] = command_table! {
     "begin-edit"              Edit "check"           -          -                -             true;
     "end-edit"                Edit "eye"             -          -                -             true;
     "reload-project"          File "refresh-cw"      -          -                -             true;
+    "toggle-system-kind"      Edit "external-link"   -          -                -             true;
 };
 
 /// Every workbench command, in menu order.

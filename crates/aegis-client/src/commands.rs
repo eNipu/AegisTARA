@@ -381,6 +381,13 @@ pub enum Edit {
         /// The linked target.
         target: aegis_model::LinkTarget,
     },
+    /// Marks a system External (context only) or Internal (210b).
+    SetSystemKind {
+        /// The system.
+        system: ElementId,
+        /// `true` for External, `false` for Internal (no attribute).
+        external: bool,
+    },
     /// Adds an interface on a component.
     AddInterface {
         /// New ID.
@@ -2617,6 +2624,15 @@ impl Edit {
                     provenance: p,
                 }]
             }
+            Edit::SetSystemKind { system, external } => {
+                live_system(project, *system)?;
+                vec![Op::SetElementAttribute {
+                    id: *system,
+                    key: crate::systems::SYSTEM_KIND_KEY.into(),
+                    value: external.then(|| aegis_model::AttrValue::Choice("external".into())),
+                    provenance: p,
+                }]
+            }
             Edit::RemoveComponent { component } => {
                 let c_idx = project.component_idx(component).ok_or(EditError::Missing)?;
                 let mut ops = Vec::new();
@@ -4273,6 +4289,10 @@ impl Edit {
             }
             Edit::UnlinkFromSystem { system, target } => {
                 live_system(project, *system).is_ok_and(|e| !e.links().contains(target))
+            }
+            Edit::SetSystemKind { system, external } => {
+                live_system(project, *system).is_ok()
+                    && crate::systems::is_external(project, *system) == *external
             }
             Edit::RenameCondition { condition, name } => project
                 .condition_idx(condition)
