@@ -19,7 +19,6 @@ use gpui_component::Root;
 use super::app_settings::{AppSettingsEvent, AppSettingsView, SettingsSource};
 use super::apply_appearance;
 use super::commands::OpenAppSettings;
-
 use super::server::{ServerEvent, ServerPane};
 use super::start::{StartConfig, StartEvent, StartScreen};
 use super::workbench::{Workbench, WorkbenchEvent};
