@@ -2224,3 +2224,226 @@ async fn drain_and_shutdown_timeout_reports_incomplete_without_hanging() {
     );
     server.stop().await;
 }
+
+// ---------------------------------------------------------------------------
+// Hosted editing (job 225a): the live replica, command echoes, leave state.
+// ---------------------------------------------------------------------------
+
+fn hp(vm: &ViewModel) -> &aegis_client::state::ProjectView {
+    vm.project.as_ref().expect("project")
+}
+
+fn current_assets(vm: &ViewModel) -> usize {
+    vm.project
+        .as_ref()
+        .map_or(usize::MAX, |p| p.current.project.asset_count())
+}
+
+fn add_asset_command(name: &str) -> Command {
+    Command::Edit(Edit::AddAsset {
+        id: aegis_model::AssetId::new_v7(),
+        name: name.into(),
+        properties: (0..6).collect(),
+    })
+}
+
+/// Breaks the edit lock of `id` with the admin API, as an administrator
+/// would.
+async fn admin_breaks_lock(server: &TestServer, id: &str) {
+    let channel = tonic::transport::Endpoint::from_shared(server.url.clone())
+        .expect("uri")
+        .connect()
+        .await
+        .expect("connect");
+    let mut admin = aegis_proto::aegis_client::AegisClient::with_interceptor(
+        channel,
+        |mut r: tonic::Request<()>| {
+            r.metadata_mut()
+                .insert("x-aegis-dev-user", "root".parse().expect("ascii"));
+            r.metadata_mut()
+                .insert("x-aegis-dev-admin", "1".parse().expect("ascii"));
+            Ok(r)
+        },
+    );
+    admin
+        .break_lock(aegis_proto::LockRequest {
+            project_id: id.to_owned(),
+        })
+        .await
+        .expect("admin breaks the lock");
+}
+
+/// The number of assets another user sees on a fresh open of `id`.
+async fn fresh_asset_count(server: &TestServer, user: &str, id: &str) -> usize {
+    let other = server.session(user, false);
+    until(&other, "online", online).await;
+    other
+        .send(Command::OpenProject { id: id.to_owned() })
+        .expect("sent");
+    let view = until(&other, "fresh open", project_ready).await;
+    let count = hp(&view).current.project.asset_count();
+    assert_eq!(count, hp(&view).snapshot.asset_count(), "nothing pending");
+    count
+}
+
+#[tokio::test]
+async fn hosted_current_follows_edits_undo_and_lease_loss() {
+    let server = TestServer::start(Duration::from_millis(400)).await;
+    let alice = server.session("alice", false);
+    let id = create_and_open(&alice, "Hosted").await;
+    start_editing(&alice).await;
+    let rev0 = hp(&alice.view()).current_rev;
+
+    alice.send(add_asset_command("ECU")).expect("sent");
+    let view = until(&alice, "asset in current", |vm| current_assets(vm) == 1).await;
+    assert_ne!(hp(&view).sync, SyncView::Synced, "shown before it is saved");
+    assert_eq!(hp(&view).snapshot.asset_count(), 0, "snapshot is unchanged");
+    let rev1 = hp(&view).current_rev;
+    assert!(rev1 > rev0, "current_rev grows");
+    let view = until(&alice, "saved", project_ready).await;
+    assert_eq!(current_assets(&view), 1);
+    assert_eq!(fresh_asset_count(&server, "bob", &id).await, 1);
+
+    alice.send(Command::Undo).expect("sent");
+    let view = until(&alice, "undone", |vm| current_assets(vm) == 0).await;
+    assert!(hp(&view).current_rev > rev1);
+    until(&alice, "undo saved", project_ready).await;
+    assert_eq!(fresh_asset_count(&server, "carol", &id).await, 0);
+
+    // An edit in flight when the lock is broken is rolled back.
+    alice.send(add_asset_command("Lost")).expect("sent");
+    until(&alice, "edit visible", |vm| current_assets(vm) == 1).await;
+    admin_breaks_lock(&server, &id).await;
+    let view = until(&alice, "lock lost", |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::ReadOnly && p.sync == SyncView::Synced)
+            && vm.notices.iter().any(|n| n.text.contains("edit lock"))
+    })
+    .await;
+    assert_eq!(current_assets(&view), 0, "current matches the server again");
+    assert_eq!(fresh_asset_count(&server, "dave", &id).await, 0);
+    drop(alice);
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hosted_send_and_wait_returns_the_echo() {
+    let server = TestServer::start(Duration::ZERO).await;
+    let alice = server.session("alice", false);
+    create_and_open(&alice, "Echo").await;
+    start_editing(&alice).await;
+    let session = alice.0.clone();
+    let view = tokio::task::spawn_blocking(move || {
+        session
+            .send_and_wait(add_asset_command("ECU"), Duration::from_secs(5))
+            .map_err(|_| "refused")
+    })
+    .await
+    .expect("join")
+    .expect("sent");
+    assert_eq!(current_assets(&view), 1, "the echo holds the edit");
+    assert!(view.handled > 0);
+    drop(alice);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn hosted_cancel_leave_keeps_edits_queued() {
+    use aegis_client::state::LeaveView;
+    let server = TestServer::start(Duration::from_millis(400)).await;
+    let alice = server.session("alice", false);
+    let id = create_and_open(&alice, "Cancel").await;
+    start_editing(&alice).await;
+    alice.send(add_asset_command("ECU")).expect("sent");
+    until(&alice, "edit visible", |vm| current_assets(vm) == 1).await;
+    alice.send(Command::CloseProject).expect("sent");
+    until(&alice, "waiting to close", |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| p.leaving == LeaveView::Waiting { pending: 1 })
+    })
+    .await;
+    alice.send(Command::CancelLeave).expect("sent");
+    until(&alice, "staying", |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| p.leaving == LeaveView::Staying)
+    })
+    .await;
+    let view = until(&alice, "saved", project_ready).await;
+    assert_eq!(hp(&view).mode, Mode::Editing, "still open and editing");
+    assert_eq!(hp(&view).leaving, LeaveView::Staying);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(alice.view().project.is_some(), "the project stayed open");
+    assert_eq!(fresh_asset_count(&server, "bob", &id).await, 1);
+    drop(alice);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn hosted_discard_and_close_drops_unconfirmed_edits() {
+    let server = TestServer::start(Duration::from_millis(400)).await;
+    let alice = server.session("alice", false);
+    let id = create_and_open(&alice, "Discard").await;
+    start_editing(&alice).await;
+    alice.send(add_asset_command("One")).expect("sent");
+    alice.send(add_asset_command("Two")).expect("sent");
+    until(&alice, "edits visible", |vm| current_assets(vm) == 2).await;
+    alice.send(Command::DiscardAndClose).expect("sent");
+    let view = until(&alice, "closed", |vm| vm.project.is_none()).await;
+    assert!(
+        view.notices
+            .iter()
+            .any(|n| n.severity == Severity::Warning && n.text.contains("were discarded")),
+        "the user is told"
+    );
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(fresh_asset_count(&server, "bob", &id).await, 0);
+    drop(alice);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn hosted_failed_close_reports_the_reason() {
+    use aegis_client::state::LeaveView;
+    let server = TestServer::start(Duration::from_millis(400)).await;
+    let alice = server.session("alice", false);
+    let id = create_and_open(&alice, "Fail").await;
+    start_editing(&alice).await;
+    alice.send(add_asset_command("ECU")).expect("sent");
+    until(&alice, "edit visible", |vm| current_assets(vm) == 1).await;
+    // Ask to close first, so the close is waiting on the in-flight save
+    // when the lock goes (the lock-loss event could otherwise arrive first).
+    alice.send(Command::CloseProject).expect("sent");
+    until(&alice, "waiting to close", |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| matches!(p.leaving, LeaveView::Waiting { .. }))
+    })
+    .await;
+    admin_breaks_lock(&server, &id).await;
+    let view = until(&alice, "close failed", |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| matches!(p.leaving, LeaveView::Failed { .. }))
+    })
+    .await;
+    let LeaveView::Failed { reason } = &hp(&view).leaving else {
+        unreachable!("checked above");
+    };
+    assert!(!reason.is_empty());
+    let view = until(&alice, "read-only", |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::ReadOnly && p.sync == SyncView::Synced)
+    })
+    .await;
+    assert!(
+        matches!(hp(&view).leaving, LeaveView::Failed { .. }),
+        "still reported"
+    );
+    assert_eq!(current_assets(&view), 0);
+    drop(alice);
+    server.stop().await;
+}
