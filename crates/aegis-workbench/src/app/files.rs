@@ -98,7 +98,10 @@ impl Workbench {
     /// any uncommitted inline cell-editor draft. Undoing back to the saved
     /// state still counts; the next save then writes nothing.
     pub fn has_unsaved_changes(&self) -> bool {
-        self.workspace.confirmed_seq() != self.saved_seq || self.editor_dirty
+        match &self.hosted {
+            Some(link) => link.status.pending > 0 || self.editor_dirty,
+            None => self.workspace.confirmed_seq() != self.saved_seq || self.editor_dirty,
+        }
     }
 
     /// Updates `editor_dirty` when a table tab's inline cell draft changes.
@@ -226,10 +229,25 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.hosted = None;
+        self.replace_workspace(Workspace::new(project, 0), name, folder, window, cx);
+    }
+
+    /// Shows `ws` named `name` from `folder` (`None`: not a folder), with no
+    /// open tabs but the overview; the workspace's history is kept.
+    pub(super) fn replace_workspace(
+        &mut self,
+        ws: Workspace,
+        name: String,
+        folder: Option<WorkspaceFolder>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = ws.project();
         self.methodology = Arc::clone(project.methodology());
         self.names = project.methodology().element_names().clone();
-        self.workspace = Workspace::new(project, 0);
-        self.saved_seq = 0;
+        self.saved_seq = ws.confirmed_seq();
+        self.workspace = ws;
         self.editor_dirty = false;
         self.prev_risks = StatusSnapshot::build(
             &self.workspace,

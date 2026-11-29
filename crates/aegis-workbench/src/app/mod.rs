@@ -3,6 +3,7 @@
 mod bottom_dock;
 mod commands;
 mod files;
+mod hosted;
 mod icons;
 mod inspector;
 mod item_tab;

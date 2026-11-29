@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use aegis_client::command_table::{command, commands, shortcut_label};
+use aegis_client::commands::Command as SessionCommand;
 use aegis_client::explorer::{
     ExplorerIndex, ExplorerKey, ExplorerMode, ExplorerRow, ExplorerState, Folder, Owner, drop_edit,
 };
@@ -42,6 +43,7 @@ use super::apply_appearance;
 use super::bottom_dock::{BottomPanel, BottomTab, ChangesSnapshot};
 use super::commands::{dispatch_id, on_every_command};
 use super::files::Leave;
+use super::hosted::HostedLink;
 use super::icons::icon;
 use super::inspector::InspectorPanel;
 use super::layout::{apply_layout, default_layout, read_layout};
@@ -106,7 +108,7 @@ pub struct Workbench {
     pub(super) state: ExplorerState,
     pub(super) catalog: Rc<Catalog>,
     pub(super) names: ElementNamesDef,
-    actor: String,
+    pub(super) actor: String,
     explorer: Entity<ExplorerPanel>,
     inspector: Entity<InspectorPanel>,
     bottom: Entity<BottomPanel>,
@@ -147,6 +149,8 @@ pub struct Workbench {
     pub(super) settings: Settings,
     settings_path: Option<PathBuf>,
     saved: Option<WorkbenchLayout>,
+    /// The session of a server project; `None` for a folder or the sample.
+    pub(super) hosted: Option<HostedLink>,
     _skin: Rc<DockSkin>,
     _subscriptions: [Subscription; 3],
 }
@@ -202,7 +206,7 @@ fn kind(names: &ElementNamesDef, sel: Selection) -> Option<String> {
     Some(n.singular.to_string())
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
@@ -357,6 +361,7 @@ impl Workbench {
             settings,
             settings_path,
             saved: Some(saved),
+            hosted: None,
             _skin: skin,
             _subscriptions: [changed, follow, filtered],
         };
@@ -422,15 +427,34 @@ impl Workbench {
 
     /// Builds a [`ChangesSnapshot`] for the bottom dock Changes tab.
     pub(super) fn changes_snapshot(&self) -> ChangesSnapshot {
+        let (current_seq, saved_seq, can_undo, can_redo) = match &self.hosted {
+            Some(link) => {
+                let s = &link.status;
+                let confirmed = s.confirmed_seq;
+                let pending = u64::try_from(s.pending).unwrap_or(u64::MAX);
+                (
+                    confirmed.saturating_add(pending),
+                    confirmed,
+                    s.can_undo,
+                    s.can_redo,
+                )
+            }
+            None => (
+                self.workspace.confirmed_seq(),
+                self.saved_seq,
+                self.workspace.can_undo(),
+                self.workspace.can_redo(),
+            ),
+        };
         ChangesSnapshot {
             project_name: self.name.clone(),
             folder_path: self.folder.as_ref().map(|f| f.root().display().to_string()),
-            current_seq: self.workspace.confirmed_seq(),
-            saved_seq: self.saved_seq,
+            current_seq,
+            saved_seq,
             editor_dirty: self.editor_dirty,
             unsaved: self.has_unsaved_changes(),
-            can_undo: self.workspace.can_undo(),
-            can_redo: self.workspace.can_redo(),
+            can_undo,
+            can_redo,
             read_only: self.read_only.clone(),
         }
     }
@@ -1005,7 +1029,7 @@ impl Workbench {
         self.changed_skipping(res, None, cx);
     }
 
-    fn capture_prev_risks(&mut self) {
+    pub(super) fn capture_prev_risks(&mut self) {
         self.prev_risks = StatusSnapshot::build(
             &self.workspace,
             &self.catalog,
@@ -1030,6 +1054,12 @@ impl Workbench {
     ) -> bool {
         if self.refuse_read_only(cx) {
             return false;
+        }
+        if self.hosted.is_some() {
+            let res = self.hosted_edit(edit, cx);
+            let ok = res.is_ok();
+            self.hosted_changed(res, skip, cx);
+            return ok;
         }
         self.capture_prev_risks();
         let res = local::apply_edit(&mut self.workspace, edit, &self.actor, now_ms());
@@ -1104,6 +1134,14 @@ impl Workbench {
         let Some(edit) = drop_edit(self.workspace.project(), &dragged, &target) else {
             return;
         };
+        if self.hosted.is_some() {
+            let res = self.hosted_edit(&edit, cx);
+            if res.is_ok() {
+                self.picked = None;
+            }
+            self.hosted_changed(res, None, cx);
+            return;
+        }
         self.capture_prev_risks();
         let res = local::apply_edit(&mut self.workspace, &edit, &self.actor, now_ms());
         if res.is_ok() {
@@ -1158,6 +1196,15 @@ impl Workbench {
         match id {
             "palette" => self.toggle_palette(window, cx),
             "undo" | "redo" if self.refuse_read_only(cx) => {}
+            "undo" | "redo" if self.hosted.is_some() => {
+                let step = if id == "undo" {
+                    SessionCommand::Undo
+                } else {
+                    SessionCommand::Redo
+                };
+                let res = self.hosted_command(step, cx);
+                self.hosted_changed(res, None, cx);
+            }
             "undo" | "redo" => {
                 self.capture_prev_risks();
                 let step = if id == "undo" {
@@ -1221,6 +1268,24 @@ impl Workbench {
             "show-shortcuts" => self.show_shortcuts(window, cx),
             "show-reports" => self.show_reports(window, cx),
             "show-settings" => self.show_settings(window, cx),
+            "begin-edit" | "end-edit" | "reload-project" if self.hosted.is_none() => {
+                let note = self.catalog.tr("workbench-edit-lock-local");
+                self.set_note(Some(note), cx);
+            }
+            "begin-edit" | "end-edit" | "reload-project" => self.run_lock(id, cx),
+            "save" if self.hosted.is_some() => {
+                if self.commit_active_editors(cx).is_ok() {
+                    let server = self.hosted.as_ref().map_or("", |l| l.server.as_str());
+                    let note = self
+                        .catalog
+                        .tr_with("workbench-hosted-save", &[("server", server)]);
+                    self.set_note(Some(note), cx);
+                }
+            }
+            "save-as" | "open-folder" if self.hosted.is_some() => {
+                let note = self.catalog.tr("workbench-hosted-no-folder");
+                self.set_note(Some(note), cx);
+            }
             "open-folder" => self.prompt_open(window, cx),
             "save" if self.folder.is_some() => {
                 let res = self.save(cx);
@@ -1231,6 +1296,23 @@ impl Workbench {
             "quit" => self.leave(Leave::Quit, window, cx),
             _ => {}
         }
+    }
+
+    /// Edit, Stop editing or Reload on a server project. Stop editing
+    /// commits open cell drafts first and stays when one is refused.
+    fn run_lock(&mut self, id: &str, cx: &mut Context<Self>) {
+        let command = match id {
+            "begin-edit" => SessionCommand::BeginEdit,
+            "end-edit" => {
+                if self.commit_active_editors(cx).is_err() {
+                    return;
+                }
+                SessionCommand::EndEdit
+            }
+            _ => SessionCommand::Reload,
+        };
+        let res = self.hosted_command(command, cx);
+        self.hosted_changed(res, None, cx);
     }
 
     fn toggle_dock(&mut self, placement: DockPlacement, window: &mut Window, cx: &mut App) {
@@ -1862,8 +1944,11 @@ impl Workbench {
                 if let Some(keys) = spec.keys_for(mac) {
                     tip = format!("{tip} ({})", shortcut_label(&keys, mac));
                 }
-                let ws = &self.workspace;
-                let off = (id == "undo" && !ws.can_undo()) || (id == "redo" && !ws.can_redo());
+                let (can_undo, can_redo) = match &self.hosted {
+                    Some(link) => (link.status.can_undo, link.status.can_redo),
+                    None => (self.workspace.can_undo(), self.workspace.can_redo()),
+                };
+                let off = (id == "undo" && !can_undo) || (id == "redo" && !can_redo);
                 let button = Button::new(id)
                     .ghost()
                     .small()
@@ -1891,7 +1976,7 @@ impl Workbench {
         });
         let table = self.active_table_tab(cx).map(|t| t.read(cx).telemetry());
         let tree_zoom = self.active_tree_tab(cx).map(|t| t.read(cx).zoom_percent());
-        StatusSnapshot::build(
+        let mut snapshot = StatusSnapshot::build(
             &self.workspace,
             &self.catalog,
             folder_label,
@@ -1901,7 +1986,11 @@ impl Workbench {
             table,
             tree_zoom,
             &self.prev_risks,
-        )
+        );
+        if let Some(link) = &self.hosted {
+            snapshot.location = link.status.status_text(&link.server, &self.catalog);
+        }
+        snapshot
     }
 
     /// The attack-tree canvas tab currently shown in the center dock, if any.
