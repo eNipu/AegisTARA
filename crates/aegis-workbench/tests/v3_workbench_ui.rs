@@ -811,3 +811,160 @@ fn inspector_if_switched_off_card_previews_and_applies_with_undo(cx: &mut TestAp
     vcx.run_until_parked();
     assert!(vcx.read_entity(&inspector, |i, _| i.if_switched_off().is_some()));
 }
+
+#[gpui::test]
+fn status_bar_risk_pill_filters_risks_table_by_exact_residual_level(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    let pill = vcx
+        .read_entity(&wb, |w, cx| w.status_snapshot(cx).risk_pills)
+        .into_iter()
+        .find(|p| p.count > 0)
+        .expect("sample has at least one rated residual risk");
+
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.open_risks_filtered(&pill.label, window, cx));
+    });
+    vcx.run_until_parked();
+
+    let risks_key = ExplorerKey::Folder(Owner::Project, Folder::Risks);
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.table_tab(risks_key))
+        .expect("risks table opened");
+
+    let (shown, after_texts, active) = vcx.read_entity(&tab, |t, _| {
+        let after_ix = TableId::Risks
+            .columns()
+            .iter()
+            .position(|c| c.key == "after")
+            .expect("after column exists");
+        let texts: Vec<String> = (0..t.visible_row_count())
+            .filter_map(|r| {
+                t.displayed_row(r)
+                    .and_then(|row| row.cells.get(after_ix))
+                    .map(|c| c.text.clone())
+            })
+            .collect();
+        (t.visible_row_count(), texts, t.filters().is_active())
+    });
+    assert!(active);
+    assert_eq!(shown, pill.count);
+    assert!(after_texts.iter().all(|t| t == &pill.label));
+
+    // Clicking the same risk pill again toggles the filter back off.
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.open_risks_filtered(&pill.label, window, cx));
+    });
+    vcx.run_until_parked();
+    let (unfiltered_active, unfiltered_rows) = vcx.read_entity(&tab, |t, _| {
+        (t.filters().is_active(), t.visible_row_count())
+    });
+    assert!(!unfiltered_active);
+    assert!(unfiltered_rows >= shown);
+}
+
+#[gpui::test]
+fn status_bar_tree_zoom_reset_restores_100_percent(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    let tree_id = vcx
+        .read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .attack_trees()
+                .next()
+                .map(|(_, id, _)| id)
+        })
+        .expect("sample has a tree");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_target(Selection::Tree(tree_id), window, cx)
+        });
+    });
+    vcx.run_until_parked();
+
+    let tab = vcx
+        .read_entity(&wb, |w, cx| w.active_tree_tab(cx))
+        .expect("active tree tab");
+    tab.update(vcx, |t, cx| t.zoom_in(cx));
+    vcx.run_until_parked();
+    assert!(vcx.read_entity(&tab, |t, _| t.zoom_percent()) > 100);
+
+    wb.update(vcx, |w, cx| w.reset_active_tree_zoom(cx));
+    vcx.run_until_parked();
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.zoom_percent()), 100);
+    assert_eq!(
+        vcx.read_entity(&wb, |w, cx| w.status_snapshot(cx))
+            .tree_zoom,
+        Some(100)
+    );
+}
+
+#[gpui::test]
+fn reports_tab_system_scope_and_exports_write_valid_files(cx: &mut TestAppContext) {
+    use aegis_client::report::{ExportKind, ReportOptions};
+
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-reports", window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.reports_tab().cloned())
+        .expect("reports tab");
+
+    let systems = vcx.read_entity(&wb, |w, _| w.system_names());
+    assert!(!systems.is_empty(), "sample project has systems");
+    let first_sys = systems[0].clone();
+
+    tab.update(vcx, |t, cx| t.toggle_system(&first_sys, cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.profile().filters.systems.clone()),
+        vec![first_sys.clone()]
+    );
+
+    tab.update(vcx, |t, cx| t.clear_systems(cx));
+    vcx.run_until_parked();
+    assert!(vcx.read_entity(&tab, |t, _| t.profile().filters.systems.is_empty()));
+
+    let dir = std::env::temp_dir().join(format!("aegis-reports-export-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp export dir");
+
+    let opts = ReportOptions {
+        profile: vcx.read_entity(&tab, |t, _| t.profile().clone()),
+        ..ReportOptions::default()
+    };
+
+    for (kind, prefix) in [
+        (ExportKind::Report, "<"),
+        (ExportKind::ReportPdf, "%PDF"),
+        (ExportKind::ReportXlsx, "PK"),
+    ] {
+        let out = dir.join(format!("report.{}", kind.extension()));
+        let written = vcx
+            .read_entity(&wb, |w, _| w.export_report_to_path(kind, &opts, &out))
+            .expect("export succeeds");
+        let bytes = std::fs::read(&out).expect("read exported file");
+        assert_eq!(written, bytes.len());
+        assert!(
+            bytes.starts_with(prefix.as_bytes()),
+            "{:?} output should start with {prefix:?}",
+            kind
+        );
+    }
+
+    let csv_out = dir.join("risks.csv");
+    let csv_len = vcx
+        .read_entity(&wb, |w, _| {
+            w.export_report_to_path(ExportKind::RiskRegister, &opts, &csv_out)
+        })
+        .expect("csv export succeeds");
+    let csv_text = std::fs::read_to_string(&csv_out).expect("read csv");
+    assert_eq!(csv_len, csv_text.len());
+    assert!(csv_text.contains('\n'));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
