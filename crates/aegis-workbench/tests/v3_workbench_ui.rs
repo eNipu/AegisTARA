@@ -1196,3 +1196,56 @@ fn traceability_tab_lists_every_threat_follows_edits_and_opens_a_row(cx: &mut Te
     let shown = vcx.update(|_, cx| wb.read(cx).inspector().read(cx).selection());
     assert_eq!(shown, Some(second));
 }
+
+#[gpui::test]
+fn what_if_previews_without_changing_then_applies_as_one_undo_step(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-what-if", window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.what_if_tab().cloned())
+        .expect("tab");
+    // A change in the sample that moves at least one risk.
+    let pick = vcx.read_entity(&wb, |w, _| {
+        w.what_if_view(&[])
+            .choices
+            .iter()
+            .flat_map(|c| c.picks.clone())
+            .find(|&p| {
+                w.what_if_view(&[p])
+                    .changes
+                    .is_ok_and(|changes| !changes.is_empty())
+            })
+            .expect("some change moves a risk")
+    });
+    let seq =
+        |vcx: &mut VisualTestContext| vcx.read_entity(&wb, |w, _| w.workspace().confirmed_seq());
+    let before = seq(vcx);
+
+    tab.update(vcx, |t, cx| t.toggle(pick, cx));
+    assert!(vcx.read_entity(&tab, |t, _| {
+        !t.view().changes.as_ref().expect("preview").is_empty()
+    }));
+    assert_eq!(seq(vcx), before, "a preview writes nothing");
+    tab.update(vcx, |t, cx| t.discard(cx));
+    assert!(vcx.read_entity(&tab, |t, _| t.view().picks.is_empty()));
+
+    tab.update(vcx, |t, cx| {
+        t.toggle(pick, cx);
+        t.apply(cx);
+    });
+    vcx.run_until_parked();
+    assert!(seq(vcx) > before);
+    assert!(vcx.read_entity(&tab, |t, _| t.view().picks.is_empty()));
+    // Applied, so it is no longer offered; one undo offers it again.
+    let offered = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&tab, |t, _| {
+            t.view().choices.iter().any(|c| c.picks.contains(&pick))
+        })
+    };
+    assert!(!offered(vcx));
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    assert!(offered(vcx));
+}
