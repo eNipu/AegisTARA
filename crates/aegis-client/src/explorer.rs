@@ -1,6 +1,7 @@
 //! The project explorer: the whole project as one tree (project, shared
 //! analysis, every system with the same folders), with counts, problem
-//! marks, keyboard moves, a filter and the drop rule. No UI toolkit; the
+//! marks, keyboard moves, a filter and the drop rule; an External system
+//! shows only its item definition, problems and non-empty folders. No UI toolkit; the
 //! GPUI crate only renders [`ExplorerRow`]s.
 
 use std::collections::{HashMap, HashSet};
@@ -136,6 +137,8 @@ struct Node {
     linked: bool,
     children: Vec<ExplorerKey>,
     system_slot: Option<u8>,
+    /// Overrides the icon of the key (an External system).
+    icon: Option<&'static str>,
 }
 
 /// One element with its display text and systems.
@@ -299,6 +302,7 @@ impl ExplorerIndex {
     /// Builds the tree: the systems of every element, the members of every
     /// folder, the counts and the marks from the linter. Time O(project x
     /// systems), space the same (an element is listed once per system).
+    /// An External system keeps only its non-empty folders (210b).
     #[must_use]
     pub fn build(
         ws: &Workspace,
@@ -336,6 +340,9 @@ impl ExplorerIndex {
                 &OWNER_TREE,
                 &|s| s.intersects(set),
             );
+            if crate::systems::is_external(ws.project(), row.id) {
+                ix.hide_empty(Owner::System(row.id));
+            }
         }
         let shared = [
             F::Damage,
@@ -362,6 +369,25 @@ impl ExplorerIndex {
         }
         ix.marks(ws, &usage, &items);
         ix
+    }
+
+    /// Marks system `o` External: its own icon, and its empty top-level
+    /// folders other than the item definition and problems removed.
+    fn hide_empty(&mut self, o: Owner) {
+        let Owner::System(id) = o else { return };
+        let empty: Vec<ExplorerKey> = OWNER_TREE
+            .iter()
+            .filter(|(f, up)| up.is_none() && !matches!(f, F::ItemDefinition | F::Problems))
+            .map(|(f, _)| ExplorerKey::Folder(o, *f))
+            .filter(|k| self.nodes.get(k).is_some_and(|n| n.count == Some(0)))
+            .collect();
+        for k in &empty {
+            self.nodes.remove(k);
+        }
+        if let Some(node) = self.nodes.get_mut(&ExplorerKey::System(id)) {
+            node.icon = Some("external-link");
+            node.children.retain(|c| !empty.contains(c));
+        }
     }
 
     /// Adds `key` as the last child of `parent`.
@@ -538,7 +564,7 @@ impl ExplorerIndex {
                 parent: node.parent,
                 depth: node.depth,
                 label: node.label.clone(),
-                icon: icon(key, expanded),
+                icon: node.icon.unwrap_or_else(|| icon(key, expanded)),
                 count: node.count,
                 mark: node.mark,
                 linked: node.linked,

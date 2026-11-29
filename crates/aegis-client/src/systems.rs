@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use aegis_model::{ElementId, ElementKind, Project};
+use aegis_model::{AttrValue, ElementId, ElementKind, Project};
 
 use crate::pages::{Choice, changed_text};
 use crate::state::PageData;
@@ -100,6 +100,20 @@ pub fn system_choices(project: &Project) -> Vec<Choice<ElementId>> {
             name: e.name().to_owned(),
         })
         .collect()
+}
+
+/// The attribute that marks a system External (`"external"`); no attribute
+/// means Internal, the default (210b).
+pub const SYSTEM_KIND_KEY: &str = "system-kind";
+
+/// Whether `system` is a live system marked External.
+#[must_use]
+pub fn is_external(project: &Project, system: ElementId) -> bool {
+    project
+        .element(system)
+        .filter(|e| e.kind() == ElementKind::System)
+        .and_then(|e| e.attribute(SYSTEM_KIND_KEY))
+        .is_some_and(|v| matches!(v, AttrValue::Choice(c) if &**c == "external"))
 }
 
 /// The name of a system, or `None` if there is no such system.
