@@ -1,0 +1,359 @@
+//! The rules of the App settings window (job 213, slice 213a).
+
+use aegis_client::app_settings::{
+    Category, Confirm, FormError, account_lines, categories, change_password, create_user,
+    license_lines, search,
+};
+use aegis_client::commands::Command;
+use aegis_client::i18n::{Catalog, Language};
+use aegis_client::license_file::LocalLicense;
+use aegis_client::signin::{SignInView, Stage};
+use aegis_client::state::{ConnectionView, LicenseView, Me};
+use aegis_client::view::AdminAction;
+use aegis_proto::LicenseInfo;
+use aegis_proto::license_info::State;
+
+use Category::{Accounts, Administration, License, Project};
+
+fn en() -> Catalog {
+    Catalog::load(Language::En)
+}
+
+#[test]
+fn categories_follow_admin_and_server_project() {
+    assert_eq!(categories(false, false), vec![Accounts, License]);
+    assert_eq!(
+        categories(true, false),
+        vec![Accounts, License, Administration]
+    );
+    assert_eq!(categories(false, true), vec![Accounts, License, Project]);
+    assert_eq!(
+        categories(true, true),
+        vec![Accounts, License, Administration, Project]
+    );
+}
+
+#[test]
+fn search_matches_labels_and_items_ignoring_case() {
+    let c = en();
+    let all = categories(true, true);
+    let four = vec![Accounts, License, Administration, Project];
+    assert_eq!(search(&all, "", &c), four);
+    assert_eq!(search(&all, "  ", &c), four);
+    assert_eq!(search(&all, "password", &c), vec![Accounts, Administration]);
+    assert_eq!(search(&all, "SEAT", &c), vec![License]);
+    assert_eq!(search(&all, "lock", &c), vec![Project]);
+    assert_eq!(search(&all, "admin", &c), vec![Administration]);
+    assert_eq!(search(&all, "zzz", &c), Vec::<Category>::new());
+    let few = categories(false, false);
+    assert_eq!(search(&few, "password", &c), vec![Accounts]);
+    assert_eq!(search(&few, "lock", &c), Vec::<Category>::new());
+}
+
+#[test]
+fn every_confirmation_has_title_button_and_command() {
+    let c = en();
+    let cases = [
+        (
+            Confirm::DeleteUser {
+                username: "bob".into(),
+            },
+            "Delete user 'bob'?",
+            "app-settings-delete-user",
+            Command::Admin(AdminAction::DeleteUser {
+                username: "bob".into(),
+            }),
+        ),
+        (
+            Confirm::ResetPassword {
+                username: "bob".into(),
+                password: "pw".into(),
+            },
+            "Set a new password for 'bob'?",
+            "app-settings-reset-password",
+            Command::Admin(AdminAction::ResetPassword {
+                username: "bob".into(),
+                password: "pw".into(),
+            }),
+        ),
+        (
+            Confirm::DisableUser {
+                username: "bob".into(),
+            },
+            "Disable user 'bob'?",
+            "app-settings-disable-user",
+            Command::Admin(AdminAction::SetDisabled {
+                username: "bob".into(),
+                disabled: true,
+            }),
+        ),
+        (
+            Confirm::RevokeSession {
+                id: "s1".into(),
+                username: "bob".into(),
+            },
+            "End the session of 'bob'?",
+            "app-settings-revoke-session",
+            Command::Admin(AdminAction::RevokeSession {
+                id: "s1".into(),
+                username: "bob".into(),
+            }),
+        ),
+        (
+            Confirm::BreakLock {
+                project: "Car".into(),
+            },
+            "Break the edit lock of 'Car'?",
+            "app-settings-break-lock",
+            Command::BreakLock,
+        ),
+        (
+            Confirm::PasswordLoginOff,
+            "Turn off password login for everyone?",
+            "app-settings-password-login-off",
+            Command::Admin(AdminAction::SetPasswordLogin { enabled: false }),
+        ),
+    ];
+    for (confirm, title, action, command) in cases {
+        assert_eq!(confirm.title(&c), title);
+        assert_eq!(confirm.action_id(), action);
+        assert!(confirm.command() == command, "command of {action}");
+    }
+}
+
+#[test]
+fn debug_hides_the_reset_password() {
+    let confirm = Confirm::ResetPassword {
+        username: "bob".into(),
+        password: "secret one".into(),
+    };
+    let text = format!("{confirm:?}");
+    assert!(!text.contains("secret one"));
+    assert!(text.contains("bob"));
+}
+
+#[test]
+fn change_password_checks_in_order_and_does_not_trim() {
+    assert_eq!(change_password("", "a", "a"), Err(FormError::EmptyCurrent));
+    assert_eq!(change_password("c", "", ""), Err(FormError::EmptyNew));
+    assert_eq!(change_password("c", "a", "b"), Err(FormError::Mismatch));
+    assert!(
+        change_password("c", " a", " a")
+            == Ok(Command::ChangePassword {
+                current: "c".into(),
+                new: " a".into(),
+            })
+    );
+}
+
+#[test]
+fn create_user_trims_the_name_and_falls_back_to_it() {
+    assert_eq!(
+        create_user("  ", "Bob", "pw", false),
+        Err(FormError::EmptyUsername)
+    );
+    assert_eq!(create_user("bob", "", "", false), Err(FormError::EmptyNew));
+    assert!(
+        create_user(" bob ", "  ", "pw", true)
+            == Ok(Command::Admin(AdminAction::CreateUser {
+                username: "bob".into(),
+                display_name: "bob".into(),
+                password: "pw".into(),
+                admin: true,
+            }))
+    );
+}
+
+fn online() -> SignInView {
+    SignInView {
+        stage: Stage::Online,
+        server_name: "Test server".into(),
+        server_url: "https://tara.example".into(),
+        transport: "auto".into(),
+        user: "admin".into(),
+        ..SignInView::default()
+    }
+}
+
+#[test]
+fn account_lines_say_who_how_and_where() {
+    let c = en();
+    assert_eq!(
+        account_lines(None, None, &c),
+        vec!["Not signed in to a company server."]
+    );
+    let saved = SignInView {
+        stage: Stage::ChooseServer,
+        server_url: "https://tara.example".into(),
+        ..SignInView::default()
+    };
+    assert_eq!(
+        account_lines(Some(&saved), None, &c),
+        vec![
+            "Not signed in to a company server.",
+            "Saved server: https://tara.example"
+        ]
+    );
+    let me = Me {
+        subject: "admin".into(),
+        display_name: "Admin".into(),
+        admin: true,
+        method: "password".into(),
+    };
+    assert_eq!(
+        account_lines(Some(&online()), Some(&me), &c),
+        vec![
+            "Signed in as Admin (admin)",
+            "Sign-in method: user name and password",
+            "Server: Test server (auto)"
+        ]
+    );
+    assert_eq!(
+        account_lines(Some(&online()), None, &c),
+        vec!["Signed in as admin (admin)", "Server: Test server (auto)"]
+    );
+}
+
+fn local(editing: bool, grace: bool, days_left: Option<u64>) -> LocalLicense {
+    LocalLicense {
+        customer: "Example".into(),
+        editing,
+        grace,
+        days_left,
+    }
+}
+
+#[test]
+fn license_lines_prefer_the_server_then_the_file() {
+    let c = en();
+    let no_license = ConnectionView::Online {
+        server_version: "1".into(),
+        engine_ok: true,
+        license: None,
+    };
+    assert_eq!(
+        license_lines(Some(&no_license), None, &c),
+        vec!["This server reports no license."]
+    );
+    assert_eq!(
+        license_lines(None, None, &c),
+        vec!["No license file is open."]
+    );
+    assert_eq!(
+        license_lines(None, Some(&local(true, false, Some(12))), &c),
+        vec!["Licensed to Example", "Valid for 12 more days."]
+    );
+    assert_eq!(
+        license_lines(None, Some(&local(true, true, Some(3))), &c)[1],
+        "The paid period is over. Editing works for 3 more days."
+    );
+    assert_eq!(
+        license_lines(None, Some(&local(false, false, None)), &c)[1],
+        "The license has expired. Projects can be read, not changed."
+    );
+    let day = 86_400;
+    let info = LicenseInfo {
+        state: State::Active.into(),
+        customer: "Example".into(),
+        seats: 4,
+        seats_used: 1,
+        expires_at: 20_000 * day,
+        grace_ends_at: 20_030 * day,
+        features: vec![],
+    };
+    let view = LicenseView::from_info(&info, 19_000 * day);
+    assert!(view.is_some());
+    let server = ConnectionView::Online {
+        server_version: "1".into(),
+        engine_ok: true,
+        license: view,
+    };
+    let lines = license_lines(Some(&server), None, &c);
+    assert_eq!(lines[0], "Licensed to Example");
+    assert_eq!(lines[1], "1 of 4 seats in use");
+}
+
+const IDS: [&str; 50] = [
+    "app-settings-title",
+    "app-settings-search",
+    "app-settings-accounts",
+    "app-settings-license",
+    "app-settings-administration",
+    "app-settings-project",
+    "app-settings-signed-in-as",
+    "app-settings-server",
+    "app-settings-change-password",
+    "app-settings-sign-out",
+    "app-settings-license-seats",
+    "app-settings-license-expiry",
+    "app-settings-password-login",
+    "app-settings-users",
+    "app-settings-sessions",
+    "app-settings-event-log",
+    "app-settings-members",
+    "app-settings-edit-lock",
+    "app-settings-audit-check",
+    "app-settings-confirm-delete-user",
+    "app-settings-confirm-reset-password",
+    "app-settings-confirm-disable-user",
+    "app-settings-confirm-revoke-session",
+    "app-settings-confirm-break-lock",
+    "app-settings-confirm-password-login-off",
+    "app-settings-delete-user",
+    "app-settings-reset-password",
+    "app-settings-disable-user",
+    "app-settings-revoke-session",
+    "app-settings-break-lock",
+    "app-settings-password-login-off",
+    "app-settings-error-current",
+    "app-settings-error-new",
+    "app-settings-error-mismatch",
+    "app-settings-error-username",
+    "app-settings-error-member",
+    "app-settings-not-signed-in",
+    "app-settings-saved-server",
+    "app-settings-signed-in-line",
+    "app-settings-method-line",
+    "app-settings-method-password",
+    "app-settings-method-oidc",
+    "app-settings-method-development",
+    "app-settings-server-line",
+    "app-settings-no-server-license",
+    "app-settings-local-licensed",
+    "app-settings-local-expired",
+    "app-settings-local-grace",
+    "app-settings-local-valid",
+    "app-settings-no-license",
+];
+
+#[test]
+fn every_id_resolves_in_every_language() {
+    for language in [Language::En, Language::Ja, Language::Pseudo] {
+        let catalog = Catalog::load(language);
+        for id in IDS {
+            let text = catalog.tr(id);
+            assert!(!text.starts_with('['), "{id} missing in {language:?}");
+        }
+    }
+}
+
+#[test]
+fn form_errors_have_their_message_ids() {
+    assert_eq!(
+        FormError::EmptyCurrent.message_id(),
+        "app-settings-error-current"
+    );
+    assert_eq!(FormError::EmptyNew.message_id(), "app-settings-error-new");
+    assert_eq!(
+        FormError::Mismatch.message_id(),
+        "app-settings-error-mismatch"
+    );
+    assert_eq!(
+        FormError::EmptyUsername.message_id(),
+        "app-settings-error-username"
+    );
+    assert_eq!(
+        FormError::EmptyMember.message_id(),
+        "app-settings-error-member"
+    );
+}

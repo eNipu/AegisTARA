@@ -1,5 +1,6 @@
 //! Client core. No UI toolkit.
 #![forbid(unsafe_code)]
+pub mod app_settings;
 pub mod assumptions;
 pub mod attacker_profile;
 pub mod audit;
