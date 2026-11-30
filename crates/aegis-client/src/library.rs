@@ -580,10 +580,8 @@ pub(crate) fn template_tree_ops(
     Ok((b.ops, b.parts))
 }
 
-/// The ops that add base node `node` (index path `path`) and its branch as
-/// child `position` of `parent` in live tree `tree`, as [`Builder::add`] does
-/// with `needs` (slice 212f); also returns each node made. Errors:
-/// [`EditError::Missing`] if the tree or parent is gone; else as `add`.
+/// [`Builder::add`] of `node` under `parent` in `tree`, with the nodes made (212f).
+/// Errors: [`EditError::Missing`] if the tree or parent is gone; else as `add`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn subtree_ops(
     project: &Project,
