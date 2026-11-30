@@ -19,6 +19,7 @@ fn step(label: &str) -> ItemNode {
         attack_type: None,
         children: vec![],
         needs: vec![],
+        key: None,
     }
 }
 
@@ -30,6 +31,7 @@ fn gate(kind: GateKind, label: &str, children: Vec<ItemNode>) -> ItemNode {
         attack_type: None,
         children,
         needs: vec![],
+        key: None,
     }
 }
 
@@ -225,6 +227,7 @@ fn items_must_be_well_formed_and_unique() {
         attack_type: None,
         children: vec![step("c")],
         needs: vec![],
+        key: None,
     };
     assert!(matches!(
         LibraryPack::new(meta(), vec![under_step]),
