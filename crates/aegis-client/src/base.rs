@@ -15,10 +15,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use aegis_model::library::{ItemKind, ItemNode, LibraryPack};
+use aegis_model::library::{ItemKind, ItemNode, LibraryPack, SystemTemplate};
 use aegis_model::{
-    AttrValue, Element, ElementId, ElementKind, GateKind, MAX_ATTRIBUTE_TEXT_CHARS, Methodology,
-    Node, NodeId, NodeIdx, Op, Project, PropertySet, Provenance, StepTarget, TreeId, TreeIdx,
+    AssetId, AttrValue, ComponentId, ConditionId, Element, ElementId, ElementKind, ElementRef,
+    GateKind, InterfaceId, MAX_ATTRIBUTE_TEXT_CHARS, Methodology, Node, NodeId, NodeIdx, Op,
+    Project, PropertySet, Provenance, StepTarget, TreeId, TreeIdx,
 };
 
 use crate::commands::EditError;
@@ -157,6 +158,13 @@ fn lacks(what: &str, key: &str) -> EditError {
     EditError::Library(format!(
         "the template needs the {what} {key}, which this methodology does not have"
     ))
+}
+
+impl BasePart {
+    /// Base value `f`, or `""`.
+    fn value(&self, f: BaseField) -> &str {
+        self.values.get(&f).map_or("", String::as_str)
+    }
 }
 
 /// A part with its values; empty values are left out.
@@ -867,15 +875,168 @@ struct Matched {
     part: Option<usize>,
 }
 
-/// A review with the new base parts and the matched live links.
-type Reviewed = (BaseReview, Vec<BasePart>, Vec<Matched>);
+/// A review with what applying it works from.
+struct Reviewed<'a> {
+    review: BaseReview,
+    parts: Vec<BasePart>,
+    matched: Vec<Matched>,
+    /// The `(row, part)` of each `Added` row (slice 212f).
+    added: Vec<(usize, usize)>,
+    extras: Vec<Extra<'a>>,
+    /// The system's answer conditions by switch key.
+    map: BTreeMap<String, ConditionId>,
+    /// The live targets of the matched links, by part.
+    live: HashMap<PartKey, Selection>,
+}
+
+/// A base part as a base link names it.
+type PartKey = (PartKind, String, Option<String>);
+
+fn key_of(p: &BasePart) -> PartKey {
+    (p.kind, p.part.clone(), p.part_of.clone())
+}
+
+fn link_key(l: &BaseLink) -> PartKey {
+    (l.kind, l.part.clone(), l.part_of.clone())
+}
+
+/// What adding a base part needs beyond its values (slice 212f).
+struct Extra<'a> {
+    /// The part it hangs on: an interface's or asset's component, a node's
+    /// parent node.
+    on: Option<usize>,
+    /// An interface's switch keys; for a node, those of every gate above it.
+    needs: Vec<&'a str>,
+    /// For a node: its pack node, index path and place under its parent.
+    node: Option<(&'a ItemNode, String, u32)>,
+}
+
+/// One [`Extra`] per part, in [`base_parts`] order.
+fn extras<'a>(pack: &'a LibraryPack, t: &'a SystemTemplate) -> Vec<Extra<'a>> {
+    let strs = |v: &'a [String]| v.iter().map(String::as_str).collect::<Vec<_>>();
+    let bare = |on| Extra {
+        on,
+        needs: Vec::new(),
+        node: None,
+    };
+    let mut out = Vec::new();
+    let mut comps: HashMap<&str, usize> = HashMap::new();
+    for c in &t.components {
+        comps.entry(c.name.as_str()).or_insert(out.len());
+        let on = Some(out.len());
+        out.push(bare(None));
+        for i in &c.interfaces {
+            let needs = strs(&i.needs);
+            out.push(Extra { needs, ..bare(on) });
+        }
+    }
+    for a in &t.assets {
+        out.push(bare(comps.get(a.component.as_str()).copied()));
+    }
+    out.extend(t.threats.iter().map(|_| bare(None)));
+    for th in &t.threats {
+        let Some((_, item)) = th.tree.as_deref().and_then(|id| pack.item_by_id(id)) else {
+            continue;
+        };
+        let mut stack = vec![(&item.tree, "@".to_owned(), None, 0, Vec::new())];
+        while let Some((n, path, on, place, needs)) = stack.pop() {
+            let mut below = needs.clone();
+            below.extend(strs(&n.needs));
+            let sep = if path == "@" { "" } else { "." };
+            for (i, c) in n.children.iter().enumerate().rev() {
+                let (at, me) = (format!("{path}{sep}{i}"), Some(out.len()));
+                let p = u32::try_from(i).unwrap_or(u32::MAX);
+                stack.push((c, at, me, p, below.clone()));
+            }
+            let node = Some((n, path, place));
+            out.push(Extra { on, needs, node });
+        }
+    }
+    out
+}
+
+/// The system's answer conditions by switch key: each switch of `t` whose
+/// attribute names a live condition.
+fn switch_map(p: &Project, s: ElementId, t: &SystemTemplate) -> BTreeMap<String, ConditionId> {
+    let Some(e) = p.element(s) else {
+        return BTreeMap::new();
+    };
+    let answer = |key: &str| -> Option<ConditionId> {
+        let attr = crate::templates::switch_attribute_key(key);
+        let id = text_attr(e, &attr)?.parse().ok()?;
+        p.condition_idx(&id).map(|_| id)
+    };
+    t.switches()
+        .into_iter()
+        .filter_map(|s| Some((s.key.clone(), answer(&s.key)?)))
+        .collect()
+}
+
+/// Whether every node of the branch under `n` has its switches answered.
+fn branch_answered(n: &ItemNode, map: &BTreeMap<String, ConditionId>) -> bool {
+    let mut stack = vec![n];
+    while let Some(n) = stack.pop() {
+        if !n.needs.iter().all(|k| map.contains_key(k)) {
+            return false;
+        }
+        stack.extend(&n.children);
+    }
+    true
+}
+
+/// Pushes the `Added` and `Blocked` rows of the base parts no link of the
+/// system matches into `r` (slice 212f).
+fn added_rows(project: &Project, r: &mut Reviewed<'_>, linked: &HashSet<PartKey>) {
+    use ReviewKind::{Added, Blocked};
+    let mut made: HashSet<usize> = HashSet::new();
+    for (i, (p, x)) in r.parts.iter().zip(&r.extras).enumerate() {
+        if linked.contains(&key_of(p)) {
+            continue;
+        }
+        let on = x.on.and_then(|j| r.parts.get(j));
+        let on_live = on.and_then(|q| r.live.get(&key_of(q)));
+        let on_made = x.on.is_some_and(|j| made.contains(&j));
+        let ok = x.needs.iter().all(|k| r.map.contains_key(*k));
+        let review = match p.kind {
+            PartKind::Component => {
+                made.insert(i);
+                Added
+            }
+            PartKind::Interface if on_made && ok => continue,
+            PartKind::Interface | PartKind::Asset if ok && (on_made || on_live.is_some()) => Added,
+            PartKind::Node if on.is_some_and(|q| !linked.contains(&key_of(q))) => continue,
+            PartKind::Node => {
+                let gate_here = matches!(on_live, Some(Selection::TreeNode(t, n))
+                    if live_node(project, *t, *n).is_some_and(|(_, _, n)| n.gate_kind().is_some()));
+                let branch = x.node.as_ref().map(|b| b.0);
+                let ok = ok && branch.is_some_and(|b| branch_answered(b, &r.map));
+                if gate_here && ok { Added } else { Blocked }
+            }
+            _ => Blocked,
+        };
+        if review == ReviewKind::Added {
+            r.added.push((r.review.rows.len(), i));
+        }
+        let name = p.values.get(&BaseField::Name).cloned();
+        r.review.rows.push(ReviewRow {
+            link: None,
+            kind: p.kind,
+            label: name.clone().unwrap_or_else(|| p.part.clone()),
+            field: None,
+            old_base: None,
+            new_base: name,
+            local: None,
+            review,
+        });
+    }
+}
 
 /// The review and the matched live links, or `None` (see [`base_review`]).
-fn review_parts(
+fn review_parts<'a>(
     project: &Project,
-    pack: &LibraryPack,
+    pack: &'a LibraryPack,
     system: ElementId,
-) -> Result<Option<Reviewed>, EditError> {
+) -> Result<Option<Reviewed<'a>>, EditError> {
     if project
         .element(system)
         .is_none_or(|e| e.kind() != ElementKind::System)
@@ -900,6 +1061,10 @@ fn review_parts(
         return Ok(None);
     }
     let parts = base_parts(project, pack, item)?;
+    let Some(template) = it.system.as_ref() else {
+        return Ok(None);
+    };
+    let linked: HashSet<PartKey> = links.iter().map(link_key).collect();
     let index: HashMap<(PartKind, &str, Option<&str>), usize> = parts
         .iter()
         .enumerate()
@@ -974,7 +1139,20 @@ fn review_parts(
         to: pack.pack_version().to_owned(),
         rows,
     };
-    Ok(Some((review, parts, matched)))
+    let mut r = Reviewed {
+        review,
+        parts,
+        added: Vec::new(),
+        extras: extras(pack, template),
+        map: switch_map(project, system, template),
+        live: matched
+            .iter()
+            .map(|m| (link_key(&m.link), m.link.target))
+            .collect(),
+        matched,
+    };
+    added_rows(project, &mut r, &linked);
+    Ok(Some(r))
 }
 
 /// The Base changed review of `system` against the template version in
@@ -990,13 +1168,14 @@ pub fn base_review(
     pack: &LibraryPack,
     system: ElementId,
 ) -> Result<Option<BaseReview>, EditError> {
-    Ok(review_parts(project, pack, system)?.map(|(r, _, _)| r))
+    Ok(review_parts(project, pack, system)?.map(|r| r.review))
 }
 
 /// The ops that apply the Base changed review of `system`: `take_base` has
 /// one entry per row and says, for a `Conflict` row, to take the new base
 /// value. Updates the base values of every matched link, removes the links
-/// of removed parts (their elements stay) and pins the new version.
+/// of removed parts (their elements stay) and pins the new version. For an
+/// `Added` row, `take_base` says to add the part with its base links (212f).
 ///
 /// # Errors
 ///
@@ -1009,8 +1188,9 @@ pub(crate) fn review_ops(
     take_base: &[bool],
     provenance: &Provenance,
 ) -> Result<Vec<Op>, EditError> {
-    let (review, parts, matched) = review_parts(project, pack, system)?
+    let r = &review_parts(project, pack, system)?
         .ok_or_else(|| EditError::Library("there is nothing to review".into()))?;
+    let (review, parts, matched) = (&r.review, &r.parts, &r.matched);
     if take_base.len() != review.rows.len() {
         return Err(EditError::Library(
             "the review changed; open it again".into(),
@@ -1039,7 +1219,7 @@ pub(crate) fn review_ops(
             _ => {}
         }
     }
-    for m in &matched {
+    for m in matched {
         let Some(p) = m.part.and_then(|i| parts.get(i)) else {
             continue;
         };
@@ -1063,6 +1243,14 @@ pub(crate) fn review_ops(
             }
         }
     }
+    let prov = Provenance::catalog(provenance.actor(), provenance.timestamp_ms());
+    let add = Adding { r, project, prov };
+    let mut made = Made::new();
+    for &(row, i) in &r.added {
+        if take_base.get(row).copied().unwrap_or(false) {
+            ops.extend(add.part_ops(i, &mut made)?);
+        }
+    }
     ops.push(Op::SetElementAttribute {
         id: system,
         key: crate::templates::TEMPLATE_VERSION_KEY.into(),
@@ -1070,4 +1258,149 @@ pub(crate) fn review_ops(
         provenance: provenance.clone(),
     });
     Ok(ops)
+}
+
+/// The components made in a batch, by part.
+type Made = HashMap<usize, ComponentId>;
+
+/// What adding the parts of `Added` rows works from (slice 212f).
+struct Adding<'a> {
+    r: &'a Reviewed<'a>,
+    project: &'a Project,
+    prov: Provenance,
+}
+
+impl Adding<'_> {
+    /// The live target of the part that part `i` hangs on.
+    fn on_live(&self, i: usize) -> Option<Selection> {
+        let j = self.r.extras.get(i)?.on?;
+        self.r.live.get(&key_of(self.r.parts.get(j)?)).copied()
+    }
+
+    /// The component part `i` goes on: live, or made in this batch.
+    fn component(&self, i: usize, made: &Made) -> Result<ComponentId, EditError> {
+        let new = self.r.extras.get(i).and_then(|x| made.get(&x.on?));
+        match (self.on_live(i), new) {
+            (Some(Selection::Component(c)), _) | (_, Some(&c)) => Ok(c),
+            _ => Err(EditError::Library("tick its new component too".into())),
+        }
+    }
+
+    /// The ops of new interface part `i` on `component`, with its link.
+    fn interface_ops(&self, i: usize, component: ComponentId) -> Result<Vec<Op>, EditError> {
+        let (Some(p), Some(x)) = (self.r.parts.get(i), self.r.extras.get(i)) else {
+            return Err(EditError::Missing);
+        };
+        let m = self.project.methodology();
+        let kind = m.interface_kind(p.value(BaseField::Kind));
+        let (id, prov) = (InterfaceId::new_v7(), &self.prov);
+        let mut ops = vec![Op::AddInterface {
+            id,
+            name: p.part.as_str().into(),
+            component,
+            kind: kind.ok_or(EditError::Missing)?,
+            provenance: prov.clone(),
+        }];
+        for &condition in x.needs.iter().filter_map(|k| self.r.map.get(*k)) {
+            ops.push(Op::NeedCondition {
+                element: ElementRef::Interface(id),
+                condition,
+                provenance: prov.clone(),
+            });
+        }
+        let sel = Selection::Interface(id);
+        ops.extend(link_ops(self.r.review.system, p, sel, prov)?);
+        Ok(ops)
+    }
+
+    /// The ops that add part `i` of an `Added` row with its base links.
+    fn part_ops(&self, i: usize, made: &mut Made) -> Result<Vec<Op>, EditError> {
+        let p = self.r.parts.get(i).ok_or(EditError::Missing)?;
+        let (system, prov) = (self.r.review.system, &self.prov);
+        let mut ops = Vec::new();
+        match p.kind {
+            PartKind::Component => {
+                let id = ComponentId::new_v7();
+                ops.push(Op::AddComponent {
+                    id,
+                    name: p.part.as_str().into(),
+                    parent: None,
+                    provenance: prov.clone(),
+                });
+                ops.push(Op::SetComponentSystem {
+                    id,
+                    system: Some(system),
+                    provenance: prov.clone(),
+                });
+                ops.extend(link_ops(system, p, Selection::Component(id), prov)?);
+                made.insert(i, id);
+                for (j, (q, y)) in self.r.parts.iter().zip(&self.r.extras).enumerate() {
+                    let answered = y.needs.iter().all(|k| self.r.map.contains_key(*k));
+                    if q.kind == PartKind::Interface && y.on == Some(i) && answered {
+                        ops.extend(self.interface_ops(j, id)?);
+                    }
+                }
+            }
+            PartKind::Interface => ops.extend(self.interface_ops(i, self.component(i, made)?)?),
+            PartKind::Asset => {
+                let m = self.project.methodology();
+                let keys = p.value(BaseField::Properties).split(',');
+                let id = AssetId::new_v7();
+                ops.push(Op::AddAsset {
+                    id,
+                    name: p.part.as_str().into(),
+                    properties: keys.filter_map(|k| m.property(k)).collect(),
+                    provenance: prov.clone(),
+                });
+                ops.push(Op::SetAssetComponent {
+                    asset: id,
+                    component: Some(self.component(i, made)?),
+                    provenance: prov.clone(),
+                });
+                ops.extend(link_ops(system, p, Selection::Asset(id), prov)?);
+            }
+            PartKind::Node => ops.extend(self.node_ops(i)?),
+            PartKind::Threat => {}
+        }
+        Ok(ops)
+    }
+
+    /// The ops of the new branch of base tree nodes at part `i`, with a link
+    /// per node.
+    fn node_ops(&self, i: usize) -> Result<Vec<Op>, EditError> {
+        let (Some(p), Some(x)) = (self.r.parts.get(i), self.r.extras.get(i)) else {
+            return Err(EditError::Missing);
+        };
+        let (Some(Selection::TreeNode(tree, parent)), Some((node, path, place))) =
+            (self.on_live(i), &x.node)
+        else {
+            return Err(EditError::Missing);
+        };
+        let (ti, ni, _) = live_node(self.project, tree, parent).ok_or(EditError::Missing)?;
+        let t = self.project.attack_tree(ti);
+        let count = t.map_or(0, |t| t.children(ni).len());
+        let position = (*place).min(u32::try_from(count).unwrap_or(u32::MAX));
+        let inherited = x.needs.iter().filter_map(|k| self.r.map.get(*k).copied());
+        let (mut ops, made) = crate::library::subtree_ops(
+            self.project,
+            tree,
+            parent,
+            position,
+            node,
+            path,
+            inherited.collect(),
+            &self.r.map,
+            self.prov.clone(),
+        )?;
+        let same = |q: &&BasePart, part: &str| {
+            q.kind == PartKind::Node && q.part == part && q.part_of == p.part_of
+        };
+        for (part, id) in made {
+            if let Some(q) = self.r.parts.iter().find(|q| same(q, &part)) {
+                let sel = Selection::TreeNode(tree, id);
+                ops.extend(link_ops(self.r.review.system, q, sel, &self.prov)?);
+            }
+        }
+        Ok(ops)
+    }
 }
