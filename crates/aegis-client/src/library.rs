@@ -580,6 +580,40 @@ pub(crate) fn template_tree_ops(
     Ok((b.ops, b.parts))
 }
 
+/// The ops that add base node `node` (index path `path`) and its branch as
+/// child `position` of `parent` in live tree `tree`, as [`Builder::add`] does
+/// with `needs` (slice 212f); also returns each node made. Errors:
+/// [`EditError::Missing`] if the tree or parent is gone; else as `add`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn subtree_ops(
+    project: &Project,
+    tree: TreeId,
+    parent: NodeId,
+    position: u32,
+    node: &ItemNode,
+    path: &str,
+    inherited: BTreeSet<ConditionId>,
+    needs: &BTreeMap<String, ConditionId>,
+    provenance: Provenance,
+) -> Result<(Vec<Op>, NodeParts), EditError> {
+    let t = project
+        .attack_tree_idx(&tree)
+        .and_then(|i| project.attack_tree(i))
+        .ok_or(EditError::Missing)?;
+    t.idx_of(&parent).ok_or(EditError::Missing)?;
+    if t.len() + count_nodes(node) > MAX_ATTACK_TREE_NODES {
+        return Err(err("the tree would get too large"));
+    }
+    let options = InsertOptions::default();
+    let mut b = Builder::new(project, tree, &options, provenance, Some(needs));
+    for (_, _, n) in t.iter() {
+        b.used.insert(n.label().to_owned());
+    }
+    b.count = u32::try_from(t.len()).map_err(|_| err("the tree is too large"))?;
+    b.add(node, parent, position, path, inherited)?;
+    Ok((b.ops, b.parts))
+}
+
 fn count_nodes(n: &ItemNode) -> usize {
     1 + n.children.iter().map(count_nodes).sum::<usize>()
 }
