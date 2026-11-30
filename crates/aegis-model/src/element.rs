@@ -53,6 +53,9 @@ pub enum ElementKind {
     /// A verification (`VR00`, ...) of requirements; attributes `method` and
     /// `result` (TRC-03).
     Verification,
+    /// A link from a part a system got from its template to that base part,
+    /// with the base values (job 212). Never shown in the GUI.
+    BaseLink,
 }
 
 /// The kind of thing an element may link to.
@@ -237,6 +240,17 @@ const VERIFICATION: KindDef = KindDef {
     max_links: MAX_ELEMENT_LINKS,
 };
 
+const BASE_LINK: KindDef = KindDef {
+    kind: ElementKind::BaseLink,
+    key: "base-link",
+    prefix: "BL",
+    file_stem: "base-links",
+    label: "base link",
+    targets: &[],
+    max_elements: MAX_ELEMENTS_PER_KIND,
+    max_links: 0,
+};
+
 /// The kernel kind table, in [`ElementKind`] order.
 pub const KINDS: &[KindDef] = &[
     MISUSE_CASE,
@@ -246,6 +260,7 @@ pub const KINDS: &[KindDef] = &[
     DOCUMENT,
     REQUIREMENT,
     VERIFICATION,
+    BASE_LINK,
 ];
 
 impl ElementKind {
@@ -258,6 +273,7 @@ impl ElementKind {
         ElementKind::Document,
         ElementKind::Requirement,
         ElementKind::Verification,
+        ElementKind::BaseLink,
     ];
 
     /// The table row of this kind. Time O(1).
@@ -277,6 +293,7 @@ impl ElementKind {
             Self::Document => &DOCUMENT,
             Self::Requirement => &REQUIREMENT,
             Self::Verification => &VERIFICATION,
+            Self::BaseLink => &BASE_LINK,
         }
     }
 

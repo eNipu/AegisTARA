@@ -1000,3 +1000,13 @@ fn system_refuses_links() {
         }
     );
 }
+
+#[test]
+fn base_link_row() {
+    let d = ElementKind::BaseLink.def();
+    assert_eq!(d.key, "base-link");
+    assert_eq!(d.prefix, "BL");
+    assert_eq!(d.file_stem, "base-links");
+    assert!(d.targets.is_empty());
+    assert_eq!(KINDS.last().map(|d| d.kind), Some(ElementKind::BaseLink));
+}

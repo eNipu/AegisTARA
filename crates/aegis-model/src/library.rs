@@ -177,6 +177,10 @@ pub struct ItemNode {
     /// below it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
+    /// Stable key of the node within its item, `[a-z][a-z0-9-]*`, at most 24
+    /// chars; matches the node across pack versions (job 212).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// One reusable item.
@@ -742,6 +746,7 @@ fn check_template(t: &SystemTemplate) -> Result<(), LibraryError> {
 fn check_tree(it: &LibraryItem) -> Result<(), LibraryError> {
     let mut stack = vec![(&it.tree, 1usize)];
     let mut count = 0usize;
+    let mut keys = BTreeSet::new();
     while let Some((node, depth)) = stack.pop() {
         count += 1;
         if count > MAX_LIBRARY_ITEM_NODES {
@@ -780,6 +785,16 @@ fn check_tree(it: &LibraryItem) -> Result<(), LibraryError> {
                 return Err(LibraryError::Invalid("a needs key is empty"));
             }
             check_text(key, MAX_SHORT_CHARS, "a needs key is too long")?;
+        }
+        if let Some(key) = &node.key {
+            if !is_template_key(key) {
+                return Err(LibraryError::Invalid("a node key is not valid"));
+            }
+            if !keys.insert(key.as_str()) {
+                return Err(LibraryError::Invalid(
+                    "two nodes of an item have the same key",
+                ));
+            }
         }
         stack.extend(node.children.iter().map(|c| (c, depth + 1)));
     }
