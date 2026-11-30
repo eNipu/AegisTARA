@@ -681,6 +681,11 @@ impl Workbench {
         &self.area
     }
 
+    /// The explorer dock panel.
+    pub fn explorer(&self) -> &Entity<ExplorerPanel> {
+        &self.explorer
+    }
+
     /// The right-hand relation-backed inspector dock panel.
     pub fn inspector(&self) -> &Entity<InspectorPanel> {
         &self.inspector
@@ -755,8 +760,11 @@ impl Workbench {
         let rows = self.index.rows(&self.state);
         let selected = self.state.selected;
         let mode = self.state.mode;
-        self.explorer
-            .update(cx, |p, cx| p.set_rows(mode, rows, selected, cx));
+        let marks = aegis_client::base::base_marks(self.workspace.project());
+        self.explorer.update(cx, |p, cx| {
+            p.set_rows(mode, rows, selected, cx);
+            p.set_base_marks(marks, cx);
+        });
         cx.notify();
     }
 
@@ -877,13 +885,16 @@ impl Workbench {
             let project_name = SharedString::from(self.name.clone());
             let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
             let wb = cx.weak_entity();
-            let strip = match key {
-                ExplorerKey::Folder(Owner::System(s), _) => self.integration_strip(s),
-                _ => None,
+            let (strip, review) = match key {
+                ExplorerKey::Folder(Owner::System(s), _) => {
+                    (self.integration_strip(s), self.review_strip(s))
+                }
+                _ => (None, None),
             };
             let e = cx.new(|cx| {
                 let mut t = super::item_tab::ItemTab::new(title, project_name, diagram, wb, cx);
                 t.set_integration(strip, cx);
+                t.set_review(review, cx);
                 t
             });
             let handle = panel_handle(e.clone());
@@ -1018,13 +1029,16 @@ impl Workbench {
         for (key, e) in items {
             let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
             let pname = project_name.clone();
-            let strip = match key {
-                ExplorerKey::Folder(Owner::System(s), _) => self.integration_strip(s),
-                _ => None,
+            let (strip, review) = match key {
+                ExplorerKey::Folder(Owner::System(s), _) => {
+                    (self.integration_strip(s), self.review_strip(s))
+                }
+                _ => (None, None),
             };
             e.update(cx, |t, cx| {
                 t.set_diagram(pname, diagram, cx);
                 t.set_integration(strip, cx);
+                t.set_review(review, cx);
             });
         }
         self.refresh_tables(None, skip, cx);
@@ -1834,6 +1848,98 @@ impl Workbench {
         Some(id)
     }
 
+    /// The base library the palette offers system templates from.
+    #[must_use]
+    pub fn library(&self) -> &Arc<aegis_model::library::LibraryPack> {
+        &self.library
+    }
+
+    /// Replaces the base library and refreshes the open tabs, so an Item
+    /// definition tab shows the Base changed strip of a newer version.
+    pub fn set_library(
+        &mut self,
+        pack: Arc<aegis_model::library::LibraryPack>,
+        cx: &mut Context<Self>,
+    ) {
+        self.library = pack;
+        self.changed_skipping(Ok(()), None, cx);
+    }
+
+    /// The Base changed strip of `system`'s Item definition tab; `None` when
+    /// the library holds no other version of its template.
+    #[must_use]
+    pub fn review_strip(&self, system: ElementId) -> Option<super::item_tab::ReviewStrip> {
+        use aegis_client::base::{BaseField, ReviewKind};
+        let project = self.workspace.project();
+        let review = aegis_client::base::base_review(project, &self.library, system).ok()??;
+        let c = &self.catalog;
+        let tr = |id: &str| SharedString::from(c.tr(id));
+        let template = self.template_name(&review.template);
+        let title = c.tr_with(
+            "item-review-title",
+            &[
+                ("template", &template),
+                ("from", &review.from),
+                ("to", &review.to),
+            ],
+        );
+        let none = c.tr("inspector-base-none");
+        let rows = review.rows.iter().map(|r| {
+            let field = r.field.map_or_else(String::new, |f| {
+                c.tr(match f {
+                    BaseField::Name => "base-field-name",
+                    BaseField::Gate => "base-field-gate",
+                    BaseField::AttackType => "base-field-attack-type",
+                    BaseField::Properties => "base-field-properties",
+                    BaseField::Kind => "base-field-kind",
+                    BaseField::Category => "base-field-category",
+                })
+            });
+            let value = r.new_base.as_deref().unwrap_or(&none);
+            let local = r.local.as_deref().unwrap_or(&none);
+            let what = match r.review {
+                ReviewKind::Update => c.tr_with("item-review-update", &[("value", value)]),
+                ReviewKind::Conflict => c.tr_with(
+                    "item-review-conflict",
+                    &[("local", local), ("value", value)],
+                ),
+                ReviewKind::Removed => c.tr("item-review-removed"),
+                ReviewKind::Added => c.tr("item-review-added"),
+                ReviewKind::Blocked => c.tr("item-review-blocked"),
+            };
+            let row = c.tr_with("item-review-row", &[("label", &r.label), ("field", &field)]);
+            let pick = match r.review {
+                ReviewKind::Conflict => Some((tr("item-review-take"), tr("item-review-keep"))),
+                ReviewKind::Added => Some((tr("item-review-add"), tr("item-review-skip"))),
+                _ => None,
+            };
+            super::item_tab::ReviewLine {
+                text: format!("{row} {what}").into(),
+                kind: r.review,
+                pick,
+            }
+        });
+        let rows: Vec<_> = rows.collect();
+        let choices = rows.iter().map(|r| r.kind == ReviewKind::Added).collect();
+        Some(super::item_tab::ReviewStrip {
+            system,
+            title: title.into(),
+            rows,
+            choices,
+            apply: tr("item-review-apply"),
+        })
+    }
+
+    /// The name of pinned template `pinned` (`"<pack id>/<item id>"`) when
+    /// its item is in the library, else `pinned` itself.
+    #[must_use]
+    pub fn template_name(&self, pinned: &str) -> String {
+        pinned
+            .split_once('/')
+            .and_then(|(_, iid)| self.library.item_by_id(iid))
+            .map_or_else(|| pinned.to_owned(), |(_, it)| it.name.clone())
+    }
+
     /// The integration properties strip of `system`'s Item definition tab;
     /// `None` for a system not made from a template.
     #[must_use]
@@ -1843,10 +1949,7 @@ impl Workbench {
     ) -> Option<super::item_tab::IntegrationStrip> {
         let project = self.workspace.project();
         let (pinned, version) = aegis_client::templates::template_of(project, system)?;
-        let template = pinned
-            .split_once('/')
-            .and_then(|(_, iid)| self.library.item_by_id(iid))
-            .map_or_else(|| pinned.clone(), |(_, it)| it.name.clone());
+        let template = self.template_name(&pinned);
         let tr = |id: &str| SharedString::from(self.catalog.tr(id));
         Some(super::item_tab::IntegrationStrip {
             system,

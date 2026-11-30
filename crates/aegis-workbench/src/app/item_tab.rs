@@ -3,7 +3,10 @@
 //! display list `aegis_client::item_diagram` returns; this view paints it. A
 //! component box lists the threats against it, and each opens.
 
+use std::sync::Arc;
+
 use aegis_canvas::{Align, Item, Paint, Point};
+use aegis_client::base::ReviewKind;
 use aegis_client::commands::Edit;
 use aegis_client::item_diagram::{ComponentBox, ItemDiagram};
 use aegis_client::templates::IntegrationRow;
@@ -41,6 +44,32 @@ pub struct IntegrationStrip {
     pub rows: Vec<IntegrationRow>,
 }
 
+/// One row of the Base changed strip (job 212).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewLine {
+    /// What the row says.
+    pub text: SharedString,
+    /// What applying does with the row.
+    pub kind: ReviewKind,
+    /// The (take, keep) chip texts, on rows the user decides.
+    pub pick: Option<(SharedString, SharedString)>,
+}
+
+/// The Base changed review of a system against a newer template version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewStrip {
+    /// The system.
+    pub system: ElementId,
+    /// Strip heading.
+    pub title: SharedString,
+    /// One line per review row.
+    pub rows: Vec<ReviewLine>,
+    /// Per row: the take chip is chosen.
+    pub choices: Vec<bool>,
+    /// Text of the Apply button.
+    pub apply: SharedString,
+}
+
 /// The item definition schematic.
 pub struct ItemTab {
     focus_handle: FocusHandle,
@@ -49,6 +78,7 @@ pub struct ItemTab {
     diagram: Option<ItemDiagram>,
     picked: Option<ComponentId>,
     integration: Option<IntegrationStrip>,
+    review: Option<ReviewStrip>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -72,6 +102,7 @@ impl ItemTab {
             diagram,
             picked: None,
             integration: None,
+            review: None,
             workbench,
             light: light(),
             dark: dark(),
@@ -184,9 +215,120 @@ impl ItemTab {
         self.integration = strip;
         cx.notify();
     }
+
+    /// Shows the Base changed strip, or hides it with `None`.
+    pub fn set_review(&mut self, strip: Option<ReviewStrip>, cx: &mut Context<Self>) {
+        self.review = strip;
+        cx.notify();
+    }
+
+    /// The Base changed review on show.
+    #[must_use]
+    pub fn review(&self) -> Option<&ReviewStrip> {
+        self.review.as_ref()
+    }
+
+    /// Chooses the take (`true`) or keep chip of review row `row`.
+    pub fn choose(&mut self, row: usize, take: bool, cx: &mut Context<Self>) {
+        let Some(s) = &mut self.review else {
+            return;
+        };
+        if s.rows.get(row).is_some_and(|r| r.pick.is_some())
+            && let Some(c) = s.choices.get_mut(row)
+        {
+            *c = take;
+            cx.notify();
+        }
+    }
+
+    /// Applies the Base changed review with the chosen chips in one undo
+    /// step; `false` when the workbench refused it.
+    pub fn apply_review(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(s) = &self.review else {
+            return false;
+        };
+        let Some(wb) = self.workbench.upgrade() else {
+            return false;
+        };
+        let (system, take_base) = (s.system, s.choices.clone());
+        let me = cx.entity_id();
+        let (ok, review, strip) = wb.update(cx, |w, cx| {
+            let edit = Edit::ApplyBaseReview {
+                pack: Arc::clone(w.library()),
+                system,
+                take_base,
+            };
+            let ok = w.apply_edit_skipping(&edit, Some(me), cx);
+            (ok, w.review_strip(system), w.integration_strip(system))
+        });
+        self.review = review;
+        self.integration = strip;
+        cx.notify();
+        ok
+    }
 }
 
 impl ItemTab {
+    /// The Base changed strip: heading, one line per row with Take and Keep
+    /// (or Add and Skip) chips where the user decides, then Apply.
+    fn review_view(&self, s: &ReviewStrip, t: &Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let (ink, muted, line) = (color(&t.ink), color(&t.ink_muted), color(&t.line));
+        let (wash, accent, surface) = (color(&t.accent_wash), color(&t.accent), color(&t.surface));
+        let header = h_flex()
+            .px_3()
+            .py_1p5()
+            .bg(color(&t.raised))
+            .border_b_1()
+            .border_color(line)
+            .text_xs()
+            .text_color(muted)
+            .child(s.title.clone());
+        let rows = s.rows.iter().enumerate().map(|(i, r)| {
+            let taken = s.choices.get(i).copied().unwrap_or(false);
+            let chip = |id: &'static str, label: SharedString, take: bool| {
+                let on = taken == take;
+                let base = if on {
+                    styled_chip(wash, accent)
+                } else {
+                    styled_chip(surface, line)
+                };
+                base.id(SharedString::from(format!("review-pick-{i}-{id}")))
+                    .cursor_pointer()
+                    .text_color(if on { ink } else { muted })
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose(i, take, cx)))
+            };
+            h_flex()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .text_sm()
+                .child(div().flex_1().child(r.text.clone()))
+                .when_some(r.pick.clone(), |row, (take, keep)| {
+                    row.child(chip("take", take, true))
+                        .child(chip("keep", keep, false))
+                })
+        });
+        let apply = h_flex().px_3().py_1().child(
+            styled_chip(wash, accent)
+                .id("review-apply")
+                .cursor_pointer()
+                .text_color(ink)
+                .child(s.apply.clone())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.apply_review(cx);
+                })),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .border_b_1()
+            .border_color(line)
+            .child(header)
+            .children(rows)
+            .child(apply)
+    }
+
     /// The integration properties strip: heading, source, then one row per
     /// answer with Yes and No chips, the current answer highlighted.
     fn integration_view(
@@ -277,6 +419,9 @@ impl Render for ItemTab {
             .bg(color(&t.sidebar))
             .text_color(ink)
             .child(breadcrumb_bar(&crumbs, None, &t))
+            .when_some(self.review.clone(), |root, s| {
+                root.child(self.review_view(&s, &t, cx))
+            })
             .when_some(self.integration.clone(), |root, s| {
                 root.child(self.integration_view(&s, &t, cx))
             });
