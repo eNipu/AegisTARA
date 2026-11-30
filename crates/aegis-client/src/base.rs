@@ -401,9 +401,7 @@ fn text_attr<'a>(e: &'a Element, key: &str) -> Option<&'a str> {
 /// The base link in element `id`, if it parses and its system is live.
 fn parse_link(project: &Project, id: ElementId, e: &Element) -> Option<BaseLink> {
     let system: ElementId = text_attr(e, SYSTEM_KEY)?.parse().ok()?;
-    project
-        .element(system)
-        .filter(|s| s.kind() == ElementKind::System)?;
+    (project.element(system)?.kind() == ElementKind::System).then_some(())?;
     let kind = PartKind::from_key(text_attr(e, PART_KIND_KEY)?)?;
     let t = text_attr(e, TARGET_KEY)?;
     let target = match kind {
@@ -463,18 +461,11 @@ pub fn local_value(project: &Project, link: &BaseLink, field: BaseField) -> Opti
     let s = |v: &str| Some(v.to_owned());
     Some(match link.target {
         Selection::Component(id) => {
-            let c = project
-                .component_idx(&id)
-                .and_then(|i| project.component(i))?;
-            match field {
-                Name => s(c.name()),
-                _ => None,
-            }
+            let c = project.component(project.component_idx(&id)?)?;
+            (field == Name).then(|| c.name().to_owned())
         }
         Selection::Interface(id) => {
-            let i = project
-                .interface_idx(&id)
-                .and_then(|i| project.interface(i))?;
+            let i = project.interface(project.interface_idx(&id)?)?;
             match field {
                 Name => s(i.name()),
                 Kind => m.interface_kind_key(i.kind()).map(str::to_owned),
@@ -497,9 +488,7 @@ pub fn local_value(project: &Project, link: &BaseLink, field: BaseField) -> Opti
             }
         }
         Selection::Threat(id) => {
-            let t = project
-                .threat_scenario_idx(&id)
-                .and_then(|i| project.threat_scenario(i))?;
+            let t = project.threat_scenario(project.threat_scenario_idx(&id)?)?;
             match field {
                 Name => s(t.name()),
                 Category => m.threat_category_key(t.category()).map(str::to_owned),
@@ -623,8 +612,7 @@ pub fn base_info(project: &Project, sel: Selection) -> Option<BaseInfo> {
                     linked.insert(n);
                 }
             } else {
-                let name = l.base.get(&BaseField::Name).unwrap_or(&l.part);
-                removed.push(name.clone());
+                removed.push(l.base.get(&BaseField::Name).unwrap_or(&l.part).clone());
             }
         }
         let own = own_nodes(project, tree, &linked);
@@ -657,11 +645,8 @@ pub fn base_marks(project: &Project) -> HashMap<Selection, BaseMark> {
     for l in base_links(project) {
         let live = target_live(project, &l);
         let changed = live && !field_overrides(project, &l).is_empty();
-        if live {
-            let mark = marks.entry(l.target).or_insert(BaseMark::Inherited);
-            if changed {
-                *mark = BaseMark::Overridden;
-            }
+        if live && (changed || !marks.contains_key(&l.target)) {
+            marks.insert(l.target, BaseMark::of(changed));
         }
         if let Selection::TreeNode(t, n) = l.target {
             let entry = trees.entry(t).or_default();
