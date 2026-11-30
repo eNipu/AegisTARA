@@ -13,12 +13,12 @@
 //! kind cap `MAX_ELEMENTS_PER_KIND`; an edit that would pass it fails with
 //! the model's error (intended).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use aegis_model::library::{ItemKind, ItemNode, LibraryPack};
 use aegis_model::{
-    AttrValue, ElementId, ElementKind, GateKind, MAX_ATTRIBUTE_TEXT_CHARS, Methodology, Op,
-    Project, PropertySet, Provenance,
+    AttrValue, Element, ElementId, ElementKind, GateKind, MAX_ATTRIBUTE_TEXT_CHARS, Methodology,
+    Node, NodeId, NodeIdx, Op, Project, PropertySet, Provenance, StepTarget, TreeId, TreeIdx,
 };
 
 use crate::commands::EditError;
@@ -369,4 +369,458 @@ pub(crate) fn remove_links_ops(
         .into_iter()
         .flat_map(|l| remove_link_ops(project, l, provenance))
         .collect()
+}
+
+/// A base link as read from the project (job 212c).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BaseLink {
+    /// The link element.
+    pub id: ElementId,
+    /// The system it belongs to.
+    pub system: ElementId,
+    /// The kind of part.
+    pub kind: PartKind,
+    /// The base part ([`BasePart::part`]).
+    pub part: String,
+    /// The part it belongs to ([`BasePart::part_of`]).
+    pub part_of: Option<String>,
+    /// The part made in the project.
+    pub target: Selection,
+    /// The base values of the part's fields.
+    pub base: BTreeMap<BaseField, String>,
+}
+
+/// The text attribute `key` of `e`.
+fn text_attr<'a>(e: &'a Element, key: &str) -> Option<&'a str> {
+    match e.attribute(key)? {
+        AttrValue::Text(t) => Some(t),
+        _ => None,
+    }
+}
+
+/// The base link in element `id`, if it parses and its system is live.
+fn parse_link(project: &Project, id: ElementId, e: &Element) -> Option<BaseLink> {
+    let system: ElementId = text_attr(e, SYSTEM_KEY)?.parse().ok()?;
+    project
+        .element(system)
+        .filter(|s| s.kind() == ElementKind::System)?;
+    let kind = PartKind::from_key(text_attr(e, PART_KIND_KEY)?)?;
+    let t = text_attr(e, TARGET_KEY)?;
+    let target = match kind {
+        PartKind::Component => Selection::Component(t.parse().ok()?),
+        PartKind::Interface => Selection::Interface(t.parse().ok()?),
+        PartKind::Asset => Selection::Asset(t.parse().ok()?),
+        PartKind::Threat => Selection::Threat(t.parse().ok()?),
+        PartKind::Node => {
+            Selection::TreeNode(text_attr(e, TREE_KEY)?.parse().ok()?, t.parse().ok()?)
+        }
+    };
+    let base = BaseField::fields(kind)
+        .iter()
+        .filter_map(|&f| text_attr(e, f.key()).map(|v| (f, v.to_owned())))
+        .collect();
+    Some(BaseLink {
+        id,
+        system,
+        kind,
+        part: text_attr(e, PART_KEY)?.to_owned(),
+        part_of: text_attr(e, PART_OF_KEY).map(str::to_owned),
+        target,
+        base,
+    })
+}
+
+/// Every base link of a live system, in element order; a link that does not
+/// parse is skipped. Time O(links).
+#[must_use]
+pub fn base_links(project: &Project) -> Vec<BaseLink> {
+    project
+        .elements(ElementKind::BaseLink)
+        .filter_map(|(id, e)| parse_link(project, id, e))
+        .collect()
+}
+
+/// The live node `id` of tree `tree`.
+fn live_node(project: &Project, tree: TreeId, id: NodeId) -> Option<(TreeIdx, NodeIdx, &Node)> {
+    let ti = project.attack_tree_idx(&tree)?;
+    let t = project.attack_tree(ti)?;
+    let ni = t.idx_of(&id)?;
+    Some((ti, ni, t.get(ni)?))
+}
+
+/// Whether the part made from `link` is still there.
+#[must_use]
+pub fn target_live(project: &Project, link: &BaseLink) -> bool {
+    local_value(project, link, BaseField::Name).is_some()
+}
+
+/// The live value of `field` of the target of `link`, in the form of the
+/// base value; `None` when the target is gone. Time O(log n).
+#[must_use]
+pub fn local_value(project: &Project, link: &BaseLink, field: BaseField) -> Option<Option<String>> {
+    use BaseField::{AttackType, Category, Gate, Kind, Name, Properties};
+    let m = project.methodology();
+    let s = |v: &str| Some(v.to_owned());
+    Some(match link.target {
+        Selection::Component(id) => {
+            let c = project
+                .component_idx(&id)
+                .and_then(|i| project.component(i))?;
+            match field {
+                Name => s(c.name()),
+                _ => None,
+            }
+        }
+        Selection::Interface(id) => {
+            let i = project
+                .interface_idx(&id)
+                .and_then(|i| project.interface(i))?;
+            match field {
+                Name => s(i.name()),
+                Kind => m.interface_kind_key(i.kind()).map(str::to_owned),
+                _ => None,
+            }
+        }
+        Selection::Asset(id) => {
+            let a = project.asset_idx(&id).and_then(|i| project.asset(i))?;
+            match field {
+                Name => s(a.name()),
+                Properties => {
+                    let keys: Vec<&str> = a
+                        .properties()
+                        .iter()
+                        .filter_map(|p| m.property_key(p))
+                        .collect();
+                    (!keys.is_empty()).then(|| keys.join(","))
+                }
+                _ => None,
+            }
+        }
+        Selection::Threat(id) => {
+            let t = project
+                .threat_scenario_idx(&id)
+                .and_then(|i| project.threat_scenario(i))?;
+            match field {
+                Name => s(t.name()),
+                Category => m.threat_category_key(t.category()).map(str::to_owned),
+                _ => None,
+            }
+        }
+        Selection::TreeNode(tree, id) => {
+            let (ti, ni, n) = live_node(project, tree, id)?;
+            match field {
+                Name => s(n.label()),
+                Gate => n.gate_kind().map(|g| gate_key(g).to_owned()),
+                AttackType => project
+                    .step_attack_type(ti, ni)
+                    .and_then(|a| m.attack_type_key(a))
+                    .map(str::to_owned),
+                _ => None,
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// Whether a part still has its base values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BaseMark {
+    /// Every tracked value equals the base.
+    Inherited,
+    /// Some value differs, or a tree lost or gained nodes.
+    Overridden,
+}
+
+impl BaseMark {
+    /// `Overridden` when `changed`.
+    const fn of(changed: bool) -> Self {
+        if changed {
+            Self::Overridden
+        } else {
+            Self::Inherited
+        }
+    }
+}
+
+/// One value changed from the base.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldOverride {
+    /// The base link.
+    pub link: ElementId,
+    /// The value.
+    pub field: BaseField,
+    /// The base value.
+    pub base: Option<String>,
+    /// The value in the project.
+    pub local: Option<String>,
+}
+
+/// How a part made from a template differs from its base.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BaseInfo {
+    /// The system the part belongs to.
+    pub system: ElementId,
+    /// The pinned template (`"<pack id>/<item id>"`).
+    pub template: String,
+    /// The pinned pack version.
+    pub version: String,
+    /// Inherited or overridden.
+    pub mark: BaseMark,
+    /// The changed values, in field order (for a tree, in link order).
+    pub overrides: Vec<FieldOverride>,
+    /// For a tree: the base names of nodes removed here.
+    pub removed: Vec<String>,
+    /// For a tree: nodes with no base link.
+    pub own: usize,
+}
+
+/// The fields of the live target of `link` that differ from the base.
+fn field_overrides(project: &Project, link: &BaseLink) -> Vec<FieldOverride> {
+    BaseField::fields(link.kind)
+        .iter()
+        .filter_map(|&field| {
+            let local = local_value(project, link, field)?;
+            let base = link.base.get(&field).cloned();
+            (base != local).then_some(FieldOverride {
+                link: link.id,
+                field,
+                base,
+                local,
+            })
+        })
+        .collect()
+}
+
+/// The nodes of tree `tree` that are not in `linked`; 0 if the tree is gone.
+fn own_nodes(project: &Project, tree: TreeId, linked: &HashSet<NodeId>) -> usize {
+    project
+        .attack_tree_idx(&tree)
+        .and_then(|i| project.attack_tree(i))
+        .map_or(0, |t| {
+            t.iter().filter(|(_, id, _)| !linked.contains(id)).count()
+        })
+}
+
+/// How `sel` differs from its base: for the live target of a link, its
+/// changed fields; for a tree with node links, the changes of all its nodes
+/// plus removed and own nodes. `None` for anything else. Time O(links + n).
+#[must_use]
+pub fn base_info(project: &Project, sel: Selection) -> Option<BaseInfo> {
+    let links = base_links(project);
+    let (system, overrides, removed, own) = if let Selection::Tree(tree) = sel {
+        let nodes: Vec<&BaseLink> = links
+            .iter()
+            .filter(|l| matches!(l.target, Selection::TreeNode(t, _) if t == tree))
+            .collect();
+        let system = nodes.first()?.system;
+        let mut overrides = Vec::new();
+        let mut removed = Vec::new();
+        let mut linked = HashSet::new();
+        for l in nodes {
+            if target_live(project, l) {
+                overrides.extend(field_overrides(project, l));
+                if let Selection::TreeNode(_, n) = l.target {
+                    linked.insert(n);
+                }
+            } else {
+                let name = l.base.get(&BaseField::Name).unwrap_or(&l.part);
+                removed.push(name.clone());
+            }
+        }
+        let own = own_nodes(project, tree, &linked);
+        (system, overrides, removed, own)
+    } else {
+        let l = links
+            .iter()
+            .find(|l| l.target == sel && target_live(project, l))?;
+        (l.system, field_overrides(project, l), Vec::new(), 0)
+    };
+    let (template, version) = crate::templates::template_of(project, system).unwrap_or_default();
+    let changed = !overrides.is_empty() || !removed.is_empty() || own > 0;
+    Some(BaseInfo {
+        system,
+        template,
+        version,
+        mark: BaseMark::of(changed),
+        overrides,
+        removed,
+        own,
+    })
+}
+
+/// The mark of every live target of a link and of every tree with node
+/// links. Time O(links + tree nodes).
+#[must_use]
+pub fn base_marks(project: &Project) -> HashMap<Selection, BaseMark> {
+    let mut marks: HashMap<Selection, BaseMark> = HashMap::new();
+    let mut trees: HashMap<TreeId, (bool, HashSet<NodeId>)> = HashMap::new();
+    for l in base_links(project) {
+        let live = target_live(project, &l);
+        let changed = live && !field_overrides(project, &l).is_empty();
+        if live {
+            let mark = marks.entry(l.target).or_insert(BaseMark::Inherited);
+            if changed {
+                *mark = BaseMark::Overridden;
+            }
+        }
+        if let Selection::TreeNode(t, n) = l.target {
+            let entry = trees.entry(t).or_default();
+            entry.0 |= changed || !live;
+            if live {
+                entry.1.insert(n);
+            }
+        }
+    }
+    for (t, (changed, linked)) in trees {
+        let changed = changed || own_nodes(project, t, &linked) > 0;
+        marks.insert(Selection::Tree(t), BaseMark::of(changed));
+    }
+    marks
+}
+
+/// A gate by its pack key.
+fn gate_from_key(key: &str) -> Option<GateKind> {
+    [GateKind::And, GateKind::Or, GateKind::SeqAnd]
+        .into_iter()
+        .find(|g| gate_key(*g) == key)
+}
+
+/// The op that sets the gate of node `id` of `tree` to `gate`.
+fn gate_op(
+    node: &Node,
+    tree: TreeId,
+    id: NodeId,
+    gate: Option<GateKind>,
+    provenance: Provenance,
+) -> Result<Op, EditError> {
+    match (gate, node.gate_kind()) {
+        (Some(gate), Some(_)) => Ok(Op::SetTreeNodeGate {
+            tree,
+            id,
+            gate,
+            provenance,
+        }),
+        _ if node.children().is_empty() => Ok(Op::SetTreeNodeKind {
+            tree,
+            id,
+            gate,
+            provenance,
+        }),
+        _ => Err(EditError::Library(
+            "a gate with steps below it cannot become a step".into(),
+        )),
+    }
+}
+
+/// The op that sets `field` of the target of `link` to `value`; empty if it
+/// already has it.
+///
+/// # Errors
+///
+/// [`EditError::Missing`] if the target is gone; [`EditError::Library`] if
+/// the part has no such field, a name is `None`, a key is not in the
+/// methodology, or a gate with children would become a step.
+pub(crate) fn set_field_ops(
+    project: &Project,
+    link: &BaseLink,
+    field: BaseField,
+    value: Option<&str>,
+    provenance: &Provenance,
+) -> Result<Vec<Op>, EditError> {
+    use BaseField::{AttackType, Category, Gate, Kind, Name, Properties};
+    let no_base = || EditError::Library("this field has no base value here".into());
+    let local = local_value(project, link, field).ok_or(EditError::Missing)?;
+    if !BaseField::fields(link.kind).contains(&field) {
+        return Err(no_base());
+    }
+    if local.as_deref() == value {
+        return Ok(Vec::new());
+    }
+    let m = project.methodology();
+    let text = || value.ok_or_else(no_base);
+    let p = provenance.clone();
+    let op = match (link.target, field) {
+        (Selection::Component(id), Name) => Op::RenameComponent {
+            id,
+            name: text()?.into(),
+            provenance: p,
+        },
+        (Selection::Interface(id), Name) => Op::RenameInterface {
+            id,
+            name: text()?.into(),
+            provenance: p,
+        },
+        (Selection::Interface(id), Kind) => Op::SetInterfaceKind {
+            id,
+            kind: m.interface_kind(text()?).ok_or_else(no_base)?,
+            provenance: p,
+        },
+        (Selection::Asset(id), Name) => Op::RenameAsset {
+            id,
+            name: text()?.into(),
+            provenance: p,
+        },
+        (Selection::Asset(id), Properties) => Op::SetAssetProperties {
+            id,
+            properties: text()?
+                .split(',')
+                .map(|k| m.property(k).ok_or_else(no_base))
+                .collect::<Result<PropertySet, EditError>>()?,
+            provenance: p,
+        },
+        (Selection::Threat(id), Name) => Op::RenameThreatScenario {
+            id,
+            name: text()?.into(),
+            provenance: p,
+        },
+        (Selection::Threat(id), Category) => Op::SetThreatCategory {
+            id,
+            category: m.threat_category(text()?).ok_or_else(no_base)?,
+            provenance: p,
+        },
+        (Selection::TreeNode(tree, id), Name) => Op::RenameTreeNode {
+            tree,
+            id,
+            label: text()?.into(),
+            provenance: p,
+        },
+        (Selection::TreeNode(tree, id), Gate) => {
+            let (_, _, node) = live_node(project, tree, id).ok_or(EditError::Missing)?;
+            let gate = value
+                .map(|v| gate_from_key(v).ok_or_else(no_base))
+                .transpose()?;
+            gate_op(node, tree, id, gate, p)?
+        }
+        (Selection::TreeNode(tree, id), AttackType) => Op::SetStepAttackType {
+            target: StepTarget::Step(tree, id),
+            attack_type: value
+                .map(|v| m.attack_type(v).ok_or_else(no_base))
+                .transpose()?,
+            provenance: p,
+        },
+        _ => return Err(no_base()),
+    };
+    Ok(vec![op])
+}
+
+/// The op that sets `field` of the target of base link `link` back to its
+/// base value (job 212c).
+///
+/// # Errors
+///
+/// [`EditError::Missing`] if the link or its target is gone; else as
+/// [`set_field_ops`].
+pub(crate) fn reset_ops(
+    project: &Project,
+    link: ElementId,
+    field: BaseField,
+    provenance: &Provenance,
+) -> Result<Vec<Op>, EditError> {
+    let link = project
+        .element(link)
+        .filter(|e| e.kind() == ElementKind::BaseLink)
+        .and_then(|e| parse_link(project, link, e))
+        .ok_or(EditError::Missing)?;
+    let value = link.base.get(&field).map(String::as_str);
+    set_field_ops(project, &link, field, value, provenance)
 }
