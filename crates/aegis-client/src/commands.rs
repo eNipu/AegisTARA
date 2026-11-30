@@ -840,6 +840,23 @@ pub enum Edit {
         /// Name of the system.
         name: String,
     },
+    /// Sets one field of a part made from a template back to its base value (job 212).
+    ResetToBase {
+        /// The base link.
+        link: ElementId,
+        /// The field to reset.
+        field: crate::base::BaseField,
+    },
+    /// Applies the Base changed review of a system against a newer template
+    /// version (job 212); `take_base` has one entry per review row.
+    ApplyBaseReview {
+        /// The pack with the newer version.
+        pack: std::sync::Arc<aegis_model::library::LibraryPack>,
+        /// The system.
+        system: ElementId,
+        /// Per row: take the new base value of a conflict.
+        take_base: Vec<bool>,
+    },
     /// Says a person has checked a rating that came from the library.
     MarkReviewed {
         /// The tree.
@@ -2606,6 +2623,7 @@ impl Edit {
                         provenance: p.clone(),
                     });
                 }
+                ops.extend(crate::base::remove_links_ops(project, *system, &p));
                 ops.push(Op::RemoveElement { id: *system });
                 ops
             }
@@ -3425,6 +3443,14 @@ impl Edit {
                 id,
                 name,
             } => crate::templates::derive_ops(project, pack, *item, *id, name, actor, now_ms)?,
+            Edit::ResetToBase { link, field } => {
+                crate::base::reset_ops(project, *link, *field, &p)?
+            }
+            Edit::ApplyBaseReview {
+                pack,
+                system,
+                take_base,
+            } => crate::base::review_ops(project, pack, *system, take_base, &p)?,
             Edit::MarkReviewed { tree, node } => vec![Op::SetReviewMark {
                 tree: *tree,
                 node: *node,

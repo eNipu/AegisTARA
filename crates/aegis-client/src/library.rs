@@ -157,6 +157,9 @@ pub fn matching_labels(project: &Project, mode: &InsertMode, item: &LibraryItem)
     out
 }
 
+/// The nodes made for a tree, by key or index path (job 212).
+pub(crate) type NodeParts = Vec<(String, NodeId)>;
+
 struct Builder<'a> {
     project: &'a Project,
     tree: TreeId,
@@ -175,6 +178,9 @@ struct Builder<'a> {
     /// Switch key to condition, for a tree made from a system template (job
     /// 211); `None` for a library insert, which ignores `needs`.
     needs: Option<&'a BTreeMap<String, ConditionId>>,
+    /// Each node made with `AddTreeNode`, by its key or index path (`@`,
+    /// `@0`, `@0.1`), for base links (job 212).
+    parts: NodeParts,
 }
 
 impl<'a> Builder<'a> {
@@ -196,6 +202,7 @@ impl<'a> Builder<'a> {
             count: 0,
             typed: 0,
             needs,
+            parts: Vec::new(),
         }
     }
 
@@ -269,10 +276,18 @@ impl<'a> Builder<'a> {
 
     /// Adds `node` and everything below it, parents before children. With a
     /// switch map, each step needs the conditions of its own `needs` and of
-    /// every gate above it.
-    fn add(&mut self, node: &ItemNode, parent: NodeId, position: u32) -> Result<(), EditError> {
-        let mut stack = vec![(node, parent, position, BTreeSet::new())];
-        while let Some((n, parent, position, inherited)) = stack.pop() {
+    /// every gate above it, starting from `inherited`. `path` is the index
+    /// path of `node`; each node made is recorded in `parts`.
+    fn add(
+        &mut self,
+        node: &ItemNode,
+        parent: NodeId,
+        position: u32,
+        path: &str,
+        inherited: BTreeSet<ConditionId>,
+    ) -> Result<(), EditError> {
+        let mut stack = vec![(node, parent, position, path.to_owned(), inherited)];
+        while let Some((n, parent, position, path, inherited)) = stack.pop() {
             if n.children.is_empty()
                 && n.gate.is_none()
                 && let Some((existing, extra)) = self
@@ -307,6 +322,8 @@ impl<'a> Builder<'a> {
                 provenance: self.prov.clone(),
             });
             self.count += 1;
+            let part = n.key.clone().unwrap_or_else(|| path.clone());
+            self.parts.push((part, id));
             let mut conditions = inherited;
             conditions.extend(self.mapped(&n.needs)?);
             if n.gate.is_none() {
@@ -322,9 +339,10 @@ impl<'a> Builder<'a> {
             self.rating(n, id)?;
             self.attack_type(n, id);
             // Children are pushed backwards so they pop in order.
+            let sep = if path == "@" { "" } else { "." };
             for (i, c) in n.children.iter().enumerate().rev() {
                 let p = u32::try_from(i).map_err(|_| err("too many children"))?;
-                stack.push((c, id, p, conditions.clone()));
+                stack.push((c, id, p, format!("{path}{sep}{i}"), conditions.clone()));
             }
         }
         Ok(())
@@ -432,7 +450,7 @@ pub fn insert_ops(
                     project, *tree, leaf, &prov,
                 ));
             }
-            b.add(&item.tree, parent, position)?;
+            b.add(&item.tree, parent, position, "@", BTreeSet::new())?;
             if let Some(leaf) = removed {
                 b.ops.push(Op::RemoveTreeNode {
                     tree: *tree,
@@ -502,11 +520,13 @@ fn new_tree(
         });
     }
     b.count = 1;
+    let part = item.tree.key.clone().unwrap_or_else(|| "@".to_owned());
+    b.parts.push((part, root));
     b.rating(&item.tree, root)?;
     b.attack_type(&item.tree, root);
     for (i, c) in item.tree.children.iter().enumerate() {
         let p = u32::try_from(i).map_err(|_| err("too many children"))?;
-        b.add(c, root, p)?;
+        b.add(c, root, p, &format!("@{i}"), BTreeSet::new())?;
     }
     if let Some(threat) = threat {
         b.ops.push(Op::SetThreatAttackTree {
@@ -528,7 +548,7 @@ fn new_tree(
 /// [`insert_ops`] builds for a new tree linked to `threat`, with default
 /// options, plus the conditions the tree and its steps need through `needs`
 /// (switch key to condition). The threat is not looked up: it is made in the
-/// same batch.
+/// same batch. Also returns each node made, by its key or index path.
 ///
 /// # Errors
 ///
@@ -544,7 +564,7 @@ pub(crate) fn template_tree_ops(
     needs: &BTreeMap<String, ConditionId>,
     actor: &str,
     now_ms: u64,
-) -> Result<Vec<Op>, EditError> {
+) -> Result<(Vec<Op>, NodeParts), EditError> {
     let item = tree_item(pack, item)?;
     let options = InsertOptions::default();
     let prov = Provenance::catalog(actor, now_ms);
@@ -557,7 +577,39 @@ pub(crate) fn template_tree_ops(
         Some(threat),
         Provenance::human(actor, now_ms),
     )?;
-    Ok(b.ops)
+    Ok((b.ops, b.parts))
+}
+
+/// [`Builder::add`] of `node` under `parent` in `tree`, with the nodes made (212f).
+/// Errors: [`EditError::Missing`] if the tree or parent is gone; else as `add`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn subtree_ops(
+    project: &Project,
+    tree: TreeId,
+    parent: NodeId,
+    position: u32,
+    node: &ItemNode,
+    path: &str,
+    inherited: BTreeSet<ConditionId>,
+    needs: &BTreeMap<String, ConditionId>,
+    provenance: Provenance,
+) -> Result<(Vec<Op>, NodeParts), EditError> {
+    let t = project
+        .attack_tree_idx(&tree)
+        .and_then(|i| project.attack_tree(i))
+        .ok_or(EditError::Missing)?;
+    t.idx_of(&parent).ok_or(EditError::Missing)?;
+    if t.len() + count_nodes(node) > MAX_ATTACK_TREE_NODES {
+        return Err(err("the tree would get too large"));
+    }
+    let options = InsertOptions::default();
+    let mut b = Builder::new(project, tree, &options, provenance, Some(needs));
+    for (_, _, n) in t.iter() {
+        b.used.insert(n.label().to_owned());
+    }
+    b.count = u32::try_from(t.len()).map_err(|_| err("the tree is too large"))?;
+    b.add(node, parent, position, path, inherited)?;
+    Ok((b.ops, b.parts))
 }
 
 fn count_nodes(n: &ItemNode) -> usize {

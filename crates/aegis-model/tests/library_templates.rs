@@ -20,6 +20,7 @@ fn node(label: &str, gate: Option<GateKind>, children: Vec<ItemNode>) -> ItemNod
         attack_type: None,
         children,
         needs: vec![],
+        key: None,
     }
 }
 
@@ -364,4 +365,44 @@ fn a_system_item_whose_tree_has_a_child_is_refused() {
     let mut items = valid();
     items[1].tree = node("ECU", Some(GateKind::Or), vec![node("child", None, vec![])]);
     invalid(items, "a system template's tree is one step");
+}
+
+#[test]
+fn a_bad_node_key_is_refused() {
+    let mut items = valid();
+    items[0].tree.key = Some("Root".into());
+    invalid(items, "a node key is not valid");
+    let mut items = valid();
+    items[0].tree.children[1].key = Some("a".repeat(25));
+    invalid(items, "a node key is not valid");
+}
+
+#[test]
+fn a_repeated_node_key_is_refused() {
+    let mut items = valid();
+    items[0].tree.key = Some("root".into());
+    items[0].tree.children[1].key = Some("root".into());
+    invalid(items, "two nodes of an item have the same key");
+    // The same key in two different items is kept.
+    let mut items = valid();
+    items[0].tree.key = Some("root".into());
+    items[1].tree.key = Some("root".into());
+    assert!(LibraryPack::new(meta(), items).is_ok());
+}
+
+#[test]
+fn a_pack_with_node_keys_round_trips() {
+    let mut items = valid();
+    items[0].tree.key = Some("take-control".into());
+    items[0].tree.children[0].key = Some("via-obd".into());
+    let p = LibraryPack::new(meta(), items).expect("valid");
+    let bytes = p.to_bytes();
+    assert!(String::from_utf8_lossy(&bytes).contains("\"key\":\"via-obd\""));
+    let again = LibraryPack::from_bytes(&bytes).expect("reads");
+    assert_eq!(again, p);
+    assert_eq!(
+        again.items()[0].tree.children[0].key.as_deref(),
+        Some("via-obd")
+    );
+    assert_eq!(again.items()[0].tree.children[1].key, None);
 }

@@ -4,6 +4,7 @@ pub mod app_settings;
 pub mod assumptions;
 pub mod attacker_profile;
 pub mod audit;
+pub mod base;
 pub mod combined;
 pub mod command_table;
 pub mod commands;
