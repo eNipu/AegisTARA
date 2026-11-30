@@ -3551,6 +3551,94 @@
       ],
       "decision": null,
       "updated": "2026-11-29T20:54:47Z"
+    },
+    {
+      "id": "212-base-inheritance",
+      "title": "Base inheritance for trees, assets and the item skeleton",
+      "branch": "factory/212-base-inheritance",
+      "stage": "merged",
+      "slice": "212g",
+      "base": "c73157b61a2c76a85eadd9ea135c08dc4e8ae86d",
+      "reviews": {
+        "slice": "212g",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "212a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 297
+        },
+        {
+          "slice": "212b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 209
+        },
+        {
+          "slice": "212c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 455
+        },
+        {
+          "slice": "212d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 230
+        },
+        {
+          "slice": "212e",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 277
+        },
+        {
+          "slice": "212f",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 379
+        },
+        {
+          "slice": "212g",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 275
+        }
+      ],
+      "decision": null,
+      "updated": "2026-11-30T03:23:29Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
