@@ -1,6 +1,9 @@
 //! The dock panels of the skeleton. They only show what `aegis-client` and
 //! the project already computed.
 
+use std::collections::HashMap;
+
+use aegis_client::base::BaseMark;
 use aegis_client::explorer::{ExplorerKey, ExplorerMode, ExplorerRow, Folder, Mark};
 use aegis_client::view::Selection;
 use gpui::prelude::FluentBuilder as _;
@@ -54,6 +57,7 @@ pub struct ExplorerPanel {
     mode: ExplorerMode,
     rows: Vec<ExplorerRow>,
     selected: Option<ExplorerKey>,
+    base_marks: HashMap<Selection, BaseMark>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -73,6 +77,7 @@ impl ExplorerPanel {
             mode: ExplorerMode::Project,
             rows: Vec::new(),
             selected: None,
+            base_marks: HashMap::new(),
             workbench,
             light: light(),
             dark: dark(),
@@ -96,6 +101,18 @@ impl ExplorerPanel {
     /// The rows shown.
     pub fn rows(&self) -> &[ExplorerRow] {
         &self.rows
+    }
+
+    /// Shows the inherited or overridden mark of each part made from a template.
+    pub fn set_base_marks(&mut self, marks: HashMap<Selection, BaseMark>, cx: &mut Context<Self>) {
+        self.base_marks = marks;
+        cx.notify();
+    }
+
+    /// The base mark shown for `sel`, if it was made from a template.
+    #[must_use]
+    pub fn base_mark(&self, sel: Selection) -> Option<BaseMark> {
+        self.base_marks.get(&sel).copied()
     }
 }
 
@@ -128,12 +145,13 @@ fn on_workbench(
     let _ = wb.update(cx, |w, cx| f(w, window, cx));
 }
 
-/// One explorer line: chevron, icon, label, link mark, system square,
+/// One explorer line: chevron, icon, label, link mark, base mark, system square,
 /// lint dot and count.
 fn row(
     ix: usize,
     r: &ExplorerRow,
     selected: bool,
+    base: Option<BaseMark>,
     t: &Tokens,
     wb: &WeakEntity<Workbench>,
 ) -> Stateful<Div> {
@@ -199,6 +217,13 @@ fn row(
         .child(Icon::new(icon(r.icon).unwrap_or(IconName::File)).small())
         .child(div().truncate().child(label.clone()))
         .when(r.linked, |d| d.child("\u{21e2}"))
+        .children(base.map(|m| {
+            let text = match m {
+                BaseMark::Inherited => "\u{21b3}",
+                BaseMark::Overridden => "\u{21b3}\u{2022}",
+            };
+            div().text_color(color(&t.ink_muted)).child(text)
+        }))
         .children(square)
         .child(div().flex_1())
         .children(dot)
@@ -232,11 +257,14 @@ impl Render for ExplorerPanel {
         } else {
             &self.light
         };
-        let rows = self
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(ix, r)| row(ix, r, self.selected == Some(r.key), t, &self.workbench));
+        let rows = self.rows.iter().enumerate().map(|(ix, r)| {
+            let base = match r.key {
+                ExplorerKey::Element(_, _, sel) => self.base_mark(sel),
+                _ => None,
+            };
+            let selected = self.selected == Some(r.key);
+            row(ix, r, selected, base, t, &self.workbench)
+        });
         let wb = self.workbench.clone();
         let tree = div()
             .id("explorer")

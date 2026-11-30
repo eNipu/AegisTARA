@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use aegis_client::base::{BaseField, BaseInfo, BaseMark, base_info};
 use aegis_client::i18n::Catalog;
 use aegis_client::inspector::inspector_view;
 pub use aegis_client::inspector::{
@@ -38,6 +39,7 @@ pub struct InspectorPanel {
     workbench: WeakEntity<Workbench>,
     selection: Option<Selection>,
     view: Option<InspectorView>,
+    base: Option<BaseInfo>,
     if_off: Option<WhatIf>,
     active_picker: Option<(RelationKey, Entity<MultiLinkPickerView>)>,
     light: Tokens,
@@ -61,6 +63,7 @@ impl InspectorPanel {
             workbench,
             selection: None,
             view: None,
+            base: None,
             if_off: None,
             active_picker: None,
             light: light(),
@@ -77,6 +80,7 @@ impl InspectorPanel {
         let (Some(sel), Some(view)) = (sel, built) else {
             self.selection = None;
             self.view = None;
+            self.base = None;
             self.active_picker = None;
             cx.notify();
             return false;
@@ -101,6 +105,7 @@ impl InspectorPanel {
         cx: &mut Context<Self>,
     ) {
         let built = sel.and_then(|s| inspector_view(ws, s, &self.catalog));
+        self.base = sel.and_then(|s| base_info(ws.project(), s));
         self.if_off = match sel {
             Some(Selection::Condition(id)) => if_condition_off(ws, id),
             _ => None,
@@ -145,6 +150,42 @@ impl InspectorPanel {
         });
         self.if_off = off;
         self.apply_built(sel, built, cx);
+    }
+
+    /// How the selected part differs from its template base, if it has one.
+    #[must_use]
+    pub fn base(&self) -> Option<&BaseInfo> {
+        self.base.as_ref()
+    }
+
+    /// Sets the field of override `row` back to its base value, as one
+    /// undoable edit; `false` when there is no such row or it was refused.
+    pub fn reset_to_base(&mut self, row: usize, cx: &mut Context<Self>) -> bool {
+        let (Some(o), Some(wb)) = (
+            self.base.as_ref().and_then(|b| b.overrides.get(row)),
+            self.workbench.upgrade(),
+        ) else {
+            return false;
+        };
+        let edit = aegis_client::commands::Edit::ResetToBase {
+            link: o.link,
+            field: o.field,
+        };
+        let me = cx.entity_id();
+        if !wb.update(cx, |w, cx| w.apply_edit_skipping(&edit, Some(me), cx)) {
+            return false;
+        }
+        let sel = self.selection;
+        let (built, base) = wb.read_with(cx, |w, _| {
+            let ws = w.workspace();
+            (
+                sel.and_then(|s| inspector_view(ws, s, &self.catalog)),
+                sel.and_then(|s| base_info(ws.project(), s)),
+            )
+        });
+        self.base = base;
+        self.apply_built(sel, built, cx);
+        true
     }
 
     /// Opens the inline [`MultiLinkPickerView`] for `key`, refusing in read-only mode.
@@ -401,6 +442,75 @@ impl InspectorPanel {
             .children(rows)
     }
 
+    fn render_base(
+        &self,
+        info: &BaseInfo,
+        read_only: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (muted, fg) = (cx.theme().muted_foreground, cx.theme().foreground);
+        let c = &self.catalog;
+        let template = self.workbench.upgrade().map_or_else(
+            || info.template.clone(),
+            |wb| wb.read(cx).template_name(&info.template),
+        );
+        let from = c.tr_with(
+            "inspector-base-from",
+            &[("template", &template), ("version", &info.version)],
+        );
+        let state = c.tr(match info.mark {
+            BaseMark::Inherited => "inspector-base-inherited",
+            BaseMark::Overridden => "inspector-base-overridden",
+        });
+        let none = c.tr("inspector-base-none");
+        let rows = info.overrides.iter().enumerate().map(|(i, o)| {
+            let label = c.tr(match o.field {
+                BaseField::Name => "base-field-name",
+                BaseField::Gate => "base-field-gate",
+                BaseField::AttackType => "base-field-attack-type",
+                BaseField::Properties => "base-field-properties",
+                BaseField::Kind => "base-field-kind",
+                BaseField::Category => "base-field-category",
+            });
+            let base = o.base.as_deref().unwrap_or(&none);
+            let local = o.local.as_deref().unwrap_or(&none);
+            let text = format!("{label}: {base} \u{2192} {local}");
+            let button = (!read_only).then(|| {
+                Button::new(SharedString::from(format!("inspector-base-reset-{i}")))
+                    .ghost()
+                    .xsmall()
+                    .label(c.tr("inspector-base-reset"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.reset_to_base(i, cx);
+                    }))
+            });
+            h_flex()
+                .justify_between()
+                .items_center()
+                .gap_2()
+                .child(div().text_xs().text_color(fg).child(text))
+                .children(button)
+        });
+        let removed = info.removed.iter().map(|name| {
+            let line = c.tr_with("inspector-base-removed", &[("name", name)]);
+            div().text_xs().text_color(muted).child(line)
+        });
+        let own = (info.own > 0).then(|| {
+            let line = c.tr_with("inspector-base-own", &[("count", &info.own.to_string())]);
+            div().text_xs().text_color(muted).child(line)
+        });
+        v_flex()
+            .id("inspector-base")
+            .debug_selector(|| String::from("inspector-base"))
+            .gap_1p5()
+            .child(section_heading(c.tr("inspector-base-title"), muted))
+            .child(div().text_xs().text_color(fg).child(from))
+            .child(div().text_xs().text_color(muted).child(state))
+            .children(rows)
+            .children(removed)
+            .children(own)
+    }
+
     fn render_if_off(
         &self,
         what: &WhatIf,
@@ -603,6 +713,10 @@ impl Render for InspectorPanel {
                 .child(note.clone())
         });
         let fields = (!view.fields.is_empty()).then(|| self.render_fields(&view.fields, cx));
+        let base = self
+            .base
+            .as_ref()
+            .map(|b| self.render_base(b, read_only, cx));
         let explain = view
             .explain
             .as_ref()
@@ -627,6 +741,7 @@ impl Render for InspectorPanel {
         root.child(header)
             .children(shared_note)
             .children(fields)
+            .children(base)
             .children(explain)
             .children(if_off)
             .when(!fwd_rows.is_empty(), |d| {
