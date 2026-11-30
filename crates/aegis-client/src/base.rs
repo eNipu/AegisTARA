@@ -809,3 +809,265 @@ pub(crate) fn reset_ops(
     let value = link.base.get(&field).map(String::as_str);
     set_field_ops(project, &link, field, value, provenance)
 }
+
+/// What the Base changed review does with one row (job 212e).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ReviewKind {
+    /// The value was never changed here; it takes the new base value.
+    Update,
+    /// The value changed here and in the base; the user decides.
+    Conflict,
+    /// The part is gone from the base; it stays as the user's own.
+    Removed,
+    /// The part is new in the base (slice 212f).
+    Added,
+    /// The part is new in the base but cannot be added (slice 212f).
+    Blocked,
+}
+
+/// One row of the Base changed review.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewRow {
+    /// The base link, if the part has one.
+    pub link: Option<ElementId>,
+    /// The kind of part.
+    pub kind: PartKind,
+    /// The element's live name, else the base name.
+    pub label: String,
+    /// The changed value; `None` for a whole part.
+    pub field: Option<BaseField>,
+    /// The base value at the pinned version.
+    pub old_base: Option<String>,
+    /// The base value at the new version.
+    pub new_base: Option<String>,
+    /// The value in the project.
+    pub local: Option<String>,
+    /// What applying the review does.
+    pub review: ReviewKind,
+}
+
+/// The Base changed review of a system against a template version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BaseReview {
+    /// The system.
+    pub system: ElementId,
+    /// The template's item name in the pack.
+    pub template: String,
+    /// The pinned version.
+    pub from: String,
+    /// The pack's version.
+    pub to: String,
+    /// The rows: matched parts in base part order, then removed parts.
+    pub rows: Vec<ReviewRow>,
+}
+
+/// A live base link matched to its part in the new base, if any.
+struct Matched {
+    link: BaseLink,
+    part: Option<usize>,
+}
+
+/// A review with the new base parts and the matched live links.
+type Reviewed = (BaseReview, Vec<BasePart>, Vec<Matched>);
+
+/// The review and the matched live links, or `None` (see [`base_review`]).
+fn review_parts(
+    project: &Project,
+    pack: &LibraryPack,
+    system: ElementId,
+) -> Result<Option<Reviewed>, EditError> {
+    if project
+        .element(system)
+        .is_none_or(|e| e.kind() != ElementKind::System)
+    {
+        return Ok(None);
+    }
+    let Some((pinned, from)) = crate::templates::template_of(project, system) else {
+        return Ok(None);
+    };
+    let found = pinned
+        .split_once('/')
+        .filter(|(pid, _)| *pid == pack.id())
+        .and_then(|(_, iid)| pack.item_by_id(iid));
+    let Some((item, it)) = found else {
+        return Ok(None);
+    };
+    let links: Vec<BaseLink> = base_links(project)
+        .into_iter()
+        .filter(|l| l.system == system)
+        .collect();
+    if from == pack.pack_version() || links.is_empty() {
+        return Ok(None);
+    }
+    let parts = base_parts(project, pack, item)?;
+    let index: HashMap<(PartKind, &str, Option<&str>), usize> = parts
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, p)| ((p.kind, p.part.as_str(), p.part_of.as_deref()), i))
+        .collect();
+    let matched: Vec<Matched> = links
+        .into_iter()
+        .filter(|l| target_live(project, l))
+        .map(|link| {
+            let key = (link.kind, link.part.as_str(), link.part_of.as_deref());
+            let part = index.get(&key).copied();
+            Matched { link, part }
+        })
+        .collect();
+    let mut rows = Vec::new();
+    let mut order: Vec<&Matched> = matched.iter().filter(|m| m.part.is_some()).collect();
+    order.sort_by_key(|m| m.part);
+    for m in order {
+        let Some(p) = m.part.and_then(|i| parts.get(i)) else {
+            continue;
+        };
+        let label = local_value(project, &m.link, BaseField::Name)
+            .flatten()
+            .or_else(|| m.link.base.get(&BaseField::Name).cloned())
+            .unwrap_or_else(|| m.link.part.clone());
+        for &field in BaseField::fields(m.link.kind) {
+            let old = m.link.base.get(&field).cloned();
+            let new = p.values.get(&field).cloned();
+            if old == new {
+                continue;
+            }
+            let local = local_value(project, &m.link, field).flatten();
+            let review = if local == old {
+                ReviewKind::Update
+            } else if local == new {
+                continue;
+            } else {
+                ReviewKind::Conflict
+            };
+            rows.push(ReviewRow {
+                link: Some(m.link.id),
+                kind: m.link.kind,
+                label: label.clone(),
+                field: Some(field),
+                old_base: old,
+                new_base: new,
+                local,
+                review,
+            });
+        }
+    }
+    for m in matched.iter().filter(|m| m.part.is_none()) {
+        let label = local_value(project, &m.link, BaseField::Name)
+            .flatten()
+            .unwrap_or_else(|| m.link.part.clone());
+        rows.push(ReviewRow {
+            link: Some(m.link.id),
+            kind: m.link.kind,
+            label,
+            field: None,
+            old_base: None,
+            new_base: None,
+            local: None,
+            review: ReviewKind::Removed,
+        });
+    }
+    let review = BaseReview {
+        system,
+        template: it.name.clone(),
+        from,
+        to: pack.pack_version().to_owned(),
+        rows,
+    };
+    Ok(Some((review, parts, matched)))
+}
+
+/// The Base changed review of `system` against the template version in
+/// `pack` (job 212e): `None` when the system is not live, was not made from
+/// a template of this pack, already has this version or has no base links.
+/// Time O(links + parts).
+///
+/// # Errors
+///
+/// As [`base_parts`].
+pub fn base_review(
+    project: &Project,
+    pack: &LibraryPack,
+    system: ElementId,
+) -> Result<Option<BaseReview>, EditError> {
+    Ok(review_parts(project, pack, system)?.map(|(r, _, _)| r))
+}
+
+/// The ops that apply the Base changed review of `system`: `take_base` has
+/// one entry per row and says, for a `Conflict` row, to take the new base
+/// value. Updates the base values of every matched link, removes the links
+/// of removed parts (their elements stay) and pins the new version.
+///
+/// # Errors
+///
+/// [`EditError::Library`] if there is nothing to review or `take_base` does
+/// not fit the review; else as [`base_parts`] and [`set_field_ops`].
+pub(crate) fn review_ops(
+    project: &Project,
+    pack: &LibraryPack,
+    system: ElementId,
+    take_base: &[bool],
+    provenance: &Provenance,
+) -> Result<Vec<Op>, EditError> {
+    let (review, parts, matched) = review_parts(project, pack, system)?
+        .ok_or_else(|| EditError::Library("there is nothing to review".into()))?;
+    if take_base.len() != review.rows.len() {
+        return Err(EditError::Library(
+            "the review changed; open it again".into(),
+        ));
+    }
+    let links: HashMap<ElementId, &BaseLink> =
+        matched.iter().map(|m| (m.link.id, &m.link)).collect();
+    let mut ops = Vec::new();
+    for (row, &take) in review.rows.iter().zip(take_base) {
+        let link = row.link.and_then(|id| links.get(&id));
+        match (row.review, row.field, link) {
+            (ReviewKind::Update, Some(f), Some(l)) | (ReviewKind::Conflict, Some(f), Some(l))
+                if row.review == ReviewKind::Update || take =>
+            {
+                ops.extend(set_field_ops(
+                    project,
+                    l,
+                    f,
+                    row.new_base.as_deref(),
+                    provenance,
+                )?);
+            }
+            (ReviewKind::Removed, _, Some(l)) => {
+                ops.extend(remove_link_ops(project, l.id, provenance));
+            }
+            _ => {}
+        }
+    }
+    for m in &matched {
+        let Some(p) = m.part.and_then(|i| parts.get(i)) else {
+            continue;
+        };
+        for &field in BaseField::fields(m.link.kind) {
+            let new = p.values.get(&field);
+            if m.link.base.get(&field) == new {
+                continue;
+            }
+            ops.push(Op::SetElementAttribute {
+                id: m.link.id,
+                key: field.key().into(),
+                value: new.map(|v| AttrValue::Text(v.as_str().into())),
+                provenance: provenance.clone(),
+            });
+            if let (BaseField::Name, Some(name)) = (field, new) {
+                ops.push(Op::RenameElement {
+                    id: m.link.id,
+                    name: name.as_str().into(),
+                    provenance: provenance.clone(),
+                });
+            }
+        }
+    }
+    ops.push(Op::SetElementAttribute {
+        id: system,
+        key: crate::templates::TEMPLATE_VERSION_KEY.into(),
+        value: Some(AttrValue::Text(review.to.as_str().into())),
+        provenance: provenance.clone(),
+    });
+    Ok(ops)
+}
