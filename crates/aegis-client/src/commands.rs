@@ -2606,6 +2606,7 @@ impl Edit {
                         provenance: p.clone(),
                     });
                 }
+                ops.extend(crate::base::remove_links_ops(project, *system, &p));
                 ops.push(Op::RemoveElement { id: *system });
                 ops
             }

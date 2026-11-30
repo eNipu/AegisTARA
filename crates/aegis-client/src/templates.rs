@@ -6,6 +6,10 @@
 //! name, so turning an answer off excludes them through the applicability
 //! engine. One undo takes it all back.
 //!
+//! The batch ends with one base link per part ([`crate::base`]): each
+//! component, interface, asset, threat and base tree node, with the part it
+//! came from and its base values.
+//!
 //! The system carries the attributes:
 //! - [`TEMPLATE_KEY`]: `Text("<pack id>/<item id>")`, the pinned template;
 //! - [`TEMPLATE_VERSION_KEY`]: `Text(<pack version>)`;
@@ -19,7 +23,9 @@ use aegis_model::{
     Op, Project, PropertySet, Provenance, ThreatId, TreeId,
 };
 
+use crate::base::{self, PartKind};
 use crate::commands::EditError;
+use crate::view::Selection;
 
 /// Attribute key of the template a system was made from.
 pub const TEMPLATE_KEY: &str = "template";
@@ -157,6 +163,7 @@ pub fn derive_ops(
     };
 
     let mut components: BTreeMap<&str, ComponentId> = BTreeMap::new();
+    let mut interfaces: BTreeMap<(&str, &str), InterfaceId> = BTreeMap::new();
     for c in &template.components {
         let id = ComponentId::new_v7();
         components.insert(c.name.as_str(), id);
@@ -179,6 +186,7 @@ pub fn derive_ops(
                 ))
             })?;
             let iid = InterfaceId::new_v7();
+            interfaces.insert((c.name.as_str(), i.name.as_str()), iid);
             ops.push(Op::AddInterface {
                 id: iid,
                 name: i.name.as_str().into(),
@@ -228,6 +236,8 @@ pub fn derive_ops(
         });
     }
 
+    type Nodes = Option<(TreeId, crate::library::NodeParts)>;
+    let mut threats: BTreeMap<&str, (ThreatId, Nodes)> = BTreeMap::new();
     for t in &template.threats {
         let category = m.threat_category(&t.category).ok_or_else(|| {
             EditError::Library(format!(
@@ -239,6 +249,7 @@ pub fn derive_ops(
             .get(t.asset.as_str())
             .ok_or_else(|| err("a template threat names an asset the template does not have"))?;
         let id = ThreatId::new_v7();
+        let mut nodes = None;
         ops.push(Op::AddThreatScenario {
             id,
             name: t.name.as_str().into(),
@@ -252,17 +263,42 @@ pub fn derive_ops(
             let (tree_item, _) = pack
                 .item_by_id(tree)
                 .ok_or_else(|| err("the template's base attack tree is not in the pack"))?;
-            ops.extend(crate::library::template_tree_ops(
-                project,
-                pack,
-                tree_item,
-                TreeId::new_v7(),
-                id,
-                &map,
-                actor,
-                now_ms,
-            )?);
+            let tree = TreeId::new_v7();
+            let (tree_ops, parts) = crate::library::template_tree_ops(
+                project, pack, tree_item, tree, id, &map, actor, now_ms,
+            )?;
+            ops.extend(tree_ops);
+            nodes = Some((tree, parts));
         }
+        threats.insert(t.name.as_str(), (id, nodes));
+    }
+
+    let mismatch = || err("the template and its base parts do not match");
+    for part in base::base_parts(project, pack, item)? {
+        let of = part.part_of.as_deref().unwrap_or("");
+        let target = match part.kind {
+            PartKind::Component => components
+                .get(part.part.as_str())
+                .map(|&c| Selection::Component(c)),
+            PartKind::Interface => interfaces
+                .get(&(of, part.part.as_str()))
+                .map(|&i| Selection::Interface(i)),
+            PartKind::Asset => assets.get(part.part.as_str()).map(|&a| Selection::Asset(a)),
+            PartKind::Threat => threats
+                .get(part.part.as_str())
+                .map(|(t, _)| Selection::Threat(*t)),
+            PartKind::Node => {
+                threats
+                    .get(of)
+                    .and_then(|(_, n)| n.as_ref())
+                    .and_then(|(tree, nodes)| {
+                        let (_, node) = nodes.iter().find(|(k, _)| *k == part.part)?;
+                        Some(Selection::TreeNode(*tree, *node))
+                    })
+            }
+        }
+        .ok_or_else(mismatch)?;
+        ops.extend(base::link_ops(system, &part, target, &prov)?);
     }
     Ok(ops)
 }
