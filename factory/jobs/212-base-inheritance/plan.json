@@ -1,0 +1,117 @@
+{ "job": "212-base-inheritance",
+  "slices": [
+    {
+      "id": "212a", "title": "Base link kind, pack node keys and the base parts of a template",
+      "tier": "hard", "risk": "high",
+      "allow": [
+        "crates/aegis-model/src/element.rs",
+        "crates/aegis-model/src/library.rs",
+        "crates/aegis-model/packs/library-demo.json",
+        "crates/aegis-model/tests/*",
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/tests/base_parts.rs"
+      ],
+      "max_lines": 300, "new_deps": false,
+      "ci": ["crates/aegis-model", "crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-model --test elements --test library --test library_templates",
+        "cargo test --locked -p aegis-client --test base_parts --test system_templates"
+      ]
+    },
+    {
+      "id": "212b", "title": "Write base links when a system is made from a template",
+      "tier": "hard", "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/templates.rs",
+        "crates/aegis-client/src/library.rs",
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/tests/base_links.rs",
+        "crates/aegis-client/tests/system_templates.rs"
+      ],
+      "max_lines": 300, "new_deps": false,
+      "ci": ["crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test base_links --test base_parts --test system_templates --test library_insert"
+      ]
+    },
+    {
+      "id": "212c", "title": "Inherited and overridden marks and Reset to base in the client",
+      "tier": "standard", "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/tests/base_status.rs"
+      ],
+      "max_lines": 460, "new_deps": false,
+      "ci": ["crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test base_status --test base_links"
+      ]
+    },
+    {
+      "id": "212d", "title": "Base marks in the explorer and Reset to base in the inspector",
+      "tier": "standard", "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/panels.rs",
+        "crates/aegis-workbench/src/app/inspector.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/base_inheritance_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 260, "new_deps": false,
+      "ci": ["crates/aegis-workbench"],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test base_inheritance_view --test system_templates_view"
+      ]
+    },
+    {
+      "id": "212e", "title": "Base changed review of changed and removed base parts",
+      "tier": "hard", "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/tests/base_review.rs"
+      ],
+      "max_lines": 320, "new_deps": false,
+      "ci": ["crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test base_review --test base_status --test base_links"
+      ]
+    },
+    {
+      "id": "212f", "title": "Add parts new in the base from the review",
+      "tier": "hard", "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/library.rs",
+        "crates/aegis-client/tests/base_review_added.rs",
+        "crates/aegis-client/tests/base_review.rs"
+      ],
+      "max_lines": 380, "new_deps": false,
+      "ci": ["crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test base_review_added --test base_review --test library_insert --test system_templates"
+      ]
+    },
+    {
+      "id": "212g", "title": "Base changed strip on the Item definition tab",
+      "tier": "standard", "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/item_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/base_review_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 320, "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test base_review_view --test system_templates_view"
+      ]
+    }
+  ] }
