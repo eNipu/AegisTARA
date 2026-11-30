@@ -16,9 +16,13 @@
 use std::collections::BTreeMap;
 
 use aegis_model::library::{ItemKind, ItemNode, LibraryPack};
-use aegis_model::{GateKind, MAX_ATTRIBUTE_TEXT_CHARS, Methodology, Project, PropertySet};
+use aegis_model::{
+    AttrValue, ElementId, ElementKind, GateKind, MAX_ATTRIBUTE_TEXT_CHARS, Methodology, Op,
+    Project, PropertySet, Provenance,
+};
 
 use crate::commands::EditError;
+use crate::view::Selection;
 
 /// Attribute key of the system a base link belongs to.
 pub const SYSTEM_KEY: &str = "system";
@@ -259,4 +263,110 @@ pub fn base_parts(
         return Err(EditError::Library("a base value is too long".into()));
     }
     Ok(out)
+}
+
+/// The ops that write the base link of `part` of `system`, made as `target`
+/// (job 212b): the link element named after the part, then its attributes.
+///
+/// # Errors
+///
+/// [`EditError::Library`] if `target` is not a component, interface, asset,
+/// threat or tree node, or the part has no name.
+pub(crate) fn link_ops(
+    system: ElementId,
+    part: &BasePart,
+    target: Selection,
+    provenance: &Provenance,
+) -> Result<Vec<Op>, EditError> {
+    let (target, tree) = match target {
+        Selection::Component(id) => (id.to_string(), None),
+        Selection::Interface(id) => (id.to_string(), None),
+        Selection::Asset(id) => (id.to_string(), None),
+        Selection::Threat(id) => (id.to_string(), None),
+        Selection::TreeNode(tree, node) => (node.to_string(), Some(tree.to_string())),
+        _ => {
+            return Err(EditError::Library(
+                "this element cannot have a base link".into(),
+            ));
+        }
+    };
+    let name = part
+        .values
+        .get(&BaseField::Name)
+        .ok_or_else(|| EditError::Library("a base part has no name".into()))?;
+    let id = ElementId::new_v7();
+    let mut ops = vec![Op::AddElement {
+        id,
+        kind: ElementKind::BaseLink,
+        name: name.as_str().into(),
+        provenance: provenance.clone(),
+    }];
+    let mut attrs: Vec<(&str, String)> = vec![
+        (SYSTEM_KEY, system.to_string()),
+        (PART_KIND_KEY, part.kind.key().to_owned()),
+        (PART_KEY, part.part.clone()),
+    ];
+    if let Some(of) = &part.part_of {
+        attrs.push((PART_OF_KEY, of.clone()));
+    }
+    attrs.push((TARGET_KEY, target));
+    if let Some(tree) = tree {
+        attrs.push((TREE_KEY, tree));
+    }
+    attrs.extend(part.values.iter().map(|(f, v)| (f.key(), v.clone())));
+    ops.extend(
+        attrs
+            .into_iter()
+            .map(|(key, value)| Op::SetElementAttribute {
+                id,
+                key: key.into(),
+                value: Some(AttrValue::Text(value.into())),
+                provenance: provenance.clone(),
+            }),
+    );
+    Ok(ops)
+}
+
+/// The ops that remove base link `link`: clear each attribute, then remove
+/// the element. Empty if the link is gone.
+pub(crate) fn remove_link_ops(
+    project: &Project,
+    link: ElementId,
+    provenance: &Provenance,
+) -> Vec<Op> {
+    let Some(el) = project.element(link) else {
+        return Vec::new();
+    };
+    let mut ops: Vec<Op> = el
+        .attributes()
+        .iter()
+        .map(|(key, _)| Op::SetElementAttribute {
+            id: link,
+            key: key.clone(),
+            value: None,
+            provenance: provenance.clone(),
+        })
+        .collect();
+    ops.push(Op::RemoveElement { id: link });
+    ops
+}
+
+/// The ops that remove every base link of `system`. Time O(links).
+pub(crate) fn remove_links_ops(
+    project: &Project,
+    system: ElementId,
+    provenance: &Provenance,
+) -> Vec<Op> {
+    let system = system.to_string();
+    let links: Vec<ElementId> = project
+        .elements(ElementKind::BaseLink)
+        .filter(
+            |(_, e)| matches!(e.attribute(SYSTEM_KEY), Some(AttrValue::Text(t)) if **t == *system),
+        )
+        .map(|(id, _)| id)
+        .collect();
+    links
+        .into_iter()
+        .flat_map(|l| remove_link_ops(project, l, provenance))
+        .collect()
 }
