@@ -681,6 +681,11 @@ impl Workbench {
         &self.area
     }
 
+    /// The explorer dock panel.
+    pub fn explorer(&self) -> &Entity<ExplorerPanel> {
+        &self.explorer
+    }
+
     /// The right-hand relation-backed inspector dock panel.
     pub fn inspector(&self) -> &Entity<InspectorPanel> {
         &self.inspector
@@ -755,8 +760,11 @@ impl Workbench {
         let rows = self.index.rows(&self.state);
         let selected = self.state.selected;
         let mode = self.state.mode;
-        self.explorer
-            .update(cx, |p, cx| p.set_rows(mode, rows, selected, cx));
+        let marks = aegis_client::base::base_marks(self.workspace.project());
+        self.explorer.update(cx, |p, cx| {
+            p.set_rows(mode, rows, selected, cx);
+            p.set_base_marks(marks, cx);
+        });
         cx.notify();
     }
 
@@ -1834,6 +1842,22 @@ impl Workbench {
         Some(id)
     }
 
+    /// The base library the palette offers system templates from.
+    #[must_use]
+    pub fn library(&self) -> &Arc<aegis_model::library::LibraryPack> {
+        &self.library
+    }
+
+    /// The name of pinned template `pinned` (`"<pack id>/<item id>"`) when
+    /// its item is in the library, else `pinned` itself.
+    #[must_use]
+    pub fn template_name(&self, pinned: &str) -> String {
+        pinned
+            .split_once('/')
+            .and_then(|(_, iid)| self.library.item_by_id(iid))
+            .map_or_else(|| pinned.to_owned(), |(_, it)| it.name.clone())
+    }
+
     /// The integration properties strip of `system`'s Item definition tab;
     /// `None` for a system not made from a template.
     #[must_use]
@@ -1843,10 +1867,7 @@ impl Workbench {
     ) -> Option<super::item_tab::IntegrationStrip> {
         let project = self.workspace.project();
         let (pinned, version) = aegis_client::templates::template_of(project, system)?;
-        let template = pinned
-            .split_once('/')
-            .and_then(|(_, iid)| self.library.item_by_id(iid))
-            .map_or_else(|| pinned.clone(), |(_, it)| it.name.clone());
+        let template = self.template_name(&pinned);
         let tr = |id: &str| SharedString::from(self.catalog.tr(id));
         Some(super::item_tab::IntegrationStrip {
             system,
