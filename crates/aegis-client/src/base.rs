@@ -16,10 +16,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use aegis_model::library::{ItemKind, ItemNode, LibraryPack, SystemTemplate};
+use aegis_model::{AssetId, ComponentId, ConditionId, ElementRef, InterfaceId};
 use aegis_model::{
-    AssetId, AttrValue, ComponentId, ConditionId, Element, ElementId, ElementKind, ElementRef,
-    GateKind, InterfaceId, MAX_ATTRIBUTE_TEXT_CHARS, Methodology, Node, NodeId, NodeIdx, Op,
-    Project, PropertySet, Provenance, StepTarget, TreeId, TreeIdx,
+    AttrValue, Element, ElementId, ElementKind, GateKind, MAX_ATTRIBUTE_TEXT_CHARS, Methodology,
+    Node, NodeId, NodeIdx, Op, Project, PropertySet, Provenance, StepTarget, TreeId, TreeIdx,
 };
 
 use crate::commands::EditError;
@@ -902,8 +902,7 @@ fn link_key(l: &BaseLink) -> PartKey {
 
 /// What adding a base part needs beyond its values (slice 212f).
 struct Extra<'a> {
-    /// The part it hangs on: an interface's or asset's component, a node's
-    /// parent node.
+    /// The part it hangs on: an interface's or asset's component, a node's parent.
     on: Option<usize>,
     /// An interface's switch keys; for a node, those of every gate above it.
     needs: Vec<&'a str>,
@@ -955,8 +954,7 @@ fn extras<'a>(pack: &'a LibraryPack, t: &'a SystemTemplate) -> Vec<Extra<'a>> {
     out
 }
 
-/// The system's answer conditions by switch key: each switch of `t` whose
-/// attribute names a live condition.
+/// The system's answer conditions by switch key, where they name a live one.
 fn switch_map(p: &Project, s: ElementId, t: &SystemTemplate) -> BTreeMap<String, ConditionId> {
     let Some(e) = p.element(s) else {
         return BTreeMap::new();
@@ -984,8 +982,7 @@ fn branch_answered(n: &ItemNode, map: &BTreeMap<String, ConditionId>) -> bool {
     true
 }
 
-/// Pushes the `Added` and `Blocked` rows of the base parts no link of the
-/// system matches into `r` (slice 212f).
+/// Pushes the `Added` and `Blocked` rows of the unlinked base parts (212f).
 fn added_rows(project: &Project, r: &mut Reviewed<'_>, linked: &HashSet<PartKey>) {
     use ReviewKind::{Added, Blocked};
     let mut made: HashSet<usize> = HashSet::new();
@@ -1139,16 +1136,14 @@ fn review_parts<'a>(
         to: pack.pack_version().to_owned(),
         rows,
     };
+    let live = matched.iter().map(|m| (link_key(&m.link), m.link.target));
     let mut r = Reviewed {
         review,
         parts,
         added: Vec::new(),
         extras: extras(pack, template),
         map: switch_map(project, system, template),
-        live: matched
-            .iter()
-            .map(|m| (link_key(&m.link), m.link.target))
-            .collect(),
+        live: live.collect(),
         matched,
     };
     added_rows(project, &mut r, &linked);
@@ -1174,8 +1169,8 @@ pub fn base_review(
 /// The ops that apply the Base changed review of `system`: `take_base` has
 /// one entry per row and says, for a `Conflict` row, to take the new base
 /// value. Updates the base values of every matched link, removes the links
-/// of removed parts (their elements stay) and pins the new version. For an
-/// `Added` row, `take_base` says to add the part with its base links (212f).
+/// of removed parts (their elements stay) and pins the new version.
+/// `Added` rows: `take_base` says to add the part and its base links (212f).
 ///
 /// # Errors
 ///
@@ -1365,8 +1360,7 @@ impl Adding<'_> {
         Ok(ops)
     }
 
-    /// The ops of the new branch of base tree nodes at part `i`, with a link
-    /// per node.
+    /// The ops of the new base branch at part `i`, with a link per node.
     fn node_ops(&self, i: usize) -> Result<Vec<Op>, EditError> {
         let (Some(p), Some(x)) = (self.r.parts.get(i), self.r.extras.get(i)) else {
             return Err(EditError::Missing);
