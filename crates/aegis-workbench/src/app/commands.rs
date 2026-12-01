@@ -79,6 +79,7 @@ command_actions! {
     "reload-project" => ReloadProject,
     "toggle-system-kind" => ToggleSystemKind,
     "app-settings" => OpenAppSettings,
+    "check-for-updates" => CheckForUpdates,
 }
 
 /// The key binding of every command with keys, on this platform's
@@ -126,7 +127,13 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
     cx.set_menus([
         menu(
             "AegisTARA",
-            &["app-settings", "show-shortcuts", "toggle-theme", "quit"],
+            &[
+                "app-settings",
+                "check-for-updates",
+                "show-shortcuts",
+                "toggle-theme",
+                "quit",
+            ],
         ),
         menu(
             CommandGroup::File.name(),
