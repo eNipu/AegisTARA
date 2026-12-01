@@ -1,10 +1,12 @@
 //! The item definition as one data-flow diagram for the workbench's System
-//! Item tab (`SystemItem.dc.html`): every component, trust boundary and data
-//! flow of the project, laid out by `aegis_canvas::data_flow_diagram`.
+//! Item tab (`SystemItem.dc.html`): the components, trust boundaries and data
+//! flows of one owner (the project, one system or the components in no
+//! system), laid out by `aegis_canvas::data_flow_diagram`.
 
 use aegis_canvas::{DiagramConfig, DisplayList, Flow, Part, Size, data_flow_diagram};
 use aegis_model::{ComponentId, ComponentIdx, Project, ThreatId};
 
+use crate::explorer::Owner;
 use crate::relations::{self, RelationKey};
 use crate::view::Selection;
 use crate::{pages, table};
@@ -46,12 +48,13 @@ pub struct ComponentBox {
     pub threats: Vec<(ThreatId, String)>,
 }
 
-/// Each component with the threats on its assets. Time O(threats x links).
-fn component_boxes(project: &Project, labels: &[Part]) -> Vec<ComponentBox> {
-    let mut boxes: Vec<ComponentBox> = project
-        .components()
+/// Each drawn component (`ids`, in box order) with the threats on its assets.
+/// Time O(threats x links).
+fn component_boxes(project: &Project, ids: &[ComponentId], labels: &[Part]) -> Vec<ComponentBox> {
+    let mut boxes: Vec<ComponentBox> = ids
+        .iter()
         .zip(labels)
-        .map(|((_, id, _), part)| ComponentBox {
+        .map(|(&id, part)| ComponentBox {
             id,
             label: part.label.clone(),
             threats: Vec::new(),
@@ -82,17 +85,36 @@ fn component_boxes(project: &Project, labels: &[Part]) -> Vec<ComponentBox> {
     boxes
 }
 
-/// Draws all components, boundaries and flows of `project`; `None` when it has
-/// no component. Time O(p log p + f + b x p) for p components.
+/// Draws the components of `owner` (all for [`Owner::Project`], those of the
+/// system for [`Owner::System`], those in no system for [`Owner::Unassigned`]),
+/// the trust boundaries with at least one drawn member (drawn with only their
+/// drawn members) and the data flows with both ends drawn. `None` when no
+/// component is drawn. Time O(p log p + f + b x p) for p components.
 #[must_use]
-pub fn item_diagram(project: &Project) -> Option<ItemDiagram> {
-    let comps: Vec<ComponentIdx> = project.components().map(|(i, _, _)| i).collect();
+pub fn item_diagram(project: &Project, owner: Owner) -> Option<ItemDiagram> {
+    let comps: Vec<ComponentIdx> = project
+        .components()
+        .map(|(i, _, _)| i)
+        .filter(|&i| match owner {
+            Owner::Project => true,
+            Owner::System(s) => project.component_system(i) == Some(s),
+            Owner::Unassigned => project.component_system(i).is_none(),
+        })
+        .collect();
     if comps.is_empty() {
         return None;
     }
     let boundaries: Vec<(String, Vec<ComponentIdx>)> = project
         .trust_boundaries()
-        .map(|(_, _, b)| (b.name().to_owned(), b.components().to_vec()))
+        .filter_map(|(_, _, b)| {
+            let members: Vec<ComponentIdx> = b
+                .components()
+                .iter()
+                .copied()
+                .filter(|c| comps.contains(c))
+                .collect();
+            (!members.is_empty()).then(|| (b.name().to_owned(), members))
+        })
         .collect();
     let parts: Vec<Part> = comps
         .iter()
@@ -120,7 +142,11 @@ pub fn item_diagram(project: &Project) -> Option<ItemDiagram> {
         .collect();
     let names: Vec<String> = boundaries.iter().map(|(n, _)| n.clone()).collect();
     let (list, size) = data_flow_diagram(&parts, &names, &flows, CONFIG);
-    let boxes = component_boxes(project, &parts);
+    let ids: Vec<ComponentId> = comps
+        .iter()
+        .filter_map(|&c| project.component_id(c))
+        .collect();
+    let boxes = component_boxes(project, &ids, &parts);
     Some(ItemDiagram {
         list,
         size,

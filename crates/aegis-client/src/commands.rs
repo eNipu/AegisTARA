@@ -479,6 +479,49 @@ pub enum Edit {
         boundary: TrustBoundaryId,
     },
 
+    // ---- item editor (job 195) ----
+    /// Adds a top-level component straight into a system (one undo step).
+    AddSystemComponent {
+        /// New ID.
+        id: ComponentId,
+        /// Name.
+        name: String,
+        /// The system the component belongs to, or `None` for no system.
+        system: Option<ElementId>,
+    },
+    /// Adds a trust boundary with its members (one undo step). The list is
+    /// deduplicated in the given order; an empty list makes a boundary with no
+    /// member.
+    AddTrustBoundaryAround {
+        /// New ID.
+        id: TrustBoundaryId,
+        /// Name.
+        name: String,
+        /// The member components.
+        components: Vec<ComponentId>,
+    },
+    /// Adds a function, linked to a component when one is given.
+    AddFunction {
+        /// New ID.
+        id: ElementId,
+        /// Name.
+        name: String,
+        /// The component the function is linked to.
+        component: Option<ComponentId>,
+    },
+    /// Renames a function.
+    RenameFunction {
+        /// The function.
+        function: ElementId,
+        /// New name.
+        name: String,
+    },
+    /// Removes a function with its attributes, links and description.
+    RemoveFunction {
+        /// The function.
+        function: ElementId,
+    },
+
     // ---- damage scenarios ----
     /// Adds an unrated damage scenario.
     AddDamage {
@@ -2128,6 +2171,14 @@ fn live_system(project: &Project, id: ElementId) -> Result<&aegis_model::Element
         .ok_or(EditError::Missing)
 }
 
+/// The element `id`, if it is a function.
+fn live_function(project: &Project, id: ElementId) -> Result<&aegis_model::Element, EditError> {
+    project
+        .element(id)
+        .filter(|e| e.kind() == ElementKind::Function)
+        .ok_or(EditError::Missing)
+}
+
 /// The components a move to `system` changes, once each, in the given order.
 fn move_targets(
     project: &Project,
@@ -2625,6 +2676,101 @@ impl Edit {
                 }
                 ops.extend(crate::base::remove_links_ops(project, *system, &p));
                 ops.push(Op::RemoveElement { id: *system });
+                ops
+            }
+            Edit::AddSystemComponent {
+                id,
+                name: n,
+                system,
+            } => {
+                let mut ops = vec![Op::AddComponent {
+                    id: *id,
+                    name: name(n)?,
+                    parent: None,
+                    provenance: p.clone(),
+                }];
+                if let Some(s) = system {
+                    live_system(project, *s)?;
+                    ops.push(Op::SetComponentSystem {
+                        id: *id,
+                        system: Some(*s),
+                        provenance: p,
+                    });
+                }
+                ops
+            }
+            Edit::AddTrustBoundaryAround {
+                id,
+                name: n,
+                components,
+            } => {
+                let mut members: Vec<ComponentId> = Vec::new();
+                for c in components {
+                    if project.component_idx(c).is_none() {
+                        return Err(EditError::Missing);
+                    }
+                    if !members.contains(c) {
+                        members.push(*c);
+                    }
+                }
+                vec![Op::AddTrustBoundary {
+                    id: *id,
+                    name: name(n)?,
+                    components: members,
+                    provenance: p,
+                }]
+            }
+            Edit::AddFunction {
+                id,
+                name: n,
+                component,
+            } => {
+                let mut ops = vec![Op::AddElement {
+                    id: *id,
+                    kind: ElementKind::Function,
+                    name: name(n)?,
+                    provenance: p.clone(),
+                }];
+                if let Some(c) = component {
+                    if project.component_idx(c).is_none() {
+                        return Err(EditError::Missing);
+                    }
+                    ops.push(Op::LinkElement {
+                        id: *id,
+                        target: aegis_model::LinkTarget::Component(*c),
+                        provenance: p,
+                    });
+                }
+                ops
+            }
+            Edit::RenameFunction { function, name: n } => {
+                live_function(project, *function)?;
+                vec![Op::RenameElement {
+                    id: *function,
+                    name: name(n)?,
+                    provenance: p,
+                }]
+            }
+            Edit::RemoveFunction { function } => {
+                let el = live_function(project, *function)?;
+                let mut ops = Vec::new();
+                for (key, _) in el.attributes() {
+                    ops.push(Op::SetElementAttribute {
+                        id: *function,
+                        key: key.clone(),
+                        value: None,
+                        provenance: p.clone(),
+                    });
+                }
+                for &target in el.links() {
+                    ops.push(Op::UnlinkElement {
+                        id: *function,
+                        target,
+                        provenance: p.clone(),
+                    });
+                }
+                ops.extend(crate::base::remove_links_ops(project, *function, &p));
+                ops.push(Op::RemoveElement { id: *function });
                 ops
             }
             Edit::MoveToSystem { components, system } => {
@@ -4340,6 +4486,9 @@ impl Edit {
             Edit::RenameSystem { system, name } => project
                 .element(*system)
                 .is_some_and(|e| e.kind() == ElementKind::System && e.name() == name.trim()),
+            Edit::RenameFunction { function, name } => project
+                .element(*function)
+                .is_some_and(|e| e.kind() == ElementKind::Function && e.name() == name.trim()),
             Edit::MoveToSystem { components, system } => {
                 move_targets(project, components, *system).is_ok_and(|v| v.is_empty())
             }
@@ -4506,7 +4655,10 @@ impl Edit {
     pub fn created(&self) -> Option<crate::view::Selection> {
         use crate::view::Selection;
         match self {
-            Edit::AddComponent { id, .. } => Some(Selection::Component(*id)),
+            Edit::AddComponent { id, .. } | Edit::AddSystemComponent { id, .. } => {
+                Some(Selection::Component(*id))
+            }
+            Edit::AddTrustBoundaryAround { id, .. } => Some(Selection::TrustBoundary(*id)),
             Edit::AddInterface { id, .. } => Some(Selection::Interface(*id)),
             Edit::AddDataFlow { id, .. } => Some(Selection::DataFlow(*id)),
             Edit::AddTrustBoundary { id, .. } => Some(Selection::TrustBoundary(*id)),

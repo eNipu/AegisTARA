@@ -654,3 +654,38 @@ fn the_item_description_and_scope_reach_the_report_in_en_and_ja() {
     // No translation: the source text stands in.
     assert!(ja.contains("A brake-by-wire ECU."));
 }
+
+#[test]
+fn a_mention_in_the_item_description_reaches_the_report_as_its_label() {
+    use aegis_client::item_text::mention_markdown;
+    use aegis_client::view::Selection;
+    use aegis_model::{ElementRef, Op, Provenance};
+    let mut ws = workspace();
+    let id = aegis_model::ComponentId::new_v7();
+    let add = aegis_client::commands::Edit::AddComponent {
+        id,
+        name: "Brake ECU".into(),
+        parent: None,
+    };
+    let ops = add.to_ops(ws.project(), "mira", 1).expect("builds");
+    ws.apply(ops, Origin::Edit).expect("component");
+    let idx = ws.project().component_idx(&id).expect("idx");
+    let label = format!(
+        "{} Brake ECU",
+        ws.project().component_visual_id(idx).expect("visual id")
+    );
+    let link = mention_markdown(ws.project(), Selection::Component(id)).expect("mention");
+    assert!(link.contains("aegis:"));
+    ws.apply(
+        vec![Op::SetDescription {
+            target: ElementRef::ItemDescription,
+            text: format!("Talks to {link} over CAN.").into(),
+            provenance: Provenance::default(),
+        }],
+        Origin::Edit,
+    )
+    .expect("applies");
+    let en = format!("{:?}", report_doc(&ws, &context()).blocks);
+    assert!(en.contains(&format!("Talks to {label} over CAN.")), "{en}");
+    assert!(!en.contains("aegis:"));
+}
