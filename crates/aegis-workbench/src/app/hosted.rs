@@ -304,7 +304,10 @@ impl Workbench {
             self.note = note;
             changed = true;
         }
-        if let Some(text) = &notice {
+        // While leaving, the "Closing" note stays: a delay warning would
+        // hide that the window waits, and a failed drain asks anyway.
+        let leaving = self.hosted.as_ref().is_some_and(|l| l.leaving.is_some());
+        if let Some(text) = notice.as_ref().filter(|_| !leaving) {
             self.note = Some(text.clone());
             changed = true;
         }
