@@ -5,9 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use aegis_client::app_settings::Category;
 use aegis_client::folder::WorkspaceFolder;
 use aegis_client::license_file::LocalLicense;
 use aegis_client::settings::Settings;
+use aegis_client::update_panel::UpdatePanel;
 use aegis_model::{Methodology, Project};
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, IntoElement,
@@ -18,9 +20,10 @@ use gpui_component::Root;
 
 use super::app_settings::{AppSettingsEvent, AppSettingsView, SettingsSource};
 use super::apply_appearance;
-use super::commands::OpenAppSettings;
+use super::commands::{CheckForUpdates, OpenAppSettings};
 use super::server::{ServerEvent, ServerPane};
 use super::start::{StartConfig, StartEvent, StartScreen};
+use super::updates::Updates;
 use super::workbench::{Workbench, WorkbenchEvent};
 
 /// What the window shows.
@@ -42,6 +45,7 @@ pub struct Shell {
     _poll: Option<Task<()>>,
     app_settings: Option<(WindowHandle<Root>, Entity<AppSettingsView>)>,
     _settings_subscription: Option<Subscription>,
+    updates: Entity<Updates>,
 }
 
 impl Shell {
@@ -65,6 +69,13 @@ impl Shell {
         App::on_action(cx, move |_: &OpenAppSettings, cx| {
             let _ = weak.update(cx, |s, cx| s.open_app_settings(cx));
         });
+        let weak = cx.weak_entity();
+        App::on_action(cx, move |_: &CheckForUpdates, cx| {
+            let _ = weak.update(cx, |s, cx| s.check_for_updates(cx));
+        });
+        let panel = UpdatePanel::for_this_user(config.settings_path.clone());
+        let runtime = config.server.as_ref().map(|s| s.runtime.clone());
+        let updates = cx.new(|_| Updates::new(panel, runtime));
         Self {
             config,
             screen,
@@ -75,7 +86,23 @@ impl Shell {
             _poll: None,
             app_settings: None,
             _settings_subscription: None,
+            updates,
         }
+    }
+
+    /// The update check, shared with the App settings window.
+    #[must_use]
+    pub fn updates(&self) -> &Entity<Updates> {
+        &self.updates
+    }
+
+    /// Opens App settings on Updates and checks for updates.
+    pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        self.open_app_settings(cx);
+        if let Some((_, view)) = &self.app_settings {
+            view.update(cx, |v, cx| v.select(Category::Updates, cx));
+        }
+        self.updates.update(cx, |u, cx| u.check(cx));
     }
 
     /// The App settings view, once opened.
@@ -100,6 +127,7 @@ impl Shell {
             return;
         }
         let source = self.settings_source(cx);
+        let updates = self.updates.clone();
         let (catalog, appearance) = (self.config.catalog.clone(), self.config.appearance);
         let bounds = Bounds::centered(None, size(px(900.), px(640.)), cx);
         let options = WindowOptions {
@@ -113,7 +141,7 @@ impl Shell {
         let mut made = None;
         let opened = cx.open_window(options, |window, cx| {
             apply_appearance(appearance, window, cx);
-            let view = cx.new(|cx| AppSettingsView::new(catalog, source, window, cx));
+            let view = cx.new(|cx| AppSettingsView::new(catalog, source, updates, window, cx));
             made = Some(view.clone());
             cx.new(|cx| Root::new(view, window, cx))
         });
@@ -172,8 +200,9 @@ impl Shell {
         self.server.as_ref()
     }
 
-    /// Drains pending updates on the server pane.
+    /// Drains finished update checks and pending updates on the server pane.
     pub fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.updates.update(cx, |u, cx| u.pump(cx));
         if let Some(pane) = &self.server {
             pane.update(cx, |p, cx| {
                 p.pump(cx);
@@ -326,6 +355,7 @@ impl Shell {
                 cx.notify();
             }
             WorkbenchEvent::OpenAppSettings => this.open_app_settings(cx),
+            WorkbenchEvent::CheckForUpdates => this.check_for_updates(cx),
         });
         self.screen = Screen::Workbench(wb);
         cx.notify();
