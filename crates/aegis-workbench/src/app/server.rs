@@ -4,6 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use aegis_client::app_settings::Confirm;
 use aegis_client::commands::Command;
 use aegis_client::i18n::Catalog;
 use aegis_client::session::Session;
@@ -11,7 +12,7 @@ use aegis_client::signin::{LoginForm, SignIn, SignInView, Stage, TRANSPORTS};
 use aegis_model::{Methodology, Project};
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EventEmitter, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window, div,
+    PromptButton, PromptLevel, Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
@@ -227,6 +228,47 @@ impl ServerPane {
         cx.notify();
     }
 
+    /// Whether the signed-in user is a server administrator.
+    #[must_use]
+    pub fn is_admin(&self) -> bool {
+        self.signin
+            .session()
+            .is_some_and(|s| s.view().me.as_ref().is_some_and(|m| m.admin))
+    }
+
+    /// Deletes the server project `id`. The server refuses non-admins and
+    /// held edit locks; the session says why.
+    pub fn delete_project(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.send(Command::DeleteProject(id.to_owned()));
+        cx.notify();
+    }
+
+    /// Asks before deleting the server project `id`; nothing when it is not
+    /// listed.
+    pub fn ask_delete(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.signin.view();
+        let Some(entry) = view.projects.iter().find(|p| p.id == id) else {
+            return;
+        };
+        let confirm = Confirm::DeleteProject {
+            id: entry.id.clone(),
+            project: entry.name.clone(),
+        };
+        let answers = [
+            PromptButton::ok(self.catalog.tr(confirm.action_id())),
+            PromptButton::cancel(self.catalog.tr("app-settings-cancel")),
+        ];
+        let title = confirm.title(&self.catalog);
+        let rx = window.prompt(PromptLevel::Critical, &title, None, &answers, cx);
+        let id = entry.id.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if rx.await.ok() == Some(0) {
+                let _ = this.update(cx, |p, cx| p.delete_project(&id, cx));
+            }
+        })
+        .detach();
+    }
+
     /// Closes the open server project and invalidates any in-flight open.
     pub fn close_project(&mut self, cx: &mut Context<Self>) {
         self.accept_open = false;
@@ -419,6 +461,8 @@ impl ServerPane {
 
     fn render_online(&self, view: &SignInView, cx: &mut Context<Self>) -> Div {
         let open_label = self.tr("server-open");
+        let delete_label = self.tr("server-delete");
+        let admin = self.is_admin();
         let list = if view.projects.is_empty() {
             muted(cx, self.tr("server-no-projects"))
         } else {
@@ -432,12 +476,21 @@ impl ServerPane {
                         .small()
                         .label(open_label.clone())
                         .on_click(cx.listener(move |s, _, _, cx| s.open_project(&id, cx)));
+                    let id = p.id.clone();
+                    let delete = admin.then(|| {
+                        Button::new(("server-delete", ix))
+                            .small()
+                            .ghost()
+                            .label(delete_label.clone())
+                            .on_click(cx.listener(move |s, _, w, cx| s.ask_delete(&id, w, cx)))
+                    });
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
                         .child(div().flex_1().truncate().child(p.name.clone()))
                         .child(open)
+                        .children(delete)
                 }))
         };
         let methods = choice(

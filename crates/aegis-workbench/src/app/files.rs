@@ -485,7 +485,7 @@ impl Workbench {
 
     /// Shows the project name in the window title, the Overview and the
     /// explorer after the folder changed.
-    fn renamed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn renamed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.set_window_title(&format!("{} — AegisTARA", self.name));
         self.refresh_overview(cx);
         self.changed(Ok(()), cx);
