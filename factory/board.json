@@ -3639,6 +3639,72 @@
       ],
       "decision": null,
       "updated": "2026-11-30T03:23:29Z"
+    },
+    {
+      "id": "195-item-tab",
+      "title": "Item definition: Markdown editor, functions, assumptions, editable schematic",
+      "branch": "factory/195-item-tab",
+      "stage": "build",
+      "slice": "195b",
+      "base": "e77f83b7a0058a964e0050acfe0d8f7f1b021344",
+      "reviews": {
+        "slice": "195b",
+        "gate": "pending",
+        "review": "pending",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "195a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 503
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-01T23:05:58Z"
+    },
+    {
+      "id": "233-update-check",
+      "title": "Update check in GPUI: signed manifest, download on request, never run",
+      "branch": "factory/233-update-check",
+      "stage": "merged",
+      "slice": "233b",
+      "base": "a8780b99e37848f1901afc8c9558f672b21a6d77",
+      "reviews": {
+        "slice": "233b",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "233a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 471
+        },
+        {
+          "slice": "233b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 327
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-01T23:11:12Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
