@@ -322,6 +322,7 @@ impl Workbench {
         }
         if changed {
             self.refresh_bottom(cx);
+            self.refresh_overview(cx);
             cx.notify();
         }
         notice
