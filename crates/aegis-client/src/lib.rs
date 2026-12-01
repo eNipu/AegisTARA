@@ -51,6 +51,7 @@ pub mod traceability;
 pub mod transport;
 mod tree_diff;
 pub mod undo_label;
+pub mod update_panel;
 pub mod updates;
 pub mod view;
 pub mod what_if;

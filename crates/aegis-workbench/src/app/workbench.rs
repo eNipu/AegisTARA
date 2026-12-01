@@ -170,6 +170,8 @@ pub enum WorkbenchEvent {
     BackToStart,
     /// Open the App settings window.
     OpenAppSettings,
+    /// Open App settings on Updates and check.
+    CheckForUpdates,
 }
 
 impl EventEmitter<WorkbenchEvent> for Workbench {}
@@ -1376,6 +1378,7 @@ impl Workbench {
             "back-to-start" => self.leave(Leave::Start, window, cx),
             "quit" => self.leave(Leave::Quit, window, cx),
             "app-settings" => cx.emit(WorkbenchEvent::OpenAppSettings),
+            "check-for-updates" => cx.emit(WorkbenchEvent::CheckForUpdates),
             _ => {}
         }
     }
