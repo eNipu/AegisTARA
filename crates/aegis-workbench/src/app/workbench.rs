@@ -883,7 +883,13 @@ impl Workbench {
                 .map(|(t, _)| t)
                 .unwrap_or_else(|| SharedString::from("Item definition"));
             let project_name = SharedString::from(self.name.clone());
-            let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
+            let diagram = aegis_client::item_diagram::item_diagram(
+                self.workspace.project(),
+                match key {
+                    ExplorerKey::Folder(o, _) => o,
+                    _ => Owner::Project,
+                },
+            );
             let wb = cx.weak_entity();
             let (strip, review) = match key {
                 ExplorerKey::Folder(Owner::System(s), _) => {
@@ -1027,7 +1033,13 @@ impl Workbench {
             .collect();
         let project_name = SharedString::from(self.name.clone());
         for (key, e) in items {
-            let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
+            let diagram = aegis_client::item_diagram::item_diagram(
+                self.workspace.project(),
+                match key {
+                    ExplorerKey::Folder(o, _) => o,
+                    _ => Owner::Project,
+                },
+            );
             let pname = project_name.clone();
             let (strip, review) = match key {
                 ExplorerKey::Folder(Owner::System(s), _) => {

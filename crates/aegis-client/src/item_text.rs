@@ -8,8 +8,9 @@
 
 use std::ops::Range;
 
-use aegis_model::Project;
+use aegis_model::{ElementId, ElementKind, ElementRef, LinkTarget, Project};
 
+use crate::explorer::Owner;
 use crate::pages::{palette_elements, selection_visual_id};
 use crate::table::selection_label;
 use crate::view::Selection;
@@ -499,4 +500,115 @@ fn lines(
         range: start..end,
         text: new,
     }
+}
+
+/// Which text an Item definition section holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SectionKind {
+    /// The description of the item (or of one system).
+    Description,
+    /// The scope of the analysis.
+    Scope,
+}
+
+/// One text section of the Item definition tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextSection {
+    /// Which section.
+    pub kind: SectionKind,
+    /// What the text belongs to, for `Edit::SetDescription`.
+    pub target: ElementRef,
+    /// The text; empty when none is set.
+    pub text: String,
+    /// Whether the text belongs to the whole project, not to one system.
+    pub project_wide: bool,
+}
+
+/// The text sections for `owner`: the description (of the system for
+/// [`Owner::System`], else of the item), then the scope of the analysis.
+#[must_use]
+pub fn item_text_sections(project: &Project, owner: Owner) -> Vec<TextSection> {
+    let (target, project_wide) = match owner {
+        Owner::System(s) => (ElementRef::Element(s), false),
+        Owner::Project | Owner::Unassigned => (ElementRef::ItemDescription, true),
+    };
+    let text = |t| project.description(t).unwrap_or_default().to_owned();
+    vec![
+        TextSection {
+            kind: SectionKind::Description,
+            target,
+            text: text(target),
+            project_wide,
+        },
+        TextSection {
+            kind: SectionKind::Scope,
+            target: ElementRef::ItemScope,
+            text: text(ElementRef::ItemScope),
+            project_wide: true,
+        },
+    ]
+}
+
+/// One function or assumption listed on the Item definition tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemEntry {
+    /// What the entry's text belongs to.
+    pub target: ElementRef,
+    /// Visual ID, such as `FN00`.
+    pub visual_id: String,
+    /// Name.
+    pub name: String,
+    /// Description; empty when none is set.
+    pub text: String,
+}
+
+/// The functions of `owner`: all for [`Owner::Project`]; for a system those
+/// linked to a component of that system; for [`Owner::Unassigned`] those
+/// linked to no component that has a system. In element order.
+#[must_use]
+pub fn item_functions(project: &Project, owner: Owner) -> Vec<ItemEntry> {
+    let systems = |e: &aegis_model::Element| -> Vec<Option<ElementId>> {
+        e.links()
+            .iter()
+            .filter_map(|t| match t {
+                LinkTarget::Component(c) => project.component_idx(c),
+                _ => None,
+            })
+            .map(|i| project.component_system(i))
+            .collect()
+    };
+    project
+        .elements(ElementKind::Function)
+        .filter(|(_, e)| match owner {
+            Owner::Project => true,
+            Owner::System(s) => systems(e).contains(&Some(s)),
+            Owner::Unassigned => systems(e).iter().all(Option::is_none),
+        })
+        .map(|(id, e)| {
+            let target = ElementRef::Element(id);
+            ItemEntry {
+                target,
+                visual_id: project.element_visual_id(id).unwrap_or_default(),
+                name: e.name().to_owned(),
+                text: project.description(target).unwrap_or_default().to_owned(),
+            }
+        })
+        .collect()
+}
+
+/// Every assumption of the project, in project order.
+#[must_use]
+pub fn item_assumptions(project: &Project) -> Vec<ItemEntry> {
+    project
+        .assumptions()
+        .map(|(_, id, a)| {
+            let target = ElementRef::Assumption(id);
+            ItemEntry {
+                target,
+                visual_id: selection_visual_id(project, Selection::Assumption(id)),
+                name: a.name().to_owned(),
+                text: project.description(target).unwrap_or_default().to_owned(),
+            }
+        })
+        .collect()
 }
