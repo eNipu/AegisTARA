@@ -14,7 +14,7 @@ use aegis_client::view::AdminAction;
 use aegis_proto::LicenseInfo;
 use aegis_proto::license_info::State;
 
-use Category::{Accounts, Administration, License, Project};
+use Category::{Accounts, Administration, License, Project, Updates};
 
 fn en() -> Catalog {
     Catalog::load(Language::En)
@@ -22,15 +22,18 @@ fn en() -> Catalog {
 
 #[test]
 fn categories_follow_admin_and_server_project() {
-    assert_eq!(categories(false, false), vec![Accounts, License]);
+    assert_eq!(categories(false, false), vec![Accounts, License, Updates]);
     assert_eq!(
         categories(true, false),
-        vec![Accounts, License, Administration]
+        vec![Accounts, License, Updates, Administration]
     );
-    assert_eq!(categories(false, true), vec![Accounts, License, Project]);
+    assert_eq!(
+        categories(false, true),
+        vec![Accounts, License, Updates, Project]
+    );
     assert_eq!(
         categories(true, true),
-        vec![Accounts, License, Administration, Project]
+        vec![Accounts, License, Updates, Administration, Project]
     );
 }
 
@@ -38,13 +41,14 @@ fn categories_follow_admin_and_server_project() {
 fn search_matches_labels_and_items_ignoring_case() {
     let c = en();
     let all = categories(true, true);
-    let four = vec![Accounts, License, Administration, Project];
-    assert_eq!(search(&all, "", &c), four);
-    assert_eq!(search(&all, "  ", &c), four);
+    let five = vec![Accounts, License, Updates, Administration, Project];
+    assert_eq!(search(&all, "", &c), five);
+    assert_eq!(search(&all, "  ", &c), five);
     assert_eq!(search(&all, "password", &c), vec![Accounts, Administration]);
     assert_eq!(search(&all, "SEAT", &c), vec![License]);
     assert_eq!(search(&all, "lock", &c), vec![Project]);
     assert_eq!(search(&all, "admin", &c), vec![Administration]);
+    assert_eq!(search(&all, "download", &c), vec![Updates]);
     assert_eq!(search(&all, "zzz", &c), Vec::<Category>::new());
     let few = categories(false, false);
     assert_eq!(search(&few, "password", &c), vec![Accounts]);

@@ -1,6 +1,6 @@
 //! The rules of the App settings window (job 213): categories, search,
-//! confirmations, form checks and the Accounts and License lines. No UI
-//! toolkit.
+//! confirmations, form checks and the Accounts and License lines; the
+//! Updates category (job 233). No UI toolkit.
 
 use std::fmt;
 
@@ -19,6 +19,8 @@ pub enum Category {
     Accounts,
     /// The license.
     License,
+    /// Update check and download; every user.
+    Updates,
     /// Server administration (administrators only).
     Administration,
     /// The open server project's access.
@@ -32,6 +34,7 @@ impl Category {
         match self {
             Self::Accounts => "app-settings-accounts",
             Self::License => "app-settings-license",
+            Self::Updates => "app-settings-updates",
             Self::Administration => "app-settings-administration",
             Self::Project => "app-settings-project",
         }
@@ -49,6 +52,11 @@ impl Category {
                 "app-settings-sign-out",
             ],
             Self::License => &["app-settings-license-seats", "app-settings-license-expiry"],
+            Self::Updates => &[
+                "app-settings-update-address",
+                "app-settings-check-updates",
+                "app-settings-download-update",
+            ],
             Self::Administration => &[
                 "app-settings-password-login",
                 "app-settings-users",
@@ -64,11 +72,11 @@ impl Category {
     }
 }
 
-/// The categories a user sees: Accounts and License always, Administration
-/// for administrators, Project when a server project is open.
+/// The categories a user sees: Accounts, License and Updates always,
+/// Administration for administrators, Project when a server project is open.
 #[must_use]
 pub fn categories(admin: bool, server_project: bool) -> Vec<Category> {
-    let mut shown = vec![Category::Accounts, Category::License];
+    let mut shown = vec![Category::Accounts, Category::License, Category::Updates];
     if admin {
         shown.push(Category::Administration);
     }

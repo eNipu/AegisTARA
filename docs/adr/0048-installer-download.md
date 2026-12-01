@@ -112,3 +112,15 @@ link at the final name is replaced and not followed, each download gets its own
 0700 folder in a shared base, planted names in the base are skipped, and a failed
 download leaves no folder behind. Stress: four parallel
 downloads of `AEGIS_STRESS_DOWNLOAD_MB` megabytes (1.2 GB in 6.8 s, release).
+
+## The GPUI app (job 233, 2026-12-01)
+
+The Slint app and its Help menu items (Check for updates, Download update)
+were removed on 2026-11-29. In the GPUI app they are replaced by the Updates
+category of App settings, open to every user, and the `check-for-updates`
+command (palette and the AegisTARA menu), which opens that page and checks.
+The update address is edited and saved there unless `AEGIS_UPDATE_URL` is set,
+which wins and locks it. No address, no request. There is no timer and no
+check at start or when the page opens. After a download, Show in folder only
+reveals the saved file in the file manager; the app never runs or opens the
+installer.
