@@ -1,11 +1,42 @@
 #!/bin/sh
-# No AI agent or tool may sign a commit (CLAUDE.md, "Commit signatures").
-# ponytail: solo project, so every co-author trailer is refused, which also
-# catches agents nobody has listed. Allow named people here if that changes.
-agents='claude|anthropic|\[bot\]|factory-droid|codex|openai|chatgpt|copilot|cursoragent|gemini|aider'
+# Installed by Taktfab (commit-policy): block AI/bot git identities and strip AI/model trailers and attribution footers.
+set -eu
+MSG_FILE="$1"
+AGENTS='claude|anthropic|\[bot\]|factory-droid|codex|openai|chatgpt|copilot|cursoragent|gemini|aider|opencode|antigravity'
 
-if grep -qiE "^[[:space:]]*(co-authored-by|assisted-by|generated-by|claude-session)[[:space:]]*:|^[[:space:]]*signed-off-by[[:space:]]*:.*($agents)|^[[:space:]]*(🤖 *)?generated (with|by) .*($agents)" "$1" ||
-   { git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT; } | grep -qiE "$agents"; then
-    echo "commit refused: no AI agent or tool may sign a commit (see CLAUDE.md)" >&2
-    exit 1
+if { git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT; } | grep -qiE "$AGENTS"; then
+  echo "commit refused: no AI agent or tool may author or sign a commit" >&2
+  exit 1
 fi
+
+TMP1="${MSG_FILE}.taktfab.1"
+TMP2="${MSG_FILE}.taktfab.2"
+trap 'rm -f "$TMP1" "$TMP2"' EXIT
+
+awk '
+{
+  low = tolower($0)
+  sub(/^[ \t\r]*/, "", low)
+  if (low ~ /^(co-authored-by|signed-off-by|generated-by|generated-with|assisted-by|assisted-with|authored-by|made-with|powered-by|claude-session)[ \t\r]*:/) next
+  if (low ~ /noreply@(anthropic|openai|github|google)\.com/ || low ~ /(claude|codex|gemini|copilot|anthropic-bot)@/) next
+  sub(/^🤖[ \t\r]*/, "", low)
+  if (low ~ /^(generated|created|authored|written|assisted|built|made|powered)[ \t\r]+(with|by)[ \t\r]+/ && low ~ /(claude|anthropic|openai|codex|chatgpt|gpt|opus|sonnet|haiku|gemini|copilot|cursoragent|cursor|antigravity|opencode|deepseek|qwen|llama|mistral|aider|cline|windsurf|devin|factory-droid|\[bot\]|llm|[^a-z]ai([^a-z]|$))/) next
+  print $0
+}
+' "$MSG_FILE" > "$TMP1"
+
+# Trim leading and trailing blank lines cleanly before atomic mv
+awk '
+{ lines[NR] = $0 }
+END {
+  s = 1; while (s <= NR && lines[s] ~ /^[ \t\r]*$/) s++
+  e = NR; while (e >= s && lines[e] ~ /^[ \t\r]*$/) e--
+  for (i = s; i <= e; i++) print lines[i]
+}
+' "$TMP1" > "$TMP2"
+
+if [ ! -s "$TMP2" ]; then
+  echo "taktfab commit-msg hook: commit message is empty after stripping forbidden signature lines" >&2
+  exit 1
+fi
+mv "$TMP2" "$MSG_FILE"
