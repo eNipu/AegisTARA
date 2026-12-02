@@ -43,6 +43,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _}
 use super::apply_appearance;
 use super::bottom_dock::{BottomPanel, BottomTab, ChangesSnapshot};
 use super::commands::{dispatch_id, on_every_command};
+use super::excel_import::ExcelImportTab;
 use super::files::Leave;
 use super::hosted::HostedLink;
 use super::icons::icon;
@@ -134,6 +135,7 @@ pub struct Workbench {
     pub(super) tabs: HashMap<ExplorerKey, Tab>,
     shortcuts: Option<Entity<ShortcutsTab>>,
     reports: Option<Entity<ReportsTab>>,
+    pub(super) excel_import: Option<Entity<ExcelImportTab>>,
     trace: Option<Entity<TraceTab>>,
     what_if: Option<Entity<WhatIfTab>>,
     summary: Option<Entity<SummaryTab>>,
@@ -367,6 +369,7 @@ impl Workbench {
             tabs: HashMap::from([(OVERVIEW, overview)]),
             shortcuts: None,
             reports: None,
+            excel_import: None,
             trace: None,
             what_if: None,
             summary: None,
@@ -964,7 +967,12 @@ impl Workbench {
     }
 
     /// Adds `handle` to the center if it is not there, and shows it.
-    fn show_tab(&mut self, handle: Arc<dyn BasePanelView>, window: &mut Window, cx: &mut App) {
+    pub(super) fn show_tab(
+        &mut self,
+        handle: Arc<dyn BasePanelView>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         self.area.update(cx, |area, cx| {
             let id = handle.panel_id(cx);
             if area.panel(id).is_none() {
@@ -1083,6 +1091,7 @@ impl Workbench {
             let name = project_name.clone();
             tab.update(cx, |t, cx| t.set_preview(name, preview, systems, cx));
         }
+        self.refresh_excel_import(cx);
         if let Some(tab) = self.trace.clone() {
             let (matrix, graph) = (self.trace_matrix(), self.trace_graph());
             let name = project_name.clone();
@@ -1630,6 +1639,12 @@ impl Workbench {
             && panel_handle(e.clone()).panel_id(cx) == id
         {
             self.reports = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.excel_import.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.excel_import = None;
             return remove(&self.area, &e, window, cx);
         }
         if let Some(e) = self.trace.clone()
