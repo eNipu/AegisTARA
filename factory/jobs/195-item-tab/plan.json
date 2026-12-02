@@ -1,0 +1,146 @@
+{
+  "job": "195-item-tab",
+  "slices": [
+    {
+      "id": "195a",
+      "title": "Mention links and toolbar text changes for Markdown texts",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/item_text.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/tests/item_text.rs"
+      ],
+      "max_lines": 560,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test item_text"
+      ]
+    },
+    {
+      "id": "195b",
+      "title": "Item edits, per-system schematic and item text sections in the client",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/item_diagram.rs",
+        "crates/aegis-client/src/item_text.rs",
+        "crates/aegis-client/src/report/doc.rs",
+        "crates/aegis-client/tests/item_edits.rs",
+        "crates/aegis-client/tests/report_builder.rs",
+        "crates/aegis-workbench/src/app/workbench.rs"
+      ],
+      "max_lines": 420,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test item_edits --test item_text --test report_builder --test systems",
+        "cargo test --locked -p aegis-workbench --test v3_workbench_ui"
+      ]
+    },
+    {
+      "id": "195c",
+      "title": "Markdown editor component in the workbench",
+      "tier": "hard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/markdown_editor.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/tests/markdown_editor_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 600,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test markdown_editor_view"
+      ]
+    },
+    {
+      "id": "195d",
+      "title": "Text page with Description, Scope and @ mentions on the Item definition tab",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/item_text_page.rs",
+        "crates/aegis-workbench/src/app/item_tab.rs",
+        "crates/aegis-workbench/src/app/markdown_editor.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/tests/item_text_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 640,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test item_text_view --test markdown_editor_view --test v3_workbench_ui --test system_templates_view --test base_review_view"
+      ]
+    },
+    {
+      "id": "195e",
+      "title": "Functions and assumptions on the Text page",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/item_text_page.rs",
+        "crates/aegis-workbench/src/app/item_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/tests/item_lists_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 460,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test item_lists_view --test item_text_view"
+      ]
+    },
+    {
+      "id": "195f",
+      "title": "Edit components, flows and boundaries on the schematic",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/item_edit.rs",
+        "crates/aegis-workbench/src/app/item_tab.rs",
+        "crates/aegis-workbench/src/app/item_text_page.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/item_schematic_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 580,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test item_schematic_view --test item_lists_view --test item_text_view --test v3_workbench_ui --test system_templates_view --test base_review_view"
+      ]
+    }
+  ]
+}
