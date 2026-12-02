@@ -8,9 +8,16 @@
 //! methodology.
 
 use aegis_model::{
-    AssetId, AttackTree, ControlId, DamageId, GateKind, Methodology, Node, NodeId, Op, Provenance,
-    StepTarget, ThreatId, TreeId,
+    AssetId, AttackTree, ControlId, DamageId, GateKind, Methodology, Node, NodeId, Op, Project,
+    Provenance, StepTarget, ThreatId, TreeId,
 };
+
+/// When the sample can be added: an empty project (no assets) whose
+/// methodology has a sample.
+#[must_use]
+pub fn can_add_sample(project: &Project) -> bool {
+    project.asset_count() == 0 && sample_ops(project.methodology(), "", 0).is_some()
+}
 
 /// Builds the example as ops. Returns `None` if `m` lacks a vocabulary the
 /// example needs (supports the built-in ISO/SAE 21434 and EU CRA packs).

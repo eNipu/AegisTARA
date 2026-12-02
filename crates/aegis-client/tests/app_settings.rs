@@ -2,7 +2,8 @@
 
 use aegis_client::app_settings::{
     Category, Confirm, FormError, ROLE_KEYS, account_lines, categories, change_password,
-    create_user, event_group_label_id, license_lines, member_key, role_label_id, search,
+    create_user, event_group_label_id, license_lines, member_key, rename_project, role_label_id,
+    search,
 };
 use aegis_client::audit::EventGroup;
 use aegis_client::commands::Command;
@@ -50,6 +51,8 @@ fn search_matches_labels_and_items_ignoring_case() {
     assert_eq!(search(&all, "admin", &c), vec![Administration]);
     assert_eq!(search(&all, "download", &c), vec![Updates]);
     assert_eq!(search(&all, "zzz", &c), Vec::<Category>::new());
+    assert_eq!(search(&all, "rename", &c), Vec::<Category>::new());
+    assert_eq!(search(&all, "project name", &c), vec![Project]);
     let few = categories(false, false);
     assert_eq!(search(&few, "password", &c), vec![Accounts]);
     assert_eq!(search(&few, "lock", &c), Vec::<Category>::new());
@@ -111,6 +114,15 @@ fn every_confirmation_has_title_button_and_command() {
             "Break the edit lock of 'Car'?",
             "app-settings-break-lock",
             Command::BreakLock,
+        ),
+        (
+            Confirm::DeleteProject {
+                id: "p1".into(),
+                project: "Car".into(),
+            },
+            "Delete project 'Car' with its history and baselines, for every user? This cannot be undone.",
+            "app-settings-delete-project",
+            Command::DeleteProject("p1".into()),
         ),
         (
             Confirm::PasswordLoginOff,
@@ -428,5 +440,54 @@ fn every_job_213_id_resolves_in_ja_and_pseudo() {
     for id in ids {
         assert!(!ja.tr(id).starts_with('['), "{id} missing in ja");
         assert!(!pseudo.tr(id).starts_with('['), "{id} missing in pseudo");
+    }
+}
+
+#[test]
+fn rename_project_trims_and_needs_a_name_then_the_lock() {
+    assert!(rename_project("  Car  ", true) == Ok(Command::RenameProject("Car".into())));
+    assert_eq!(
+        rename_project("   ", false).err(),
+        Some(FormError::EmptyProjectName)
+    );
+    assert_eq!(
+        rename_project("   ", true).err(),
+        Some(FormError::EmptyProjectName)
+    );
+    assert_eq!(
+        rename_project("Car", false).err(),
+        Some(FormError::NotEditing)
+    );
+    let c = en();
+    for e in [FormError::EmptyProjectName, FormError::NotEditing] {
+        let text = c.tr(e.message_id());
+        assert!(!text.starts_with('['), "{e:?} has no text");
+    }
+}
+
+/// The ids job 229 added.
+const JOB_229_IDS: [&str; 10] = [
+    "app-settings-project-name",
+    "app-settings-project-name-field",
+    "app-settings-rename-project",
+    "app-settings-rename-needs-edit",
+    "app-settings-delete-project",
+    "app-settings-delete-project-note",
+    "app-settings-confirm-delete-project",
+    "app-settings-error-project-name",
+    "app-settings-error-not-editing",
+    "server-delete",
+];
+
+#[test]
+fn every_job_229_id_resolves_in_every_language() {
+    for language in [Language::En, Language::Ja, Language::Pseudo] {
+        let catalog = Catalog::load(language);
+        for id in JOB_229_IDS {
+            let text = catalog.tr(id);
+            assert!(!text.starts_with('['), "{id} missing in {language:?}");
+        }
+        let title = catalog.tr_with("app-settings-confirm-delete-project", &[("project", "Car")]);
+        assert!(title.contains("Car"), "{title} in {language:?}");
     }
 }

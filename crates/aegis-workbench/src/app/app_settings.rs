@@ -66,6 +66,7 @@ pub struct AppSettingsView {
     pub(super) member_name: Entity<InputState>,
     pub(super) member_group: bool,
     pub(super) member_role: usize,
+    pub(super) project_name: Entity<InputState>,
     pub(super) updates: Entity<Updates>,
     pub(super) update_address: Entity<InputState>,
     pub(super) update_error: Option<String>,
@@ -97,6 +98,7 @@ impl AppSettingsView {
         let new_user_password = input("app-settings-password", true, cx);
         let reset_password = input("app-settings-reset-password-field", true, cx);
         let member_name = input("app-settings-member-name", false, cx);
+        let project_name = input("app-settings-project-name-field", false, cx);
         let update_address = input("app-settings-update-address-placeholder", false, cx);
         let address = updates.read(cx).panel().address().to_owned();
         update_address.update(cx, |i, cx| i.set_value(address, window, cx));
@@ -121,6 +123,7 @@ impl AppSettingsView {
             member_name,
             member_group: false,
             member_role: 1,
+            project_name,
             updates,
             update_address,
             update_error: None,

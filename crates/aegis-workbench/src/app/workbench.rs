@@ -19,6 +19,7 @@ use aegis_client::pages::{problems, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
 use aegis_client::report::preview::ReportPreview;
 use aegis_client::report::{ExportKind, ReportContext, ReportOptions, export_report_bytes};
+use aegis_client::sample::can_add_sample;
 use aegis_client::settings::{Appearance, Settings, WorkbenchLayout, default_export_dir};
 use aegis_client::systems::system_rows;
 use aegis_client::table::table_for_folder;
@@ -484,12 +485,27 @@ impl Workbench {
             .update(cx, |b, cx| b.refresh(&self.workspace, changes, cx));
     }
 
+    /// Whether "Add the sample TARA" is offered: an editable server project
+    /// with no assets whose methodology has a sample.
+    #[must_use]
+    pub fn sample_offer(&self) -> bool {
+        self.hosted.is_some()
+            && self.read_only.is_none()
+            && can_add_sample(self.workspace.project())
+    }
+
     /// Refreshes the Overview tab from the current workspace and project name.
     pub(super) fn refresh_overview(&self, cx: &mut Context<Self>) {
         if let Some(Body::Overview(e)) = self.tabs.get(&OVERVIEW).map(|t| &t.body) {
             let title = SharedString::from(self.catalog.tr("workbench-overview"));
             let name = SharedString::from(self.name.clone());
-            e.update(cx, |t, cx| t.refresh(title, name, &self.workspace, cx));
+            let offer = self
+                .sample_offer()
+                .then(|| SharedString::from(self.catalog.tr("cmd-add-sample")));
+            e.update(cx, |t, cx| {
+                t.refresh(title, name, &self.workspace, cx);
+                t.set_sample_offer(offer, cx);
+            });
         }
     }
 
@@ -1379,6 +1395,24 @@ impl Workbench {
             "quit" => self.leave(Leave::Quit, window, cx),
             "app-settings" => cx.emit(WorkbenchEvent::OpenAppSettings),
             "check-for-updates" => cx.emit(WorkbenchEvent::CheckForUpdates),
+            "add-sample" if self.hosted.is_none() => {
+                self.set_note(Some(self.catalog.tr("workbench-sample-server-only")), cx);
+            }
+            "add-sample" if self.refuse_read_only(cx) => {}
+            "add-sample" => {
+                let project = self.workspace.project();
+                if !can_add_sample(project) {
+                    let id = if project.asset_count() > 0 {
+                        "workbench-sample-not-empty"
+                    } else {
+                        "workbench-sample-none"
+                    };
+                    self.set_note(Some(self.catalog.tr(id)), cx);
+                } else {
+                    let res = self.hosted_command(SessionCommand::CreateSample, cx);
+                    self.hosted_changed(res, None, cx);
+                }
+            }
             _ => {}
         }
     }
