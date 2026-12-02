@@ -9,6 +9,7 @@ mod files;
 mod hosted;
 mod icons;
 mod inspector;
+mod item_edit;
 mod item_tab;
 mod item_text_page;
 mod layout;
