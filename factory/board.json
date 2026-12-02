@@ -3639,6 +3639,130 @@
       ],
       "decision": null,
       "updated": "2026-11-30T03:23:29Z"
+    },
+    {
+      "id": "195-item-tab",
+      "title": "Item definition: Markdown editor, functions, assumptions, editable schematic",
+      "branch": "factory/195-item-tab",
+      "stage": "build",
+      "slice": "195d",
+      "base": "2926f7a0a99fa6298c15d994eaf264bd10b152fe",
+      "reviews": {
+        "slice": "195d",
+        "gate": "pending",
+        "review": "pending",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "195a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 503
+        },
+        {
+          "slice": "195b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 342
+        },
+        {
+          "slice": "195c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 472
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-01T23:24:12Z"
+    },
+    {
+      "id": "233-update-check",
+      "title": "Update check in GPUI: signed manifest, download on request, never run",
+      "branch": "factory/233-update-check",
+      "stage": "merged",
+      "slice": "233b",
+      "base": "a8780b99e37848f1901afc8c9558f672b21a6d77",
+      "reviews": {
+        "slice": "233b",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "233a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 471
+        },
+        {
+          "slice": "233b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 327
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-01T23:11:12Z"
+    },
+    {
+      "id": "229-project-admin",
+      "title": "Server projects in GPUI: rename, delete, create sample",
+      "branch": "factory/229-project-admin",
+      "stage": "merged",
+      "slice": "229b",
+      "base": "7ef22c361a75308e676278f245d74f4694cdf025",
+      "reviews": {
+        "slice": "229b",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "229a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 255
+        },
+        {
+          "slice": "229b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 103
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-02T00:01:08Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

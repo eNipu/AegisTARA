@@ -1,0 +1,55 @@
+{
+  "job": "233-update-check",
+  "slices": [
+    {
+      "id": "233a",
+      "title": "Update panel rules in the client core",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/update_panel.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/update_panel.rs"
+      ],
+      "max_lines": 480,
+      "new_deps": false,
+      "ci": ["crates/aegis-client"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test update_panel"
+      ]
+    },
+    {
+      "id": "233b",
+      "title": "Updates page and command in the GPUI app, security pack",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-workbench/src/app/*",
+        "crates/aegis-workbench/tests/app_settings_view.rs",
+        "crates/aegis-workbench/tests/update_view.rs",
+        "docs/security-pack/en/01-architecture-and-data-flow.md",
+        "docs/security-pack/en/02-cryptography.md",
+        "docs/security-pack/en/06-security-questionnaire.md",
+        "docs/security-pack/ja/01-architecture-and-data-flow.md",
+        "docs/security-pack/ja/02-cryptography.md",
+        "docs/security-pack/ja/06-security-questionnaire.md",
+        "docs/adr/0048-installer-download.md"
+      ],
+      "max_lines": 560,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test update_view",
+        "cargo test --locked -p aegis-workbench --test app_settings_view",
+        "cargo test --locked -p aegis-client --test app_settings --test command_table",
+        "sh scripts/check-security-pack.sh --complete"
+      ]
+    }
+  ]
+}

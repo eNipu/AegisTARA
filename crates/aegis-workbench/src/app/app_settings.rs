@@ -1,7 +1,8 @@
 //! The App settings window (job 213): a search box and category list on the
 //! left, the chosen category on the right. All rules (categories, search,
 //! confirmations, form checks, lines) live in `aegis_client::app_settings`;
-//! this view only draws them and sends session commands.
+//! this view only draws them and sends session commands. The Updates
+//! category (job 233) is in `app_settings_updates`.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,6 +23,8 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _};
+
+use super::updates::Updates;
 
 /// What the App settings window reads from the main window.
 #[derive(Clone, Default)]
@@ -63,6 +66,10 @@ pub struct AppSettingsView {
     pub(super) member_name: Entity<InputState>,
     pub(super) member_group: bool,
     pub(super) member_role: usize,
+    pub(super) project_name: Entity<InputState>,
+    pub(super) updates: Entity<Updates>,
+    pub(super) update_address: Entity<InputState>,
+    pub(super) update_error: Option<String>,
     seen: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
@@ -74,6 +81,7 @@ impl AppSettingsView {
     pub fn new(
         catalog: Rc<Catalog>,
         source: SettingsSource,
+        updates: Entity<Updates>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -90,7 +98,12 @@ impl AppSettingsView {
         let new_user_password = input("app-settings-password", true, cx);
         let reset_password = input("app-settings-reset-password-field", true, cx);
         let member_name = input("app-settings-member-name", false, cx);
+        let project_name = input("app-settings-project-name-field", false, cx);
+        let update_address = input("app-settings-update-address-placeholder", false, cx);
+        let address = updates.read(cx).panel().address().to_owned();
+        update_address.update(cx, |i, cx| i.set_value(address, window, cx));
         let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
+        let observe = cx.observe(&updates, |_, _, cx| cx.notify());
         Self {
             catalog,
             source,
@@ -110,8 +123,12 @@ impl AppSettingsView {
             member_name,
             member_group: false,
             member_role: 1,
+            project_name,
+            updates,
+            update_address,
+            update_error: None,
             seen: None,
-            _subscriptions: vec![sub],
+            _subscriptions: vec![sub, observe],
         }
     }
 
@@ -181,7 +198,7 @@ impl AppSettingsView {
                 }
             }
             Category::Project => self.send(Command::LoadMemberships),
-            Category::Accounts | Category::License => {}
+            Category::Accounts | Category::License | Category::Updates => {}
         }
     }
 
@@ -390,6 +407,7 @@ impl Render for AppSettingsView {
         let body = match self.category {
             Category::Accounts => self.render_accounts(cx),
             Category::License => col().children(self.license_lines()),
+            Category::Updates => self.render_updates(cx),
             Category::Administration => self.render_admin(cx),
             Category::Project => self.render_project(cx),
         };

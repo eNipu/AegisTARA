@@ -1,6 +1,6 @@
 //! The rules of the App settings window (job 213): categories, search,
-//! confirmations, form checks and the Accounts and License lines. No UI
-//! toolkit.
+//! confirmations, form checks and the Accounts and License lines; the
+//! Updates category (job 233). No UI toolkit.
 
 use std::fmt;
 
@@ -19,6 +19,8 @@ pub enum Category {
     Accounts,
     /// The license.
     License,
+    /// Update check and download; every user.
+    Updates,
     /// Server administration (administrators only).
     Administration,
     /// The open server project's access.
@@ -32,6 +34,7 @@ impl Category {
         match self {
             Self::Accounts => "app-settings-accounts",
             Self::License => "app-settings-license",
+            Self::Updates => "app-settings-updates",
             Self::Administration => "app-settings-administration",
             Self::Project => "app-settings-project",
         }
@@ -49,6 +52,11 @@ impl Category {
                 "app-settings-sign-out",
             ],
             Self::License => &["app-settings-license-seats", "app-settings-license-expiry"],
+            Self::Updates => &[
+                "app-settings-update-address",
+                "app-settings-check-updates",
+                "app-settings-download-update",
+            ],
             Self::Administration => &[
                 "app-settings-password-login",
                 "app-settings-users",
@@ -59,16 +67,18 @@ impl Category {
                 "app-settings-members",
                 "app-settings-edit-lock",
                 "app-settings-audit-check",
+                "app-settings-project-name",
+                "app-settings-delete-project",
             ],
         }
     }
 }
 
-/// The categories a user sees: Accounts and License always, Administration
-/// for administrators, Project when a server project is open.
+/// The categories a user sees: Accounts, License and Updates always,
+/// Administration for administrators, Project when a server project is open.
 #[must_use]
 pub fn categories(admin: bool, server_project: bool) -> Vec<Category> {
-    let mut shown = vec![Category::Accounts, Category::License];
+    let mut shown = vec![Category::Accounts, Category::License, Category::Updates];
     if admin {
         shown.push(Category::Administration);
     }
@@ -113,6 +123,9 @@ pub enum Confirm {
     RevokeSession { id: String, username: String },
     /// Break the edit lock of the open project, named `project`.
     BreakLock { project: String },
+    /// Delete the project `id`, shown as `project`, with its history and
+    /// baselines.
+    DeleteProject { id: String, project: String },
     /// Turn password login off for the whole server.
     PasswordLoginOff,
 }
@@ -129,6 +142,9 @@ impl fmt::Debug for Confirm {
                 write!(f, "RevokeSession {{ id: {id:?}, username: {u:?} }}")
             }
             Self::BreakLock { project } => write!(f, "BreakLock {{ project: {project:?} }}"),
+            Self::DeleteProject { id, project } => {
+                write!(f, "DeleteProject {{ id: {id:?}, project: {project:?} }}")
+            }
             Self::PasswordLoginOff => f.write_str("PasswordLoginOff"),
         }
     }
@@ -148,6 +164,9 @@ impl Confirm {
                 ("app-settings-confirm-revoke-session", "user", u)
             }
             Self::BreakLock { project } => ("app-settings-confirm-break-lock", "project", project),
+            Self::DeleteProject { project, .. } => {
+                ("app-settings-confirm-delete-project", "project", project)
+            }
             Self::PasswordLoginOff => return catalog.tr("app-settings-confirm-password-login-off"),
         };
         catalog.tr_with(id, &[(name, value)])
@@ -162,6 +181,7 @@ impl Confirm {
             Self::DisableUser { .. } => "app-settings-disable-user",
             Self::RevokeSession { .. } => "app-settings-revoke-session",
             Self::BreakLock { .. } => "app-settings-break-lock",
+            Self::DeleteProject { .. } => "app-settings-delete-project",
             Self::PasswordLoginOff => "app-settings-password-login-off",
         }
     }
@@ -186,6 +206,7 @@ impl Confirm {
                 username: username.clone(),
             },
             Self::BreakLock { .. } => return Command::BreakLock,
+            Self::DeleteProject { id, .. } => return Command::DeleteProject(id.clone()),
             Self::PasswordLoginOff => AdminAction::SetPasswordLogin { enabled: false },
         })
     }
@@ -204,6 +225,10 @@ pub enum FormError {
     EmptyUsername,
     /// The member is empty.
     EmptyMember,
+    /// The new project name is empty.
+    EmptyProjectName,
+    /// The user does not hold the open project's edit lock.
+    NotEditing,
 }
 
 impl FormError {
@@ -216,6 +241,8 @@ impl FormError {
             Self::Mismatch => "app-settings-error-mismatch",
             Self::EmptyUsername => "app-settings-error-username",
             Self::EmptyMember => "app-settings-error-member",
+            Self::EmptyProjectName => "app-settings-error-project-name",
+            Self::NotEditing => "app-settings-error-not-editing",
         }
     }
 }
@@ -280,6 +307,23 @@ pub fn change_password(current: &str, new: &str, repeat: &str) -> Result<Command
         current: current.to_owned(),
         new: new.to_owned(),
     })
+}
+
+/// Checks the rename-project form: `editing` is whether the user holds the
+/// open project's edit lock. The name is trimmed.
+///
+/// # Errors
+/// `EmptyProjectName` when the trimmed name is empty, else `NotEditing`
+/// without the edit lock.
+pub fn rename_project(name: &str, editing: bool) -> Result<Command, FormError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(FormError::EmptyProjectName);
+    }
+    if !editing {
+        return Err(FormError::NotEditing);
+    }
+    Ok(Command::RenameProject(name.to_owned()))
 }
 
 /// Checks the new-user form. The shown name falls back to the user name.

@@ -1,15 +1,16 @@
 //! The Project access category of the App settings window (job 213, slice
 //! 213d): the open server project's members and, for administrators, the
-//! edit lock and the audit-chain check.
+//! edit lock and the audit-chain check; renaming and, for administrators,
+//! deleting the project (job 229).
 
 use aegis_client::app_settings::{self, Confirm, ROLE_KEYS};
 use aegis_client::commands::Command;
-use aegis_client::state::MembershipRow;
+use aegis_client::state::{MembershipRow, Mode};
 use gpui::{Context, Div, ParentElement as _, Styled as _, Window, div};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::Input;
-use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 
 use super::app_settings::{AppSettingsView, col, muted, row, set_input};
 
@@ -104,6 +105,48 @@ impl AppSettingsView {
         }
     }
 
+    /// Puts `text` in the new project name input.
+    pub fn set_project_name_field(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        set_input(&self.project_name, text, window, cx);
+        cx.notify();
+    }
+
+    /// Whether the user holds the open project's edit lock, so may rename it.
+    #[must_use]
+    pub fn can_rename(&self) -> bool {
+        self.view_model()
+            .is_some_and(|vm| vm.project.as_ref().is_some_and(|p| p.mode == Mode::Editing))
+    }
+
+    /// Checks and sends the rename form, then clears it.
+    pub fn rename_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.project_name.read(cx).value().to_string();
+        match app_settings::rename_project(&text, self.can_rename()) {
+            Err(e) => self.form_error = Some(self.catalog.tr(e.message_id())),
+            Ok(command) => {
+                self.send(command);
+                set_input(&self.project_name, "", window, cx);
+                self.form_error = None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Asks before deleting the open project.
+    pub fn ask_delete_project(&mut self, cx: &mut Context<Self>) {
+        let vm = self.view_model();
+        let entry = vm.and_then(|vm| Some(vm.project.as_ref()?.entry.clone()));
+        if let Some(entry) = entry {
+            let (id, project) = (entry.id, entry.name);
+            self.ask(Confirm::DeleteProject { id, project }, cx);
+        }
+    }
+
     /// Checks the open project's audit chain.
     pub fn check_audit(&mut self, cx: &mut Context<Self>) {
         self.send(Command::VerifyAudit);
@@ -175,14 +218,16 @@ impl AppSettingsView {
             .child(row(group_box))
             .child(roles)
             .child(row(add));
-        let mut body = col().child(
-            col()
-                .child(div().font_semibold().child(self.tr("app-settings-members")))
-                .children(error)
-                .children(rows)
-                .children(empty)
-                .child(form),
-        );
+        let mut body = col()
+            .child(
+                col()
+                    .child(div().font_semibold().child(self.tr("app-settings-members")))
+                    .children(error)
+                    .children(rows)
+                    .children(empty)
+                    .child(form),
+            )
+            .child(self.render_rename(cx));
         let admin = self
             .view_model()
             .is_some_and(|vm| vm.me.as_ref().is_some_and(|me| me.admin));
@@ -190,6 +235,30 @@ impl AppSettingsView {
             body = body.child(self.render_project_admin(cx));
         }
         body
+    }
+
+    fn render_rename(&self, cx: &mut Context<Self>) -> Div {
+        let can = self.can_rename();
+        let rename = Button::new("app-settings-rename-project")
+            .label(self.tr("app-settings-rename-project"))
+            .disabled(!can)
+            .on_click(cx.listener(|s, _, w, cx| s.rename_project(w, cx)));
+        let needs_edit = (!can).then(|| muted(cx, self.tr("app-settings-rename-needs-edit")));
+        let danger = cx.theme().danger;
+        let error = self
+            .form_error
+            .clone()
+            .map(|e| div().text_color(danger).child(e));
+        col()
+            .child(
+                div()
+                    .font_semibold()
+                    .child(self.tr("app-settings-project-name")),
+            )
+            .child(Input::new(&self.project_name))
+            .child(row(rename))
+            .children(needs_edit)
+            .children(error)
     }
 
     fn render_member(&self, ix: usize, m: MembershipRow, cx: &mut Context<Self>) -> Div {
@@ -239,6 +308,18 @@ impl AppSettingsView {
             )
             .child(row(check))
             .children(self.admin_text().map(|t| muted(cx, t)));
-        col().child(lock).child(audit)
+        let delete = Button::new("app-settings-delete-project")
+            .danger()
+            .label(self.tr("app-settings-delete-project"))
+            .on_click(cx.listener(|s, _, _, cx| s.ask_delete_project(cx)));
+        let delete = col()
+            .child(
+                div()
+                    .font_semibold()
+                    .child(self.tr("app-settings-delete-project")),
+            )
+            .child(muted(cx, self.tr("app-settings-delete-project-note")))
+            .child(row(delete));
+        col().child(lock).child(audit).child(delete)
     }
 }

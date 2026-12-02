@@ -43,6 +43,7 @@ pub struct OverviewTab {
     overview: Overview,
     process: Vec<ProcessMapBox>,
     workbench: WeakEntity<Workbench>,
+    sample_offer: Option<SharedString>,
     light: Tokens,
     dark: Tokens,
 }
@@ -69,6 +70,7 @@ impl OverviewTab {
             overview: ov,
             process,
             workbench,
+            sample_offer: None,
             light: light(),
             dark: dark(),
         }
@@ -88,6 +90,20 @@ impl OverviewTab {
         self.overview = overview(ws);
         self.process = process_map(ws, 0);
         cx.notify();
+    }
+
+    /// Sets the label of the "Add the sample TARA" button, or hides it.
+    pub fn set_sample_offer(&mut self, label: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.sample_offer != label {
+            self.sample_offer = label;
+            cx.notify();
+        }
+    }
+
+    /// Whether the "Add the sample TARA" button is shown.
+    #[must_use]
+    pub fn sample_offer(&self) -> bool {
+        self.sample_offer.is_some()
     }
 
     /// Current overview data (for tests and inspection).
@@ -402,6 +418,7 @@ impl Render for OverviewTab {
         let muted = color(&tokens.ink_muted);
         let line = color(&tokens.line);
         let wb_diag = self.workbench.clone();
+        let wb_sample = self.workbench.clone();
 
         let crumbs = [self.project_name.clone(), self.title.clone()];
         let counts = self.overview.counts.iter().map(|c| {
@@ -465,6 +482,25 @@ impl Render for OverviewTab {
                                     .text_color(muted)
                                     .child(self.methodology.clone()),
                             )
+                            .children(self.sample_offer.clone().map(|label| {
+                                div()
+                                    .id("overview-add-sample")
+                                    .cursor_pointer()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(color(&tokens.raised))
+                                    .border_1()
+                                    .border_color(line)
+                                    .text_xs()
+                                    .text_color(ink)
+                                    .on_click(move |_, window, cx| {
+                                        let _ = wb_sample.update(cx, |w, cx| {
+                                            w.run("add-sample", window, cx);
+                                        });
+                                    })
+                                    .child(label)
+                            }))
                             .child(div().flex_1())
                             .child(
                                 div()
