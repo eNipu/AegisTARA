@@ -2447,3 +2447,48 @@ async fn hosted_failed_close_reports_the_reason() {
     drop(alice);
     server.stop().await;
 }
+
+#[tokio::test]
+async fn a_server_baseline_carries_its_identity_and_compares() {
+    let digest = aegis_model::Methodology::iso21434_r155()
+        .expect("methodology")
+        .pack_digest()
+        .to_owned();
+    let server = TestServer::start(Duration::ZERO).await;
+    let alice = server.session("alice", false);
+    create_and_open(&alice, "Brake").await;
+    start_editing(&alice).await;
+    alice.send(Command::CreateSample).expect("sent");
+    // The sample's batch is confirmed: a baseline is refused while edits wait.
+    until(&alice, "sample confirmed", |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| p.sync == SyncView::Synced && p.confirmed_seq == SAMPLE_OPS)
+    })
+    .await;
+    alice
+        .send(Command::CreateBaseline("B1".into()))
+        .expect("sent");
+    alice
+        .send(Command::ShowPage(aegis_client::view::Page::Versions))
+        .expect("sent");
+    // The identity comes from the server's own pack and the engine constant.
+    let view = until(&alice, "baseline with identity", |vm| {
+        vm.project.as_ref().is_some_and(|p| {
+            p.baselines.len() == 1
+                && p.baselines[0].methodology_digest == digest
+                && p.baselines[0].engine_semantics == aegis_model::ENGINE_SEMANTICS_VERSION
+        })
+    })
+    .await;
+    let id = view.project.as_ref().expect("project").baselines[0]
+        .id
+        .clone();
+    alice.send(Command::CompareWith(Some(id))).expect("sent");
+    until(&alice, "comparison", |vm| {
+        vm.project.as_ref().is_some_and(|p| p.comparison.is_some())
+    })
+    .await;
+    drop(alice);
+    server.stop().await;
+}

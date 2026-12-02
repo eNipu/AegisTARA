@@ -808,3 +808,13 @@ figures-delete-title = Delete figure "{ $caption }"?
 figures-delete-detail = It is removed from the server and from every report. This cannot be undone.
 figures-delete-confirm = Delete figure
 figures-delete-cancel = Cancel
+
+# Versions timeline (job 203).
+versions-saved-here = Saved on this computer
+versions-confirmed = Confirmed by the server at change { $seq }
+versions-server-change = Confirmed by the server (change { $seq })
+versions-identity = { $methodology } { $version } · content { $digest } · engine { $engine } (calculation v{ $semantics })
+versions-identity-missing = It does not record which methodology and engine made it, so it cannot be compared or restored.
+versions-other-methodology = It was made with other methodology content ({ $digest }), so it cannot be compared or restored.
+versions-other-engine = It was made with calculation engine v{ $then }; risks are shown as this app computes them (v{ $now }).
+versions-pending = { $count } changes are still waiting for the server; a baseline holds only what the server has confirmed.

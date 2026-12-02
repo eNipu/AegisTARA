@@ -49,6 +49,7 @@ pub mod table;
 pub mod table_filter;
 pub mod templates;
 pub mod time;
+pub mod timeline;
 pub mod top_paths;
 pub mod traceability;
 pub mod transport;
