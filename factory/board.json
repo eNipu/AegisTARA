@@ -3798,13 +3798,49 @@
       "id": "231-excel-import-screen",
       "title": "Excel TARA import in GPUI: choose a file and mapping, preview, apply as one undo step",
       "branch": "factory/231-excel-import-screen",
-      "stage": "spec",
-      "slice": null,
-      "base": null,
-      "reviews": {},
-      "history": [],
+      "stage": "merged",
+      "slice": "231c",
+      "base": "8f39e44526c26d3fcbcb79629faa3759a6df916a",
+      "reviews": {
+        "slice": "231c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "231a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 386
+        },
+        {
+          "slice": "231b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 482
+        },
+        {
+          "slice": "231c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 160
+        }
+      ],
       "decision": null,
-      "updated": "2026-12-02T00:02:06Z"
+      "updated": "2026-12-02T03:13:53Z"
     },
     {
       "id": "230-figures-screen",
