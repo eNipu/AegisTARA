@@ -1,20 +1,25 @@
 //! Versions tab (job 203, D40): the saved versions of a project folder,
 //! newest first, with a name field, Save version and Mark baseline. The
 //! rows and their rules live in `aegis_client::timeline` and the history in
-//! `aegis_client::versions`; this view only draws them.
+//! `aegis_client::versions`; this view only draws them. Compare and Restore
+//! (203d) work on the selected version.
 
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use aegis_client::i18n::Catalog;
+use aegis_client::pages::{Comparison, comparison};
 use aegis_client::time::format_ms;
 use aegis_client::timeline::{TimelineRow, local_rows};
-use aegis_client::versions::{HISTORY_DIR, VersionIdentity, VersionStore};
+use aegis_client::versions::{HISTORY_DIR, VersionError, VersionIdentity, VersionStore};
+use aegis_client::workspace::Workspace;
+use aegis_model::Project;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    ParentElement as _, PromptButton, PromptLevel, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::dock::panel_handle;
@@ -38,6 +43,9 @@ pub struct VersionsTab {
     name: Entity<InputState>,
     banner: Option<String>,
     locked: bool,
+    /// The compared version: id, name and its project.
+    base: Option<(String, String, Arc<Project>)>,
+    comparison: Option<Comparison>,
     catalog: Rc<Catalog>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
@@ -67,6 +75,8 @@ impl VersionsTab {
             name,
             banner: None,
             locked: false,
+            base: None,
+            comparison: None,
             catalog,
             workbench,
             light: light(),
@@ -97,6 +107,49 @@ impl VersionsTab {
     #[must_use]
     pub fn locked(&self) -> bool {
         self.locked
+    }
+
+    /// What changed since the compared version, if one is compared.
+    #[must_use]
+    pub fn comparison(&self) -> Option<&Comparison> {
+        self.comparison.as_ref()
+    }
+
+    /// The id of the compared version, if any.
+    #[must_use]
+    pub fn compared_id(&self) -> Option<&str> {
+        self.base.as_ref().map(|(id, _, _)| id.as_str())
+    }
+
+    /// The compared version: id, name and project (the project shared).
+    pub(super) fn base(&self) -> Option<(String, String, Arc<Project>)> {
+        self.base.clone()
+    }
+
+    /// Compares with `base`, showing `comparison`; `None`s stop comparing.
+    pub(super) fn set_comparison(
+        &mut self,
+        base: Option<(String, String, Arc<Project>)>,
+        comparison: Option<Comparison>,
+        cx: &mut Context<Self>,
+    ) {
+        self.base = base;
+        self.comparison = comparison;
+        cx.notify();
+    }
+
+    /// Shows `comparison`; returns whether it changed.
+    pub(super) fn update_comparison(
+        &mut self,
+        comparison: Option<Comparison>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if comparison == self.comparison {
+            return false;
+        }
+        self.comparison = comparison;
+        cx.notify();
+        true
     }
 
     /// The name field's text.
@@ -234,9 +287,61 @@ impl Render for VersionsTab {
                     .map(|b| div().text_color(muted).child(b.clone())),
             )
             .child(section_heading(tr("versions-name"), muted))
-            .child(Input::new(&self.name));
+            .child(Input::new(&self.name))
+            .children(
+                self.selected()
+                    .and_then(|r| r.why_not.clone())
+                    .map(|w| div().text_color(muted).child(w)),
+            );
+
+        let compared = self.comparison.as_ref().map(|c| {
+            let name = self.base.as_ref().map_or("", |(_, n, _)| n.as_str());
+            let heading = self
+                .catalog
+                .tr_with("versions-compared-with", &[("name", name)]);
+            let lines = c.lines.iter().map(|l| {
+                h_flex()
+                    .gap_2()
+                    .child(styled_chip(wash, accent).child(l.kind.clone()))
+                    .child(div().min_w_0().child(l.text.clone()))
+            });
+            v_flex()
+                .id("versions-comparison")
+                .max_h(px(280.))
+                .flex_shrink_0()
+                .overflow_y_scroll()
+                .gap_1()
+                .p_3()
+                .border_t_1()
+                .border_color(line)
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(section_heading(heading, muted))
+                        .child(
+                            div()
+                                .debug_selector(|| "versions-stop-compare".to_owned())
+                                .child(
+                                    Button::new("versions-stop-compare")
+                                        .xsmall()
+                                        .label(tr("versions-stop-compare"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.defer_workbench(window, cx, |w, _, cx| {
+                                                w.stop_comparing(cx);
+                                            });
+                                        })),
+                                ),
+                        ),
+                )
+                .child(div().text_color(muted).child(c.summary.clone()))
+                .children(lines)
+        });
 
         let none = self.locked || self.selected().is_none();
+        let row = self.selected();
+        let no_compare = !row.is_some_and(|r| r.can_compare);
+        let no_restore = self.locked || !row.is_some_and(|r| r.can_restore);
+        let picked = row.map(|r| r.id.clone()).unwrap_or_default();
         let wrap =
             |id: &'static str, b: Button| div().debug_selector(move || id.to_owned()).child(b);
         let bar = h_flex()
@@ -271,6 +376,29 @@ impl Render for VersionsTab {
                             w.mark_baseline(&name, cx);
                         });
                     })),
+            ))
+            .child(wrap(
+                "versions-compare",
+                Button::new("versions-compare")
+                    .xsmall()
+                    .label(tr("versions-compare"))
+                    .disabled(no_compare)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let id = picked.clone();
+                        this.defer_workbench(window, cx, move |w, _, cx| {
+                            w.compare_version(&id, cx);
+                        });
+                    })),
+            ))
+            .child(wrap(
+                "versions-restore",
+                Button::new("versions-restore")
+                    .xsmall()
+                    .label(tr("versions-restore"))
+                    .disabled(no_restore)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.defer_workbench(window, cx, Workbench::ask_restore_version);
+                    })),
             ));
 
         let crumbs = [self.project_name.clone(), self.title.clone()];
@@ -281,7 +409,20 @@ impl Render for VersionsTab {
             .text_color(ink)
             .bg(color(&t.surface))
             .child(breadcrumb_bar(&crumbs, None, &t))
-            .child(h_flex().flex_1().min_h_0().child(list).child(form))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .child(list)
+                            .children(compared),
+                    )
+                    .child(form),
+            )
             .child(bar)
     }
 }
@@ -425,10 +566,199 @@ impl Workbench {
         marked
     }
 
+    /// Compares version `id` with the current state in the open tab.
+    /// Returns whether it did; the status bar says why not. Allowed in a
+    /// read-only project; never writes. O(files + bytes + change).
+    pub fn compare_version(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        if self.hosted.is_some() {
+            return false;
+        }
+        let Some(root) = self.history_root() else {
+            self.set_note(Some(self.catalog.tr("versions-need-folder")), cx);
+            return false;
+        };
+        let read = VersionStore::open(&root).and_then(|store| {
+            let name = version_name(&store, id)?;
+            Ok((name, store.project(id, Arc::clone(&self.methodology))?))
+        });
+        let compared = read.map_err(|e| e.to_string()).and_then(|(name, base)| {
+            comparison(&base, &name, self.workspace.project())
+                .map(|c| (name, base, c))
+                .map_err(|e| e.to_string())
+        });
+        let (name, base, c) = match compared {
+            Ok(x) => x,
+            Err(e) => {
+                self.set_note(Some(e), cx);
+                return false;
+            }
+        };
+        if let Some(tab) = self.versions.clone() {
+            let base = Some((id.to_owned(), name, Arc::new(base)));
+            tab.update(cx, |t, cx| t.set_comparison(base, Some(c), cx));
+        }
+        true
+    }
+
+    /// Stops comparing in the open tab.
+    pub fn stop_comparing(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.versions.clone() {
+            tab.update(cx, |t, cx| t.set_comparison(None, None, cx));
+        }
+    }
+
+    /// Recomputes the open comparison after an edit, from the version's
+    /// project kept in the tab; the history is not read. O(change).
+    pub(super) fn refresh_comparison(&mut self, cx: &mut Context<Self>) {
+        if self.hosted.is_some() {
+            return;
+        }
+        let Some(tab) = self.versions.clone() else {
+            return;
+        };
+        let Some((_, name, base)) = tab.read(cx).base() else {
+            return;
+        };
+        let c = comparison(&base, &name, self.workspace.project()).ok();
+        tab.update(cx, |t, cx| t.update_comparison(c, cx));
+    }
+
+    /// Brings the project back to version `id`. The version is read (and
+    /// its methodology checked) before anything is written; the current
+    /// state is then saved and kept as a version first. Clears the undo
+    /// history. Returns whether it restored; the status bar says why not.
+    pub fn restore_version(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.hosted.is_some() {
+            self.set_note(Some(self.catalog.tr("versions-server-no-restore")), cx);
+            return false;
+        }
+        if self.refuse_read_only(cx) {
+            return false;
+        }
+        if self.folder().is_none() {
+            self.set_note(Some(self.catalog.tr("versions-need-folder")), cx);
+            return false;
+        }
+        let Some(root) = self.history_root() else {
+            let unknown = VersionError::UnknownVersion { id: id.to_owned() };
+            self.set_note(Some(unknown.to_string()), cx);
+            return false;
+        };
+        let read = VersionStore::open(&root).and_then(|store| {
+            let name = version_name(&store, id)?;
+            let old = store.project(id, Arc::clone(&self.methodology))?;
+            Ok((store, name, old))
+        });
+        let (store, name, old) = match read {
+            Ok(x) => x,
+            Err(e) => {
+                self.set_note(Some(e.to_string()), cx);
+                return false;
+            }
+        };
+        if let Err(e) = self.save(cx) {
+            self.set_note(Some(e), cx);
+            return false;
+        }
+        let now = now_ms();
+        let identity = VersionIdentity::of(&self.methodology);
+        let args = [("name", name.as_str())];
+        let before = self.catalog.tr_with("versions-before-restore", &args);
+        let kept = self
+            .workspace
+            .project()
+            .to_workspace_files()
+            .map_err(VersionError::from)
+            .and_then(|files| store.save(&files, &before, &self.actor, now, &identity));
+        if let Err(e) = kept {
+            self.set_note(Some(e.to_string()), cx);
+            return false;
+        }
+        let written = match self.folder.as_mut() {
+            Some(folder) => folder.save(&old).map_err(|e| e.to_string()),
+            None => Err(self.catalog.tr("versions-need-folder")),
+        };
+        if let Err(e) = written {
+            self.set_note(Some(e), cx);
+            return false;
+        }
+        // The folder now holds the version: show it even if recording the
+        // restore below fails, so the screen never differs from the folder.
+        let restored = self.catalog.tr_with("versions-restored-name", &args);
+        let recorded = old
+            .to_workspace_files()
+            .map_err(VersionError::from)
+            .and_then(|files| store.save(&files, &restored, &self.actor, now, &identity));
+        let folder = self.folder.take();
+        let project_name = self.name.clone();
+        self.replace_workspace(Workspace::new(old, 0), project_name, folder, window, cx);
+        let (note, ok) = match recorded {
+            Ok(_) => (self.catalog.tr_with("versions-restored", &args), true),
+            Err(e) => (e.to_string(), false),
+        };
+        self.set_note(Some(note), cx);
+        self.show_versions(window, cx);
+        ok
+    }
+
+    /// Asks once before restoring the selected version.
+    pub fn ask_restore_version(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self
+            .versions
+            .as_ref()
+            .and_then(|t| t.read(cx).selected().cloned())
+        else {
+            return;
+        };
+        if !row.can_restore || self.refuse_read_only(cx) {
+            return;
+        }
+        let title = self
+            .catalog
+            .tr_with("versions-restore-title", &[("name", row.name.as_str())]);
+        let detail = self.catalog.tr("versions-restore-detail");
+        let answers = [
+            PromptButton::ok(self.catalog.tr("versions-restore-confirm")),
+            PromptButton::cancel(self.catalog.tr("versions-restore-cancel")),
+        ];
+        let rx = window.prompt(PromptLevel::Warning, &title, Some(&detail), &answers, cx);
+        let id = row.id;
+        cx.spawn_in(window, async move |this, cx| {
+            if rx.await.ok() == Some(0) {
+                let _ = this.update_in(cx, |w, window, cx| {
+                    w.restore_version(&id, window, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// The open folder, when it already has a version history.
+    fn history_root(&self) -> Option<std::path::PathBuf> {
+        self.folder()
+            .filter(|root| root.join(HISTORY_DIR).exists())
+            .map(Path::to_path_buf)
+    }
+
     /// Closes the Versions tab, if it is open.
     pub(super) fn close_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(e) = self.versions.take() {
             remove(&self.area, &e, window, cx);
         }
     }
+}
+
+/// The name of version `id`, or [`VersionError::UnknownVersion`].
+fn version_name(store: &VersionStore, id: &str) -> Result<String, VersionError> {
+    store
+        .list()?
+        .into_iter()
+        .find(|v| v.id == id)
+        .map(|v| v.name)
+        .ok_or_else(|| VersionError::UnknownVersion { id: id.to_owned() })
 }

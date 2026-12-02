@@ -1116,6 +1116,7 @@ impl Workbench {
             tab.update(cx, |t, cx| t.set_view(project_name, view, cx));
         }
         self.refresh_overview(cx);
+        self.refresh_comparison(cx);
         self.refresh_bottom(cx);
         if skip != Some(self.explorer.entity_id()) {
             self.show_rows(cx);

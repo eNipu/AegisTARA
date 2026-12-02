@@ -1,5 +1,6 @@
 //! The Versions tab of a project folder: Save version, Mark baseline, the
-//! show-versions command and its messages (job 203, slice 203c).
+//! show-versions command and its messages (job 203, slice 203c); Compare
+//! and Restore (203d).
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
 use std::fs;
@@ -92,6 +93,84 @@ fn save_version(view: &Entity<Workbench>, cx: &mut VisualTestContext, name: &str
 
 fn mark_baseline(view: &Entity<Workbench>, cx: &mut VisualTestContext, name: &str) -> bool {
     view.update(cx, |w, cx| w.mark_baseline(name, cx))
+}
+
+fn answer(cx: &mut VisualTestContext, button: &str) {
+    cx.simulate_prompt_answer(button);
+    cx.run_until_parked();
+}
+
+/// The `Project::save` bytes of `project`.
+fn saved(project: &Project) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    project.save(&mut bytes).expect("save bytes");
+    bytes
+}
+
+fn current_bytes(view: &Entity<Workbench>, cx: &mut VisualTestContext) -> Vec<u8> {
+    cx.read_entity(view, |w, _| saved(w.workspace().project()))
+}
+
+fn add_asset(view: &Entity<Workbench>, cx: &mut VisualTestContext, name: &str) {
+    view.update(cx, |w, cx| {
+        assert!(w.apply_edit(
+            &Edit::AddAsset {
+                id: aegis_model::AssetId::new_v7(),
+                name: name.into(),
+                properties: vec![0],
+            },
+            cx,
+        ));
+    });
+    cx.run_until_parked();
+}
+
+/// A new folder holding one asset `asset`, open in `view`, saved.
+fn folder_with(
+    view: &Entity<Workbench>,
+    cx: &mut VisualTestContext,
+    name: &str,
+    asset: &str,
+) -> PathBuf {
+    let dir = other_folder(name);
+    open_folder(view, cx, &dir).expect("open");
+    add_asset(view, cx, asset);
+    view.update(cx, |w, cx| w.save(cx)).expect("save");
+    dir
+}
+
+/// Opens the Versions tab, selects the newest version and returns its id.
+fn select_newest(view: &Entity<Workbench>, cx: &mut VisualTestContext) -> String {
+    view.update_in(cx, |w, window, cx| w.show_versions(window, cx));
+    let id = rows(view, cx)[0].id.clone();
+    let tab = tab(view, cx).expect("versions tab");
+    tab.update(cx, |t, cx| t.select(&id, cx));
+    id
+}
+
+fn compare(view: &Entity<Workbench>, cx: &mut VisualTestContext, id: &str) -> bool {
+    view.update(cx, |w, cx| w.compare_version(id, cx))
+}
+
+fn restore(view: &Entity<Workbench>, cx: &mut VisualTestContext, id: &str) -> bool {
+    let done = view.update_in(cx, |w, window, cx| w.restore_version(id, window, cx));
+    cx.run_until_parked();
+    done
+}
+
+/// The comparison's lines as (kind, text).
+fn diff_lines(view: &Entity<Workbench>, cx: &mut VisualTestContext) -> Vec<(String, String)> {
+    let tab = tab(view, cx).expect("versions tab");
+    cx.read_entity(&tab, |t, _| {
+        t.comparison()
+            .map(|c| {
+                c.lines
+                    .iter()
+                    .map(|l| (l.kind.clone(), l.text.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
 }
 
 fn store_names(dir: &Path) -> Vec<String> {
@@ -253,6 +332,161 @@ fn close_tab_closes_versions(cx: &mut TestAppContext) {
     assert!(tab(&view, cx).is_none());
 }
 
+#[gpui::test]
+fn compare_follows_edits(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let dir = folder_with(&view, cx, "compare", "Main ECU");
+    assert!(save_version(&view, cx, "V1"));
+    add_asset(&view, cx, "Spare ECU");
+    let id = select_newest(&view, cx);
+    assert!(compare(&view, cx, &id));
+    let tab = tab(&view, cx).expect("versions tab");
+    assert_eq!(
+        cx.read_entity(&tab, |t, _| t.compared_id().map(str::to_owned)),
+        Some(id)
+    );
+    let lines = diff_lines(&view, cx);
+    assert!(
+        lines
+            .iter()
+            .any(|(kind, text)| kind == "Added" && text.contains("Spare ECU")),
+        "{lines:?}"
+    );
+
+    run(&view, cx, "undo");
+    let lines = diff_lines(&view, cx);
+    assert!(
+        !lines.iter().any(|(_, text)| text.contains("Spare ECU")),
+        "{lines:?}"
+    );
+    view.update(cx, |w, cx| w.stop_comparing(cx));
+    assert!(cx.read_entity(&tab, |t, _| t.comparison().is_none()));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn restore_brings_back_the_version_and_keeps_the_state_before(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let dir = folder_with(&view, cx, "restore", "Kept");
+    assert!(save_version(&view, cx, "V1"));
+    let bytes_v1 = current_bytes(&view, cx);
+    add_asset(&view, cx, "Spare ECU");
+    let id = select_newest(&view, cx);
+
+    assert!(restore(&view, cx, &id));
+    assert!(!cx.read_entity(&view, |w, _| w.workspace().can_undo()));
+    assert!(!unsaved(&view, cx));
+    assert_eq!(
+        note(&view, cx),
+        "Restored \"V1\". The state before it is kept as a version."
+    );
+    assert!(tab(&view, cx).is_some());
+    assert_eq!(current_bytes(&view, cx), bytes_v1);
+
+    let store = VersionStore::open(&dir).expect("store");
+    let list = store.list().expect("list");
+    let names: Vec<_> = list.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(names, ["Restored \"V1\"", "Before restoring \"V1\"", "V1"]);
+    let before = store.project(&list[1].id, methodology()).expect("before");
+    assert!(before.assets().any(|(_, _, a)| a.name() == "Spare ECU"));
+    drop(store);
+
+    let elsewhere = other_folder("restore-elsewhere");
+    open_folder(&view, cx, &elsewhere).expect("open other");
+    let (folder, project) = WorkspaceFolder::open(&dir, methodology()).expect("reopen");
+    drop(folder);
+    assert_eq!(saved(&project), bytes_v1);
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&elsewhere);
+}
+
+#[gpui::test]
+fn restore_and_compare_refuse_other_methodology_content(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let dir = folder_with(&view, cx, "other-content", "Main ECU");
+    assert!(!dir.join(HISTORY_DIR).exists());
+    let files = cx
+        .read_entity(&view, |w, _| w.workspace().project().to_workspace_files())
+        .expect("files");
+    let identity = VersionIdentity {
+        methodology_digest: "sha256:00".into(),
+        ..VersionIdentity::of(&methodology())
+    };
+    VersionStore::open(&dir)
+        .expect("store")
+        .save(&files, "Foreign", "someone", 1_000, &identity)
+        .expect("save")
+        .expect("a first version is always saved");
+    add_asset(&view, cx, "Spare ECU");
+    let before = current_bytes(&view, cx);
+
+    let id = select_newest(&view, cx);
+    let row = rows(&view, cx)[0].clone();
+    assert!(!row.can_compare && !row.can_restore);
+    assert!(row.why_not.is_some());
+
+    assert!(!restore(&view, cx, &id));
+    assert!(
+        note(&view, cx).contains("methodology"),
+        "{}",
+        note(&view, cx)
+    );
+    assert!(!compare(&view, cx, &id));
+    assert!(
+        note(&view, cx).contains("methodology"),
+        "{}",
+        note(&view, cx)
+    );
+    assert_eq!(store_names(&dir), ["Foreign"]);
+    assert_eq!(current_bytes(&view, cx), before);
+    assert!(
+        unsaved(&view, cx),
+        "a refused restore must not save the folder"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn read_only_compares_but_does_not_restore(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let dir = folder_with(&view, cx, "read-only-compare", "Main ECU");
+    assert!(save_version(&view, cx, "V1"));
+    add_asset(&view, cx, "Spare ECU");
+    let id = select_newest(&view, cx);
+    view.update(cx, |w, cx| {
+        w.set_read_only(Some("Licence expired".into()), cx);
+    });
+    assert!(compare(&view, cx, &id));
+    assert!(!restore(&view, cx, &id));
+    assert_eq!(note(&view, cx), "Licence expired");
+    assert_eq!(store_names(&dir), ["V1"]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn restore_asks_first(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let dir = folder_with(&view, cx, "ask", "Main ECU");
+    assert!(save_version(&view, cx, "V1"));
+    add_asset(&view, cx, "Spare ECU");
+    select_newest(&view, cx);
+
+    view.update_in(cx, |w, window, cx| w.ask_restore_version(window, cx));
+    answer(cx, "Cancel");
+    assert_eq!(store_names(&dir).len(), 1);
+    assert!(unsaved(&view, cx));
+
+    view.update_in(cx, |w, window, cx| w.ask_restore_version(window, cx));
+    answer(cx, "Restore");
+    assert!(
+        note(&view, cx).starts_with("Restored"),
+        "{}",
+        note(&view, cx)
+    );
+    assert_eq!(store_names(&dir).len(), 3);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// Every message id added by job 203's Versions tab; 203d and 203e append
 /// theirs.
 const NEW_IDS: &[&str] = &[
@@ -270,6 +504,18 @@ const NEW_IDS: &[&str] = &[
     "versions-pick",
     "versions-name-needed",
     "versions-baseline-saved",
+    "versions-compare",
+    "versions-compared-with",
+    "versions-stop-compare",
+    "versions-restore",
+    "versions-restore-title",
+    "versions-restore-detail",
+    "versions-restore-confirm",
+    "versions-restore-cancel",
+    "versions-before-restore",
+    "versions-restored-name",
+    "versions-restored",
+    "versions-server-no-restore",
 ];
 
 #[test]
