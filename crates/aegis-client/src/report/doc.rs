@@ -347,9 +347,11 @@ pub(crate) fn description_of(ws: &Workspace, target: ElementRef, lang: Language)
     if lang == Language::Ja
         && let Some(text) = ws.project().description_translation(target, "ja")
     {
-        return Some(text.to_owned());
+        return Some(crate::item_text::mentions_as_text(ws.project(), text));
     }
-    ws.project().description(target).map(str::to_owned)
+    ws.project()
+        .description(target)
+        .map(|t| crate::item_text::mentions_as_text(ws.project(), t))
 }
 
 pub(crate) fn section_8_heading_lang(

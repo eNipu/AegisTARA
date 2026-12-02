@@ -47,6 +47,7 @@ use super::files::Leave;
 use super::hosted::HostedLink;
 use super::icons::icon;
 use super::inspector::InspectorPanel;
+use super::item_text_page::EntryView;
 use super::layout::{apply_layout, default_layout, read_layout};
 use super::overview_tab::OverviewTab;
 use super::panels::{ElementTab, ExplorerPanel, ListTab, ShortcutGroup, ShortcutsTab};
@@ -103,6 +104,18 @@ struct Palette {
     entries: Vec<PaletteEntry>,
     query: String,
     back: Option<FocusHandle>,
+}
+
+/// What an Item definition tab shows, read from the workbench.
+pub(super) struct ItemView {
+    pub project_name: SharedString,
+    pub diagram: Option<aegis_client::item_diagram::ItemDiagram>,
+    pub strip: Option<super::item_tab::IntegrationStrip>,
+    pub review: Option<super::item_tab::ReviewStrip>,
+    pub texts: Vec<super::item_text_page::TextSectionView>,
+    pub functions: Vec<EntryView>,
+    pub assumptions: Vec<EntryView>,
+    pub read_only: bool,
 }
 
 /// The window's root view.
@@ -900,19 +913,19 @@ impl Workbench {
                 .content(key)
                 .map(|(t, _)| t)
                 .unwrap_or_else(|| SharedString::from("Item definition"));
-            let project_name = SharedString::from(self.name.clone());
-            let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
-            let wb = cx.weak_entity();
-            let (strip, review) = match key {
-                ExplorerKey::Folder(Owner::System(s), _) => {
-                    (self.integration_strip(s), self.review_strip(s))
-                }
-                _ => (None, None),
+            let owner = match key {
+                ExplorerKey::Folder(o, _) => o,
+                _ => Owner::Project,
             };
+            let view = self.item_view(owner);
+            let wb = cx.weak_entity();
+            let (catalog, handle) = (Rc::clone(&self.catalog), window.window_handle());
             let e = cx.new(|cx| {
-                let mut t = super::item_tab::ItemTab::new(title, project_name, diagram, wb, cx);
-                t.set_integration(strip, cx);
-                t.set_review(review, cx);
+                let name = view.project_name.clone();
+                let mut t = super::item_tab::ItemTab::new(
+                    title, name, None, owner, catalog, handle, wb, cx,
+                );
+                t.apply_view(view, cx);
                 t
             });
             let handle = panel_handle(e.clone());
@@ -1045,19 +1058,11 @@ impl Workbench {
             .collect();
         let project_name = SharedString::from(self.name.clone());
         for (key, e) in items {
-            let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project());
-            let pname = project_name.clone();
-            let (strip, review) = match key {
-                ExplorerKey::Folder(Owner::System(s), _) => {
-                    (self.integration_strip(s), self.review_strip(s))
-                }
-                _ => (None, None),
-            };
-            e.update(cx, |t, cx| {
-                t.set_diagram(pname, diagram, cx);
-                t.set_integration(strip, cx);
-                t.set_review(review, cx);
+            let view = self.item_view(match key {
+                ExplorerKey::Folder(o, _) => o,
+                _ => Owner::Project,
             });
+            e.update(cx, |t, cx| t.apply_view(view, cx));
         }
         self.refresh_tables(None, skip, cx);
         self.refresh_trees(skip, cx);
@@ -2002,6 +2007,72 @@ impl Workbench {
             no: tr("item-integration-no"),
             rows: aegis_client::templates::integration_rows(project, &self.library, system),
         })
+    }
+
+    /// The Description and Scope texts of the Item definition tab of `owner`.
+    #[must_use]
+    pub fn item_texts(&self, owner: Owner) -> Vec<super::item_text_page::TextSectionView> {
+        use aegis_client::item_text::{SectionKind, display_markdown, item_text_sections};
+        let project = self.workspace.project();
+        let removed = self.catalog.tr("md-removed");
+        item_text_sections(project, owner)
+            .into_iter()
+            .map(|s| super::item_text_page::TextSectionView {
+                target: s.target,
+                title: self
+                    .catalog
+                    .tr(match s.kind {
+                        SectionKind::Description => "item-section-description",
+                        SectionKind::Scope => "item-section-scope",
+                    })
+                    .into(),
+                project_wide: s.project_wide,
+                display: display_markdown(project, &s.text, &removed),
+                text: s.text,
+            })
+            .collect()
+    }
+
+    /// The functions of `owner` and the assumptions of the project, for the
+    /// Text page.
+    #[must_use]
+    pub fn item_entries(&self, owner: Owner) -> (Vec<EntryView>, Vec<EntryView>) {
+        use aegis_client::item_text::{
+            ItemEntry, display_markdown, item_assumptions, item_functions,
+        };
+        let project = self.workspace.project();
+        let removed = self.catalog.tr("md-removed");
+        let view = |e: ItemEntry| EntryView {
+            target: e.target,
+            label: format!("{} {}", e.visual_id, e.name).into(),
+            display: display_markdown(project, &e.text, &removed),
+            name: e.name,
+            text: e.text,
+        };
+        let functions = item_functions(project, owner);
+        (
+            functions.into_iter().map(&view).collect(),
+            item_assumptions(project).into_iter().map(&view).collect(),
+        )
+    }
+
+    /// Everything the Item definition tab of `owner` shows.
+    pub(super) fn item_view(&self, owner: Owner) -> ItemView {
+        let (functions, assumptions) = self.item_entries(owner);
+        let (strip, review) = match owner {
+            Owner::System(s) => (self.integration_strip(s), self.review_strip(s)),
+            _ => (None, None),
+        };
+        ItemView {
+            project_name: SharedString::from(self.name.clone()),
+            diagram: aegis_client::item_diagram::item_diagram(self.workspace.project(), owner),
+            strip,
+            review,
+            texts: self.item_texts(owner),
+            functions,
+            assumptions,
+            read_only: self.read_only().is_some(),
+        }
     }
 
     /// The item definition schematic tab opened for `key`, if any.
