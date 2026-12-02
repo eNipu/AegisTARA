@@ -1,7 +1,7 @@
 //! The Figures tab of a server project: it lists the server's figures and
 //! follows an upload, fills the caption on select, offers the selected
 //! element as a target, and a local project only gets a note (job 230,
-//! slice 230b).
+//! slice 230b); Add, Save and Delete reach the server (slice 230c).
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
 use std::fs;
@@ -281,6 +281,68 @@ impl Window<'_> {
         self.read_tab(|t, _| t.element().cloned())
     }
 
+    fn note(&mut self) -> Option<String> {
+        self.wb(|w, _| w.note().map(str::to_owned))
+    }
+
+    /// The id of the server project open in the session.
+    fn project_id(&mut self) -> String {
+        self.session()
+            .view()
+            .project
+            .as_ref()
+            .expect("open project")
+            .entry
+            .id
+            .clone()
+    }
+
+    /// Opens project `id` from the start screen.
+    fn reopen(&mut self, id: &str) {
+        let pane = self.pane();
+        pane.update(self.cx, |p, cx| p.open_project(id, cx));
+        self.until("project reopened", |w| {
+            w.workbench().is_some() && w.wb(|w, _| w.hosted_status().is_some())
+        });
+    }
+
+    fn back_to_start(&mut self) {
+        self.run("back-to-start");
+        self.until("back at start", |w| w.workbench().is_none());
+    }
+
+    /// Selects the figure `id` on the open tab.
+    fn select_row(&mut self, id: &str) {
+        let tab = self.tab().expect("figures tab");
+        tab.update_in(self.cx, |t, window, cx| t.select(id, window, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn add(&mut self, file: &str, bytes: Vec<u8>) -> bool {
+        let wb = self.workbench().expect("workbench");
+        let sent = wb.update(self.cx, |w, cx| w.add_figure(file, bytes, cx));
+        self.cx.run_until_parked();
+        sent
+    }
+
+    fn save(&mut self) -> bool {
+        let wb = self.workbench().expect("workbench");
+        let sent = wb.update(self.cx, |w, cx| w.save_figure(cx));
+        self.cx.run_until_parked();
+        sent
+    }
+
+    fn ask_delete(&mut self) {
+        let wb = self.workbench().expect("workbench");
+        wb.update_in(self.cx, |w, window, cx| w.ask_delete_figure(window, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn answer(&mut self, button: &str) {
+        self.cx.simulate_prompt_answer(button);
+        self.cx.run_until_parked();
+    }
+
     fn select(&mut self, sel: Option<Selection>) {
         let wb = self.workbench().expect("workbench");
         wb.update(self.cx, |w, cx| w.select_element(sel, cx));
@@ -364,6 +426,103 @@ fn figures_follow_the_server(cx: &mut TestAppContext) {
 
     w.run("close-tab");
     assert!(w.tab().is_none(), "close-tab closes the Figures tab");
+
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn figures_are_added_captioned_and_deleted(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "add");
+    w.admin(&url);
+    w.create("Figures");
+    let project_id = w.project_id();
+    w.run("show-figures");
+    assert!(w.tab().is_some(), "show-figures opens the tab");
+
+    assert!(!w.add("a.png", png(640, 480)), "read-only refuses");
+    let reason = w.read_only();
+    assert!(reason.is_some());
+    assert_eq!(w.note(), reason);
+
+    w.begin_edit();
+    assert!(
+        !w.add("notes.txt", b"hello".to_vec()),
+        "a text file is refused"
+    );
+    assert_eq!(
+        w.note().as_deref(),
+        Some("notes.txt is not a PNG, JPEG or SVG picture.")
+    );
+    assert!(w.rows().is_empty());
+
+    assert!(
+        w.add("System diagram.png", png(640, 480)),
+        "the figure is sent"
+    );
+    w.until("figure listed", |w| w.rows().len() == 1);
+    let row = w.rows().remove(0);
+    assert_eq!(row.caption, "System diagram");
+    assert_eq!(row.target, "project");
+
+    let id = AssetId::new_v7();
+    let wb = w.workbench().expect("workbench");
+    let added = wb.update(w.cx, |w, cx| {
+        w.apply_edit(
+            &Edit::AddAsset {
+                id,
+                name: "ECU".into(),
+                properties: vec![0],
+            },
+            cx,
+        )
+    });
+    assert!(added, "the asset is added");
+    w.until("asset in the workspace", |w| {
+        w.wb(|w, _| w.workspace().project().asset_count() == 1)
+    });
+    w.select(Some(Selection::Asset(id)));
+    w.select_row(&row.figure_id);
+    let tab = w.tab().expect("figures tab");
+    tab.update_in(w.cx, |t, window, cx| {
+        t.set_caption("Gateway architecture", window, cx);
+        t.choose_target(&format!("asset:{id}"), cx);
+    });
+    w.cx.run_until_parked();
+    assert!(w.save(), "the new caption and target are sent");
+    w.until("figure updated", |w| {
+        w.rows()
+            .first()
+            .is_some_and(|r| r.caption == "Gateway architecture" && r.target_label == "Asset A00")
+    });
+    assert!(!w.save(), "nothing changed");
+
+    w.run("end-edit");
+    w.until("read-only", |w| w.read_only().is_some());
+    w.back_to_start();
+    w.reopen(&project_id);
+    w.run("show-figures");
+    w.until("the server kept the figure", |w| {
+        w.tab().is_some() && w.rows().len() == 1 && w.rows()[0].caption == "Gateway architecture"
+    });
+
+    w.begin_edit();
+    let row_id = w.rows()[0].figure_id.clone();
+    w.select_row(&row_id);
+    w.ask_delete();
+    assert!(w.cx.has_pending_prompt(), "Delete asks first");
+    w.answer("Cancel");
+    assert!(!w.cx.has_pending_prompt());
+    for _ in 0..50 {
+        w.pump();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(w.rows().len(), 1, "Cancel keeps the figure");
+    w.ask_delete();
+    assert!(w.cx.has_pending_prompt());
+    w.answer("Delete figure");
+    w.until("figure deleted", |w| w.rows().is_empty());
 
     let _ = stop.send(());
 }

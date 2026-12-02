@@ -7,18 +7,22 @@
 use std::rc::Rc;
 
 use aegis_client::commands::Command as SessionCommand;
-use aegis_client::figures::{FigureRow, PROJECT_TARGET, element_choice, figure_rows};
+use aegis_client::figures::{
+    FigureRow, PROJECT_TARGET, caption_from_file_name, check_figure, element_choice, figure_rows,
+    read_figure,
+};
 use aegis_client::i18n::Catalog;
 use aegis_client::view::Selection;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    ParentElement as _, PathPromptOptions, PromptButton, PromptLevel, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::dock::panel_handle;
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
@@ -39,10 +43,6 @@ pub struct FiguresTab {
     element: Option<(String, String)>,
     read_only: Option<String>,
     catalog: Rc<Catalog>,
-    #[expect(
-        dead_code,
-        reason = "the Add, Save and Delete buttons of slice 230c send through it"
-    )]
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -192,6 +192,22 @@ impl FiguresTab {
         }
     }
 
+    /// Runs `f` on the workbench once the current event is handled, so the
+    /// workbench never updates this tab while its listener runs.
+    fn defer_workbench(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static,
+    ) {
+        let wb = self.workbench.clone();
+        window.defer(cx, move |window, cx| {
+            if let Some(wb) = wb.upgrade() {
+                wb.update(cx, |w, cx| f(w, window, cx));
+            }
+        });
+    }
+
     fn tokens(&self, cx: &Context<Self>) -> &Tokens {
         if cx.theme().is_dark() {
             &self.dark
@@ -303,6 +319,50 @@ impl Render for FiguresTab {
             .child(section_heading(tr("figures-target"), muted))
             .child(chips);
 
+        let locked = self.read_only.is_some();
+        let none = locked || self.selected().is_none();
+        let wrap =
+            |id: &'static str, b: Button| div().debug_selector(move || id.to_owned()).child(b);
+        let bar = h_flex()
+            .justify_end()
+            .gap_2()
+            .p_2()
+            .border_t_1()
+            .border_color(line)
+            .child(wrap(
+                "figures-add",
+                Button::new("figures-add")
+                    .xsmall()
+                    .primary()
+                    .label(tr("figures-add"))
+                    .disabled(locked)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.defer_workbench(window, cx, Workbench::prompt_add_figure);
+                    })),
+            ))
+            .child(wrap(
+                "figures-save",
+                Button::new("figures-save")
+                    .xsmall()
+                    .label(tr("figures-save"))
+                    .disabled(none)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.defer_workbench(window, cx, |w, _, cx| {
+                            w.save_figure(cx);
+                        });
+                    })),
+            ))
+            .child(wrap(
+                "figures-delete",
+                Button::new("figures-delete")
+                    .xsmall()
+                    .label(tr("figures-delete"))
+                    .disabled(none)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.defer_workbench(window, cx, Workbench::ask_delete_figure);
+                    })),
+            ));
+
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("figures-tab")
@@ -312,6 +372,7 @@ impl Render for FiguresTab {
             .bg(color(&t.surface))
             .child(breadcrumb_bar(&crumbs, None, &t))
             .child(h_flex().flex_1().min_h_0().child(list).child(form))
+            .child(bar)
     }
 }
 
@@ -382,6 +443,154 @@ impl Workbench {
         if let Some(tab) = &self.figures {
             let element = element_choice(sel, self.workspace.project(), &self.names, &self.catalog);
             tab.update(cx, |t, cx| t.set_element(element, cx));
+        }
+    }
+
+    /// Uploads the picture `bytes` of the file `file_name` as a new figure
+    /// attached to the tab's chosen target (the project when the tab is
+    /// closed); returns whether it was sent. A wrong file only gets a note.
+    pub fn add_figure(&mut self, file_name: &str, bytes: Vec<u8>, cx: &mut Context<Self>) -> bool {
+        if self.hosted.is_none() {
+            self.set_note(Some(self.catalog.tr("figures-local-only")), cx);
+            return false;
+        }
+        if self.hosted_leaving() || self.refuse_read_only(cx) {
+            return false;
+        }
+        if let Err(err) = check_figure(&bytes) {
+            self.set_note(Some(err.message(file_name, &self.catalog)), cx);
+            return false;
+        }
+        let target = self.figures.as_ref().map_or_else(
+            || PROJECT_TARGET.to_owned(),
+            |t| t.read(cx).target().to_owned(),
+        );
+        let command = SessionCommand::PutFigure {
+            caption: caption_from_file_name(file_name),
+            target,
+            data: bytes,
+        };
+        self.send_figure_command(command, cx)
+    }
+
+    /// Sends the selected figure's new caption and target; returns whether
+    /// it was sent (`false` when nothing changed).
+    pub fn save_figure(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((row, caption, target)) = self.figures.as_ref().and_then(|t| {
+            let t = t.read(cx);
+            let row = t.selected()?.clone();
+            Some((
+                row,
+                t.caption_text(cx).trim().to_owned(),
+                t.target().to_owned(),
+            ))
+        }) else {
+            return false;
+        };
+        if self.hosted_leaving() || self.refuse_read_only(cx) {
+            return false;
+        }
+        if caption == row.caption && target == row.target {
+            return false;
+        }
+        let figure_id = row.figure_id;
+        let command = SessionCommand::UpdateFigure {
+            figure_id,
+            caption,
+            target,
+        };
+        self.send_figure_command(command, cx)
+    }
+
+    /// Deletes the figure `figure_id` on the server; returns whether it was
+    /// sent. The server cannot undo it.
+    pub fn delete_figure(&mut self, figure_id: &str, cx: &mut Context<Self>) -> bool {
+        if self.hosted_leaving() || self.refuse_read_only(cx) {
+            return false;
+        }
+        let command = SessionCommand::DeleteFigure {
+            figure_id: figure_id.to_owned(),
+        };
+        self.send_figure_command(command, cx)
+    }
+
+    /// Asks once before deleting the selected figure.
+    pub fn ask_delete_figure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self
+            .figures
+            .as_ref()
+            .and_then(|t| t.read(cx).selected().cloned())
+        else {
+            return;
+        };
+        if self.refuse_read_only(cx) {
+            return;
+        }
+        let caption = if row.caption.is_empty() {
+            self.catalog.tr("figures-no-caption")
+        } else {
+            row.caption
+        };
+        let title = self
+            .catalog
+            .tr_with("figures-delete-title", &[("caption", &caption)]);
+        let detail = self.catalog.tr("figures-delete-detail");
+        let answers = [
+            PromptButton::ok(self.catalog.tr("figures-delete-confirm")),
+            PromptButton::cancel(self.catalog.tr("figures-delete-cancel")),
+        ];
+        let rx = window.prompt(PromptLevel::Critical, &title, Some(&detail), &answers, cx);
+        let id = row.figure_id;
+        cx.spawn_in(window, async move |this, cx| {
+            if rx.await.ok() == Some(0) {
+                let _ = this.update(cx, |w, cx| w.delete_figure(&id, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Asks the OS for a picture and uploads it as a new figure.
+    pub(super) fn prompt_add_figure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hosted_leaving() || self.refuse_read_only(cx) {
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(self.catalog.tr("figures-add").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.first()
+            {
+                let name = path.file_name().map_or_else(
+                    || path.to_string_lossy().into_owned(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let read = read_figure(path);
+                let _ = this.update(cx, |w, cx| match read {
+                    Ok(bytes) => {
+                        w.add_figure(&name, bytes, cx);
+                    }
+                    Err(err) => {
+                        let note = err.message(&name, &w.catalog);
+                        w.set_note(Some(note), cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Sends a figure command and puts a refusal in the note.
+    fn send_figure_command(&mut self, command: SessionCommand, cx: &mut Context<Self>) -> bool {
+        match self.hosted_command(command, cx) {
+            Ok(()) => true,
+            Err(text) => {
+                self.set_note(Some(text), cx);
+                false
+            }
         }
     }
 
