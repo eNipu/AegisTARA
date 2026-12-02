@@ -10,7 +10,7 @@ use aegis_client::i18n::{Catalog, Language};
 use aegis_client::report::report_workbook_xlsx;
 use aegis_client::sample::sample_ops;
 use aegis_client::workspace::{Origin, Workspace};
-use aegis_model::Methodology;
+use aegis_model::{ComponentId, Methodology, Op, Provenance};
 
 struct Fixture {
     m: Arc<Methodology>,
@@ -24,6 +24,19 @@ fn fixture() -> Fixture {
     sample
         .apply(sample_ops(&m, "mira", 1).expect("sample"), Origin::Edit)
         .expect("sample applies");
+    // The sample has no components; without one the export has no components sheet.
+    let components = ["Gateway ECU", "Brake ECU"]
+        .into_iter()
+        .map(|name| Op::AddComponent {
+            id: ComponentId::new_v7(),
+            name: name.into(),
+            parent: None,
+            provenance: Provenance::human("mira", 1),
+        })
+        .collect();
+    sample
+        .apply(components, Origin::Edit)
+        .expect("components apply");
     let bytes = report_workbook_xlsx(&sample);
     let empty = Workspace::empty(Arc::clone(&m));
     Fixture { m, bytes, empty }
@@ -256,4 +269,45 @@ fn every_label_is_translated() {
             );
         }
     }
+}
+
+#[test]
+fn a_column_moved_on_the_components_sheet_keeps_the_sheet() {
+    let f = fixture();
+    let p = f.empty.project();
+    let plural = f.m.element_names().component.plural.to_string();
+    let mut screen = ImportScreen::open("tara.xlsx", f.bytes.clone(), p, "mira", 1).expect("opens");
+    screen.choose_sheet(&plural, p, "mira", 1);
+    assert!(screen.preview().is_ok());
+    assert_eq!(screen.mapping().component_col, Some(1));
+    let id_col = screen
+        .headers()
+        .iter()
+        .position(|h| h == "ID")
+        .expect("ID column");
+    assert_eq!(id_col, 0);
+
+    screen.set_column(ExcelField::Asset, None, p, "mira", 1);
+    assert_eq!(screen.active_sheet(), Some(plural.as_str()));
+    screen.set_column(ExcelField::Component, Some(id_col), p, "mira", 1);
+    assert_eq!(screen.active_sheet(), Some(plural.as_str()));
+    assert_eq!(screen.mapping().component_col, Some(id_col));
+    assert_eq!(screen.mapping().asset_col, None);
+
+    let workbook = aegis_client::excel::read_workbook(&f.bytes).expect("workbook");
+    let sheet = workbook
+        .sheets
+        .iter()
+        .find(|s| s.name == plural)
+        .expect("components sheet");
+    let ids: HashSet<String> = sheet
+        .rows
+        .iter()
+        .filter_map(|(_, cells)| cells.get(id_col))
+        .map(|c| c.trim().to_lowercase())
+        .filter(|c| !c.is_empty())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    let preview = screen.preview().expect("preview");
+    assert_eq!(preview.components_to_add, ids.len());
 }
