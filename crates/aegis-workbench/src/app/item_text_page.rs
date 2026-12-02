@@ -9,8 +9,9 @@ use aegis_client::item_text::mention_candidates;
 use aegis_model::{AssumptionId, ElementId, ElementRef};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -137,7 +138,7 @@ impl ItemTab {
         self.functions = self.entry_slots(old_f, functions, read_only, cx);
         self.assumptions = self.entry_slots(old_a, assumptions, read_only, cx);
         if let Some((t, ..)) = &self.renaming
-            && self.entry_view(*t).is_none()
+            && !self.rename_shown(*t)
         {
             self.renaming = None;
         }
@@ -209,6 +210,31 @@ impl ItemTab {
         self.entries().map(|s| &s.view).find(|v| v.target == target)
     }
 
+    /// Whether `target` is still on show: a drawn component box or a listed
+    /// function or assumption.
+    fn rename_shown(&self, target: ElementRef) -> bool {
+        match target {
+            ElementRef::Component(id) => self
+                .diagram()
+                .is_some_and(|d| d.boxes.iter().any(|b| b.id == id)),
+            _ => self.entry_view(target).is_some(),
+        }
+    }
+
+    /// The current name of a drawn component or a listed entry.
+    fn current_name(&self, target: ElementRef, cx: &App) -> Option<String> {
+        if !self.rename_shown(target) {
+            return None;
+        }
+        let ElementRef::Component(id) = target else {
+            return self.entry_view(target).map(|v| v.name.clone());
+        };
+        let wb = self.workbench.upgrade()?;
+        let project = wb.read(cx).workspace().project();
+        let c = project.component(project.component_idx(&id)?)?;
+        Some(c.name().to_owned())
+    }
+
     /// Every editor of the Text page.
     pub(super) fn all_editors(&self) -> Vec<Entity<MarkdownEditor>> {
         let texts = self.texts.iter().map(|s| s.editor.clone());
@@ -223,7 +249,7 @@ impl ItemTab {
     }
 
     /// Applies `edit` and reads the tab again; `false` when refused.
-    fn run_entry_edit(&mut self, edit: Edit, cx: &mut Context<Self>) -> bool {
+    pub(super) fn run_entry_edit(&mut self, edit: Edit, cx: &mut Context<Self>) -> bool {
         let Some(wb) = self.workbench.upgrade() else {
             return false;
         };
@@ -263,7 +289,8 @@ impl ItemTab {
         self.run_entry_edit(edit, cx) && self.begin_rename(ElementRef::Assumption(id), window, cx)
     }
 
-    /// Opens the rename input on a listed function or assumption.
+    /// Opens the rename input on a listed function or assumption, or on a
+    /// drawn component.
     pub fn begin_rename(
         &mut self,
         target: ElementRef,
@@ -273,7 +300,7 @@ impl ItemTab {
         if self.read_only {
             return false;
         }
-        let Some(name) = self.entry_view(target).map(|v| v.name.clone()) else {
+        let Some(name) = self.current_name(target, cx) else {
             return false;
         };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
@@ -306,11 +333,12 @@ impl ItemTab {
         };
         let target = *target;
         let name = input.read(cx).value().to_string();
-        let changed = self.entry_view(target).is_some_and(|v| v.name != name);
+        let changed = self.current_name(target, cx).is_some_and(|n| n != name);
         if changed {
             let edit = match target {
                 ElementRef::Element(function) => Edit::RenameFunction { function, name },
                 ElementRef::Assumption(assumption) => Edit::RenameAssumption { assumption, name },
+                ElementRef::Component(component) => Edit::RenameComponent { component, name },
                 _ => return false,
             };
             if !self.run_entry_edit(edit, cx) {
@@ -321,9 +349,11 @@ impl ItemTab {
         true
     }
 
-    /// Closes the rename input and drops its text.
+    /// Closes the rename input and drops its text; the tab takes the focus
+    /// back on its next draw.
     pub fn cancel_rename(&mut self, cx: &mut Context<Self>) {
         if self.renaming.take().is_some() {
+            self.refocus = true;
             cx.notify();
         }
     }

@@ -14,14 +14,15 @@ use aegis_client::i18n::Catalog;
 use aegis_client::item_diagram::{ComponentBox, ItemDiagram};
 use aegis_client::templates::IntegrationRow;
 use aegis_client::view::Selection;
-use aegis_model::{ComponentId, ElementId};
+use aegis_model::{ComponentId, ElementId, ElementRef};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyWindowHandle, Bounds, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
+    AnyWindowHandle, Bounds, Context, FocusHandle, Focusable as _, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, point, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 
 use super::color;
@@ -106,6 +107,8 @@ pub struct ItemTab {
     pub(super) entry_seq: usize,
     pub(super) renaming: Option<EntryRename>,
     pub(super) read_only: bool,
+    pub(super) connecting: Option<ComponentId>,
+    pub(super) refocus: bool,
     light: Tokens,
     dark: Tokens,
 }
@@ -145,6 +148,8 @@ impl ItemTab {
             entry_seq: 0,
             renaming: None,
             read_only: false,
+            connecting: None,
+            refocus: false,
             light: light(),
             dark: dark(),
         }
@@ -206,10 +211,16 @@ impl ItemTab {
         });
     }
 
-    /// Up and down walk the components, Enter opens the first threat, Escape
-    /// closes the list.
+    /// Up and down walk the components, Enter opens the first threat (or
+    /// ends a data flow), F2 renames, Delete removes, Escape stops connecting
+    /// or closes the list. Keys typed into the rename input are left alone.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.page != ItemPage::Schematic {
+            return;
+        }
+        if let Some((_, input, _)) = &self.renaming
+            && input.read(cx).focus_handle(cx).is_focused(window)
+        {
             return;
         }
         let boxes = self.diagram.as_ref().map_or(0, |d| d.boxes.len());
@@ -222,7 +233,21 @@ impl ItemTab {
                 self.pick_box(at.map_or(0, |a| (a + 1).min(boxes - 1)), cx);
             }
             "up" if boxes > 0 => self.pick_box(at.map_or(0, |a| a.saturating_sub(1)), cx),
+            "enter" if self.connecting.is_some() => {
+                if let Some(a) = at {
+                    self.connect_to(a, cx);
+                }
+            }
             "enter" if at.is_some() => self.open_threat(0, window, cx),
+            "f2" => {
+                if let Some(id) = self.picked().map(|b| b.id) {
+                    self.begin_rename(ElementRef::Component(id), window, cx);
+                }
+            }
+            "delete" | "backspace" if at.is_some() => {
+                self.remove_picked(cx);
+            }
+            "escape" if self.connecting.is_some() => self.cancel_connect(cx),
             "escape" if at.is_some() => {
                 self.picked = None;
                 cx.notify();
@@ -486,7 +511,10 @@ impl ItemTab {
 }
 
 impl Render for ItemTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.refocus) {
+            window.focus(&self.focus_handle, cx);
+        }
         let t = if cx.theme().is_dark() {
             &self.dark
         } else {
@@ -515,6 +543,7 @@ impl Render for ItemTab {
         if self.page == ItemPage::Text {
             return root.child(self.text_page(&t, cx).into_any_element());
         }
+        let root = root.child(self.schematic_tools(&t, cx));
         let Some(d) = &self.diagram else {
             return root.child(
                 div()
@@ -666,10 +695,27 @@ impl Render for ItemTab {
                     .w(px(rect.size.w))
                     .h(px(rect.size.h))
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick_box(at, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.connecting.is_some() {
+                            this.connect_to(at, cx);
+                        } else {
+                            this.pick_box(at, cx);
+                        }
+                    })),
             );
         }
         let threats = self.picked().map(|b| {
+            let edit = self.edit_panel(&t, cx);
+            let label = match &self.renaming {
+                Some((ElementRef::Component(r), input, _)) if *r == b.id => {
+                    div().child(Input::new(input).small()).into_any_element()
+                }
+                _ => div()
+                    .text_sm()
+                    .font_semibold()
+                    .child(b.label.clone())
+                    .into_any_element(),
+            };
             let rows = b.threats.iter().enumerate().map(|(i, (_, label))| {
                 div()
                     .id(("item-threat", i))
@@ -685,6 +731,12 @@ impl Render for ItemTab {
             });
             div()
                 .id("item-threats")
+                .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                    if this.renaming.is_some() && ev.keystroke.key == "escape" {
+                        this.cancel_rename(cx);
+                        cx.stop_propagation();
+                    }
+                }))
                 .w(px(280.))
                 .h_full()
                 .flex_shrink_0()
@@ -693,7 +745,7 @@ impl Render for ItemTab {
                 .bg(color(&t.raised))
                 .border_l_1()
                 .border_color(line)
-                .child(div().text_sm().font_semibold().child(b.label.clone()))
+                .child(label)
                 .child(
                     div()
                         .text_xs()
@@ -701,6 +753,7 @@ impl Render for ItemTab {
                         .child(format!("{} threats", b.threats.len())),
                 )
                 .children(rows)
+                .child(edit)
         });
         root.child(header).child(
             h_flex()
