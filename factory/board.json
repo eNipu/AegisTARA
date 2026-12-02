@@ -3644,13 +3644,13 @@
       "id": "195-item-tab",
       "title": "Item definition: Markdown editor, functions, assumptions, editable schematic",
       "branch": "factory/195-item-tab",
-      "stage": "build",
-      "slice": "195d",
-      "base": "2926f7a0a99fa6298c15d994eaf264bd10b152fe",
+      "stage": "merged",
+      "slice": "195f",
+      "base": "af861068b645ef1c28271f651018ee36967bc63e",
       "reviews": {
-        "slice": "195d",
-        "gate": "pending",
-        "review": "pending",
+        "slice": "195f",
+        "gate": "PASS",
+        "review": "PASS",
         "owner": "auto"
       },
       "history": [
@@ -3683,10 +3683,40 @@
           "gate_tries": 1,
           "review_tries": 1,
           "lines": 472
+        },
+        {
+          "slice": "195d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 584
+        },
+        {
+          "slice": "195e",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 3,
+          "review_tries": 1,
+          "lines": 457
+        },
+        {
+          "slice": "195f",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 475
         }
       ],
-      "decision": null,
-      "updated": "2026-12-01T23:24:12Z"
+      "decision": "",
+      "updated": "2026-12-02T02:34:04Z"
     },
     {
       "id": "233-update-check",
@@ -3763,6 +3793,30 @@
       ],
       "decision": null,
       "updated": "2026-12-02T00:01:08Z"
+    },
+    {
+      "id": "231-excel-import-screen",
+      "title": "Excel TARA import in GPUI: choose a file and mapping, preview, apply as one undo step",
+      "branch": "factory/231-excel-import-screen",
+      "stage": "spec",
+      "slice": null,
+      "base": null,
+      "reviews": {},
+      "history": [],
+      "decision": null,
+      "updated": "2026-12-02T00:02:06Z"
+    },
+    {
+      "id": "230-figures-screen",
+      "title": "Figures in GPUI: add, caption, update and delete report figures",
+      "branch": "factory/230-figures-screen",
+      "stage": "spec",
+      "slice": null,
+      "base": null,
+      "reviews": {},
+      "history": [],
+      "decision": null,
+      "updated": "2026-12-02T00:11:47Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
