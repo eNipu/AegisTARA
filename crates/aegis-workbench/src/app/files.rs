@@ -289,6 +289,7 @@ impl Workbench {
         self.folder = folder;
         self.picked = None;
         self.last_tree_selection = None;
+        self.close_excel_import(window, cx);
         self.state = ExplorerState {
             filter: std::mem::take(&mut self.state.filter),
             ..ExplorerState::default()
