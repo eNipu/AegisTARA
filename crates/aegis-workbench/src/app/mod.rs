@@ -3,6 +3,7 @@
 mod app_settings;
 mod app_settings_admin;
 mod app_settings_project;
+mod app_settings_updates;
 mod bottom_dock;
 mod commands;
 mod files;
@@ -31,6 +32,7 @@ mod table_tab;
 mod trace_tab;
 mod tree_edit;
 mod tree_tab;
+mod updates;
 mod what_if_tab;
 mod widgets;
 mod workbench;
@@ -53,7 +55,7 @@ use crate::theme::{Tokens, dark, light, parse_hex};
 
 pub use app_settings::{AppSettingsEvent, AppSettingsView, SettingsSource};
 pub use bottom_dock::{BottomPanel, BottomTab, ChangesSnapshot, ProblemFilter};
-pub use commands::{OpenAppSettings, bind_all, bindings, dispatch_id};
+pub use commands::{CheckForUpdates, OpenAppSettings, bind_all, bindings, dispatch_id};
 pub use files::Leave;
 pub use icons::icon;
 pub use inspector::{InspectorPanel, InspectorRelationRow};
@@ -73,6 +75,7 @@ pub use table_tab::TableTab;
 pub use trace_tab::TraceTab;
 pub use tree_edit::NodeAction;
 pub use tree_tab::TreeTab;
+pub use updates::Updates;
 pub use what_if_tab::{WhatIfTab, WhatIfView};
 pub use workbench::{Workbench, WorkbenchEvent};
 

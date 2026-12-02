@@ -1,0 +1,36 @@
+# EGM codebase-details review: 233-update-check
+
+Reviewer: egm-codebase-details (Goldfish, grep and narrow reads only).
+Scope: spec.md, plan.json, prompts/233a.md, prompts/233b.md checked against the code at `b5e6e6b`.
+
+Result: **0 BLOCKING**, 5 notes.
+
+## Verified (no change needed)
+
+- `updates.rs`: `UpdateError` (Debug + thiserror, line 31), `fetch_manifest` address rule at lines 67-69 using `aegis_auth::http::is_loopback_url`, `UpdateOffer { pub release, pub notes, artifact }` derives `Clone, Debug, PartialEq, Eq` (so `UpdatePhase` can derive `Eq`), `url()`, `bytes() -> u64`, `download<H: HttpDownload>(&self, &H, &DownloadDir, impl FnMut(u64) + Send) -> Result<PathBuf, UpdateError>` (line 140), `DownloadDir::{Folder, PrivateIn}` + `for_this_user()` (lines 270-290), `UpdateStatus::{UpToDate, NoBuildForThisPlatform { release }, Available(UpdateOffer)}`, `UpdateChecker::{new(TrustedKeys, Version, impl Into<String>), for_this_build(), check_url<H: HttpClient>(&self, &H, &str), check(&str) -> Result<UpdateStatus, ManifestError>}`, `platform_name() -> String`. All line ranges in the 233a prompt match.
+- `aegis_auth::http::HyperClient`: `new()` (line 160), `with_tls_config` (used by `trusting_client()`), implements both `HttpClient` (252) and `HttpDownload` (304); cleartext only to loopback by default, so the 233b loopback `http://` server works with `HyperClient::new()`.
+- `settings.rs`: `update_url` (142), `standalone_folder` (144), `Settings::load(&Path) -> Settings` (282), `save(&self, &Path) -> io::Result<()>` (302).
+- `i18n.rs`: `Catalog::load(Language)`, `tr` (155), `tr_with` (168), `Language::{En, Ja, Pseudo}`.
+- `signin/flow.rs` 273-280: `AEGIS_UPDATE_URL` / `AEGIS_UPDATE_DIR` read with empty = unset, as described.
+- `session.rs` lines 1362 and 1396 hold the `check_url(&*http, &url)` and `offer.download(&*http, &target, |_| {})` shapes the prompt tells the builder to copy.
+- `lib.rs`: `pub mod undo_label;` (53) then `pub mod updates;` (54): the insertion point exists.
+- Locale blocks: en 583-677, ja 574-668, pseudo 575-669 (first/last `app-settings-*` lines match exactly); `cmd-app-settings-tip` exists in all three (241/232/233).
+- `tests/update_download.rs`: `sha256_hex`, `serve(Reply)`, `trusting_client()`, `Issuer::generate`/`from_pkcs8`, `temp_dir()`, `files()` all present in lines 1-140; `tests/fixtures/tls/{ca,server,server-pkcs8}.pem` exist. aegis-client dev-deps already have rustls, tokio-rustls, ring, `aegis-license[issuer]`, `aegis-auth[test-support]`.
+- Client `app_settings.rs`: `Category::{Accounts, License, Administration, Project}`, `label_id`, `items`, `categories(admin, server_project)` (line 70), `search(&[Category], &str, &Catalog)`. The new item texts ("Update address", "Check for updates", "Download update") do not collide with the existing `search` assertions (password, SEAT, lock, admin, zzz); no other category item contains "download", so `search(&all, "download") == [Updates]` holds.
+- `command_table.rs`: `static COMMANDS: [CommandSpec; 44]` (115), `app-settings` row (159) has the same 7-token shape as the proposed `check-for-updates` row; icon `refresh-cw` is mapped in `aegis-workbench/src/app/icons.rs:48`. `tests/command_table.rs:26` asserts 44.
+- `aegis-workbench/tests/command_wiring.rs` requires `icon(spec.icon)` and `dispatch_id(spec.id)` for every command: satisfied by the `command_actions!` row in 233b step 4. No other workbench test counts commands or asserts the menu list.
+- Workbench: `commands.rs:81` (`"app-settings" => OpenAppSettings`), `:129` (AegisTARA menu list), `workbench.rs:166-175` (`WorkbenchEvent::{BackToStart, OpenAppSettings}`), `:1378` (`"app-settings"` arm), `mod.rs` module list and `pub use commands::{OpenAppSettings, ...}` (line 53), `shell.rs` (`Shell` fields 35-45, `new` 49, global `App::on_action` for `OpenAppSettings` 65, `open_app_settings` 94-133 with `AppSettingsView::new(catalog, source, window, cx)` at 116, `pump(&mut self, window, cx)` 176-191, `show_workbench` arm 328), `start.rs` `ServerSetup { runtime: tokio::runtime::Handle, secrets, keep }`.
+- `AppSettingsView`: `new(catalog, source, window, cx)` (74), `_subscriptions` (67/114), `categories()`, `category()`, `select(Category, cx)` (163), `on_enter` with `Category::Accounts | Category::License => {}` (184), `col`/`row`/`muted`/`field`/`set_input` (415-434), `cx.theme().danger` used in `app_settings_admin.rs:195`.
+- GPUI `App::reveal_path(&self, &Path)` exists in gpui-pre 0.3.12 (`app.rs:2054`).
+- Workbench deps: `aegis-license`, `tokio` normal deps, `aegis-license[issuer]` dev-dep; no `aegis-auth`, `ring`, `rustls` — the prompt's "use `with_parts`, plain loopback http" instruction is correct.
+- `tests/app_settings_view.rs` harness: `runtime()` 40, `scratch` 88, `settings_path: Some(dir.join("settings.json"))` 110, `server: Some(ServerSetup {..})` 112 (so `has_runtime()` is true in tests), `pump` 150, `until` 156, `run` 191, `with_settings` 203, `open_settings` 235, `open_sample` 258; the category vectors at 276, 303-311 and 556 are exactly the ones to change. `set_query("seat")` at 280 still yields `[License]`.
+- Security pack: `DF-04` (62) and `DF-07` (63) adjacent in en ch. 1; "This version of the desktop app makes no update check" at en 01:85; `CR-10` at en 02:28; Q-03..Q-07 at en 06:21-25; Q-47..Q-49 at en 06:95-97. Commit `041322d` exists; its ch. 3/4/5 changes contain no update statements, so leaving those chapters out of scope is safe. `check-security-pack.sh` R4 (sources exist), R5 (en/ja row-ID parity), R8 (≤220 lines; ch. 1 en is 127) are all satisfiable.
+- `allow` globs cover every file the prompts touch; `factory/verify.py` NOT_COUNTED excludes `*/tests/*` and `docs/*`, so the 480/560 caps cover only src + locales (est. ~300 and ~310 lines).
+
+## Notes (non-blocking)
+
+1. **note** — `aegis_license::TrustedKeys::single(&str, [u8; 32])` returns `Result<Self, LicenseError>` (keys.rs:50). 233a step 4 writes `UpdateChecker::new(TrustedKeys::single("upd", public), ...)` without unwrapping; 233b step 8 writes `TrustedKeys::single(...)?` and `Version::parse(...)?`, but `#[gpui::test]` functions return `()`. Builders should use `.expect("key")` / `.expect("version")`.
+2. **note** — `HyperClient` has no `Debug` and no `Default` (http.rs:147). The prompt already says not to derive `Debug` on `UpdatePanel`; a manual `Debug` must skip `http` (and `checker` is `Debug`).
+3. **note** — 233b "Read first" line ranges for `app_settings.rs` are stale: `btn` is at 310-320 (not 270-300), `render` starts at 365 (not 370), `render_accounts` 321. `categories` in client `app_settings.rs` is at line 70 (inside the cited 15-81 range, fine).
+4. **note** — The background poll that calls `Shell::pump` is started only when `self.server.is_some()` (`start_polling`, shell.rs:194). That matches the design (runtime comes from `config.server`), but it means in a build without `ServerSetup` the Check button stays disabled (`has_runtime()` false). Fine for the shipped app, worth a line in build.md.
+5. **note** — 233a "Done when 3" greps for `reveal` in `update_panel.rs`; a doc comment such as "the GUI reveals the file" would trip it. Builder should avoid the word in that file.

@@ -60,6 +60,7 @@ flowchart LR
 | DF-02 | Server | PostgreSQL | All project data, users, sessions, event log | Plain TCP on a private network by default. TLS when `AEGIS_DB_TLS` is `encrypt` or `verify`. Stays inside the customer's network. | The server |
 | DF-03 | Desktop app | Identity provider | Company login (OpenID Connect) in the system browser; tokens come back | HTTPS. Only when company login is used. Goes where the customer's identity provider is, which may be outside its network. | The user |
 | DF-04 | Server | Identity provider | A request for the provider's signing keys, used to check tokens; the provider's discovery document at start | HTTPS. Only with company login. No project data. Goes where the customer's identity provider is. | The server |
+| DF-05 | Desktop app | Update address | A signed update manifest when the user chooses Check for updates; the installer when the user chooses Download update | HTTPS to the update address set in App settings, Updates (stored as `update_url` in the desktop settings file) or in the environment variable `AEGIS_UPDATE_URL`, which wins. Only when an address is set and only when the user asks: no timer and no check at start. The manifest must be signed by an update key built into the app, and the installer must match its signed size and SHA-256. The app never runs the installer. No project data is sent. May leave the customer's network. | The user |
 | DF-07 | Desktop app | Local export folder | Reports and tables the user exports | Files written to a local folder. Leaves the network only if the user sends the files. | The user |
 
 ## 1.5 Trust boundaries
@@ -82,8 +83,10 @@ vendor-hosted service. The license is a signed file that is checked offline.
 A search of the source code for telemetry, analytics and error-reporting
 services found none.
 
-This version of the desktop app makes no update check. Each release is
-installed by hand, for example from a signed offline bundle. Company login
+Besides company login, the only optional outbound flow is the update check
+(DF-05). A site without internet leaves the update address empty and
+`AEGIS_UPDATE_URL` unset, and installs each release by hand, for example from
+a signed offline bundle. Company login
 (DF-03, DF-04) talks to the customer's own identity provider. Cloud AI
 providers are `Planned` and will be opt-in.
 
@@ -93,7 +96,7 @@ providers are `Planned` and will be opt-in.
 |---|---|---|
 | PostgreSQL | Projects, operation history, baselines, figures, users, sessions, settings, event log | `Customer` |
 | Standalone project folder | The current project as JSON files (`aegis.json`, `shared/`, `systems/` and others), each element with its author and time; a lock file `.aegis.lock`. No operation history is kept. An older project folder that the app converts keeps its old files (`ops.jsonl`, `snapshots/`, `manifest.json`) beside the new ones. | The user |
-| Desktop settings file | Server address, transport, last user name, standalone folder and license paths, report profiles, language, appearance, window layout. It never holds a password or token. | The user |
+| Desktop settings file | Server address, transport, last user name, update address, standalone folder and license paths, report profiles, language, appearance, window layout. It never holds a password or token. | The user |
 | Operating system keychain, password login | The session token, only when the user ticks "keep me logged in" | The user, through the operating system |
 | Operating system keychain, company login | A device key and a refresh token, always. Kept in memory only if the machine has no keychain | The user, through the operating system |
 | Export folder | Reports and tables the user exports | The user |
@@ -125,3 +128,6 @@ providers are `Planned` and will be opt-in.
 - `crates/aegis-client/src/folder.rs`
 - `crates/aegis-server/src/access.rs`
 - `crates/aegis-server/src/store/folder.rs`
+- `crates/aegis-client/src/updates.rs`
+- `crates/aegis-client/src/update_panel.rs`
+- `crates/aegis-workbench/src/app/updates.rs`

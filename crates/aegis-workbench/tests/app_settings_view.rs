@@ -273,7 +273,10 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
 
     let (categories, accounts, license) =
         w.with_settings(|v, _, _| (v.categories(), v.account_lines(), v.license_lines()));
-    assert_eq!(categories, vec![Category::Accounts, Category::License]);
+    assert_eq!(
+        categories,
+        vec![Category::Accounts, Category::License, Category::Updates]
+    );
     assert_eq!(accounts[0], "Not signed in to a company server.");
     assert_eq!(license, vec!["No license file is open.".to_owned()]);
     let shown = w.with_settings(|v, window, cx| {
@@ -306,6 +309,7 @@ fn changes_the_password_and_signs_out(cx: &mut TestAppContext) {
         vec![
             Category::Accounts,
             Category::License,
+            Category::Updates,
             Category::Administration
         ]
     );
@@ -553,7 +557,10 @@ fn a_user_without_admin_rights_sees_no_administration(cx: &mut TestAppContext) {
                 .any(|l| l.contains("Carol"))
     });
     let categories = w.with_settings(|v, _, _| v.categories());
-    assert_eq!(categories, vec![Category::Accounts, Category::License]);
+    assert_eq!(
+        categories,
+        vec![Category::Accounts, Category::License, Category::Updates]
+    );
     let _ = stop.send(());
 }
 
