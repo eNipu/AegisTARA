@@ -1,0 +1,63 @@
+{
+  "job": "229-project-admin",
+  "slices": [
+    {
+      "id": "229a",
+      "title": "Rename and delete server projects in the GPUI app",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings_project.rs",
+        "crates/aegis-workbench/src/app/server.rs",
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/tests/server_projects.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs"
+      ],
+      "max_lines": 420,
+      "new_deps": false,
+      "ci": ["crates/aegis-client", "crates/aegis-workbench"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test app_settings",
+        "cargo test --locked -p aegis-workbench --test server_projects",
+        "cargo test --locked -p aegis-workbench --test app_settings_view",
+        "cargo test --locked -p aegis-workbench --test hosted_edit",
+        "cargo test --locked -p aegis-workbench --test hosted_leave"
+      ]
+    },
+    {
+      "id": "229b",
+      "title": "Add the sample TARA to an empty server project",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/sample.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/tests/sample_offer.rs",
+        "crates/aegis-client/tests/palette.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/overview_tab.rs",
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/tests/server_sample.rs",
+        "crates/aegis-workbench/tests/command_wiring.rs",
+        "crates/aegis-workbench/tests/palette_view.rs"
+      ],
+      "max_lines": 240,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-client --test sample_offer --test command_table --test palette",
+        "cargo test --locked -p aegis-workbench --test server_sample",
+        "cargo test --locked -p aegis-workbench --test command_wiring",
+        "cargo test --locked -p aegis-workbench --test hosted_edit"
+      ]
+    }
+  ]
+}
