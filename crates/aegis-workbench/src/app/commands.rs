@@ -81,6 +81,7 @@ command_actions! {
     "app-settings" => OpenAppSettings,
     "check-for-updates" => CheckForUpdates,
     "add-sample" => AddSample,
+    "import-excel" => ImportExcel,
 }
 
 /// The key binding of every command with keys, on this platform's
@@ -138,7 +139,7 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
         ),
         menu(
             CommandGroup::File.name(),
-            &["open-folder", "save", "save-as"],
+            &["open-folder", "save", "save-as", "import-excel"],
         ),
         menu(CommandGroup::Edit.name(), &["undo", "redo"]),
         menu(

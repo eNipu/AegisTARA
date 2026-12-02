@@ -1,7 +1,9 @@
 //! The Excel import tab in the workbench (job 231, slice 231b): it opens
 //! with a live preview, a bad file leaves a note and no tab, sheet and
 //! column choices and project edits update the preview, and closing the
-//! tab or showing another project forgets it.
+//! tab or showing another project forgets it. Import adds the preview as
+//! one undo step, and is refused in a read-only project or with nothing
+//! new (slice 231c).
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
 use std::rc::Rc;
@@ -71,6 +73,35 @@ fn assets_to_add(tab: &Entity<ExcelImportTab>, vcx: &mut VisualTestContext) -> u
     vcx.read_entity(tab, |t, _| {
         t.screen().preview().expect("preview").assets_to_add
     })
+}
+
+fn threats_to_add(tab: &Entity<ExcelImportTab>, vcx: &mut VisualTestContext) -> usize {
+    vcx.read_entity(tab, |t, _| {
+        t.screen().preview().expect("preview").threats_to_add
+    })
+}
+
+/// The project's asset and threat scenario counts.
+fn counts(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) -> (usize, usize) {
+    vcx.read_entity(wb, |w, _| {
+        let p = w.workspace().project();
+        (p.asset_count(), p.threat_scenario_count())
+    })
+}
+
+fn apply(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) -> bool {
+    let ok = vcx.update(|window, cx| wb.update(cx, |w, cx| w.apply_excel_import(window, cx)));
+    vcx.run_until_parked();
+    ok
+}
+
+fn run(wb: &Entity<Workbench>, vcx: &mut VisualTestContext, id: &str) {
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run(id, window, cx)));
+    vcx.run_until_parked();
+}
+
+fn note(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) -> Option<String> {
+    vcx.read_entity(wb, |w, _| w.note().map(str::to_owned))
 }
 
 #[gpui::test]
@@ -192,4 +223,69 @@ fn the_close_button_closes_the_drawn_tab(cx: &mut TestAppContext) {
     vcx.simulate_click(button.center(), Modifiers::default());
     vcx.run_until_parked();
     assert!(vcx.read_entity(&wb, |w, _| w.excel_import_tab().is_none()));
+}
+
+#[gpui::test]
+fn an_import_is_one_undo_step(cx: &mut TestAppContext) {
+    let (wb, vcx) = empty_workbench(cx);
+    assert!(open(&wb, vcx, "tara.xlsx", workbook()));
+    let tab = tab(&wb, vcx);
+    let (a, t) = (assets_to_add(&tab, vcx), threats_to_add(&tab, vcx));
+    assert!(a > 0 && t > 0);
+
+    assert!(apply(&wb, vcx));
+    assert_eq!(counts(&wb, vcx), (a, t));
+    let sample: Vec<String> = aegis_workbench::sample::workbench_sample()
+        .project()
+        .threat_scenarios()
+        .map(|(_, _, s)| s.name().to_lowercase())
+        .collect();
+    let imported: Vec<String> = vcx.read_entity(&wb, |w, _| {
+        w.workspace()
+            .project()
+            .threat_scenarios()
+            .map(|(_, _, s)| s.name().to_lowercase())
+            .collect()
+    });
+    for name in &imported {
+        assert!(sample.contains(name), "{name} is not a sample threat");
+    }
+    assert!(vcx.read_entity(&wb, |w, _| w.excel_import_tab().is_none()));
+    let shown = note(&wb, vcx);
+    assert!(
+        shown.as_deref().is_some_and(|n| n.contains("tara.xlsx")),
+        "{shown:?}"
+    );
+
+    run(&wb, vcx, "undo");
+    assert_eq!(counts(&wb, vcx), (0, 0));
+    run(&wb, vcx, "redo");
+    assert_eq!(counts(&wb, vcx), (a, t));
+}
+
+#[gpui::test]
+fn a_read_only_project_refuses_the_import(cx: &mut TestAppContext) {
+    let (wb, vcx) = empty_workbench(cx);
+    assert!(open(&wb, vcx, "tara.xlsx", workbook()));
+    vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            w.set_read_only(Some("Locked for test".into()), cx)
+        });
+    });
+    assert!(!apply(&wb, vcx));
+    assert_eq!(counts(&wb, vcx), (0, 0));
+    assert_eq!(note(&wb, vcx).as_deref(), Some("Locked for test"));
+    assert!(vcx.read_entity(&wb, |w, _| w.excel_import_tab().is_some()));
+}
+
+#[gpui::test]
+fn nothing_to_import_is_refused_with_a_note(cx: &mut TestAppContext) {
+    let (wb, vcx) = empty_workbench(cx);
+    assert!(open(&wb, vcx, "tara.xlsx", workbook()));
+    let tab = tab(&wb, vcx);
+    tab.update(vcx, |t, cx| t.choose_sheet("Overview", cx));
+    assert!(!vcx.read_entity(&tab, |t, _| t.screen().can_apply()));
+    assert!(!apply(&wb, vcx));
+    assert_eq!(counts(&wb, vcx), (0, 0));
+    assert_eq!(note(&wb, vcx).as_deref(), Some("Nothing new to import."));
 }
