@@ -25,7 +25,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 
 use super::color;
-use super::item_text_page::TextSlot;
+use super::item_text_page::{EntryRename, EntrySlot, TextSlot};
 use super::panels::dock_panel;
 use super::widgets::{breadcrumb_bar, styled_chip};
 use super::workbench::Workbench;
@@ -91,7 +91,7 @@ pub struct ItemTab {
     title: SharedString,
     project_name: SharedString,
     diagram: Option<ItemDiagram>,
-    picked: Option<ComponentId>,
+    pub(super) picked: Option<ComponentId>,
     integration: Option<IntegrationStrip>,
     review: Option<ReviewStrip>,
     pub(super) workbench: WeakEntity<Workbench>,
@@ -101,6 +101,11 @@ pub struct ItemTab {
     page: ItemPage,
     pub(super) texts: Vec<TextSlot>,
     pub(super) source: bool,
+    pub(super) functions: Vec<EntrySlot>,
+    pub(super) assumptions: Vec<EntrySlot>,
+    pub(super) entry_seq: usize,
+    pub(super) renaming: Option<EntryRename>,
+    pub(super) read_only: bool,
     light: Tokens,
     dark: Tokens,
 }
@@ -135,6 +140,11 @@ impl ItemTab {
             page: ItemPage::Schematic,
             texts: Vec::new(),
             source: false,
+            functions: Vec::new(),
+            assumptions: Vec::new(),
+            entry_seq: 0,
+            renaming: None,
+            read_only: false,
             light: light(),
             dark: dark(),
         }
@@ -149,8 +159,8 @@ impl ItemTab {
     /// Shows `page`; leaving the Text page stores every open text.
     pub fn set_page(&mut self, page: ItemPage, cx: &mut Context<Self>) {
         if self.page == ItemPage::Text && page != ItemPage::Text {
-            for slot in &self.texts {
-                slot.editor.update(cx, |e, cx| {
+            for editor in self.all_editors() {
+                editor.update(cx, |e, cx| {
                     if e.is_editing() {
                         e.commit(cx);
                     }
