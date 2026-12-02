@@ -919,6 +919,11 @@ impl<P: CredentialProvider> Actor<P> {
                                 seq: b.seq,
                                 created_by: b.created_by,
                                 created: format_ms(b.created_ms),
+                                engine_version: b.engine_version,
+                                engine_semantics: b.engine_semantics_version,
+                                methodology_key: b.methodology_key,
+                                methodology_version: b.methodology_version,
+                                methodology_digest: b.methodology_digest,
                             })
                             .collect();
                     }
@@ -3387,17 +3392,29 @@ impl<P: CredentialProvider> Actor<P> {
     }
 
     /// Downloads a baseline and builds its project for the comparison.
-    fn compare_with(&self, baseline: String) {
+    /// Refuses, with a notice, a baseline that does not record its methodology, or was made
+    /// with other methodology content (job 223: never guess a pack).
+    fn compare_with(&mut self, baseline: String) {
         let Some(open) = self.open.as_ref() else {
             return;
         };
-        let name = open
-            .baselines
-            .iter()
-            .find(|b| b.id == baseline)
-            .map_or_else(|| "baseline".to_owned(), |b| b.name.clone());
+        let row = open.baselines.iter().find(|b| b.id == baseline);
+        let name = row.map_or_else(|| "baseline".to_owned(), |b| b.name.clone());
         let methodology = Arc::clone(open.ws.project().methodology());
+        let refusal = match row.and_then(crate::timeline::baseline_identity) {
+            None => Some(
+                "This baseline does not record which methodology made it, so it is not compared.",
+            ),
+            Some(identity) if !identity.same_methodology(&methodology) => Some(
+                "This baseline was made with other methodology content, so it is not compared.",
+            ),
+            Some(_) => None,
+        };
         let (epoch, id) = (open.epoch, open.id.clone());
+        if let Some(text) = refusal {
+            self.notice(Severity::Warning, text);
+            return;
+        }
         self.spawn(move |conn| async move {
             let result = async {
                 let (_, bytes) = conn.baseline(&id, &baseline).await?;

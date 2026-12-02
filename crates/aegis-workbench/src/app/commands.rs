@@ -83,6 +83,7 @@ command_actions! {
     "add-sample" => AddSample,
     "import-excel" => ImportExcel,
     "show-figures" => ShowFigures,
+    "show-versions" => ShowVersions,
 }
 
 /// The key binding of every command with keys, on this platform's

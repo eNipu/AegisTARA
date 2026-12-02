@@ -62,6 +62,7 @@ use super::summary_tab::SummaryTab;
 use super::table_tab::TableTab;
 use super::trace_tab::TraceTab;
 use super::tree_tab::TreeTab;
+use super::versions_tab::VersionsTab;
 use super::what_if_tab::{WhatIfTab, WhatIfView};
 use crate::local;
 use crate::sample::{SAMPLE_KEY, SAMPLE_NAME, workbench_sample};
@@ -138,6 +139,7 @@ pub struct Workbench {
     reports: Option<Entity<ReportsTab>>,
     pub(super) excel_import: Option<Entity<ExcelImportTab>>,
     pub(super) figures: Option<Entity<FiguresTab>>,
+    pub(super) versions: Option<Entity<VersionsTab>>,
     trace: Option<Entity<TraceTab>>,
     what_if: Option<Entity<WhatIfTab>>,
     summary: Option<Entity<SummaryTab>>,
@@ -373,6 +375,7 @@ impl Workbench {
             reports: None,
             excel_import: None,
             figures: None,
+            versions: None,
             trace: None,
             what_if: None,
             summary: None,
@@ -1113,6 +1116,7 @@ impl Workbench {
             tab.update(cx, |t, cx| t.set_view(project_name, view, cx));
         }
         self.refresh_overview(cx);
+        self.refresh_comparison(cx);
         self.refresh_bottom(cx);
         if skip != Some(self.explorer.entity_id()) {
             self.show_rows(cx);
@@ -1433,6 +1437,7 @@ impl Workbench {
             }
             "import-excel" => self.prompt_excel_import(window, cx),
             "show-figures" => self.show_figures(window, cx),
+            "show-versions" => self.show_versions(window, cx),
             _ => {}
         }
     }
@@ -1629,11 +1634,10 @@ impl Workbench {
         else {
             return;
         };
-        let area = &self.area;
         if let Some(e) = &self.shortcuts
             && panel_handle(e.clone()).panel_id(cx) == id
         {
-            return remove(area, e, window, cx);
+            return remove(&self.area, e, window, cx);
         }
         if let Some(e) = self.project_settings.clone()
             && panel_handle(e.clone()).panel_id(cx) == id
@@ -1659,6 +1663,11 @@ impl Workbench {
             self.figures = None;
             return remove(&self.area, &e, window, cx);
         }
+        if let Some(e) = self.versions.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            return self.close_versions(window, cx);
+        }
         if let Some(e) = self.trace.clone()
             && panel_handle(e.clone()).panel_id(cx) == id
         {
@@ -1677,6 +1686,7 @@ impl Workbench {
             self.summary = None;
             return remove(&self.area, &e, window, cx);
         }
+        let area = &self.area;
         let tab = self.tabs.values().find(|t| t.handle.panel_id(cx) == id);
         match tab.map(|t| &t.body) {
             Some(Body::Overview(e)) => remove(area, e, window, cx),
