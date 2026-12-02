@@ -747,3 +747,16 @@ app-settings-save-update-address = アドレスを保存
 app-settings-check-updates = 更新を確認
 app-settings-download-update = 更新をダウンロード
 app-settings-show-in-folder = フォルダーで表示
+
+# Excel import (job 231)
+excel-field-system = システム
+excel-field-properties = セキュリティ特性
+excel-field-impact = 影響
+excel-field-category = 脅威カテゴリー
+excel-field-treatment = リスク対応
+excel-field-scales = スケーリング
+excel-field-scaling-reason = スケーリングの理由
+excel-field-responsible = 責任者
+excel-count-rows = 対応付けた行
+excel-count-systems = システム
+excel-count-links = リンクと更新

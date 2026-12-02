@@ -748,3 +748,16 @@ app-settings-save-update-address = ⟦Sâvé âddréss␣⟧
 app-settings-check-updates = ⟦Chéck fôr ûpdâtés␣⟧
 app-settings-download-update = ⟦Dôwnlôâd ûpdâté␣⟧
 app-settings-show-in-folder = ⟦Shôw în fôldér␣⟧
+
+# Excel import (job 231)
+excel-field-system = ⟦Sýstém␣⟧
+excel-field-properties = ⟦Sécûrîtý prôpértîés␣⟧
+excel-field-impact = ⟦Împâct␣⟧
+excel-field-category = ⟦Thréât câtégôrý␣⟧
+excel-field-treatment = ⟦Tréâtmént␣⟧
+excel-field-scales = ⟦Scâlés␣⟧
+excel-field-scaling-reason = ⟦Scâlîñg réâsôn␣⟧
+excel-field-responsible = ⟦Réspônsîblé pârtîés␣⟧
+excel-count-rows = ⟦Rôws mâppéd␣⟧
+excel-count-systems = ⟦Sýstéms␣⟧
+excel-count-links = ⟦Lîñks ând ûpdâtés␣⟧

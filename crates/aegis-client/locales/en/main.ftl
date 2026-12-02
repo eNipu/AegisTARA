@@ -756,3 +756,16 @@ app-settings-save-update-address = Save address
 app-settings-check-updates = Check for updates
 app-settings-download-update = Download update
 app-settings-show-in-folder = Show in folder
+
+# Excel import (job 231)
+excel-field-system = System
+excel-field-properties = Security properties
+excel-field-impact = Impact
+excel-field-category = Threat category
+excel-field-treatment = Treatment
+excel-field-scales = Scales
+excel-field-scaling-reason = Scaling reason
+excel-field-responsible = Responsible parties
+excel-count-rows = Rows mapped
+excel-count-systems = Systems
+excel-count-links = Links and updates
