@@ -3889,6 +3889,74 @@
       ],
       "decision": null,
       "updated": "2026-12-02T03:58:20Z"
+    },
+    {
+      "id": "203-embedded-versions",
+      "title": "Versions timeline: save version, baseline, compare, restore",
+      "branch": "factory/203-embedded-versions",
+      "stage": "merged",
+      "slice": "203e",
+      "base": "012940c0a9b68b01a1ddc8c618b35f1750746f40",
+      "reviews": {
+        "slice": "203e",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "203a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 2,
+          "lines": 596
+        },
+        {
+          "slice": "203b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 299
+        },
+        {
+          "slice": "203c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 497
+        },
+        {
+          "slice": "203d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 379
+        },
+        {
+          "slice": "203e",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 2,
+          "lines": 255
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-02T10:33:17Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

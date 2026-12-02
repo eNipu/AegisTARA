@@ -1,0 +1,125 @@
+{
+  "job": "203-embedded-versions",
+  "slices": [
+    {
+      "id": "203a",
+      "title": "Version store over an embedded git repository in the project folder",
+      "tier": "hard",
+      "risk": "high",
+      "allow": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates/aegis-client/Cargo.toml",
+        "crates/aegis-client/src/versions.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/tests/versions.rs"
+      ],
+      "max_lines": 600,
+      "new_deps": true,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test versions",
+        "cargo test --locked -p aegis-client --test folder",
+        "scripts/deny.sh licenses bans sources",
+        "! grep -q \"std::process\" crates/aegis-client/src/versions.rs"
+      ]
+    },
+    {
+      "id": "203b",
+      "title": "Timeline rows with identity and source, and an identity check before a server compare",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/timeline.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/src/state.rs",
+        "crates/aegis-client/src/session.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/timeline.rs",
+        "crates/aegis-client/tests/session.rs"
+      ],
+      "max_lines": 380,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test timeline",
+        "cargo test --locked -p aegis-client --test session"
+      ]
+    },
+    {
+      "id": "203c",
+      "title": "Versions tab for a project folder: list, Save version, Mark baseline, show-versions command",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/versions_tab.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-workbench/tests/versions_view.rs"
+      ],
+      "max_lines": 600,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test versions_view",
+        "cargo test --locked -p aegis-workbench --test folder_view",
+        "cargo test --locked -p aegis-client --test command_table --test palette",
+        "cargo test --locked -p aegis-workbench --test command_wiring --test palette_view"
+      ]
+    },
+    {
+      "id": "203d",
+      "title": "Compare a version with the current state and restore a version",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/versions_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-workbench/tests/versions_view.rs"
+      ],
+      "max_lines": 400,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test versions_view",
+        "cargo test --locked -p aegis-workbench --test folder_view"
+      ]
+    },
+    {
+      "id": "203e",
+      "title": "Server baselines and confirmed changes in the Versions tab",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/versions_tab.rs",
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-workbench/tests/versions_hosted.rs"
+      ],
+      "max_lines": 300,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test versions_hosted",
+        "cargo test --locked -p aegis-workbench --test versions_view",
+        "cargo test --locked -p aegis-workbench --test hosted_edit"
+      ]
+    }
+  ]
+}
