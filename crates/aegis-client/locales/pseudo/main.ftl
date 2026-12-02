@@ -800,3 +800,13 @@ figures-delete-title = ⟦Délété fîgûré "{ $caption }"?␣␣⟧
 figures-delete-detail = ⟦Ît îs rémôvéd frôm thé sérvér âñd frôm évérý répôrt. Thîs çâññôt bé ûñdôñé.␣⟧
 figures-delete-confirm = ⟦Délété fîgûré␣⟧
 figures-delete-cancel = ⟦Çâñçél␣⟧
+
+# Versions timeline (job 203).
+versions-saved-here = ⟦Sâvéd ôñ thîs çômpûtér␣⟧
+versions-confirmed = ⟦Çôñfîrméd bý thé sérvér ât çhâñgé { $seq }␣⟧
+versions-server-change = ⟦Çôñfîrméd bý thé sérvér (çhâñgé { $seq })␣⟧
+versions-identity = ⟦{ $methodology } { $version } · çôñtéñt { $digest } · éñgîñé { $engine } (çâlçûlâtîôñ v{ $semantics })␣⟧
+versions-identity-missing = ⟦Ît dôés ñôt réçôrd whîçh méthôdôlôgý âñd éñgîñé mâdé ît, sô ît çâññôt bé çômpâréd ôr réstôréd.␣⟧
+versions-other-methodology = ⟦Ît wâs mâdé wîth ôthér méthôdôlôgý çôñtéñt ({ $digest }), sô ît çâññôt bé çômpâréd ôr réstôréd.␣⟧
+versions-other-engine = ⟦Ît wâs mâdé wîth çâlçûlâtîôñ éñgîñé v{ $then }; rîsks âré shôwñ âs thîs âpp çômpûtés thém (v{ $now }).␣⟧
+versions-pending = ⟦{ $count } çhâñgés âré stîll wâîtîñg fôr thé sérvér; â bâsélîñé hôlds ôñlý whât thé sérvér hâs çôñfîrméd.␣⟧

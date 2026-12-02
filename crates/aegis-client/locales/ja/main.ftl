@@ -799,3 +799,13 @@ figures-delete-title = 図「{ $caption }」を削除しますか？
 figures-delete-detail = サーバーとすべてのレポートから削除されます。元に戻せません。
 figures-delete-confirm = 図を削除
 figures-delete-cancel = キャンセル
+
+# Versions timeline (job 203).
+versions-saved-here = このコンピューターに保存済み
+versions-confirmed = サーバーが変更 { $seq } で確定
+versions-server-change = サーバーが確定 (変更 { $seq })
+versions-identity = { $methodology } { $version } · 内容 { $digest } · エンジン { $engine } (計算 v{ $semantics })
+versions-identity-missing = どの手法とエンジンで作成されたかが記録されていないため、比較も復元もできません。
+versions-other-methodology = 別の手法の内容 ({ $digest }) で作成されたため、比較も復元もできません。
+versions-other-engine = 計算エンジン v{ $then } で作成されました。リスクはこのアプリの計算 (v{ $now }) で表示されます。
+versions-pending = { $count } 件の変更がまだサーバーの確定を待っています。ベースラインにはサーバーが確定した内容だけが含まれます。
