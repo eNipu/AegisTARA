@@ -165,12 +165,8 @@ impl ItemTab {
                     let (max, catalog) = (view.target.max_chars(), self.catalog.clone());
                     let editor = cx
                         .new(|cx| MarkdownEditor::new(format!("item-entry-{n}"), max, catalog, cx));
-                    let sub = cx.subscribe(&editor, Self::on_text_event);
-                    EntrySlot {
-                        view,
-                        editor,
-                        _sub: sub,
-                    }
+                    let _sub = cx.subscribe(&editor, Self::on_text_event);
+                    EntrySlot { view, editor, _sub }
                 }
             };
             let (text, display) = (slot.view.text.clone(), slot.view.display.clone());
@@ -221,8 +217,7 @@ impl ItemTab {
             .collect()
     }
 
-    /// Whether a function can be added now: a system tab needs a picked
-    /// component.
+    /// Whether a function can be added: a system tab needs a picked component.
     fn can_add_function(&self) -> bool {
         !self.read_only && (!matches!(self.owner, Owner::System(_)) || self.picked().is_some())
     }
@@ -240,8 +235,7 @@ impl ItemTab {
         ok
     }
 
-    /// Adds a function linked to the picked component and starts its
-    /// rename. On a system tab nothing picked means `false`.
+    /// Adds a function linked to the picked component and starts its rename.
     pub fn add_function(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.can_add_function() {
             return false;
@@ -305,8 +299,7 @@ impl ItemTab {
         }
     }
 
-    /// Applies the rename; a refused one (an empty name) keeps the input
-    /// open and returns `false`.
+    /// Applies the rename; a refused one keeps the input open (`false`).
     pub fn commit_rename(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((target, input, _)) = &self.renaming else {
             return false;
