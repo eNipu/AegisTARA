@@ -23,6 +23,7 @@ pub mod hosted;
 pub mod i18n;
 pub mod inspector;
 pub mod item_diagram;
+pub mod item_text;
 pub mod library;
 pub mod license_file;
 pub mod origin;
