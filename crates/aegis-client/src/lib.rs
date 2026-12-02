@@ -15,6 +15,7 @@ pub mod excel;
 pub mod excel_import;
 pub mod exclusion;
 pub mod explorer;
+pub mod figures;
 pub mod find;
 pub mod folder;
 #[doc(hidden)]
