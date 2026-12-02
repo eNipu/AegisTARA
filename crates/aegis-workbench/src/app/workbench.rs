@@ -44,6 +44,7 @@ use super::apply_appearance;
 use super::bottom_dock::{BottomPanel, BottomTab, ChangesSnapshot};
 use super::commands::{dispatch_id, on_every_command};
 use super::excel_import::ExcelImportTab;
+use super::figures_tab::FiguresTab;
 use super::files::Leave;
 use super::hosted::HostedLink;
 use super::icons::icon;
@@ -136,6 +137,7 @@ pub struct Workbench {
     shortcuts: Option<Entity<ShortcutsTab>>,
     reports: Option<Entity<ReportsTab>>,
     pub(super) excel_import: Option<Entity<ExcelImportTab>>,
+    pub(super) figures: Option<Entity<FiguresTab>>,
     trace: Option<Entity<TraceTab>>,
     what_if: Option<Entity<WhatIfTab>>,
     summary: Option<Entity<SummaryTab>>,
@@ -370,6 +372,7 @@ impl Workbench {
             shortcuts: None,
             reports: None,
             excel_import: None,
+            figures: None,
             trace: None,
             what_if: None,
             summary: None,
@@ -741,6 +744,7 @@ impl Workbench {
                 i.set_selection(sel, &self.workspace, skip, cx);
             });
         }
+        self.figures_selected(sel, cx);
     }
 
     /// The most recently selected live attack tree or tree node, if it still exists.
@@ -1428,6 +1432,7 @@ impl Workbench {
                 }
             }
             "import-excel" => self.prompt_excel_import(window, cx),
+            "show-figures" => self.show_figures(window, cx),
             _ => {}
         }
     }
@@ -1646,6 +1651,12 @@ impl Workbench {
             && panel_handle(e.clone()).panel_id(cx) == id
         {
             self.excel_import = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.figures.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.figures = None;
             return remove(&self.area, &e, window, cx);
         }
         if let Some(e) = self.trace.clone()

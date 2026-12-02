@@ -131,6 +131,7 @@ impl Workbench {
         }
         let before = (link.rev, link.status.clone(), self.read_only.clone());
         let notice = self.sync_hosted(&vm, cx);
+        let figures = self.refresh_figures(cx);
         let after = self
             .hosted
             .as_ref()
@@ -143,7 +144,7 @@ impl Workbench {
             self.renamed(window, cx);
             renamed = true;
         }
-        renamed || notice.is_some() || after.as_ref() != Some(&before)
+        renamed || figures || notice.is_some() || after.as_ref() != Some(&before)
     }
 
     /// Sets how long leaving a server project waits for the server to
