@@ -82,6 +82,7 @@ command_actions! {
     "check-for-updates" => CheckForUpdates,
     "add-sample" => AddSample,
     "import-excel" => ImportExcel,
+    "show-figures" => ShowFigures,
 }
 
 /// The key binding of every command with keys, on this platform's
