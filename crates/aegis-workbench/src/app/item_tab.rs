@@ -3,24 +3,29 @@
 //! display list `aegis_client::item_diagram` returns; this view paints it. A
 //! component box lists the threats against it, and each opens.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use aegis_canvas::{Align, Item, Paint, Point};
 use aegis_client::base::ReviewKind;
 use aegis_client::commands::Edit;
+use aegis_client::explorer::Owner;
+use aegis_client::i18n::Catalog;
 use aegis_client::item_diagram::{ComponentBox, ItemDiagram};
 use aegis_client::templates::IntegrationRow;
 use aegis_client::view::Selection;
 use aegis_model::{ComponentId, ElementId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Bounds, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, canvas, div, point, px,
+    AnyWindowHandle, Bounds, Context, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, point, px,
 };
-use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 
 use super::color;
+use super::item_text_page::TextSlot;
 use super::panels::dock_panel;
 use super::widgets::{breadcrumb_bar, styled_chip};
 use super::workbench::Workbench;
@@ -70,6 +75,16 @@ pub struct ReviewStrip {
     pub apply: SharedString,
 }
 
+/// The page on show in the Item definition tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ItemPage {
+    /// The drawing.
+    #[default]
+    Schematic,
+    /// The Description and Scope texts.
+    Text,
+}
+
 /// The item definition schematic.
 pub struct ItemTab {
     focus_handle: FocusHandle,
@@ -79,7 +94,13 @@ pub struct ItemTab {
     picked: Option<ComponentId>,
     integration: Option<IntegrationStrip>,
     review: Option<ReviewStrip>,
-    workbench: WeakEntity<Workbench>,
+    pub(super) workbench: WeakEntity<Workbench>,
+    pub(super) owner: Owner,
+    pub(super) catalog: Rc<Catalog>,
+    pub(super) window: AnyWindowHandle,
+    page: ItemPage,
+    pub(super) texts: Vec<TextSlot>,
+    pub(super) source: bool,
     light: Tokens,
     dark: Tokens,
 }
@@ -87,11 +108,15 @@ pub struct ItemTab {
 dock_panel!(ItemTab, "ItemTab");
 
 impl ItemTab {
-    /// Builds the tab around `diagram`.
+    /// Builds the tab of `owner` around `diagram`.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         title: SharedString,
         project_name: SharedString,
         diagram: Option<ItemDiagram>,
+        owner: Owner,
+        catalog: Rc<Catalog>,
+        window: AnyWindowHandle,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -104,9 +129,36 @@ impl ItemTab {
             integration: None,
             review: None,
             workbench,
+            owner,
+            catalog,
+            window,
+            page: ItemPage::Schematic,
+            texts: Vec::new(),
+            source: false,
             light: light(),
             dark: dark(),
         }
+    }
+
+    /// The page on show.
+    #[must_use]
+    pub fn page(&self) -> ItemPage {
+        self.page
+    }
+
+    /// Shows `page`; leaving the Text page stores every open text.
+    pub fn set_page(&mut self, page: ItemPage, cx: &mut Context<Self>) {
+        if self.page == ItemPage::Text && page != ItemPage::Text {
+            for slot in &self.texts {
+                slot.editor.update(cx, |e, cx| {
+                    if e.is_editing() {
+                        e.commit(cx);
+                    }
+                });
+            }
+        }
+        self.page = page;
+        cx.notify();
     }
 
     /// The drawing on show; `None` for a project without components.
@@ -147,6 +199,9 @@ impl ItemTab {
     /// Up and down walk the components, Enter opens the first threat, Escape
     /// closes the list.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page != ItemPage::Schematic {
+            return;
+        }
         let boxes = self.diagram.as_ref().map_or(0, |d| d.boxes.len());
         let at = self.picked().map(|b| b.id).and_then(|id| {
             let d = self.diagram.as_ref()?;
@@ -399,6 +454,27 @@ fn paint_color(paint: Paint, t: &Tokens) -> Hsla {
     }
 }
 
+impl ItemTab {
+    /// The Schematic and Text page buttons.
+    fn page_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let button = |id: &'static str, page: ItemPage| {
+            let b = Button::new(id).small().label(self.catalog.tr(id));
+            let b = if self.page == page {
+                b.primary()
+            } else {
+                b.ghost()
+            };
+            b.on_click(cx.listener(move |this, _, _, cx| this.set_page(page, cx)))
+        };
+        h_flex()
+            .gap_1()
+            .px_3()
+            .py_1()
+            .child(button("item-page-schematic", ItemPage::Schematic))
+            .child(button("item-page-text", ItemPage::Text))
+    }
+}
+
 impl Render for ItemTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = if cx.theme().is_dark() {
@@ -424,7 +500,11 @@ impl Render for ItemTab {
             })
             .when_some(self.integration.clone(), |root, s| {
                 root.child(self.integration_view(&s, &t, cx))
-            });
+            })
+            .child(self.page_row(cx));
+        if self.page == ItemPage::Text {
+            return root.child(self.text_page(&t, cx).into_any_element());
+        }
         let Some(d) = &self.diagram else {
             return root.child(
                 div()

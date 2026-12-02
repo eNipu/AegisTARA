@@ -5,16 +5,16 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use aegis_client::i18n::Catalog;
-use aegis_client::item_text::{Format, format_change, parse_mention};
+use aegis_client::item_text::{Format, Mention, format_change, mention_query, parse_mention};
 use aegis_client::view::Selection;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Enter, Textarea, TextareaState};
+use gpui_component::input::{Enter, InputEvent, Textarea, TextareaState};
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Sizable as _};
 
@@ -81,6 +81,18 @@ impl Tool {
     }
 }
 
+/// Lists the elements matching an `@` query.
+pub type MentionSource = Rc<dyn Fn(&str, &App) -> Vec<Mention>>;
+
+/// The open `@` list.
+struct MentionPopup {
+    /// The `@query` in the text box.
+    range: Range<usize>,
+    items: Vec<Mention>,
+    /// The highlighted row.
+    at: usize,
+}
+
 /// A Markdown text shown formatted; click to edit it.
 pub struct MarkdownEditor {
     id: SharedString,
@@ -91,7 +103,9 @@ pub struct MarkdownEditor {
     editing: bool,
     source: bool,
     read_only: bool,
-    input: Option<Entity<TextareaState>>,
+    input: Option<(Entity<TextareaState>, Subscription)>,
+    mentions: Option<MentionSource>,
+    popup: Option<MentionPopup>,
     error: Option<SharedString>,
     light: Tokens,
     dark: Tokens,
@@ -118,6 +132,8 @@ impl MarkdownEditor {
             source: false,
             read_only: false,
             input: None,
+            mentions: None,
+            popup: None,
             error: None,
             light: light(),
             dark: dark(),
@@ -157,7 +173,63 @@ impl MarkdownEditor {
     /// The text box value while editing.
     #[must_use]
     pub fn draft(&self, cx: &App) -> Option<String> {
-        self.input.as_ref().map(|i| i.read(cx).value().to_string())
+        self.input
+            .as_ref()
+            .map(|(i, _)| i.read(cx).value().to_string())
+    }
+
+    /// Where the `@` list gets its elements.
+    pub fn set_mention_source(&mut self, source: MentionSource) {
+        self.mentions = Some(source);
+    }
+
+    /// The labels of the open `@` list; empty when it is closed.
+    #[must_use]
+    pub fn mention_items(&self) -> Vec<String> {
+        self.popup
+            .as_ref()
+            .map(|p| p.items.iter().map(|m| m.label.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Replaces the `@query` with mention `n` of the list and a space.
+    pub fn pick_mention(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.popup.take() else {
+            return;
+        };
+        let (Some(m), Some((input, _))) = (popup.items.get(n), &self.input) else {
+            return;
+        };
+        let text = SharedString::from(format!("{} ", m.markdown));
+        input.update(cx, |s, cx| {
+            s.set_selected_range(popup.range, cx);
+            s.replace(text, window, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Recomputes the `@` list after the text box changed.
+    fn on_input(&mut self, input: Entity<TextareaState>, ev: &InputEvent, cx: &mut Context<Self>) {
+        if !matches!(ev, InputEvent::Change) {
+            return;
+        }
+        let (value, cursor) = {
+            let s = input.read(cx);
+            (s.value().to_string(), s.cursor())
+        };
+        self.popup = match (mention_query(&value, cursor), &self.mentions) {
+            (Some((range, query)), Some(source)) => {
+                let items = source(query, cx);
+                (!items.is_empty()).then_some(MentionPopup {
+                    range,
+                    items,
+                    at: 0,
+                })
+            }
+            _ => None,
+        };
+        cx.notify();
     }
 
     /// Stores the text and what to show for it; an open draft is kept.
@@ -190,7 +262,9 @@ impl MarkdownEditor {
             s.set_selected_range(end..end, cx);
             s.focus(window, cx);
         });
-        self.input = Some(input);
+        let sub = cx.subscribe(&input, Self::on_input);
+        self.input = Some((input, sub));
+        self.popup = None;
         self.error = None;
         self.editing = true;
         cx.emit(MarkdownEditorEvent::Began);
@@ -200,7 +274,7 @@ impl MarkdownEditor {
 
     /// Replaces the text box value, as typing does.
     pub fn set_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(input) = &self.input {
+        if let Some((input, _)) = &self.input {
             let text = SharedString::from(text.to_owned());
             input.update(cx, |s, cx| s.set_value(text, window, cx));
         }
@@ -208,14 +282,14 @@ impl MarkdownEditor {
 
     /// Selects a byte range of the text box.
     pub fn select(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        if let Some(input) = &self.input {
+        if let Some((input, _)) = &self.input {
             input.update(cx, |s, cx| s.set_selected_range(range, cx));
         }
     }
 
     /// Applies a toolbar button to the draft as one undo step.
     pub fn apply_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(input) = self.input.clone() else {
+        let Some(input) = self.input.as_ref().map(|(i, _)| i.clone()) else {
             return;
         };
         if tool == Tool::Mention {
@@ -292,6 +366,7 @@ impl MarkdownEditor {
         self.editing = false;
         self.source = false;
         self.input = None;
+        self.popup = None;
         self.error = None;
     }
 
@@ -312,12 +387,28 @@ impl MarkdownEditor {
         cx.notify();
     }
 
-    fn on_key(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.editing {
             return;
         }
         let m = ev.keystroke.modifiers;
         let key = ev.keystroke.key.as_str();
+        if let Some(p) = &mut self.popup {
+            let last = p.items.len().saturating_sub(1);
+            match key {
+                "down" => p.at = (p.at + 1).min(last),
+                "up" => p.at = p.at.saturating_sub(1),
+                "enter" | "tab" => {
+                    let at = p.at;
+                    self.pick_mention(at, window, cx);
+                }
+                "escape" => self.popup = None,
+                _ => return,
+            }
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         if key == "escape" || (key == "enter" && (m.platform || m.control)) {
             self.commit(cx);
             cx.stop_propagation();
@@ -381,8 +472,30 @@ impl MarkdownEditor {
             );
         }
         let mut col = div().flex().flex_col().gap_1().child(tools);
-        if let Some(input) = &self.input {
+        if let Some((input, _)) = &self.input {
             col = col.child(Textarea::new(input));
+        }
+        if let Some(p) = &self.popup {
+            let rows = p.items.iter().enumerate().map(|(n, m)| {
+                div()
+                    .id(SharedString::from(format!("md-mention-{id}-{n}")))
+                    .px_2()
+                    .py_0p5()
+                    .cursor_pointer()
+                    .when(n == p.at, |d| d.bg(color(&t.accent_wash)))
+                    .child(m.label.clone())
+                    .on_click(cx.listener(move |s, _, window, cx| s.pick_mention(n, window, cx)))
+            });
+            col = col.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .border_1()
+                    .border_color(color(&t.line))
+                    .bg(color(&t.raised))
+                    .text_sm()
+                    .children(rows),
+            );
         }
         col.when_some(self.error.clone(), |d, e| {
             d.child(div().text_color(color(&t.error)).child(e))
