@@ -5,23 +5,25 @@
 
 use std::rc::Rc;
 
-use aegis_client::excel_import::{ExcelField, ImportScreen};
+use aegis_client::commands::Command as SessionCommand;
+use aegis_client::excel_import::{ExcelField, ImportScreen, read_file};
 use aegis_client::i18n::Catalog;
 use aegis_model::{ElementNamesDef, Project};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, px,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::dock::panel_handle;
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
 use super::widgets::{breadcrumb_bar, section_heading, styled_chip};
 use super::workbench::{Workbench, now_ms, remove};
+use crate::local;
 use crate::theme::{Tokens, dark, light};
 
 /// The most rows that cannot be imported listed in the preview.
@@ -154,6 +156,17 @@ impl ExcelImportTab {
         window.defer(cx, move |window, cx| {
             if let Some(wb) = wb.upgrade() {
                 wb.update(cx, |w, cx| w.close_excel_import(window, cx));
+            }
+        });
+    }
+
+    /// Applies the import once the current event is handled: the workbench
+    /// refreshes and closes this tab, which it cannot do during its update.
+    fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wb = self.workbench.clone();
+        window.defer(cx, move |window, cx| {
+            if let Some(wb) = wb.upgrade() {
+                wb.update(cx, |w, cx| w.apply_excel_import(window, cx));
             }
         });
     }
@@ -324,11 +337,28 @@ impl Render for ExcelImportTab {
             }
         }
 
+        let count = screen.ops().len().to_string();
         let bar = h_flex()
             .justify_end()
+            .gap_2()
             .p_2()
             .border_t_1()
             .border_color(line)
+            .child(
+                div()
+                    .debug_selector(|| "excel-import-apply".to_owned())
+                    .child(
+                        Button::new("excel-import-apply")
+                            .xsmall()
+                            .primary()
+                            .label(
+                                self.catalog
+                                    .tr_with("excel-import-apply", &[("count", &count)]),
+                            )
+                            .disabled(!screen.can_apply())
+                            .on_click(cx.listener(|this, _, window, cx| this.apply(window, cx))),
+                    ),
+            )
             .child(
                 div()
                     .debug_selector(|| "excel-import-close".to_owned())
@@ -407,6 +437,89 @@ impl Workbench {
         };
         self.show_tab(panel_handle(entity), window, cx);
         true
+    }
+
+    /// Adds the previewed elements as one edit, so one Undo takes them all
+    /// back, locally or through the server session, then closes the tab.
+    /// Returns `false`, with the reason in the status bar, when the project
+    /// is read-only, there is nothing to import or the edit is refused.
+    pub fn apply_excel_import(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.hosted_leaving() || self.refuse_read_only(cx) {
+            return false;
+        }
+        let Some(tab) = &self.excel_import else {
+            return false;
+        };
+        let screen = tab.read(cx).screen().clone();
+        if !screen.can_apply() {
+            self.set_note(Some(self.catalog.tr("excel-import-nothing")), cx);
+            return false;
+        }
+        let count = screen.ops().len();
+        let res = if self.hosted.is_some() {
+            let preview = SessionCommand::PreviewExcelImport {
+                bytes: screen.bytes().to_vec(),
+                mapping: Box::new(screen.mapping().clone()),
+            };
+            let res = self
+                .hosted_command(preview, cx)
+                .and_then(|()| self.hosted_command(SessionCommand::ApplyExcelImport, cx));
+            self.hosted_changed(res.clone(), None, cx);
+            res
+        } else {
+            self.capture_prev_risks();
+            let res = local::apply_ops(&mut self.workspace, screen.ops().to_vec());
+            self.changed(res.clone(), cx);
+            res
+        };
+        if res.is_err() {
+            return false;
+        }
+        self.close_excel_import(window, cx);
+        let note = self.catalog.tr_with(
+            "excel-import-done",
+            &[("count", &count.to_string()), ("file", screen.file_name())],
+        );
+        self.set_note(Some(note), cx);
+        true
+    }
+
+    /// Asks the OS for an Excel workbook and opens it in the import tab.
+    /// Preview is allowed in a read-only project; only Import is refused.
+    pub(super) fn prompt_excel_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hosted_leaving() {
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(self.catalog.tr("cmd-import-excel").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.first()
+            {
+                let name = path.file_name().map_or_else(
+                    || path.to_string_lossy().into_owned(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let read = read_file(path);
+                let _ = this.update_in(cx, |w, window, cx| match read {
+                    Ok(bytes) => {
+                        w.open_excel_import(&name, bytes, window, cx);
+                    }
+                    Err(err) => {
+                        let note = w.catalog.tr_with(
+                            "excel-import-read-failed",
+                            &[("file", &name), ("error", &err.to_string())],
+                        );
+                        w.set_note(Some(note), cx);
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// Recomputes the import preview after the project changed.

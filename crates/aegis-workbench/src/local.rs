@@ -3,6 +3,7 @@
 
 use aegis_client::commands::Edit;
 use aegis_client::workspace::{Origin, Workspace, WorkspaceError};
+use aegis_model::Op;
 
 /// The name recorded as the author of local edits: `USER`, else
 /// `USERNAME`, else `"local"`.
@@ -38,6 +39,20 @@ pub fn apply_edit(ws: &mut Workspace, edit: &Edit, actor: &str, now_ms: u64) -> 
     let ops = edit
         .to_ops(ws.project(), actor, now_ms)
         .map_err(|e| e.to_string())?;
+    if ops.is_empty() {
+        return Ok(());
+    }
+    let res = ws.apply(ops, Origin::Edit);
+    done(ws, res)
+}
+
+/// Applies `ops` as one edit, so one undo takes them all back, and
+/// confirms it. No ops change nothing.
+///
+/// # Errors
+///
+/// The text of the refused op; the project is left as it was.
+pub fn apply_ops(ws: &mut Workspace, ops: Vec<Op>) -> Result<(), String> {
     if ops.is_empty() {
         return Ok(());
     }

@@ -1427,6 +1427,7 @@ impl Workbench {
                     self.hosted_changed(res, None, cx);
                 }
             }
+            "import-excel" => self.prompt_excel_import(window, cx),
             _ => {}
         }
     }
