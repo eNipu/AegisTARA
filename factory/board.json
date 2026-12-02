@@ -3846,13 +3846,49 @@
       "id": "230-figures-screen",
       "title": "Figures in GPUI: add, caption, update and delete report figures",
       "branch": "factory/230-figures-screen",
-      "stage": "spec",
-      "slice": null,
-      "base": null,
-      "reviews": {},
-      "history": [],
+      "stage": "merged",
+      "slice": "230c",
+      "base": "806a4b8d77a4aada71c6041dff2e776292f67c3c",
+      "reviews": {
+        "slice": "230c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "230a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 338
+        },
+        {
+          "slice": "230b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 410
+        },
+        {
+          "slice": "230c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 230
+        }
+      ],
       "decision": null,
-      "updated": "2026-12-02T00:11:47Z"
+      "updated": "2026-12-02T03:58:20Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

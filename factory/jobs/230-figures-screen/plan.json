@@ -1,0 +1,72 @@
+{
+  "job": "230-figures-screen",
+  "slices": [
+    {
+      "id": "230a",
+      "title": "Figure rows, target labels and file checks in the client",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/figures.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/figures.rs"
+      ],
+      "max_lines": 460,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test figures"
+      ]
+    },
+    {
+      "id": "230b",
+      "title": "Figures tab in the workbench: list, select, caption field and target chips",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/figures_tab.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/tests/figures_view.rs"
+      ],
+      "max_lines": 600,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test figures_view",
+        "cargo test --locked -p aegis-workbench --test hosted_edit",
+        "cargo test --locked -p aegis-workbench --test v3_workbench_ui"
+      ]
+    },
+    {
+      "id": "230c",
+      "title": "Add, save and delete figures from the Figures tab and a show-figures command",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/figures_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-workbench/tests/figures_view.rs"
+      ],
+      "max_lines": 310,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test figures_view",
+        "cargo test --locked -p aegis-client --test command_table --test palette",
+        "cargo test --locked -p aegis-workbench --test command_wiring --test palette_view"
+      ]
+    }
+  ]
+}
