@@ -2,17 +2,21 @@
 //! newest first, with a name field, Save version and Mark baseline. The
 //! rows and their rules live in `aegis_client::timeline` and the history in
 //! `aegis_client::versions`; this view only draws them. Compare and Restore
-//! (203d) work on the selected version.
+//! (203d) work on the selected version. On a server project (203e) it shows
+//! the server's baselines and confirmed changes instead, and offers neither
+//! Save version nor Restore.
 
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use aegis_client::commands::Command as SessionCommand;
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::{Comparison, comparison};
 use aegis_client::time::format_ms;
-use aegis_client::timeline::{TimelineRow, local_rows};
+use aegis_client::timeline::{TimelineRow, change_rows, local_rows, pending_note, server_rows};
 use aegis_client::versions::{HISTORY_DIR, VersionError, VersionIdentity, VersionStore};
+use aegis_client::view::Page;
 use aegis_client::workspace::Workspace;
 use aegis_model::Project;
 use gpui::prelude::FluentBuilder as _;
@@ -39,6 +43,10 @@ pub struct VersionsTab {
     title: SharedString,
     project_name: SharedString,
     rows: Vec<TimelineRow>,
+    /// The changes the server confirmed (server project only).
+    changes: Vec<TimelineRow>,
+    /// Whether the rows come from the server.
+    hosted: bool,
     selected: Option<String>,
     name: Entity<InputState>,
     banner: Option<String>,
@@ -71,6 +79,8 @@ impl VersionsTab {
             title,
             project_name,
             rows: Vec::new(),
+            changes: Vec::new(),
+            hosted: false,
             selected: None,
             name,
             banner: None,
@@ -88,6 +98,18 @@ impl VersionsTab {
     #[must_use]
     pub fn rows(&self) -> &[TimelineRow] {
         &self.rows
+    }
+
+    /// The changes the server confirmed, on a server project.
+    #[must_use]
+    pub fn changes(&self) -> &[TimelineRow] {
+        &self.changes
+    }
+
+    /// Whether the tab shows a server project.
+    #[must_use]
+    pub fn hosted(&self) -> bool {
+        self.hosted
     }
 
     /// The selected version's row, if any.
@@ -186,6 +208,41 @@ impl VersionsTab {
         self.rows = rows;
         self.banner = banner;
         self.locked = locked;
+        if self.selected().is_none() {
+            self.selected = None;
+        }
+        cx.notify();
+        true
+    }
+
+    /// Shows a server project's baselines `rows`, confirmed `changes`,
+    /// `banner` and the session's `comparison`; returns whether anything
+    /// changed.
+    pub(super) fn set_hosted_state(
+        &mut self,
+        rows: Vec<TimelineRow>,
+        changes: Vec<TimelineRow>,
+        banner: Option<String>,
+        comparison: Option<Comparison>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.hosted
+            && !self.locked
+            && self.base.is_none()
+            && rows == self.rows
+            && changes == self.changes
+            && banner == self.banner
+            && comparison == self.comparison
+        {
+            return false;
+        }
+        self.hosted = true;
+        self.locked = false;
+        self.base = None;
+        self.rows = rows;
+        self.changes = changes;
+        self.banner = banner;
+        self.comparison = comparison;
         if self.selected().is_none() {
             self.selected = None;
         }
@@ -292,10 +349,50 @@ impl Render for VersionsTab {
                 self.selected()
                     .and_then(|r| r.why_not.clone())
                     .map(|w| div().text_color(muted).child(w)),
-            );
+            )
+            .when(self.hosted, |d| {
+                d.child(
+                    div()
+                        .text_color(muted)
+                        .child(tr("versions-server-no-restore")),
+                )
+            });
+
+        let changes = self.hosted.then(|| {
+            let rows = self.changes.iter().enumerate().map(|(ix, r)| {
+                v_flex()
+                    .id(SharedString::from(format!("change-row-{ix}")))
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(line)
+                    .child(div().child(r.name.clone()))
+                    .child(
+                        div()
+                            .text_color(muted)
+                            .child(format!("{} · {}", r.when, r.who)),
+                    )
+                    .child(div().text_color(muted).child(r.status.clone()))
+            });
+            v_flex()
+                .id("versions-changes")
+                .max_h(px(240.))
+                .flex_shrink_0()
+                .overflow_y_scroll()
+                .gap_1()
+                .p_3()
+                .border_t_1()
+                .border_color(line)
+                .child(section_heading(tr("versions-server-changes"), muted))
+                .children(rows)
+        });
 
         let compared = self.comparison.as_ref().map(|c| {
-            let name = self.base.as_ref().map_or("", |(_, n, _)| n.as_str());
+            let name = self
+                .base
+                .as_ref()
+                .map_or(c.baseline.as_str(), |(_, n, _)| n.as_str());
             let heading = self
                 .catalog
                 .tr_with("versions-compared-with", &[("name", name)]);
@@ -337,7 +434,8 @@ impl Render for VersionsTab {
                 .children(lines)
         });
 
-        let none = self.locked || self.selected().is_none();
+        let none = self.locked || (!self.hosted && self.selected().is_none());
+        let hosted = self.hosted;
         let row = self.selected();
         let no_compare = !row.is_some_and(|r| r.can_compare);
         let no_restore = self.locked || !row.is_some_and(|r| r.can_restore);
@@ -350,20 +448,22 @@ impl Render for VersionsTab {
             .p_2()
             .border_t_1()
             .border_color(line)
-            .child(wrap(
-                "versions-save",
-                Button::new("versions-save")
-                    .xsmall()
-                    .primary()
-                    .label(tr("versions-save"))
-                    .disabled(self.locked)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let name = this.name_text(cx);
-                        this.defer_workbench(window, cx, move |w, _, cx| {
-                            w.save_version(&name, cx);
-                        });
-                    })),
-            ))
+            .when(!hosted, |d| {
+                d.child(wrap(
+                    "versions-save",
+                    Button::new("versions-save")
+                        .xsmall()
+                        .primary()
+                        .label(tr("versions-save"))
+                        .disabled(self.locked)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let name = this.name_text(cx);
+                            this.defer_workbench(window, cx, move |w, _, cx| {
+                                w.save_version(&name, cx);
+                            });
+                        })),
+                ))
+            })
             .child(wrap(
                 "versions-baseline",
                 Button::new("versions-baseline")
@@ -390,16 +490,18 @@ impl Render for VersionsTab {
                         });
                     })),
             ))
-            .child(wrap(
-                "versions-restore",
-                Button::new("versions-restore")
-                    .xsmall()
-                    .label(tr("versions-restore"))
-                    .disabled(no_restore)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.defer_workbench(window, cx, Workbench::ask_restore_version);
-                    })),
-            ));
+            .when(!hosted, |d| {
+                d.child(wrap(
+                    "versions-restore",
+                    Button::new("versions-restore")
+                        .xsmall()
+                        .label(tr("versions-restore"))
+                        .disabled(no_restore)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.defer_workbench(window, cx, Workbench::ask_restore_version);
+                        })),
+                ))
+            });
 
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
@@ -419,6 +521,7 @@ impl Render for VersionsTab {
                             .min_w_0()
                             .min_h_0()
                             .child(list)
+                            .children(changes)
                             .children(compared),
                     )
                     .child(form),
@@ -436,6 +539,11 @@ impl Workbench {
 
     /// Opens the Versions tab (reusing it when it is open) and fills it.
     pub fn show_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(link) = &self.hosted {
+            // No wait: the rows follow once the session has the answers.
+            let _ = link.session.send(SessionCommand::ShowPage(Page::Versions));
+            let _ = link.session.send(SessionCommand::LoadHistory);
+        }
         let entity = match &self.versions {
             Some(e) => e.clone(),
             None => {
@@ -452,15 +560,30 @@ impl Workbench {
         self.show_tab(panel_handle(entity), window, cx);
     }
 
-    /// Shows the folder's versions in the open tab; returns whether the tab
-    /// changed. Looking never writes to the folder: without a history the
-    /// store is not opened. O(versions + baselines).
+    /// Shows the folder's versions in the open tab, or on a server project
+    /// the session's baselines, confirmed changes and comparison; returns
+    /// whether the tab changed. Looking never writes to the folder: without
+    /// a history the store is not opened. O(versions + baselines), or
+    /// O(baselines + history) on a server project; only while the tab is
+    /// open.
     pub(super) fn refresh_versions(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(tab) = self.versions.clone() else {
             return false;
         };
-        if self.hosted.is_some() {
-            return false;
+        if let Some(link) = &self.hosted {
+            let vm = link.session.view();
+            let (rows, changes, comparison) = match vm.project.as_ref() {
+                Some(p) => (
+                    server_rows(&p.baselines, &self.methodology, &self.catalog),
+                    change_rows(&p.history, &self.catalog),
+                    p.comparison.clone(),
+                ),
+                None => (Vec::new(), Vec::new(), None),
+            };
+            let banner = pending_note(link.status.pending, &self.catalog);
+            return tab.update(cx, |t, cx| {
+                t.set_hosted_state(rows, changes, banner, comparison, cx)
+            });
         }
         let mut banner = None;
         let rows = match self.folder() {
@@ -528,10 +651,27 @@ impl Workbench {
         saved
     }
 
-    /// Labels the selected version as the baseline `name`. Returns whether
-    /// it did; the status bar says why not.
+    /// Labels the selected version as the baseline `name`; on a server
+    /// project asks the server to make a baseline of what it confirmed (the
+    /// session reports the answer as a notice). Returns whether it did (or
+    /// asked); the status bar says why not.
     pub fn mark_baseline(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
-        if self.hosted.is_some() || self.refuse_read_only(cx) {
+        if self.hosted.is_some() {
+            if self.hosted_leaving() {
+                return false;
+            }
+            let name = name.trim();
+            if name.is_empty() {
+                self.set_note(Some(self.catalog.tr("versions-name-needed")), cx);
+                return false;
+            }
+            let command = SessionCommand::CreateBaseline(name.to_owned());
+            return self
+                .hosted
+                .as_ref()
+                .is_some_and(|l| l.session.send(command).is_ok());
+        }
+        if self.refuse_read_only(cx) {
             return false;
         }
         let Some(root) = self.folder().map(Path::to_path_buf) else {
@@ -571,7 +711,7 @@ impl Workbench {
     /// read-only project; never writes. O(files + bytes + change).
     pub fn compare_version(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         if self.hosted.is_some() {
-            return false;
+            return self.compare_server_baseline(id, cx);
         }
         let Some(root) = self.history_root() else {
             self.set_note(Some(self.catalog.tr("versions-need-folder")), cx);
@@ -600,8 +740,34 @@ impl Workbench {
         true
     }
 
+    /// Asks the session to compare with the server baseline `id`, a row of
+    /// the open tab that may be compared; the session keeps the comparison
+    /// current. Returns whether it asked; the status bar says why not.
+    fn compare_server_baseline(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let row = self
+            .versions
+            .as_ref()
+            .and_then(|t| t.read(cx).rows().iter().find(|r| r.id == id).cloned());
+        let why_not = match row {
+            Some(r) if r.can_compare => None,
+            Some(r) => r.why_not,
+            None => Some(VersionError::UnknownVersion { id: id.to_owned() }.to_string()),
+        };
+        if why_not.is_some() {
+            self.set_note(why_not, cx);
+            return false;
+        }
+        let command = SessionCommand::CompareWith(Some(id.to_owned()));
+        self.hosted
+            .as_ref()
+            .is_some_and(|l| l.session.send(command).is_ok())
+    }
+
     /// Stops comparing in the open tab.
     pub fn stop_comparing(&mut self, cx: &mut Context<Self>) {
+        if let Some(link) = &self.hosted {
+            let _ = link.session.send(SessionCommand::CompareWith(None));
+        }
         if let Some(tab) = self.versions.clone() {
             tab.update(cx, |t, cx| t.set_comparison(None, None, cx));
         }
@@ -747,6 +913,9 @@ impl Workbench {
 
     /// Closes the Versions tab, if it is open.
     pub(super) fn close_versions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(link) = &self.hosted {
+            let _ = link.session.send(SessionCommand::CompareWith(None));
+        }
         if let Some(e) = self.versions.take() {
             remove(&self.area, &e, window, cx);
         }

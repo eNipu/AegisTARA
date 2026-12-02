@@ -836,3 +836,4 @@ versions-before-restore = ⟦Béfôré réstôrîñg "{ $name }"␣⟧
 versions-restored-name = ⟦Réstôréd "{ $name }"␣⟧
 versions-restored = ⟦Réstôréd "{ $name }". Thé stâté béfôré ît îs képt âs â vérsîôñ.␣⟧
 versions-server-no-restore = ⟦Â sérvér bâsélîñé çâññôt bé réstôréd héré ýét. Çômpâré ît âñd mâké thé çhâñgés âgâîñ.␣⟧
+versions-server-changes = ⟦Çhâñgés thé sérvér çôñfîrméd␣⟧

@@ -844,3 +844,4 @@ versions-before-restore = Before restoring "{ $name }"
 versions-restored-name = Restored "{ $name }"
 versions-restored = Restored "{ $name }". The state before it is kept as a version.
 versions-server-no-restore = A server baseline cannot be restored here yet. Compare it and make the changes again.
+versions-server-changes = Changes the server confirmed

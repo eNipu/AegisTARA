@@ -835,3 +835,4 @@ versions-before-restore = 「{ $name }」の復元前
 versions-restored-name = 「{ $name }」を復元
 versions-restored = 「{ $name }」を復元しました。復元前の状態はバージョンとして残っています。
 versions-server-no-restore = サーバーのベースラインはまだここでは復元できません。比較して、変更をもう一度行ってください。
+versions-server-changes = サーバーが確定した変更
