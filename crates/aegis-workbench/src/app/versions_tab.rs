@@ -763,10 +763,12 @@ impl Workbench {
             .is_some_and(|l| l.session.send(command).is_ok())
     }
 
-    /// Stops comparing in the open tab.
+    /// Stops comparing in the open tab. On a server project the session
+    /// drops its comparison and the next poll clears the tab.
     pub fn stop_comparing(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = &self.hosted {
             let _ = link.session.send(SessionCommand::CompareWith(None));
+            return;
         }
         if let Some(tab) = self.versions.clone() {
             tab.update(cx, |t, cx| t.set_comparison(None, None, cx));
