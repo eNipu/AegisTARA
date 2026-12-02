@@ -3645,10 +3645,10 @@
       "title": "Item definition: Markdown editor, functions, assumptions, editable schematic",
       "branch": "factory/195-item-tab",
       "stage": "build",
-      "slice": "195b",
-      "base": "e77f83b7a0058a964e0050acfe0d8f7f1b021344",
+      "slice": "195d",
+      "base": "2926f7a0a99fa6298c15d994eaf264bd10b152fe",
       "reviews": {
-        "slice": "195b",
+        "slice": "195d",
         "gate": "pending",
         "review": "pending",
         "owner": "auto"
@@ -3663,10 +3663,30 @@
           "gate_tries": 1,
           "review_tries": 1,
           "lines": 503
+        },
+        {
+          "slice": "195b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 342
+        },
+        {
+          "slice": "195c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 472
         }
       ],
       "decision": null,
-      "updated": "2026-12-01T23:05:58Z"
+      "updated": "2026-12-01T23:24:12Z"
     },
     {
       "id": "233-update-check",
@@ -3705,6 +3725,44 @@
       ],
       "decision": null,
       "updated": "2026-12-01T23:11:12Z"
+    },
+    {
+      "id": "229-project-admin",
+      "title": "Server projects in GPUI: rename, delete, create sample",
+      "branch": "factory/229-project-admin",
+      "stage": "merged",
+      "slice": "229b",
+      "base": "7ef22c361a75308e676278f245d74f4694cdf025",
+      "reviews": {
+        "slice": "229b",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "229a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opus",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 255
+        },
+        {
+          "slice": "229b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 103
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-02T00:01:08Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
