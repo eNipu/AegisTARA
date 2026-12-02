@@ -78,6 +78,8 @@ gpui = { package = "gpui-pre", version = "=0.3.12" }
 gpui-component = "=0.9.1"
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["font-kit", "runtime_shaders"] }
 unic-langid = "0.9"
+# Versions timeline (job 203, D32, D40): embedded git library, MIT OR Apache-2.0 (D5); no network, no hooks, no git executable.
+gix = { version = "=0.91.0", default-features = false, features = ["sha1"] }
 
 # Shipped binaries (standards R10). Tests and benches use the dev profile.
 [profile.release]
