@@ -291,6 +291,7 @@ impl Workbench {
         self.last_tree_selection = None;
         self.close_excel_import(window, cx);
         self.close_figures(window, cx);
+        self.close_versions(window, cx);
         self.state = ExplorerState {
             filter: std::mem::take(&mut self.state.filter),
             ..ExplorerState::default()
@@ -364,6 +365,7 @@ impl Workbench {
         self.folder = Some(folder);
         self.saved_seq = self.workspace.confirmed_seq();
         self.renamed(window, cx);
+        self.refresh_versions(cx);
         Ok(())
     }
 

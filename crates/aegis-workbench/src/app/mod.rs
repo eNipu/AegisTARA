@@ -35,6 +35,7 @@ mod trace_tab;
 mod tree_edit;
 mod tree_tab;
 mod updates;
+mod versions_tab;
 mod what_if_tab;
 mod widgets;
 mod workbench;
@@ -80,6 +81,7 @@ pub use trace_tab::TraceTab;
 pub use tree_edit::NodeAction;
 pub use tree_tab::TreeTab;
 pub use updates::Updates;
+pub use versions_tab::VersionsTab;
 pub use what_if_tab::{WhatIfTab, WhatIfView};
 pub use workbench::{Workbench, WorkbenchEvent};
 
