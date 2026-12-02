@@ -1432,6 +1432,7 @@ impl Workbench {
                 }
             }
             "import-excel" => self.prompt_excel_import(window, cx),
+            "show-figures" => self.show_figures(window, cx),
             _ => {}
         }
     }
