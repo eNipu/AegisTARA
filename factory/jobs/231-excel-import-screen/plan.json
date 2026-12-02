@@ -1,0 +1,80 @@
+{
+  "job": "231-excel-import-screen",
+  "slices": [
+    {
+      "id": "231a",
+      "title": "Excel import screen state in the client: fields, sheet, columns, live preview",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/excel_import.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/excel_import_screen.rs"
+      ],
+      "max_lines": 480,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test excel_import_screen",
+        "cargo test --locked -p aegis-client --test report_builder"
+      ]
+    },
+    {
+      "id": "231b",
+      "title": "Excel import tab in the workbench: sheet, columns and live preview",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/excel_import.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-workbench/tests/excel_import_view.rs"
+      ],
+      "max_lines": 600,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test excel_import_view",
+        "cargo test --locked -p aegis-workbench --test v3_workbench_ui"
+      ]
+    },
+    {
+      "id": "231c",
+      "title": "Apply the Excel import as one undo step, locally and on a server, from a new command",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/excel_import.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/local.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/locales/*",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/tests/palette.rs",
+        "crates/aegis-workbench/tests/excel_import_view.rs",
+        "crates/aegis-workbench/tests/hosted_edit.rs",
+        "crates/aegis-workbench/tests/command_wiring.rs",
+        "crates/aegis-workbench/tests/palette_view.rs"
+      ],
+      "max_lines": 210,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-client --test command_table --test palette",
+        "cargo test --locked -p aegis-workbench --test excel_import_view",
+        "cargo test --locked -p aegis-workbench --test hosted_edit",
+        "cargo test --locked -p aegis-workbench --test command_wiring",
+        "cargo test --locked -p aegis-workbench --test palette_view"
+      ]
+    }
+  ]
+}
