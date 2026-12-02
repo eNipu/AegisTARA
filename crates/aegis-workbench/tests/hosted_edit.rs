@@ -551,3 +551,66 @@ fn exporting_a_server_project_is_recorded_on_the_server(cx: &mut TestAppContext)
     }
     let _ = stop.send(());
 }
+
+#[gpui::test]
+fn an_excel_import_reaches_the_server_as_one_undo_step(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let bytes =
+        aegis_client::report::report_workbook_xlsx(&aegis_workbench::sample::workbench_sample());
+    let threats = |w: &Workbench| w.workspace().project().threat_scenario_count();
+    let mut w = open(cx, &rt, "excel-import");
+    w.admin(&url);
+    let id = w.create("Import");
+
+    let wb = w.workbench().expect("workbench");
+    let opened = wb.update_in(w.cx, |w, window, cx| {
+        w.open_excel_import("tara.xlsx", bytes.clone(), window, cx)
+    });
+    assert!(opened);
+    let reason = w.read_only().expect("read-only before editing");
+    let applied = wb.update_in(w.cx, |w, window, cx| w.apply_excel_import(window, cx));
+    w.cx.run_until_parked();
+    assert!(!applied);
+    assert_eq!(w.note(), Some(reason));
+    assert_eq!(w.wb(|w, _| threats(w)), 0);
+
+    w.begin_edit();
+    let wb = w.workbench().expect("workbench");
+    let opened = wb.update_in(w.cx, |w, window, cx| {
+        w.open_excel_import("tara.xlsx", bytes.clone(), window, cx)
+    });
+    assert!(opened);
+    let t = w.wb(|w, cx| {
+        w.excel_import_tab()
+            .expect("excel import tab")
+            .read(cx)
+            .screen()
+            .preview()
+            .expect("preview")
+            .threats_to_add
+    });
+    assert!(t > 0);
+    let applied = wb.update_in(w.cx, |w, window, cx| w.apply_excel_import(window, cx));
+    w.cx.run_until_parked();
+    assert!(applied);
+    w.until("import saved", |w| {
+        w.status().saved() && w.wb(|w, _| threats(w)) == t
+    });
+
+    let bob = bob_session(&rt, &url);
+    let bvm = open_in(&bob, &id);
+    let bp = bvm.project.as_ref().expect("bob's project");
+    assert_eq!(bp.current.project.threat_scenario_count(), t);
+
+    w.run("undo");
+    w.until("undo saved", |w| {
+        w.status().saved() && w.wb(|w, _| threats(w)) == 0
+    });
+    w.back_to_start();
+    w.reopen(&id);
+    assert_eq!(w.wb(|w, _| threats(w)), 0, "one undo removed the import");
+
+    let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
