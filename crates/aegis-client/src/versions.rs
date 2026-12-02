@@ -283,15 +283,10 @@ impl VersionStore {
     ) -> Result<(), VersionError> {
         let name = checked_name(name)?;
         let oid = self.commit_id(id)?;
-        if self
-            .baselines()?
-            .values()
-            .any(|names| names.contains(&name))
-        {
+        if self.baselines()?.into_values().flatten().any(|n| n == name) {
             return Err(VersionError::BaselineExists { name });
         }
-        let hex = oid.to_string();
-        let tag = format!("{TAG_PREFIX}{now_ms}-{}", &hex[..SHOWN_ID_CHARS]);
+        let tag = format!("{TAG_PREFIX}{now_ms}-{}", short(&oid.to_string()));
         let author = signer(author);
         let time = format!("{} +0000", now_ms / 1000);
         let sig = gix::actor::SignatureRef {
@@ -330,10 +325,9 @@ impl VersionStore {
         let mut out = Vec::new();
         for info in walk.take(MAX_VERSIONS) {
             let oid = info.map_err(git)?.id;
-            let header = self.repo.find_header(oid).map_err(git)?;
-            let (mut name, mut identity) = (String::new(), None);
-            let (mut author, mut saved_ms) = (String::new(), 0);
-            if header.size() <= MAX_OBJECT_BYTES {
+            let (mut name, mut identity, mut author, mut saved_ms) =
+                (String::new(), None, String::new(), 0);
+            if self.repo.find_header(oid).map_err(git)?.size() <= MAX_OBJECT_BYTES {
                 let commit = self.repo.find_commit(oid).map_err(git)?;
                 let message = commit.message_raw().map_err(git)?.to_str_lossy();
                 name = first_line(&message, MAX_NAME_CHARS);
@@ -371,7 +365,7 @@ impl VersionStore {
         let commit = self.commit(id)?;
         let tree = commit.tree_id().map_err(git)?.detach();
         let mut out = Vec::new();
-        self.walk(&commit.id.to_string(), tree, "", 0, &mut out, &mut 0)?;
+        self.walk(&commit.id.to_string(), tree, "", 0, &mut out, &mut (0, 0))?;
         Ok(out)
     }
 
@@ -433,8 +427,8 @@ impl VersionStore {
         self.repo.find_commit(oid).map_err(git)
     }
 
-    /// Reads `tree` into `out` below `prefix`, `depth` folders down, with
-    /// `total` the bytes read so far, keeping the caps of [`Self::files`].
+    /// Reads `tree` into `out` below `prefix`, `depth` folders down, with `seen` the bytes and
+    /// entries so far (a reused folder counts each time), keeping the caps of [`Self::files`].
     fn walk(
         &self,
         id: &str,
@@ -442,7 +436,7 @@ impl VersionStore {
         prefix: &str,
         depth: usize,
         out: &mut Vec<(String, Vec<u8>)>,
-        total: &mut u64,
+        seen: &mut (u64, usize),
     ) -> Result<(), VersionError> {
         let too_large = |what: String| VersionError::TooLarge {
             id: id.to_owned(),
@@ -455,6 +449,9 @@ impl VersionStore {
         if depth > MAX_DEPTH {
             return Err(too_large(format!("folders more than {MAX_DEPTH} deep")));
         }
+        if let Some(what) = count(seen, self.repo.find_header(tree).map_err(git)?.size()) {
+            return Err(too_large(what));
+        }
         for entry in self.repo.find_tree(tree).map_err(git)?.iter() {
             let entry = entry.map_err(git)?;
             let raw = entry.filename();
@@ -464,9 +461,7 @@ impl VersionStore {
             let path = format!("{prefix}{name}");
             let oid = entry.object_id();
             match entry.mode().kind() {
-                EntryKind::Tree => {
-                    self.walk(id, oid, &format!("{path}/"), depth + 1, out, total)?
-                }
+                EntryKind::Tree => self.walk(id, oid, &format!("{path}/"), depth + 1, out, seen)?,
                 EntryKind::Blob => {
                     let size = self.repo.find_header(oid).map_err(git)?.size();
                     if size > MAX_WORKSPACE_FILE_BYTES {
@@ -475,11 +470,8 @@ impl VersionStore {
                             cut(&path, MAX_FIELD_CHARS)
                         )));
                     }
-                    *total = total.saturating_add(size);
-                    if *total > MAX_PROJECT_FILE_BYTES {
-                        return Err(too_large(format!(
-                            "files over {MAX_PROJECT_FILE_BYTES} bytes in all"
-                        )));
+                    if let Some(what) = count(seen, size) {
+                        return Err(too_large(what));
                     }
                     if out.len() >= MAX_WORKSPACE_FILES {
                         return Err(too_large(format!("more than {MAX_WORKSPACE_FILES} files")));
@@ -518,9 +510,7 @@ impl VersionStore {
             let name = first_line(&decoded.message.to_str_lossy(), MAX_NAME_CHARS);
             out.entry(decoded.target()).or_default().push(name);
         }
-        for names in out.values_mut() {
-            names.sort();
-        }
+        out.values_mut().for_each(|names| names.sort());
         Ok(out)
     }
 }
@@ -558,6 +548,16 @@ fn parse_identity(message: &str) -> Option<VersionIdentity> {
         engine_version: get(KEYS[3])?,
         engine_semantics: fields.get(KEYS[4])?.parse().ok()?,
     })
+}
+
+/// Adds one entry of `size` bytes to `seen` (bytes, entries); the limit passed, if any.
+fn count(seen: &mut (u64, usize), size: u64) -> Option<String> {
+    *seen = (seen.0.saturating_add(size), seen.1 + 1);
+    if seen.0 > MAX_PROJECT_FILE_BYTES {
+        return Some(format!("files over {MAX_PROJECT_FILE_BYTES} bytes in all"));
+    }
+    (seen.1 > 2 * MAX_WORKSPACE_FILES)
+        .then(|| format!("more than {} entries", 2 * MAX_WORKSPACE_FILES))
 }
 
 /// The first line of `text`, trimmed and cut to `max` characters.

@@ -247,7 +247,34 @@ fn history_limits_hold() -> TestResult {
         "six deep",
     );
     assert_eq!(store.files(&id)?.len(), 1);
-    assert_eq!(store.list()?.len(), 4);
+    // One empty subtree reused 100 times per level, 4 levels: 10^8 folders
+    // to visit and no file. The entry cap must stop it (no hang).
+    let repo = gix::open_opts(dir.join(HISTORY_DIR), gix::open::Options::isolated())?;
+    let mut tree = gix::ObjectId::empty_tree(repo.object_hash());
+    for _ in 0..4 {
+        let entries = (0..100)
+            .map(|i| gix::objs::tree::Entry {
+                mode: EntryKind::Tree.into(),
+                filename: format!("d{i:03}").into(),
+                oid: tree,
+            })
+            .collect();
+        tree = repo.write_object(gix::objs::Tree { entries })?.detach();
+    }
+    let sig = gix::actor::SignatureRef {
+        name: "tester".into(),
+        email: "".into(),
+        time: "1000 +0000",
+    };
+    let head = repo.head_id()?.detach();
+    let id = repo
+        .commit_as(sig, sig, "HEAD", "fan", tree, vec![head])?
+        .to_string();
+    match store.files(&id) {
+        Err(VersionError::TooLarge { what, .. }) => assert!(what.contains("entries"), "{what}"),
+        other => panic!("expected TooLarge, got {other:?}"),
+    }
+    assert_eq!(store.list()?.len(), 5);
     std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
