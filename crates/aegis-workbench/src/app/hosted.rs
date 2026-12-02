@@ -95,7 +95,10 @@ impl Workbench {
     /// Takes the session's newest view: a changed project, the save and
     /// lock state, and a new warning. While leaving, finishes once the
     /// session closed the project, or asks when the drain failed or takes
-    /// too long. Returns whether anything changed.
+    /// too long. Not leaving, goes back to the start screen when the session
+    /// no longer has the project open (it was deleted, or the login ended),
+    /// and follows a rename (window title, Overview). Returns whether
+    /// anything changed.
     pub fn pump_hosted(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(link) = &self.hosted else {
             return false;
@@ -122,13 +125,25 @@ impl Workbench {
         let Some(link) = &self.hosted else {
             return true;
         };
+        if link.leaving.is_none() && vm.project.is_none() {
+            self.hosted_closed(Leave::Start, window, cx);
+            return true;
+        }
         let before = (link.rev, link.status.clone(), self.read_only.clone());
         let notice = self.sync_hosted(&vm, cx);
         let after = self
             .hosted
             .as_ref()
             .map(|l| (l.rev, l.status.clone(), self.read_only.clone()));
-        notice.is_some() || after.as_ref() != Some(&before)
+        let mut renamed = false;
+        if let Some(p) = vm.project.as_ref()
+            && p.entry.name != self.name
+        {
+            self.name = p.entry.name.clone();
+            self.renamed(window, cx);
+            renamed = true;
+        }
+        renamed || notice.is_some() || after.as_ref() != Some(&before)
     }
 
     /// Sets how long leaving a server project waits for the server to
@@ -289,7 +304,10 @@ impl Workbench {
             self.note = note;
             changed = true;
         }
-        if let Some(text) = &notice {
+        // While leaving, the "Closing" note stays: a delay warning would
+        // hide that the window waits, and a failed drain asks anyway.
+        let leaving = self.hosted.as_ref().is_some_and(|l| l.leaving.is_some());
+        if let Some(text) = notice.as_ref().filter(|_| !leaving) {
             self.note = Some(text.clone());
             changed = true;
         }
@@ -304,6 +322,7 @@ impl Workbench {
         }
         if changed {
             self.refresh_bottom(cx);
+            self.refresh_overview(cx);
             cx.notify();
         }
         notice

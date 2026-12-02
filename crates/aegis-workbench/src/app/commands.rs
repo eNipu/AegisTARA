@@ -80,6 +80,7 @@ command_actions! {
     "toggle-system-kind" => ToggleSystemKind,
     "app-settings" => OpenAppSettings,
     "check-for-updates" => CheckForUpdates,
+    "add-sample" => AddSample,
 }
 
 /// The key binding of every command with keys, on this platform's
