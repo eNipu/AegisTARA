@@ -44,3 +44,4 @@ deploy/license.aegis
 
 # graphify knowledge graph: generated from the code, rebuild with /graphify
 graphify-out/
+.taktfab/
