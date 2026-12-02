@@ -57,7 +57,7 @@ pub use files::Leave;
 pub use icons::icon;
 pub use inspector::{InspectorPanel, InspectorRelationRow};
 pub use item_tab::{ItemPage, ItemTab};
-pub use item_text_page::TextSectionView;
+pub use item_text_page::{EntryView, TextSectionView};
 pub use markdown_editor::{MarkdownEditor, MarkdownEditorEvent, Tool};
 pub use overview_tab::OverviewTab;
 pub use picker_view::MultiLinkPickerView;

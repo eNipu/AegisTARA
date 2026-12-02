@@ -111,6 +111,8 @@ pub(super) struct ItemView {
     pub strip: Option<super::item_tab::IntegrationStrip>,
     pub review: Option<super::item_tab::ReviewStrip>,
     pub texts: Vec<super::item_text_page::TextSectionView>,
+    pub functions: Vec<super::item_text_page::EntryView>,
+    pub assumptions: Vec<super::item_text_page::EntryView>,
     pub read_only: bool,
 }
 
@@ -1993,8 +1995,36 @@ impl Workbench {
             .collect()
     }
 
+    /// The functions of `owner` and the assumptions of the project, for the
+    /// Text page.
+    #[must_use]
+    pub fn item_entries(
+        &self,
+        owner: Owner,
+    ) -> (
+        Vec<super::item_text_page::EntryView>,
+        Vec<super::item_text_page::EntryView>,
+    ) {
+        use aegis_client::item_text::{ItemEntry, display_markdown, item_assumptions};
+        let project = self.workspace.project();
+        let removed = self.catalog.tr("md-removed");
+        let view = |e: ItemEntry| super::item_text_page::EntryView {
+            target: e.target,
+            label: format!("{} {}", e.visual_id, e.name).into(),
+            display: display_markdown(project, &e.text, &removed),
+            name: e.name,
+            text: e.text,
+        };
+        let functions = aegis_client::item_text::item_functions(project, owner);
+        (
+            functions.into_iter().map(&view).collect(),
+            item_assumptions(project).into_iter().map(&view).collect(),
+        )
+    }
+
     /// Everything the Item definition tab of `owner` shows.
     pub(super) fn item_view(&self, owner: Owner) -> ItemView {
+        let (functions, assumptions) = self.item_entries(owner);
         let (strip, review) = match owner {
             Owner::System(s) => (self.integration_strip(s), self.review_strip(s)),
             _ => (None, None),
@@ -2005,6 +2035,8 @@ impl Workbench {
             strip,
             review,
             texts: self.item_texts(owner),
+            functions,
+            assumptions,
             read_only: self.read_only().is_some(),
         }
     }

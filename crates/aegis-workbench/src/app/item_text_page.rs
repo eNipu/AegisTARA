@@ -4,15 +4,17 @@
 use std::rc::Rc;
 
 use aegis_client::commands::Edit;
+use aegis_client::explorer::Owner;
 use aegis_client::item_text::mention_candidates;
-use aegis_model::ElementRef;
+use aegis_model::{AssumptionId, ElementId, ElementRef};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{Sizable as _, h_flex};
+use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::{Disableable as _, Sizable as _, h_flex};
 
 use super::color;
 use super::item_tab::ItemTab;
@@ -35,6 +37,31 @@ pub struct TextSectionView {
     /// The Markdown shown, mentions with current labels.
     pub display: String,
 }
+
+/// One function or assumption of the Text page, read from the workbench.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryView {
+    /// What the entry's description belongs to.
+    pub target: ElementRef,
+    /// `"<visual id> <name>"`.
+    pub label: SharedString,
+    /// The name alone.
+    pub name: String,
+    /// The stored Markdown description.
+    pub text: String,
+    /// The Markdown shown, mentions with current labels.
+    pub display: String,
+}
+
+/// One function or assumption and its editor.
+pub(super) struct EntrySlot {
+    view: EntryView,
+    editor: Entity<MarkdownEditor>,
+    _sub: Subscription,
+}
+
+/// The rename of one entry: its target, input and subscription.
+pub(super) type EntryRename = (ElementRef, Entity<InputState>, Subscription);
 
 /// One text and its editor.
 pub(super) struct TextSlot {
@@ -93,6 +120,234 @@ impl ItemTab {
             .collect()
     }
 
+    /// Shows the functions and assumptions, each with its editor; an editor
+    /// already shown for a target is kept.
+    pub fn set_entries(
+        &mut self,
+        functions: Vec<EntryView>,
+        assumptions: Vec<EntryView>,
+        read_only: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.read_only = read_only;
+        let (old_f, old_a) = (
+            std::mem::take(&mut self.functions),
+            std::mem::take(&mut self.assumptions),
+        );
+        self.functions = self.entry_slots(old_f, functions, read_only, cx);
+        self.assumptions = self.entry_slots(old_a, assumptions, read_only, cx);
+        if let Some((t, ..)) = &self.renaming
+            && self.entry_view(*t).is_none()
+        {
+            self.renaming = None;
+        }
+        cx.notify();
+    }
+
+    fn entry_slots(
+        &mut self,
+        mut old: Vec<EntrySlot>,
+        views: Vec<EntryView>,
+        read_only: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<EntrySlot> {
+        let mut out = Vec::new();
+        for view in views {
+            let slot = match old.iter().position(|s| s.view.target == view.target) {
+                Some(i) => {
+                    let mut slot = old.swap_remove(i);
+                    slot.view = view;
+                    slot
+                }
+                None => {
+                    let n = self.entry_seq;
+                    self.entry_seq += 1;
+                    let (max, catalog) = (view.target.max_chars(), self.catalog.clone());
+                    let editor = cx
+                        .new(|cx| MarkdownEditor::new(format!("item-entry-{n}"), max, catalog, cx));
+                    let sub = cx.subscribe(&editor, Self::on_text_event);
+                    EntrySlot {
+                        view,
+                        editor,
+                        _sub: sub,
+                    }
+                }
+            };
+            let (text, display) = (slot.view.text.clone(), slot.view.display.clone());
+            let source = self.mention_source();
+            slot.editor.update(cx, |e, cx| {
+                e.set_text(text, display, cx);
+                e.set_read_only(read_only, cx);
+                e.set_mention_source(source);
+            });
+            out.push(slot);
+        }
+        out
+    }
+
+    /// The editors of the functions, then of the assumptions.
+    #[must_use]
+    pub fn entry_editors(&self) -> Vec<(ElementRef, Entity<MarkdownEditor>)> {
+        self.entries()
+            .map(|s| (s.view.target, s.editor.clone()))
+            .collect()
+    }
+
+    /// The functions on show.
+    #[must_use]
+    pub fn functions(&self) -> Vec<EntryView> {
+        self.functions.iter().map(|s| s.view.clone()).collect()
+    }
+
+    /// The assumptions on show.
+    #[must_use]
+    pub fn assumptions(&self) -> Vec<EntryView> {
+        self.assumptions.iter().map(|s| s.view.clone()).collect()
+    }
+
+    fn entries(&self) -> impl Iterator<Item = &EntrySlot> {
+        self.functions.iter().chain(&self.assumptions)
+    }
+
+    fn entry_view(&self, target: ElementRef) -> Option<&EntryView> {
+        self.entries().map(|s| &s.view).find(|v| v.target == target)
+    }
+
+    /// Every editor of the Text page.
+    pub(super) fn all_editors(&self) -> Vec<Entity<MarkdownEditor>> {
+        let texts = self.texts.iter().map(|s| s.editor.clone());
+        texts
+            .chain(self.entries().map(|s| s.editor.clone()))
+            .collect()
+    }
+
+    /// Whether a function can be added now: a system tab needs a picked
+    /// component.
+    fn can_add_function(&self) -> bool {
+        !self.read_only && (!matches!(self.owner, Owner::System(_)) || self.picked().is_some())
+    }
+
+    /// Applies `edit` and reads the tab again; `false` when refused.
+    fn run_entry_edit(&mut self, edit: Edit, cx: &mut Context<Self>) -> bool {
+        let Some(wb) = self.workbench.upgrade() else {
+            return false;
+        };
+        let me = cx.entity_id();
+        let ok = wb.update(cx, |w, cx| w.apply_edit_skipping(&edit, Some(me), cx));
+        if ok {
+            self.reload(cx);
+        }
+        ok
+    }
+
+    /// Adds a function linked to the picked component and starts its
+    /// rename. On a system tab nothing picked means `false`.
+    pub fn add_function(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.can_add_function() {
+            return false;
+        }
+        let id = ElementId::new_v7();
+        let edit = Edit::AddFunction {
+            id,
+            name: self.catalog.tr("item-function-new"),
+            component: self.picked().map(|b| b.id),
+        };
+        self.run_entry_edit(edit, cx) && self.begin_rename(ElementRef::Element(id), window, cx)
+    }
+
+    /// Adds an assumption and starts its rename.
+    pub fn add_assumption(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.read_only {
+            return false;
+        }
+        let id = AssumptionId::new_v7();
+        let edit = Edit::AddAssumption {
+            id,
+            name: self.catalog.tr("item-assumption-new"),
+            holds: true,
+        };
+        self.run_entry_edit(edit, cx) && self.begin_rename(ElementRef::Assumption(id), window, cx)
+    }
+
+    /// Opens the rename input on a listed function or assumption.
+    pub fn begin_rename(
+        &mut self,
+        target: ElementRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.read_only {
+            return false;
+        }
+        let Some(name) = self.entry_view(target).map(|v| v.name.clone()) else {
+            return false;
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                this.commit_rename(cx);
+            }
+        });
+        self.renaming = Some((target, input, sub));
+        cx.notify();
+        true
+    }
+
+    /// Replaces the text of the open rename without committing it.
+    pub fn set_rename_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, input, _)) = &self.renaming {
+            let text = text.to_owned();
+            input.update(cx, |s, cx| s.set_value(text, window, cx));
+        }
+    }
+
+    /// Applies the rename; a refused one (an empty name) keeps the input
+    /// open and returns `false`.
+    pub fn commit_rename(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((target, input, _)) = &self.renaming else {
+            return false;
+        };
+        let target = *target;
+        let name = input.read(cx).value().to_string();
+        let changed = self.entry_view(target).is_some_and(|v| v.name != name);
+        if changed {
+            let edit = match target {
+                ElementRef::Element(function) => Edit::RenameFunction { function, name },
+                ElementRef::Assumption(assumption) => Edit::RenameAssumption { assumption, name },
+                _ => return false,
+            };
+            if !self.run_entry_edit(edit, cx) {
+                return false;
+            }
+        }
+        self.cancel_rename(cx);
+        true
+    }
+
+    /// Closes the rename input and drops its text.
+    pub fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        if self.renaming.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Removes a listed function or assumption with its description.
+    pub fn remove_entry(&mut self, target: ElementRef, cx: &mut Context<Self>) -> bool {
+        if self.read_only || self.entry_view(target).is_none() {
+            return false;
+        }
+        let edit = match target {
+            ElementRef::Element(function) => Edit::RemoveFunction { function },
+            ElementRef::Assumption(assumption) => Edit::RemoveAssumption { assumption },
+            _ => return false,
+        };
+        self.run_entry_edit(edit, cx)
+    }
+
     /// Whether the plain Markdown switch is on.
     #[must_use]
     pub fn source(&self) -> bool {
@@ -102,8 +357,8 @@ impl ItemTab {
     /// Switches every text to plain Markdown (on) or back (off, storing).
     pub fn set_source(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.source = on;
-        for slot in &self.texts {
-            slot.editor.update(cx, |e, cx| e.set_source(on, window, cx));
+        for editor in self.all_editors() {
+            editor.update(cx, |e, cx| e.set_source(on, window, cx));
         }
         cx.notify();
     }
@@ -126,14 +381,19 @@ impl ItemTab {
     ) {
         match ev {
             MarkdownEditorEvent::Commit(text) => {
-                let Some(slot) = self.texts.iter().find(|s| s.editor == editor) else {
+                let text_target = self.texts.iter().find(|s| s.editor == editor);
+                let target = text_target.map(|s| s.view.target).or_else(|| {
+                    let mut all = self.entries();
+                    all.find(|s| s.editor == editor).map(|s| s.view.target)
+                });
+                let Some(target) = target else {
                     return;
                 };
                 let Some(wb) = self.workbench.upgrade() else {
                     return;
                 };
                 let edit = Edit::SetDescription {
-                    target: slot.view.target,
+                    target,
                     text: text.clone(),
                 };
                 let me = cx.entity_id();
@@ -144,9 +404,9 @@ impl ItemTab {
                 if self.source {
                     return;
                 }
-                for slot in &self.texts {
-                    if slot.editor != editor {
-                        slot.editor.update(cx, |e, cx| {
+                for other in self.all_editors() {
+                    if other != editor {
+                        other.update(cx, |e, cx| {
                             if e.is_editing() {
                                 e.commit(cx);
                             }
@@ -181,6 +441,7 @@ impl ItemTab {
         self.set_integration(view.strip, cx);
         self.set_review(view.review, cx);
         self.set_texts(view.texts, view.read_only, cx);
+        self.set_entries(view.functions, view.assumptions, view.read_only, cx);
     }
 
     /// The Text page: the Markdown switch, then each text under its heading.
@@ -221,8 +482,24 @@ impl ItemTab {
                 )
                 .child(s.editor.clone())
         });
+        let functions =
+            self.entry_section("item-section-functions", false, 0, &self.functions, t, cx);
+        let assumptions = self.entry_section(
+            "item-section-assumptions",
+            true,
+            self.functions.len(),
+            &self.assumptions,
+            t,
+            cx,
+        );
         div()
             .id("item-text-page")
+            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if this.renaming.is_some() && ev.keystroke.key == "escape" {
+                    this.cancel_rename(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -232,5 +509,101 @@ impl ItemTab {
             .gap_4()
             .child(header)
             .children(sections)
+            .child(functions)
+            .child(assumptions)
+    }
+
+    /// A Functions or Assumptions section: each entry with its label (click
+    /// renames), a remove button and its editor, then the add button.
+    fn entry_section(
+        &self,
+        title: &str,
+        project_wide: bool,
+        first: usize,
+        slots: &[EntrySlot],
+        t: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let (ink, muted) = (color(&t.ink), color(&t.ink_muted));
+        let rows = slots.iter().enumerate().map(|(i, slot)| {
+            let (target, n) = (slot.view.target, first + i);
+            let label = match &self.renaming {
+                Some((r, input, _)) if *r == target => div()
+                    .w_64()
+                    .child(Input::new(input).small())
+                    .into_any_element(),
+                _ => div()
+                    .id(SharedString::from(format!("item-entry-label-{n}")))
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(ink)
+                    .child(slot.view.label.clone())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.begin_rename(target, window, cx);
+                    }))
+                    .into_any_element(),
+            };
+            let remove = Button::new(SharedString::from(format!("item-entry-remove-{n}")))
+                .ghost()
+                .xsmall()
+                .label(self.catalog.tr("item-entry-remove"))
+                .disabled(self.read_only)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.remove_entry(target, cx);
+                }));
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(h_flex().gap_2().child(label).child(remove))
+                .child(slot.editor.clone())
+        });
+        let functions = title == "item-section-functions";
+        let (add_id, add_label) = if functions {
+            ("item-function-add", "item-function-add")
+        } else {
+            ("item-assumption-add", "item-assumption-add")
+        };
+        let enabled = !self.read_only && (!functions || self.can_add_function());
+        let add = Button::new(add_id)
+            .small()
+            .label(self.catalog.tr(add_label))
+            .disabled(!enabled)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if functions {
+                    this.add_function(window, cx);
+                } else {
+                    this.add_assumption(window, cx);
+                }
+            }));
+        let hint = functions && !self.read_only && !self.can_add_function();
+        div()
+            .id(SharedString::from(title.to_owned()))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(section_heading(self.catalog.tr(title), muted))
+                    .when(project_wide, |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(self.catalog.tr("item-project-wide")),
+                        )
+                    }),
+            )
+            .children(rows)
+            .child(h_flex().gap_2().child(add).when(hint, |d| {
+                d.child(
+                    div()
+                        .id("item-function-pick")
+                        .text_xs()
+                        .text_color(muted)
+                        .child(self.catalog.tr("item-function-pick")),
+                )
+            }))
     }
 }
