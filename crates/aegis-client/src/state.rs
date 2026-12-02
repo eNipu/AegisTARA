@@ -310,6 +310,18 @@ pub struct BaselineRow {
     pub created_by: String,
     /// When, as text.
     pub created: String,
+    /// The engine (crate) version that made it; empty when the server did
+    /// not record it.
+    pub engine_version: String,
+    /// The engine's calculation semantics version; 0 when not recorded.
+    pub engine_semantics: u32,
+    /// The methodology key; empty when the server did not record it.
+    pub methodology_key: String,
+    /// The methodology definition version; empty when not recorded.
+    pub methodology_version: String,
+    /// The methodology pack digest, `sha256:<64 hex>`; empty when the
+    /// server did not record it.
+    pub methodology_digest: String,
 }
 
 /// One accepted change in the history.
