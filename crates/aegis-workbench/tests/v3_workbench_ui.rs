@@ -2496,7 +2496,7 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         vcx.run_until_parked();
         vcx.update(|window, cx| window.draw(cx).clear(cx));
     };
-    let click = |vcx: &mut VisualTestContext, selector: &str| {
+    let click = |vcx: &mut VisualTestContext, selector: &'static str| {
         let bounds = vcx
             .debug_bounds(selector)
             .unwrap_or_else(|| panic!("missing {selector}"));
