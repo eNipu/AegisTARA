@@ -15,13 +15,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aegis_model::{
-    AssetId, AssumptionId, AttackTree, AttackType, AttackerType, ClaimId, ComponentId, ControlId,
-    DamageId, DataFlowId, ElementId, ElementKind, FeasibilityFactor, FeasibilityLevel, GateKind,
-    GoalId, InterfaceId, ItemRef, NodeId, Op, Project, PropertySet, Provenance, RiskTreatment,
-    SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole, TrustBoundaryId,
+    AssetId, AssumptionId, AttackTree, AttackType, AttackerType, AttrValue, ClaimId, ComponentId,
+    ControlId, DamageId, DataFlowId, ElementId, ElementKind, FeasibilityFactor, FeasibilityLevel,
+    GateKind, GoalId, InterfaceId, ItemRef, NodeId, Op, Project, PropertySet, Provenance,
+    RiskTreatment, SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole, TrustBoundaryId,
 };
 
 use crate::outline::{Block, OutlineError, ResolvedNote, parse_outline_annotated, resolve_notes};
+use crate::pages::ProjectListKind;
 use crate::view::Selection;
 
 /// The treatment decisions, in the order the view offers them.
@@ -34,6 +35,23 @@ pub const TREATMENTS: [RiskTreatment; 4] = [
 
 /// The attack tree gate kinds, in the order the view offers them (`OR`, `AND`, `SEQ`).
 pub const GATES: [GateKind; 3] = [GateKind::Or, GateKind::And, GateKind::SeqAnd];
+
+/// Editable field of a glossary term or related document row (FND-11, FND-12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ProjectListField {
+    /// The term name or document title.
+    Name,
+    /// Glossary term description (`description`).
+    Description,
+    /// Glossary Japanese translation (`ja`).
+    Japanese,
+    /// Related document identifier (`document-id`).
+    DocumentId,
+    /// Related document version (`version`).
+    Version,
+    /// Related document link (`link`).
+    Link,
+}
 
 /// A change to the project, as the UI states it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -520,6 +538,33 @@ pub enum Edit {
     RemoveFunction {
         /// The function.
         function: ElementId,
+    },
+    /// Adds a glossary term or related document row (FND-11, FND-12).
+    AddProjectListRow {
+        /// Which list the row belongs to.
+        list: ProjectListKind,
+        /// New ID.
+        id: ElementId,
+        /// Term name or document title.
+        name: String,
+    },
+    /// Updates one field of a glossary term or related document row.
+    SetProjectListField {
+        /// Which list the row belongs to.
+        list: ProjectListKind,
+        /// The row.
+        id: ElementId,
+        /// Which field to change.
+        field: ProjectListField,
+        /// New text; blank clears optional fields.
+        text: String,
+    },
+    /// Removes a glossary term or related document row with its attributes.
+    RemoveProjectListRow {
+        /// Which list the row belongs to.
+        list: ProjectListKind,
+        /// The row.
+        id: ElementId,
     },
 
     // ---- damage scenarios ----
@@ -2210,6 +2255,34 @@ fn live_function(project: &Project, id: ElementId) -> Result<&aegis_model::Eleme
         .ok_or(EditError::Missing)
 }
 
+/// The element `id`, if it belongs to `list`.
+fn live_project_list_row(
+    project: &Project,
+    list: ProjectListKind,
+    id: ElementId,
+) -> Result<&aegis_model::Element, EditError> {
+    project
+        .element(id)
+        .filter(|e| e.kind() == list.element_kind())
+        .ok_or(EditError::Missing)
+}
+
+/// Attribute key for a project-list field, or `None` for the element's name.
+fn project_list_attr_key(
+    list: ProjectListKind,
+    field: ProjectListField,
+) -> Result<Option<&'static str>, EditError> {
+    match (list, field) {
+        (_, ProjectListField::Name) => Ok(None),
+        (ProjectListKind::Glossary, ProjectListField::Description) => Ok(Some("description")),
+        (ProjectListKind::Glossary, ProjectListField::Japanese) => Ok(Some("ja")),
+        (ProjectListKind::Documents, ProjectListField::DocumentId) => Ok(Some("document-id")),
+        (ProjectListKind::Documents, ProjectListField::Version) => Ok(Some("version")),
+        (ProjectListKind::Documents, ProjectListField::Link) => Ok(Some("link")),
+        _ => Err(EditError::UnknownChoice),
+    }
+}
+
 /// The components a move to `system` changes, once each, in the given order.
 fn move_targets(
     project: &Project,
@@ -2802,6 +2875,51 @@ impl Edit {
                 }
                 ops.extend(crate::base::remove_links_ops(project, *function, &p));
                 ops.push(Op::RemoveElement { id: *function });
+                ops
+            }
+            Edit::AddProjectListRow { list, id, name: n } => vec![Op::AddElement {
+                id: *id,
+                kind: list.element_kind(),
+                name: name(n)?,
+                provenance: p,
+            }],
+            Edit::SetProjectListField {
+                list,
+                id,
+                field,
+                text,
+            } => {
+                live_project_list_row(project, *list, *id)?;
+                match project_list_attr_key(*list, *field)? {
+                    None => vec![Op::RenameElement {
+                        id: *id,
+                        name: name(text)?,
+                        provenance: p,
+                    }],
+                    Some(key) => {
+                        let trimmed = text.trim();
+                        let value = (!trimmed.is_empty()).then(|| AttrValue::Text(trimmed.into()));
+                        vec![Op::SetElementAttribute {
+                            id: *id,
+                            key: key.into(),
+                            value,
+                            provenance: p,
+                        }]
+                    }
+                }
+            }
+            Edit::RemoveProjectListRow { list, id } => {
+                let el = live_project_list_row(project, *list, *id)?;
+                let mut ops = Vec::with_capacity(el.attributes().len() + 1);
+                for (key, _) in el.attributes() {
+                    ops.push(Op::SetElementAttribute {
+                        id: *id,
+                        key: key.clone(),
+                        value: None,
+                        provenance: p.clone(),
+                    });
+                }
+                ops.push(Op::RemoveElement { id: *id });
                 ops
             }
             Edit::MoveToSystem { components, system } => {
@@ -4530,6 +4648,27 @@ impl Edit {
             Edit::RenameFunction { function, name } => project
                 .element(*function)
                 .is_some_and(|e| e.kind() == ElementKind::Function && e.name() == name.trim()),
+            Edit::SetProjectListField {
+                list,
+                id,
+                field,
+                text,
+            } => {
+                let Ok(el) = live_project_list_row(project, *list, *id) else {
+                    return false;
+                };
+                let Ok(key) = project_list_attr_key(*list, *field) else {
+                    return false;
+                };
+                let trimmed = text.trim();
+                match key {
+                    None => !trimmed.is_empty() && el.name() == trimmed,
+                    Some(key) if trimmed.is_empty() => el.attribute(key).is_none(),
+                    Some(key) => {
+                        matches!(el.attribute(key), Some(AttrValue::Text(v)) if v.as_ref() == trimmed)
+                    }
+                }
+            }
             Edit::MoveToSystem { components, system } => {
                 move_targets(project, components, *system).is_ok_and(|v| v.is_empty())
             }
