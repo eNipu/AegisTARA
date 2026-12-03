@@ -2382,8 +2382,26 @@ impl Edit {
         let ops = match self {
             Edit::Batch(items) => {
                 let mut ops = Vec::new();
+                let mut added_misuse = std::collections::HashSet::new();
                 for item in items {
+                    if let Edit::SetMisuseCaseDescription { id, text } = item
+                        && added_misuse.contains(id)
+                    {
+                        let trimmed = text.trim();
+                        if !trimmed.is_empty() {
+                            ops.push(Op::SetElementAttribute {
+                                id: *id,
+                                key: "description".into(),
+                                value: Some(AttrValue::Text(trimmed.into())),
+                                provenance: p.clone(),
+                            });
+                        }
+                        continue;
+                    }
                     ops.extend(item.to_ops(project, actor, now_ms)?);
+                    if let Edit::AddMisuseCase { id, .. } = item {
+                        added_misuse.insert(*id);
+                    }
                 }
                 ops
             }

@@ -362,6 +362,11 @@ fn threats_misuse_case_picker_links_unlinks_and_undoes_live(cx: &mut TestAppCont
     let (wb, tab, vcx) = open_table(Folder::Threats, Some(proj), cx);
     let before = project_bytes(&wb, vcx);
     let mc_col = col_index(&tab, "misuse-cases", vcx);
+    let mc_cell = aegis_client::view::TableId::Threats
+        .columns()
+        .iter()
+        .position(|c| c.key == "misuse-cases")
+        .expect("misuse-cases column");
     select_cell(&tab, 0, mc_col, vcx);
     assert!(tab.update_in(vcx, |t, window, cx| t.start_edit(window, cx)));
     vcx.update(|window, cx| window.draw(cx).clear(cx));
@@ -370,7 +375,7 @@ fn threats_misuse_case_picker_links_unlinks_and_undoes_live(cx: &mut TestAppCont
         .expect("LinkPicker active");
     let has_chip = |vcx: &mut VisualTestContext| {
         vcx.read_entity(&tab, |t, _| {
-            t.displayed_row(0).expect("row").cells[mc_col]
+            t.displayed_row(0).expect("row").cells[mc_cell]
                 .chips
                 .iter()
                 .any(|c| c.target == Selection::MisuseCase(misuse))
