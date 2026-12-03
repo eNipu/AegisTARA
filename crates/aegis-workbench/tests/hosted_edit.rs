@@ -970,6 +970,23 @@ fn glossary_documents_follows_lease_and_reaches_second_session(cx: &mut TestAppC
     assert_eq!(documents[0].1[0], "UN R155");
     assert_eq!(documents[0].1[3], "https://unece.org/r155");
 
+    // Opening an unapplied draft and releasing the lease makes the open tab
+    // read-only, discards the draft, and refuses new mutations.
+    assert!(tab.update_in(w.cx, |t, window, cx| t.begin_add(window, cx)));
+    tab.update_in(w.cx, |t, window, cx| {
+        t.set_draft_text("Unapplied", window, cx)
+    });
+    assert!(w.cx.read_entity(&tab, |t, _| t.has_draft()));
+    w.run("end-edit");
+    w.until("read-only after lease release", |w| w.read_only().is_some());
+    assert!(w.cx.read_entity(&tab, |t, _| t.read_only()));
+    assert!(!w.cx.read_entity(&tab, |t, _| t.has_draft()));
+    let after_release = session.view().handled;
+    let locked_reason = w.read_only().expect("read-only reason after release");
+    assert!(!tab.update_in(w.cx, |t, window, cx| t.begin_add(window, cx)));
+    assert_eq!(w.note(), Some(locked_reason));
+    assert_eq!(session.view().handled, after_release);
+
     let _ = bob.send(Command::Shutdown);
     let _ = stop.send(());
 }
