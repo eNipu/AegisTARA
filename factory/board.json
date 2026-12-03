@@ -4275,6 +4275,66 @@
       ],
       "decision": null,
       "updated": "2026-12-03T09:33:32Z"
+    },
+    {
+      "id": "144-blocks-in-outputs",
+      "title": "Shared blocks in outputs (BLK-05), remaining part",
+      "branch": "factory/144-blocks-in-outputs",
+      "stage": "needs-human",
+      "slice": null,
+      "base": null,
+      "reviews": {},
+      "history": [],
+      "decision": "spec has open questions (NEXT: human)",
+      "updated": "2026-12-03T09:37:10Z"
+    },
+    {
+      "id": "151-trace-graph",
+      "title": "Traceability graph (TRC-05), remaining part",
+      "branch": "factory/151-trace-graph",
+      "stage": "merged",
+      "slice": "151c",
+      "base": "2dcee3b119da2dc77ba662c0109e606a5b45976d",
+      "reviews": {
+        "slice": "151c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "151a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 202
+        },
+        {
+          "slice": "151b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 141
+        },
+        {
+          "slice": "151c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gemini-4-neon-medium",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 120
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-03T10:46:35Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
