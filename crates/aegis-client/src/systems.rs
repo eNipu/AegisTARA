@@ -452,7 +452,7 @@ pub fn selection_systems(
         Selection::Claim(id) => Some(usage.claim(project.cybersecurity_claim_idx(&id)?)),
         Selection::SharedStep(id) => Some(usage.shared_step(project.shared_step_idx(&id)?)),
         Selection::Party(_) => None,
-        Selection::Condition(_) | Selection::Assumption(_) => None,
+        Selection::Condition(_) | Selection::Assumption(_) | Selection::MisuseCase(_) => None,
     }
 }
 

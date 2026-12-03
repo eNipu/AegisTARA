@@ -105,6 +105,9 @@ pub(crate) fn target_exists(project: &Project, target: Selection) -> bool {
             .and_then(|i| p.assumption(i))
             .is_some(),
         Selection::SharedStep(id) => p.shared_step_idx(&id).is_some(),
+        Selection::MisuseCase(id) => p
+            .element(id)
+            .is_some_and(|e| e.kind() == aegis_model::ElementKind::MisuseCase),
     }
 }
 

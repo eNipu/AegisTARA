@@ -26,6 +26,7 @@ impl RelationKey {
     pub const THREAT_TREE: Self = Self("threat-tree");
     pub const THREAT_GOAL: Self = Self("threat-goal");
     pub const THREAT_CLAIM: Self = Self("threat-claim");
+    pub const THREAT_MISUSE_CASES: Self = Self("threat-misuse-cases");
     pub const GOAL_CONTROLS: Self = Self("goal-controls");
     pub const GOAL_RESPONSIBLE: Self = Self("goal-responsible");
     pub const CLAIM_RESPONSIBLE: Self = Self("claim-responsible");
@@ -75,6 +76,7 @@ pub enum ElementKind {
     Party,
     Condition,
     Assumption,
+    MisuseCase,
 }
 
 impl ElementKind {
@@ -96,6 +98,7 @@ impl ElementKind {
         Self::Party,
         Self::Condition,
         Self::Assumption,
+        Self::MisuseCase,
     ];
 
     /// Maps each `Selection` variant (a `TreeNode` is a `Step`) to its kind.
@@ -118,6 +121,7 @@ impl ElementKind {
             Selection::Party(_) => Self::Party,
             Selection::Condition(_) => Self::Condition,
             Selection::Assumption(_) => Self::Assumption,
+            Selection::MisuseCase(_) => Self::MisuseCase,
         })
     }
 }
@@ -164,6 +168,7 @@ pub static RELATIONS: &[Relation] = &[
     rel(RelationKey::THREAT_TREE, ElementKind::Threat, &[ElementKind::Tree], "relation-threat-tree", false, read_threat_tree, Some(link_threat_tree), Some(unlink_threat_tree)),
     rel(RelationKey::THREAT_GOAL, ElementKind::Threat, &[ElementKind::Goal], "relation-threat-goal", true, read_threat_goal, Some(link_threat_goal), Some(unlink_threat_goal)),
     rel(RelationKey::THREAT_CLAIM, ElementKind::Threat, &[ElementKind::Claim], "relation-threat-claim", false, read_threat_claim, Some(link_threat_claim), Some(unlink_threat_claim)),
+    rel(RelationKey::THREAT_MISUSE_CASES, ElementKind::Threat, &[ElementKind::MisuseCase], "misuse-cases", true, read_threat_misuse_cases, Some(link_threat_misuse_cases), Some(unlink_threat_misuse_cases)),
     rel(RelationKey::GOAL_CONTROLS, ElementKind::Goal, &[ElementKind::Control], "relation-goal-controls", true, read_goal_controls, Some(link_goal_controls), Some(unlink_goal_controls)),
     rel(RelationKey::GOAL_RESPONSIBLE, ElementKind::Goal, &[ElementKind::Party], "relation-goal-responsible", true, read_goal_responsible, Some(link_goal_responsible), Some(unlink_goal_responsible)),
     rel(RelationKey::CLAIM_RESPONSIBLE, ElementKind::Claim, &[ElementKind::Party], "relation-claim-responsible", true, read_claim_responsible, Some(link_claim_responsible), Some(unlink_claim_responsible)),
@@ -231,6 +236,7 @@ pub fn elements_of_kind(project: &Project, kind: ElementKind) -> Vec<Selection> 
         ElementKind::Interface => project.interfaces().map(|(_, id, _)| Selection::Interface(id)).collect(),
         ElementKind::DataFlow => project.data_flows().map(|(_, id, _)| Selection::DataFlow(id)).collect(),
         ElementKind::TrustBoundary => project.trust_boundaries().map(|(_, id, _)| Selection::TrustBoundary(id)).collect(),
+        ElementKind::MisuseCase => project.elements(aegis_model::ElementKind::MisuseCase).map(|(id, _)| Selection::MisuseCase(id)).collect(),
     }
 }
 
@@ -355,6 +361,20 @@ fn read_threat_goal(project: &Project, from: Selection) -> Vec<Selection> {
 #[rustfmt::skip]
 fn read_threat_claim(project: &Project, from: Selection) -> Vec<Selection> {
     threat(project, from).and_then(|t| t.claim()).and_then(|c| project.cybersecurity_claim_id(c)).map(Selection::Claim).into_iter().collect()
+}
+fn read_threat_misuse_cases(project: &Project, from: Selection) -> Vec<Selection> {
+    let Selection::Threat(id) = from else {
+        return Vec::new();
+    };
+    if project.threat_scenario_idx(&id).is_none() {
+        return Vec::new();
+    }
+    let target = aegis_model::LinkTarget::Threat(id);
+    project
+        .elements(aegis_model::ElementKind::MisuseCase)
+        .filter(|(_, e)| e.links().contains(&target))
+        .map(|(eid, _)| Selection::MisuseCase(eid))
+        .collect()
 }
 #[rustfmt::skip]
 fn read_goal_controls(project: &Project, from: Selection) -> Vec<Selection> {
@@ -592,6 +612,14 @@ fn link_threat_claim(from: Selection, to: Selection) -> Option<Edit> {
 #[rustfmt::skip]
 fn unlink_threat_claim(from: Selection, to: Selection) -> Option<Edit> {
     match (from, to) { (Selection::Threat(t), Selection::Claim(_)) => Some(Edit::SetThreatClaim { threat: t, claim: None }), _ => None }
+}
+#[rustfmt::skip]
+fn link_threat_misuse_cases(from: Selection, to: Selection) -> Option<Edit> {
+    match (from, to) { (Selection::Threat(threat), Selection::MisuseCase(id)) => Some(Edit::SetMisuseCaseThreatLink { id, threat, linked: true }), _ => None }
+}
+#[rustfmt::skip]
+fn unlink_threat_misuse_cases(from: Selection, to: Selection) -> Option<Edit> {
+    match (from, to) { (Selection::Threat(threat), Selection::MisuseCase(id)) => Some(Edit::SetMisuseCaseThreatLink { id, threat, linked: false }), _ => None }
 }
 #[rustfmt::skip]
 fn link_goal_controls(from: Selection, to: Selection) -> Option<Edit> {

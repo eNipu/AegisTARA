@@ -496,6 +496,7 @@ fn expected() -> MethodologyDef {
             },
         }],
         require_rationale: false,
+        hide_misuse_cases: false,
         clause_refs: std::collections::BTreeMap::default(),
         attack_potential: Some(AttackPotentialDef {
             factors: vec![

@@ -84,6 +84,8 @@ pub enum Page {
     Damage,
     /// Threat scenarios.
     Threats,
+    /// Misuse cases (FND-13).
+    MisuseCases,
     /// Attack trees on the canvas.
     Trees,
     /// Reusable attack-tree building blocks.
@@ -681,7 +683,7 @@ pub enum PageLayout {
 impl Page {
     /// Every page, in menu and sidebar order: the analysis in the order of
     /// its phases, item definition first (UI-13).
-    pub const ALL: [Page; 19] = [
+    pub const ALL: [Page; 20] = [
         Page::Overview,
         Page::Item,
         Page::Scope,
@@ -690,6 +692,7 @@ impl Page {
         Page::Damage,
         Page::Assets,
         Page::Threats,
+        Page::MisuseCases,
         Page::Trees,
         Page::SharedBlocks,
         Page::AttackerProfile,
@@ -712,7 +715,7 @@ impl Page {
                 PageGroup::ItemDefinition
             }
             Page::Damage => PageGroup::Impact,
-            Page::Assets | Page::Threats => PageGroup::AssetsThreats,
+            Page::Assets | Page::Threats | Page::MisuseCases => PageGroup::AssetsThreats,
             Page::Trees | Page::SharedBlocks | Page::AttackerProfile => PageGroup::Feasibility,
             Page::Risks | Page::Controls | Page::Goals => PageGroup::Risk,
             Page::Reports => PageGroup::Outputs,
@@ -755,6 +758,7 @@ impl Page {
             Page::Damage => "damage",
             Page::Assets => "assets",
             Page::Threats => "threats",
+            Page::MisuseCases => "misuse-cases",
             Page::Trees => "trees",
             Page::SharedBlocks => "shared-blocks",
             Page::AttackerProfile => "attacker-profile",
@@ -767,6 +771,12 @@ impl Page {
             Page::History => "history",
             Page::Admin => "admin",
         }
+    }
+
+    /// Whether this page is visible under `methodology`.
+    #[must_use]
+    pub fn is_visible(self, methodology: &Methodology) -> bool {
+        !matches!(self, Page::MisuseCases) || !methodology.hides_misuse_cases()
     }
 
     /// The tables the page shows, main one first; empty for a page that
@@ -783,6 +793,7 @@ impl Page {
             Page::Problems => &[TableId::Problems],
             Page::SharedBlocks => &[TableId::SharedSteps, TableId::Fragments],
             Page::Overview
+            | Page::MisuseCases
             | Page::Trees
             | Page::Versions
             | Page::History
@@ -814,6 +825,7 @@ impl Page {
             Page::Assets => "Assets",
             Page::Damage => "Damage scenarios",
             Page::Threats => "Threat scenarios",
+            Page::MisuseCases => "Misuse cases",
             Page::Trees => "Attack trees",
             Page::SharedBlocks => "Shared building blocks",
             Page::Risks => "Risks and treatment",
@@ -868,6 +880,8 @@ pub enum Selection {
     Condition(aegis_model::ConditionId),
     /// An applicability assumption.
     Assumption(AssumptionId),
+    /// A misuse case (FND-13).
+    MisuseCase(aegis_model::ElementId),
 }
 
 /// A user administration request (admins, password login).
@@ -1326,6 +1340,7 @@ pub fn page_descriptions(ws: &Workspace, ui: &UiState) -> Vec<DescriptionView> {
             }
         }
         Page::Configuration
+        | Page::MisuseCases
         | Page::AttackerProfile
         | Page::Problems
         | Page::Versions

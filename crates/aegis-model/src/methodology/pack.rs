@@ -176,6 +176,8 @@ struct DefWire {
     #[serde(default)]
     require_rationale: bool,
     #[serde(default)]
+    hide_misuse_cases: bool,
+    #[serde(default)]
     clause_refs: Option<BoundedKeyMap<BoundedVec<Label, ClauseRefsCap>, ClauseRefsCap>>,
     properties: BoundedVec<Object<EntryWire>, PropertiesCap>,
     threat_categories: BoundedVec<Object<ThreatCategoryWire>, ThreatCategoriesCap>,
@@ -552,6 +554,7 @@ impl From<DefWire> for MethodologyDef {
             risk_levels: w.risk_levels.0.into_iter().map(entry).collect(),
             attack_potential: w.attack_potential.map(|Object(ap)| ap.into()),
             require_rationale: w.require_rationale,
+            hide_misuse_cases: w.hide_misuse_cases,
             clause_refs: w.clause_refs.map_or_default(|m| {
                 m.0.into_iter()
                     .map(|(k, v)| (k, v.0.into_iter().map(|l| l.0).collect()))
@@ -644,7 +647,7 @@ impl Serialize for View<'_, Vec<Arc<str>>> {
 impl Serialize for View<'_, MethodologyDef> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let d = self.0;
-        let mut st = s.serialize_struct("methodology", 16)?;
+        let mut st = s.serialize_struct("methodology", 17)?;
         st.serialize_field("key", &*d.key)?;
         st.serialize_field("version", &*d.version)?;
         st.serialize_field("label", &*d.label)?;
@@ -664,6 +667,11 @@ impl Serialize for View<'_, MethodologyDef> {
             st.serialize_field("require_rationale", &true)?;
         } else {
             st.skip_field("require_rationale")?;
+        }
+        if d.hide_misuse_cases {
+            st.serialize_field("hide_misuse_cases", &true)?;
+        } else {
+            st.skip_field("hide_misuse_cases")?;
         }
         if d.clause_refs.is_empty() {
             st.skip_field("clause_refs")?;

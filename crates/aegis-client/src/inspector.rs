@@ -108,6 +108,7 @@ pub fn reverse_relation_label(key: RelationKey, catalog: &Catalog) -> String {
         RelationKey::THREAT_TREE => "inspector-rev-threat-tree",
         RelationKey::THREAT_GOAL => "inspector-rev-threat-goal",
         RelationKey::THREAT_CLAIM => "inspector-rev-threat-claim",
+        RelationKey::THREAT_MISUSE_CASES => "threats",
         RelationKey::GOAL_CONTROLS => "inspector-rev-goal-controls",
         RelationKey::GOAL_RESPONSIBLE => "inspector-rev-goal-responsible",
         RelationKey::CLAIM_RESPONSIBLE => "inspector-rev-claim-responsible",
@@ -159,7 +160,10 @@ fn exclusion_targets(project: &Project, sel: Selection) -> Vec<Selection> {
     let app = project.applicability();
     let reasons = match sel {
         Selection::TreeNode(tree, node) => app.node_reasons(tree, node),
-        Selection::SharedStep(_) | Selection::Party(_) | Selection::Condition(_) => {
+        Selection::SharedStep(_)
+        | Selection::Party(_)
+        | Selection::Condition(_)
+        | Selection::MisuseCase(_) => {
             return Vec::new();
         }
         Selection::Asset(id) => app.reasons(ElementRef::Asset(id)),
@@ -1115,6 +1119,15 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                 pages::changed_text(a.provenance()),
             )
         }
+        Selection::MisuseCase(id) => {
+            let m = project
+                .element(id)
+                .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)?;
+            (
+                catalog.tr("misuse-case"),
+                pages::changed_text(m.provenance()),
+            )
+        }
     };
 
     let systems = if project.element_count(aegis_model::ElementKind::System) > 0 {
@@ -1136,6 +1149,15 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             .condition_idx(&id)
             .and_then(|i| project.condition(i))
             .map_or_else(String::new, |c| c.description().to_owned()),
+        Selection::MisuseCase(id) => project
+            .element(id)
+            .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
+            .and_then(|e| match e.attribute("description") {
+                Some(aegis_model::AttrValue::Text(s)) => Some(s.as_ref()),
+                _ => None,
+            })
+            .unwrap_or_default()
+            .to_owned(),
         _ => selection_element_ref(sel)
             .and_then(|e| project.description(e))
             .unwrap_or_default()
