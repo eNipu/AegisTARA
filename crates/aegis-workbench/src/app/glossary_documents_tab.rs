@@ -58,7 +58,9 @@ pub struct GlossaryDocumentsTab {
     documents: Vec<(ElementId, Vec<String>)>,
     read_only: bool,
     draft: Option<(DraftTarget, Entity<InputState>, Subscription)>,
-    refocus: bool,
+    apply_focus: FocusHandle,
+    cancel_focus: FocusHandle,
+    discarded_input_focus: Option<FocusHandle>,
     catalog: Rc<Catalog>,
     workbench: WeakEntity<Workbench>,
 }
@@ -84,7 +86,9 @@ impl GlossaryDocumentsTab {
             documents: project_list_rows(ws, ProjectListKind::Documents),
             read_only,
             draft: None,
-            refocus: false,
+            apply_focus: cx.focus_handle(),
+            cancel_focus: cx.focus_handle(),
+            discarded_input_focus: None,
             catalog,
             workbench,
         }
@@ -100,7 +104,7 @@ impl GlossaryDocumentsTab {
         cx: &mut Context<Self>,
     ) {
         self.load(project_name, ws, read_only);
-        self.drop_draft();
+        self.drop_draft(cx);
         cx.notify();
     }
 
@@ -108,7 +112,7 @@ impl GlossaryDocumentsTab {
     pub fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
         self.read_only = read_only;
         if read_only {
-            self.drop_draft();
+            self.drop_draft(cx);
         }
         cx.notify();
     }
@@ -150,7 +154,7 @@ impl GlossaryDocumentsTab {
     pub fn set_active(&mut self, list: ProjectListKind, cx: &mut Context<Self>) {
         if self.active != list {
             self.active = list;
-            self.drop_draft();
+            self.drop_draft(cx);
             cx.notify();
         }
     }
@@ -216,7 +220,7 @@ impl GlossaryDocumentsTab {
 
     /// Discards the open inline draft without mutating the workspace.
     pub fn cancel_draft(&mut self, cx: &mut Context<Self>) {
-        if self.drop_draft() {
+        if self.drop_draft(cx) {
             cx.notify();
         }
     }
@@ -239,10 +243,13 @@ impl GlossaryDocumentsTab {
         self.read_only = read_only;
     }
 
-    fn drop_draft(&mut self) -> bool {
-        let had = self.draft.take().is_some();
-        self.refocus |= had;
-        had
+    fn drop_draft(&mut self, cx: &Context<Self>) -> bool {
+        let Some((_, input, _)) = self.draft.take() else {
+            return false;
+        };
+        // Keep the handle alive until render can check where focus is now.
+        self.discarded_input_focus = Some(gpui::Focusable::focus_handle(&input, cx));
+        true
     }
 
     fn open_draft(
@@ -260,6 +267,7 @@ impl GlossaryDocumentsTab {
             }
             return false;
         }
+        self.discarded_input_focus = None;
         let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
         input.update(cx, |s, cx| {
             s.focus(window, cx);
@@ -283,7 +291,7 @@ impl GlossaryDocumentsTab {
         if !wb.update(cx, |w, cx| w.apply_edit_skipping(&edit, Some(me), cx)) {
             return false;
         }
-        self.drop_draft();
+        self.drop_draft(cx);
         {
             let w = wb.read(cx);
             let name = SharedString::from(w.project_name().to_owned());
@@ -295,6 +303,7 @@ impl GlossaryDocumentsTab {
 
     fn draft_editor(&self, input: &Entity<InputState>, cx: &mut Context<Self>) -> impl IntoElement {
         let apply = Button::new("glossary-documents-apply")
+            .track_focus(&self.apply_focus)
             .primary()
             .xsmall()
             .label(self.catalog.tr("grid-apply"))
@@ -302,6 +311,7 @@ impl GlossaryDocumentsTab {
                 this.apply_draft(cx);
             }));
         let cancel = Button::new("glossary-documents-cancel")
+            .track_focus(&self.cancel_focus)
             .ghost()
             .xsmall()
             .label(self.catalog.tr("workbench-leave-cancel"))
@@ -312,8 +322,16 @@ impl GlossaryDocumentsTab {
             .items_center()
             .gap_1()
             .child(div().flex_1().min_w_0().child(Input::new(input).small()))
-            .child(apply)
-            .child(cancel)
+            .child(
+                div()
+                    .debug_selector(|| "glossary-documents-apply".into())
+                    .child(apply),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "glossary-documents-cancel".into())
+                    .child(cancel),
+            )
     }
 
     fn render_cell(
@@ -337,6 +355,7 @@ impl GlossaryDocumentsTab {
         };
         let base = div()
             .id(("glossary-documents-cell", cell_id))
+            .debug_selector(move || format!("glossary-documents-cell-{cell_id}"))
             .flex_1()
             .min_w_0()
             .text_xs()
@@ -356,7 +375,11 @@ impl GlossaryDocumentsTab {
 
 impl Render for GlossaryDocumentsTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if std::mem::take(&mut self.refocus) {
+        if let Some(input) = self.discarded_input_focus.take()
+            && (input.is_focused(window)
+                || self.apply_focus.is_focused(window)
+                || self.cancel_focus.is_focused(window))
+        {
             window.focus(&self.focus_handle, cx);
         }
         let t = if cx.theme().is_dark() {
@@ -419,7 +442,11 @@ impl Render for GlossaryDocumentsTab {
                         ProjectListKind::Documents,
                     )),
             )
-            .child(add_btn);
+            .child(
+                div()
+                    .debug_selector(|| "glossary-documents-add".into())
+                    .child(add_btn),
+            );
         let header = row_box(color(&t.line_strong))
             .font_semibold()
             .text_color(muted)

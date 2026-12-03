@@ -2496,6 +2496,13 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         vcx.run_until_parked();
         vcx.update(|window, cx| window.draw(cx).clear(cx));
     };
+    let click = |vcx: &mut VisualTestContext, selector: &str| {
+        let bounds = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("missing {selector}"));
+        vcx.simulate_click(bounds.center(), Modifiers::default());
+        draw(vcx);
+    };
     draw(vcx);
 
     let action = vcx
@@ -2571,30 +2578,56 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
     );
 
     // Glossary: refused blank add keeps draft open; cancel discards it.
-    assert!(tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
-    tab.update_in(vcx, |t, window, cx| t.set_draft_text("   ", window, cx));
-    assert!(!tab.update(vcx, |t, cx| t.apply_draft(cx)));
+    click(vcx, "glossary-documents-add");
+    assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
+    click(vcx, "glossary-documents-apply");
     assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
     assert!(vcx.read_entity(&wb, |w, _| w.note().is_some()));
-    tab.update(vcx, |t, cx| t.cancel_draft(cx));
+    vcx.simulate_input("Discarded");
+    click(vcx, "glossary-documents-cancel");
     assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
+    vcx.read_entity(&wb, |w, _| {
+        assert_eq!(
+            w.workspace().project().elements(ElementKind::Term).count(),
+            0
+        );
+    });
 
     // Glossary: add, edit name/description/Japanese, clear optional field, undo/redo, remove.
-    assert!(tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
-    tab.update_in(vcx, |t, window, cx| t.set_draft_text("ECU", window, cx));
+    click(vcx, "glossary-documents-add");
+    vcx.simulate_input("ECU");
     assert!(
         vcx.read_entity(&tab, |t, _| t.active_rows().is_empty()),
         "typing is transient until submitted"
     );
-    assert!(tab.update(vcx, |t, cx| t.apply_draft(cx)));
+    click(vcx, "glossary-documents-apply");
     let term_id = vcx.read_entity(&tab, |t, _| {
+        assert!(!t.has_draft());
         assert_eq!(t.active_rows().len(), 1);
         assert_eq!(t.active_rows()[0].1[0], "ECU");
         t.active_rows()[0].0
     });
 
+    click(vcx, "glossary-documents-cell-0");
+    assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
+    vcx.simulate_input("Discarded");
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
+    assert!(vcx.update(|window, cx| tab.focus_handle(cx).is_focused(window)));
+    vcx.read_entity(&wb, |w, _| {
+        let term = w.workspace().project().element(term_id).expect("term");
+        assert_eq!(term.name(), "ECU");
+    });
+
+    click(vcx, "glossary-documents-cell-0");
+    assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
+    vcx.simulate_input("Gateway ECU");
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
+
     for (field, val) in [
-        (ProjectListField::Name, "Gateway ECU"),
         (ProjectListField::Description, "Central vehicle router"),
         (ProjectListField::Japanese, "ゲートウェイ"),
     ] {
@@ -2658,7 +2691,12 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         t.begin_edit(term_id, ProjectListField::Description, window, cx)
     }));
     tab.update_in(vcx, |t, window, cx| t.set_draft_text("Stale", window, cx));
+    draw(vcx);
+    wb.update_in(vcx, |w, window, cx| w.run("focus-explorer", window, cx));
+    let explorer_focus = vcx.update(|window, cx| window.focused(cx).expect("explorer focus"));
     wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    draw(vcx);
+    assert!(vcx.update(|window, _| explorer_focus.is_focused(window)));
     vcx.read_entity(&tab, |t, _| {
         assert!(!t.has_draft(), "external revision clears open draft");
         assert_eq!(t.active_rows()[0].1[2], "ゲートウェイ");
@@ -2769,10 +2807,18 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
     });
 
     // Read-only mode shows both lists and refuses all mutations on both kinds.
+    assert!(tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
+    draw(vcx);
+    wb.update_in(vcx, |w, window, cx| w.run("focus-explorer", window, cx));
     wb.update(vcx, |w, cx| {
         w.set_read_only(Some("Read-only fixture".into()), cx)
     });
-    assert!(vcx.read_entity(&tab, |t, _| t.read_only()));
+    draw(vcx);
+    assert!(vcx.update(|window, _| explorer_focus.is_focused(window)));
+    vcx.read_entity(&tab, |t, _| {
+        assert!(t.read_only());
+        assert!(!t.has_draft());
+    });
     assert!(!tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
     assert!(!tab.update_in(vcx, |t, window, cx| {
         t.begin_edit(doc_id, ProjectListField::Link, window, cx)
