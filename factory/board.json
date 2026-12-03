@@ -4335,6 +4335,44 @@
       ],
       "decision": null,
       "updated": "2026-12-03T10:46:35Z"
+    },
+    {
+      "id": "152-tree-table",
+      "title": "Attack tree table mode (UI-14)",
+      "branch": "factory/152-tree-table",
+      "stage": "merged",
+      "slice": "152b",
+      "base": "cbc359462f83e7d84ff94ff9ead481b46c703077",
+      "reviews": {
+        "slice": "152b",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "152a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 319
+        },
+        {
+          "slice": "152b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gemini-4-neon-medium",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 560
+        }
+      ],
+      "decision": "",
+      "updated": "2026-12-03T11:29:05Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
