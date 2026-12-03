@@ -14,10 +14,11 @@ use aegis_client::i18n::{Catalog, Language};
 use aegis_client::pages::{RiskRow, risk_rows};
 use aegis_client::settings::Appearance;
 use aegis_client::systems::system_rows;
+use aegis_client::versions::VersionIdentity;
 use aegis_client::view::Selection;
 use aegis_client::workspace::Workspace;
 use aegis_model::{Methodology, OpCodec, Project};
-use aegis_server::store::{ProjectMeta, StoredOp};
+use aegis_server::store::{BaselineMeta, ProjectMeta, StoredOp};
 use aegis_server::{FolderStore, ProjectId, ProjectStore};
 use aegis_workbench::app::{Leave, Workbench, apply_appearance, bind_all};
 use aegis_workbench::sample::workbench_sample;
@@ -521,14 +522,60 @@ fn an_old_folder_converts_when_opened(cx: &mut TestAppContext) {
     let dest = dir.with_file_name(&name);
     let _ = fs::remove_dir_all(&dest);
     let m = methodology();
-    old_folder(&dir, &m);
+    let expected = old_folder(&dir, &m);
+    // One baseline with the full identity, and a file that is not part of
+    // the project.
+    {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let store = FolderStore::open(&dir).expect("store");
+            let project = store.list(1).await.expect("list").remove(0).id;
+            let identity = VersionIdentity::of(&m);
+            let meta = BaselineMeta {
+                id: ProjectId::new_v7().as_uuid(),
+                project,
+                name: "Release 1".into(),
+                seq: 1,
+                created_by: "old".into(),
+                created_ms: 10,
+                snapshot_bytes: saved(&expected).len() as u64,
+                engine_version: identity.engine_version.clone(),
+                engine_semantics: identity.engine_semantics,
+                methodology_key: identity.methodology_key.clone(),
+                methodology_version: identity.methodology_version.clone(),
+                methodology_digest: identity.methodology_digest.clone(),
+            };
+            store
+                .create_baseline(&meta, &saved(&expected))
+                .await
+                .expect("baseline");
+            drop(store);
+        });
+    }
+    fs::write(dir.join("notes.txt"), b"notes").expect("notes");
     open_folder(&view, cx, &dir).expect("converts");
     let catalog = Catalog::load(Language::En);
     let note = |view: &Entity<Workbench>, cx: &mut VisualTestContext| {
         cx.update(|_, cx| view.read(cx).note().map(str::to_owned))
     };
     let first = catalog.tr_with("workbench-converted", &[("folder", name.as_str())]);
-    assert_eq!(note(&view, cx), Some(first));
+    let kept = catalog.tr_with("workbench-converted-kept", &[("versions", "1")]);
+    let archived = catalog.tr_with(
+        "workbench-converted-archived",
+        &[
+            ("changes", "1"),
+            ("figures", "0"),
+            ("reviews", "0"),
+            ("members", "0"),
+            ("baselines", "0"),
+        ],
+    );
+    let left = catalog.tr_with("workbench-converted-left", &[("other", "1")]);
+    let expected_note = [first, kept, archived, left].join(" ");
+    assert_eq!(note(&view, cx), Some(expected_note));
     assert!(!is_workspace(&dir));
     assert!(is_workspace(&dest));
     let release = other_folder("old-release");
@@ -555,6 +602,25 @@ fn conversion_messages_are_translated() {
             let text = catalog.tr_with(id, &args);
             assert!(!text.starts_with('['), "{language:?} {id}: {text}");
             assert!(text.contains("A (converted"), "{language:?} {id}: {text}");
+        }
+        let counted: [(&str, &[(&str, &str)])] = [
+            ("workbench-converted-kept", &[("versions", "2")]),
+            (
+                "workbench-converted-archived",
+                &[
+                    ("changes", "3"),
+                    ("figures", "4"),
+                    ("reviews", "5"),
+                    ("members", "6"),
+                    ("baselines", "7"),
+                ],
+            ),
+            ("workbench-converted-left", &[("other", "8")]),
+        ];
+        for (id, extra) in counted {
+            let text = catalog.tr_with(id, extra);
+            assert!(!text.starts_with('['), "{language:?} {id}: {text}");
+            assert!(text.contains(extra[0].1), "{language:?} {id}: {text}");
         }
     }
 }

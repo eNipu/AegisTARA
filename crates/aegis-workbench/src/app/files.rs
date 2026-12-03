@@ -258,7 +258,8 @@ impl Workbench {
     }
 
     /// The note after opening an old folder: converted, converted again, or
-    /// an earlier copy opened.
+    /// an earlier copy opened, then what was kept as versions, what is only
+    /// in the archive and what stayed in the old folder.
     fn converted_note(&self, c: &Conversion) -> String {
         let name = |p: &Path| p.file_name().unwrap_or_default().display().to_string();
         let folder = name(&c.destination);
@@ -266,14 +267,51 @@ impl Workbench {
         if c.reopened {
             return catalog.tr_with("workbench-converted-again", &[("folder", folder.as_str())]);
         }
-        let Some(earlier) = &c.earlier else {
-            return catalog.tr_with("workbench-converted", &[("folder", folder.as_str())]);
-        };
-        let earlier = name(earlier);
-        catalog.tr_with(
-            "workbench-converted-stale",
-            &[("folder", folder.as_str()), ("earlier", earlier.as_str())],
-        )
+        let mut parts = Vec::new();
+        if let Some(earlier) = &c.earlier {
+            let earlier = name(earlier);
+            parts.push(catalog.tr_with(
+                "workbench-converted-stale",
+                &[("folder", folder.as_str()), ("earlier", earlier.as_str())],
+            ));
+        } else {
+            parts.push(catalog.tr_with("workbench-converted", &[("folder", folder.as_str())]));
+        }
+        if c.baselines_kept > 0 {
+            let versions = c.baselines_kept.to_string();
+            parts.push(catalog.tr_with(
+                "workbench-converted-kept",
+                &[("versions", versions.as_str())],
+            ));
+        }
+        let a = &c.archived;
+        if a.changes > 0
+            || a.figures > 0
+            || a.reviews > 0
+            || a.memberships > 0
+            || !c.not_imported.is_empty()
+        {
+            let changes = a.changes.to_string();
+            let figures = a.figures.to_string();
+            let reviews = a.reviews.to_string();
+            let members = a.memberships.to_string();
+            let baselines = c.not_imported.len().to_string();
+            parts.push(catalog.tr_with(
+                "workbench-converted-archived",
+                &[
+                    ("changes", changes.as_str()),
+                    ("figures", figures.as_str()),
+                    ("reviews", reviews.as_str()),
+                    ("members", members.as_str()),
+                    ("baselines", baselines.as_str()),
+                ],
+            ));
+        }
+        if a.left_behind > 0 {
+            let other = a.left_behind.to_string();
+            parts.push(catalog.tr_with("workbench-converted-left", &[("other", other.as_str())]));
+        }
+        parts.join(" ")
     }
 
     /// Shows `project` named `name` from `folder` (`None`: not a folder),

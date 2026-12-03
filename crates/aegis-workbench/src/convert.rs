@@ -22,6 +22,10 @@
 //!    to the destination in one step. The copy stays as the archive.
 //! 6. While the copy's store is open, write each readable old baseline as a
 //!    version in staging's history (oldest first), then the current project.
+//! 7. Count what was kept only in the archive (the last committed sequence
+//!    number, figures, review entries, access entries) and what stayed in
+//!    the old folder (other top-level entries, folders skipped inside
+//!    `snapshots/` and `figures/`); [`Conversion::archived`] records it.
 //!
 //! Any refusal removes the staging folder. A crash leaves either a marked
 //! staging folder (removed on the next try) or a finished copy whose marker
@@ -92,6 +96,24 @@ pub struct ConvertBy<'a> {
     pub version_name: &'a str,
 }
 
+/// What a conversion kept only in the archive (the new folder's
+/// `.aegis-legacy/`) and what stayed in the old folder, counted while
+/// converting; [`Conversion::archived`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Archived {
+    /// The last committed sequence number of the old store.
+    pub changes: u64,
+    /// Figures listed in the archived store.
+    pub figures: usize,
+    /// Review entries in the archived store.
+    pub reviews: usize,
+    /// Access entries in the archived store.
+    pub memberships: usize,
+    /// Entries of the old folder that are not project files: other top-level
+    /// entries, plus folders skipped inside `snapshots/` and `figures/`.
+    pub left_behind: usize,
+}
+
 /// A converted (or earlier converted) old folder, opened.
 pub struct Conversion {
     /// The new folder, locked.
@@ -110,6 +132,9 @@ pub struct Conversion {
     pub baselines_kept: usize,
     /// Shown names of baselines left only in the archive. Empty when reopened.
     pub not_imported: Vec<String>,
+    /// What was kept only in the archive and what stayed in the old folder.
+    /// All zero when reopened.
+    pub archived: Archived,
 }
 
 /// Why an old folder was not converted.
@@ -240,10 +265,12 @@ pub fn convert_with(
     };
     fs::write(staging.join(MARKER), b"").map_err(write)?;
     let archive = staging.join(ARCHIVE);
-    copy_archive(&source, &archive, limits)?;
+    let left_behind = copy_archive(&source, &archive, limits)?;
     drop(lock);
     halt(ConvertStop::AfterArchive)?;
     let old = OldStore::open(&archive, &methodology)?;
+    let mut archived = old.archived.clone();
+    archived.left_behind = left_behind;
     let project = old.project.clone();
     drop(WorkspaceFolder::create(&staging, &project).map_err(write)?);
     let (baselines_kept, not_imported) = old.import_versions(&staging, &methodology, by)?;
@@ -267,6 +294,7 @@ pub fn convert_with(
         earlier,
         baselines_kept,
         not_imported,
+        archived,
     })
 }
 
@@ -324,6 +352,7 @@ fn reopen(copy: PathBuf, methodology: Arc<Methodology>) -> Result<Conversion, Co
         earlier: None,
         baselines_kept: 0,
         not_imported: Vec::new(),
+        archived: Archived::default(),
     })
 }
 
@@ -359,9 +388,10 @@ fn lock_shared(source: &Path) -> Result<Option<File>, ConvertError> {
 }
 
 /// Lists the old store's files (all checks first), then copies them into
-/// `archive`. O(copied bytes).
-fn copy_archive(source: &Path, to: &Path, limits: &ConvertLimits) -> Result<(), ConvertError> {
-    let (dirs, files) = copy_set(source, limits)?;
+/// `archive`. Returns how many entries of the old folder are left behind.
+/// O(copied bytes).
+fn copy_archive(source: &Path, to: &Path, limits: &ConvertLimits) -> Result<usize, ConvertError> {
+    let (dirs, files, left_behind) = copy_set(source, limits)?;
     fs::create_dir(to).map_err(write)?;
     for dir in dirs {
         fs::create_dir(to.join(dir)).map_err(write)?;
@@ -383,18 +413,39 @@ fn copy_archive(source: &Path, to: &Path, limits: &ConvertLimits) -> Result<(), 
         }
         out.sync_all().map_err(write)?;
     }
-    Ok(())
+    Ok(left_behind)
 }
 
-/// The folders and files (relative) to copy, checked against `limits`.
-/// Entries inside `snapshots/` and `figures/` that are folders are skipped.
+/// The folders and files (relative) to copy, checked against `limits`, and
+/// how many entries of the old folder are left behind (not project files).
+/// Entries inside `snapshots/` and `figures/` that are folders are skipped
+/// and counted as left behind. The top level is read only until
+/// `limits.files` entries, where the count saturates; no recursion.
 fn copy_set(
     source: &Path,
     limits: &ConvertLimits,
-) -> Result<(Vec<&'static str>, Vec<PathBuf>), ConvertError> {
+) -> Result<(Vec<&'static str>, Vec<PathBuf>, usize), ConvertError> {
     let mut files = Vec::new();
     let mut seen: usize = 0;
     let mut total: u64 = 0;
+    let mut left_behind: usize = 0;
+    // The top level: everything but the store's own entries stays in the old
+    // folder. Only names are read, and only until the file cap.
+    let mut top = 0;
+    for entry in fs::read_dir(source).map_err(read)? {
+        let entry = entry.map_err(read)?;
+        top += 1;
+        let name = entry.file_name();
+        let known = ROOT_FILES.iter().any(|f| name == *f)
+            || FOLDERS.iter().any(|f| name == *f)
+            || name == OLD_LOCK;
+        if !known {
+            left_behind += 1;
+        }
+        if top >= limits.files {
+            break;
+        }
+    }
     let mut take = |rel: PathBuf, meta: &fs::Metadata| -> Result<bool, ConvertError> {
         seen += 1;
         if seen > limits.files {
@@ -447,10 +498,12 @@ fn copy_set(
         for entry in fs::read_dir(source.join(dir)).map_err(read)? {
             let entry = entry.map_err(read)?;
             let meta = fs::symlink_metadata(entry.path()).map_err(read)?;
-            take(Path::new(dir).join(entry.file_name()), &meta)?;
+            if !take(Path::new(dir).join(entry.file_name()), &meta)? {
+                left_behind += 1;
+            }
         }
     }
-    Ok((dirs, files))
+    Ok((dirs, files, left_behind))
 }
 
 fn too_large_file(rel: &Path, limits: &ConvertLimits) -> ConvertError {
@@ -469,37 +522,56 @@ struct OldStore {
     project_id: ProjectId,
     project: Project,
     baselines: Vec<BaselineMeta>,
+    archived: Archived,
 }
 
 impl OldStore {
-    /// Opens `archive` and reads its project and baselines. O(snapshot + ops).
+    /// Opens `archive` and reads its project, baselines and inventory.
+    /// O(snapshot + ops).
     fn open(archive: &Path, methodology: &Arc<Methodology>) -> Result<Self, ConvertError> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(read)?;
-        let (store, project_id, loaded, baselines) = runtime.block_on(async {
-            let store = FolderStore::open_existing(archive).map_err(read)?;
-            let metas = store.list(1).await.map_err(read)?;
-            let meta = metas.into_iter().next().ok_or(ConvertError::NoProject)?;
-            let found = format!("{} {}", meta.methodology_key, meta.methodology_version);
-            let expected = format!("{} {}", methodology.key(), methodology.version());
-            if meta.methodology_key != methodology.key()
-                || meta.methodology_version != methodology.version()
-            {
-                return Err(ConvertError::OtherMethodology {
-                    found: shown(&found),
-                    expected: shown(&expected),
-                });
-            }
-            let loaded = store
-                .load(meta.id)
-                .await
-                .map_err(read)?
-                .ok_or(ConvertError::NoProject)?;
-            let baselines = store.list_baselines(meta.id).await.map_err(read)?;
-            Ok((store, meta.id, loaded, baselines))
-        })?;
+        let (store, project_id, loaded, baselines, figures, reviews, memberships) = runtime
+            .block_on(async {
+                let store = FolderStore::open_existing(archive).map_err(read)?;
+                let metas = store.list(1).await.map_err(read)?;
+                let meta = metas.into_iter().next().ok_or(ConvertError::NoProject)?;
+                let found = format!("{} {}", meta.methodology_key, meta.methodology_version);
+                let expected = format!("{} {}", methodology.key(), methodology.version());
+                if meta.methodology_key != methodology.key()
+                    || meta.methodology_version != methodology.version()
+                {
+                    return Err(ConvertError::OtherMethodology {
+                        found: shown(&found),
+                        expected: shown(&expected),
+                    });
+                }
+                let loaded = store
+                    .load(meta.id)
+                    .await
+                    .map_err(read)?
+                    .ok_or(ConvertError::NoProject)?;
+                let baselines = store.list_baselines(meta.id).await.map_err(read)?;
+                let figures = store.list_figures(meta.id).await.map_err(read)?.len();
+                let reviews = store.review_entries(meta.id).await.map_err(read)?.len();
+                let memberships = store
+                    .project_memberships(meta.id)
+                    .await
+                    .map_err(read)?
+                    .len();
+                Ok((
+                    store,
+                    meta.id,
+                    loaded,
+                    baselines,
+                    figures,
+                    reviews,
+                    memberships,
+                ))
+            })?;
+        let changes = loaded.ops.last().map_or(loaded.snapshot.seq, |op| op.seq);
         let project = Loaded::rebuild(loaded, Arc::clone(methodology))
             .map_err(read)?
             .project()
@@ -510,6 +582,13 @@ impl OldStore {
             project_id,
             project,
             baselines,
+            archived: Archived {
+                changes,
+                figures,
+                reviews,
+                memberships,
+                left_behind: 0,
+            },
         })
     }
 
