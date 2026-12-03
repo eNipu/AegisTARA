@@ -3705,6 +3705,17 @@ pub fn palette_elements(ws: &Workspace) -> Vec<PaletteElement> {
     let p = ws.project();
     let names = p.methodology().element_names();
     let mut out = Vec::new();
+    if Page::MisuseCases.is_visible(p.methodology()) {
+        out.extend(
+            p.elements(aegis_model::ElementKind::MisuseCase)
+                .map(|(id, case)| PaletteElement {
+                    visual_id: p.element_visual_id(id).unwrap_or_default(),
+                    name: case.name().to_owned(),
+                    kind: "Misuse case".to_owned(),
+                    target: Selection::MisuseCase(id),
+                }),
+        );
+    }
     for (idx, id, a) in p.assets() {
         out.push(PaletteElement {
             visual_id: p.asset_visual_id(idx).unwrap_or_default(),
