@@ -1035,3 +1035,6 @@ review-loading = Loading review notes…
 review-empty = No open review threads.
 review-resolved-fallback = Resolved threads without an inspector
 review-new-target = Start a thread on a project target
+cmd-show-glossary-documents = Glossary and documents
+cmd-show-glossary-documents-tip = View and edit the project glossary and related documents.
+glossary-documents-related = Related documents

@@ -114,7 +114,7 @@ macro_rules! command_table {
     };
 }
 
-static COMMANDS: [CommandSpec; 50] = command_table! {
+static COMMANDS: [CommandSpec; 51] = command_table! {
     "palette"            General  "search"           -          "cmd-k"          -        false;
     "open-folder"        File     "folder-open"      -          "cmd-o"          -        true;
     "save"               File     "hard-drive"       -          "cmd-s"          -        true;
@@ -165,6 +165,7 @@ static COMMANDS: [CommandSpec; 50] = command_table! {
     "show-figures"            View "file"            -          -                -             true;
     "show-versions"           View "book-open"       -          -                -             true;
     "show-reviews"            View "inbox"           -          -                -             true;
+    "show-glossary-documents" View "file"            -          -                -             true;
 };
 
 /// Every workbench command, in menu order.
