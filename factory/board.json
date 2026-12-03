@@ -4490,6 +4490,34 @@
       ],
       "decision": "",
       "updated": "2026-12-03T17:08:37Z"
+    },
+    {
+      "id": "155-management-summary",
+      "title": "Management summary (RPT-09), remaining part",
+      "branch": "factory/155-management-summary",
+      "stage": "merged",
+      "slice": "155a",
+      "base": "5a3d5e6e039c184e9477e9e92b7b9e16166a6b2c",
+      "reviews": {
+        "slice": "155a",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "155a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 96
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-03T17:53:23Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
