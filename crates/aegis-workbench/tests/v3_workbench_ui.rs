@@ -2512,15 +2512,43 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         ProjectListKind::Glossary
     );
 
-    // Running the palette command selects the same open panel.
+    // Switch away to Assets while leaving the glossary panel open, then select it
+    // through the command palette and assert the original panel becomes active again.
     wb.update_in(vcx, |w, window, cx| {
-        w.run("show-glossary-documents", window, cx);
+        w.open(
+            ExplorerKey::Folder(Owner::Project, Folder::Assets),
+            window,
+            cx,
+        );
     });
     draw(vcx);
+    assert!(
+        vcx.debug_bounds("glossary-documents-tab-glossary")
+            .is_none(),
+        "Assets tab should hide the glossary panel until re-selected"
+    );
+    wb.update_in(vcx, |w, window, cx| {
+        w.run("focus-explorer", window, cx);
+        w.run("palette", window, cx);
+    });
+    draw(vcx);
+    assert!(vcx.read_entity(&wb, |w, _| w.palette_open()));
+    vcx.simulate_input(">Glossary and documents");
+    vcx.run_until_parked();
+    draw(vcx);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(!vcx.read_entity(&wb, |w, _| w.palette_open()));
     let same = vcx
         .read_entity(&wb, |w, _| w.glossary_documents_tab().cloned())
         .expect("same tab");
     assert_eq!(same.entity_id(), tab.entity_id());
+    assert!(
+        vcx.debug_bounds("glossary-documents-tab-glossary")
+            .is_some(),
+        "palette command should re-activate the existing glossary panel"
+    );
 
     // Rendered tab buttons switch between Glossary and Related documents.
     let docs_btn = vcx
@@ -2714,7 +2742,7 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         );
     });
 
-    // Clear optional field (Version) and verify undo preserves active Documents tab.
+    // Clear optional field (Version) and verify undo/redo preserves active Documents tab.
     assert!(tab.update_in(vcx, |t, window, cx| {
         t.begin_edit(doc_id, ProjectListField::Version, window, cx)
     }));
@@ -2725,6 +2753,19 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
     vcx.read_entity(&tab, |t, _| {
         assert_eq!(t.active(), ProjectListKind::Documents);
         assert_eq!(t.active_rows()[0].1[2], "2021");
+    });
+    wb.update_in(vcx, |w, window, cx| w.run("redo", window, cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active(), ProjectListKind::Documents);
+        assert_eq!(t.active_rows()[0].1[2], "");
+    });
+    vcx.read_entity(&wb, |w, _| {
+        let elem = w
+            .workspace()
+            .project()
+            .element(doc_id)
+            .expect("document row present after version clear redo");
+        assert_eq!(elem.attribute("version"), None);
     });
 
     // Read-only mode shows both lists and refuses all mutations on both kinds.
@@ -2751,10 +2792,24 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
     wb.update(vcx, |w, cx| w.set_read_only(None, cx));
     assert!(!vcx.read_entity(&tab, |t, _| t.read_only()));
 
-    // Remove document row after switching back.
+    // Remove document row after switching back, and verify undo/redo on the open tab.
     tab.update(vcx, |t, cx| t.set_active(ProjectListKind::Documents, cx));
     assert!(tab.update(vcx, |t, cx| t.remove_row(doc_id, cx)));
     assert!(vcx.read_entity(&tab, |t, _| t.active_rows().is_empty()));
+    wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active(), ProjectListKind::Documents);
+        assert_eq!(t.active_rows().len(), 1);
+        assert_eq!(t.active_rows()[0].0, doc_id);
+    });
+    wb.update_in(vcx, |w, window, cx| w.run("redo", window, cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active(), ProjectListKind::Documents);
+        assert!(t.active_rows().is_empty());
+    });
+    vcx.read_entity(&wb, |w, _| {
+        assert!(w.workspace().project().element(doc_id).is_none());
+    });
 
     // Closing discards unapplied drafts and reopening starts fresh on Glossary.
     assert!(tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
