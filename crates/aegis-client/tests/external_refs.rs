@@ -357,7 +357,17 @@ fn missing_trace_owners_are_refused_and_only_outgoing_links_go_suspect() {
 
 #[test]
 fn unlinking_or_removing_a_step_keeps_tree_attachments_until_tree_removal() {
-    let (mut ws, asset, target) = project_with_a_reference();
+    let mut ws = Workspace::empty(methodology());
+    let asset = AssetId::new_v7();
+    run(
+        &mut ws,
+        &Edit::AddAsset {
+            id: asset,
+            name: "Firmware".into(),
+            properties: vec![0, 3],
+        },
+    );
+    let target = ElementRef::Asset(asset);
     let tree = TreeId::new_v7();
     let node = NodeId::new_v7();
     let threat = ThreatId::new_v7();
