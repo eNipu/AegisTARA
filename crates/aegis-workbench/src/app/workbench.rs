@@ -739,13 +739,54 @@ impl Workbench {
         for (&key, tab) in &self.tabs {
             if let (Body::TreeFolder(tab), ExplorerKey::Folder(owner, Folder::Trees)) =
                 (&tab.body, key)
-                && let Some((title, lines)) = self.content(key)
+                && let Some((title, lines)) = self.tree_folder_content(key, owner)
             {
                 let view = self.tree_folder_view(owner, lines);
                 tab.update(cx, |tab, cx| tab.set(title, view, cx));
             }
         }
         cx.notify();
+    }
+
+    fn tree_folder_content(
+        &self,
+        key: ExplorerKey,
+        owner: Owner,
+    ) -> Option<(SharedString, Vec<SharedString>)> {
+        if let Some(content) = self.content(key) {
+            return Some(content);
+        }
+        if owner != Owner::Project {
+            return None;
+        }
+        let project = self.workspace.project();
+        let title = SharedString::from(self.names.attack_tree.plural.to_string());
+        let lines: Vec<SharedString> = project
+            .attack_trees()
+            .filter(|(idx, _, _)| {
+                project.attack_tree_role(*idx) == Some(aegis_model::TreeRole::Threat)
+            })
+            .map(|(idx, _, tree)| {
+                let vid = project.attack_tree_visual_id(idx).unwrap_or_default();
+                let name = tree
+                    .get(tree.root())
+                    .map(aegis_model::Node::label)
+                    .unwrap_or_default();
+                if vid.is_empty() {
+                    SharedString::from(name.to_owned())
+                } else if name.is_empty() {
+                    SharedString::from(vid)
+                } else {
+                    SharedString::from(format!("{vid} {name}"))
+                }
+            })
+            .collect();
+        let lines = if lines.is_empty() {
+            vec![SharedString::from(self.catalog.tr("workbench-list-empty"))]
+        } else {
+            lines
+        };
+        Some((title, lines))
     }
 
     fn tree_folder_view(&self, owner: Owner, lines: Vec<SharedString>) -> TreeFolderView {
@@ -1176,17 +1217,20 @@ impl Workbench {
                     handle: panel_handle(e.clone()),
                     body: Body::Analysis(e),
                 }
+            } else if let ExplorerKey::Folder(owner, Folder::Trees) = key {
+                let Some((title, lines)) = self.tree_folder_content(key, owner) else {
+                    return;
+                };
+                let view = self.tree_folder_view(owner, lines);
+                let wb = cx.weak_entity();
+                let catalog = Rc::clone(&self.catalog);
+                let e = cx.new(|cx| TreeFolderTab::new(title, view, catalog, wb, cx));
+                Tab {
+                    handle: panel_handle(e.clone()),
+                    body: Body::TreeFolder(e),
+                }
             } else if let Some((title, lines)) = self.content(key) {
-                if let ExplorerKey::Folder(owner, Folder::Trees) = key {
-                    let view = self.tree_folder_view(owner, lines);
-                    let wb = cx.weak_entity();
-                    let catalog = Rc::clone(&self.catalog);
-                    let e = cx.new(|cx| TreeFolderTab::new(title, view, catalog, wb, cx));
-                    Tab {
-                        handle: panel_handle(e.clone()),
-                        body: Body::TreeFolder(e),
-                    }
-                } else if matches!(key, ExplorerKey::Element(..)) {
+                if matches!(key, ExplorerKey::Element(..)) {
                     let e = cx.new(|cx| ElementTab::new(title, None, lines, cx));
                     Tab {
                         handle: panel_handle(e.clone()),
@@ -1284,7 +1328,15 @@ impl Workbench {
         let updates: Vec<_> = self
             .tabs
             .iter()
-            .filter_map(|(&k, t)| Some((k, self.content(k)?, &t.body)))
+            .filter_map(|(&k, t)| {
+                let content = match (&t.body, k) {
+                    (Body::TreeFolder(_), ExplorerKey::Folder(owner, Folder::Trees)) => {
+                        self.tree_folder_content(k, owner)?
+                    }
+                    _ => self.content(k)?,
+                };
+                Some((k, content, &t.body))
+            })
             .collect();
         for (key, (title, lines), body) in updates {
             match body {
