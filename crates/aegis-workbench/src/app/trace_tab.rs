@@ -4,7 +4,7 @@
 
 use aegis_canvas::{Item, Paint, Point};
 use aegis_client::i18n::Catalog;
-use aegis_client::pages::Choice;
+use aegis_client::pages::{Choice, Comparison};
 use aegis_client::report::ScreenGraph;
 use aegis_client::systems::SystemView;
 use aegis_client::traceability::{TraceRow, Traceability};
@@ -20,7 +20,7 @@ use gpui_component::button::Button;
 use gpui_component::{
     ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 
 use super::color;
 use super::panels::dock_panel;
@@ -70,6 +70,8 @@ pub struct TraceTab {
     graph_mode: bool,
     /// The graph box whose chain is lit: its column and element.
     lit: Option<(usize, Selection)>,
+    baseline: Option<String>,
+    marks: HashMap<(usize, Selection), &'static str>,
     catalog: Rc<Catalog>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
@@ -98,11 +100,72 @@ impl TraceTab {
             graph_view,
             graph_mode: false,
             lit: None,
+            baseline: None,
+            marks: HashMap::new(),
             catalog,
             workbench,
             light: light(),
             dark: dark(),
         }
+    }
+
+    /// Updates the baseline overlay independently of the graph layout.
+    pub(super) fn set_comparison(
+        &mut self,
+        comparison: Option<&Comparison>,
+        cx: &mut Context<Self>,
+    ) {
+        let baseline = comparison.map(|c| c.baseline.as_str());
+        let mut marks = HashMap::new();
+        for line in comparison.into_iter().flat_map(|c| &c.lines) {
+            let Some(target) = line.target else {
+                continue;
+            };
+            if line.kind == "Risk" {
+                if matches!(target, Selection::Threat(_)) {
+                    marks.entry((2, target)).or_insert("trace-baseline-risk");
+                }
+                continue;
+            }
+            let mark = match line.kind.as_str() {
+                "Added" => "trace-baseline-added",
+                "Changed" => "trace-baseline-changed",
+                _ => continue,
+            };
+            let column = match target {
+                Selection::Damage(_) => 0,
+                Selection::Threat(_) => 1,
+                Selection::Goal(_) | Selection::Claim(_) => 3,
+                Selection::Control(_) => 4,
+                _ => continue,
+            };
+            marks.insert((column, target), mark);
+            if column == 1 && line.kind == "Added" {
+                marks.insert((2, target), mark);
+            }
+        }
+        if self.baseline_name() != baseline || self.marks != marks {
+            self.baseline = baseline.map(str::to_owned);
+            self.marks = marks;
+            cx.notify();
+        }
+    }
+
+    /// The baseline shown in the graph banner, if a comparison is active.
+    #[must_use]
+    pub fn baseline_name(&self) -> Option<&str> {
+        self.baseline.as_deref()
+    }
+
+    /// The Fluent label key for a marked box in the current graph.
+    #[must_use]
+    pub fn baseline_mark(&self, column: usize, target: Selection) -> Option<&'static str> {
+        let mark = self.marks.get(&(column, target)).copied()?;
+        self.graph()
+            .boxes
+            .iter()
+            .any(|(c, t, _)| (*c, *t) == (column, target))
+            .then_some(mark)
     }
 
     /// Replaces the matrix and the graph after the project changed.
@@ -333,7 +396,8 @@ impl TraceTab {
             })
             .collect();
         let boxes = boxes.into_iter().filter_map(|(i, rect, lit)| {
-            let (_, _, label) = graph.boxes.get(i as usize)?;
+            let (column, target, label) = graph.boxes.get(i as usize)?;
+            let mark = self.marks.get(&(*column, *target));
             Some(
                 div()
                     .id(("trace-box", i as usize))
@@ -350,7 +414,11 @@ impl TraceTab {
                     .bg(color(if lit { &t.accent_wash } else { &t.surface }))
                     .text_xs()
                     .cursor_pointer()
-                    .child(label.clone())
+                    .when_some(mark, |d, key| {
+                        d.child(div().truncate().child(label.clone()))
+                            .child(div().font_semibold().child(self.catalog.tr(key)))
+                    })
+                    .when(mark.is_none(), |d| d.child(label.clone()))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
                         window.focus(&this.focus_handle, cx);
                         if ev.click_count() == 2 {
@@ -543,6 +611,14 @@ impl Render for TraceTab {
             .child(breadcrumb_bar(&crumbs, None, &t))
             .child(modes)
             .when(self.graph_mode, |d| d.child(self.system_picker(cx)))
+            .when(self.graph_mode, |d| {
+                d.children(self.baseline_name().map(|name| {
+                    div().px_3().pt_2().text_xs().child(
+                        self.catalog
+                            .tr_with("versions-compared-with", &[("name", name)]),
+                    )
+                }))
+            })
             .child(
                 h_flex()
                     .flex_wrap()

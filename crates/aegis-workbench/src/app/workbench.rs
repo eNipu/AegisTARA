@@ -2617,6 +2617,19 @@ impl Workbench {
         self.trace.as_ref()
     }
 
+    pub(super) fn refresh_trace_comparison(&self, cx: &mut Context<Self>) {
+        let Some(trace) = &self.trace else {
+            return;
+        };
+        if let Some(versions) = &self.versions {
+            versions.update(cx, |versions, cx| {
+                trace.update(cx, |t, cx| t.set_comparison(versions.comparison(), cx));
+            });
+        } else {
+            trace.update(cx, |t, cx| t.set_comparison(None, cx));
+        }
+    }
+
     /// Opens (or shows) the traceability matrix.
     fn show_traceability(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entity = match &self.trace {
@@ -2631,6 +2644,7 @@ impl Workbench {
                 let e =
                     cx.new(|cx| TraceTab::new(title, project_name, matrix, graph, catalog, wb, cx));
                 self.trace = Some(e.clone());
+                self.refresh_trace_comparison(cx);
                 e
             }
         };

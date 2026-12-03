@@ -313,6 +313,12 @@ fn a_server_baseline_is_confirmed_and_compared(cx: &mut TestAppContext) {
 
     assert!(w.apply(&add_asset("Spare ECU")));
     w.until("second asset confirmed", |w| w.pending() == Some(0));
+    w.run("show-traceability");
+    let trace = w
+        .wb(|w, _| w.trace_tab().cloned())
+        .expect("traceability tab");
+    trace.update(w.cx, |t, cx| t.set_graph_mode(true, cx));
+    assert!(w.wb(|_, cx| trace.read(cx).baseline_name().is_none()));
     let wb = w.workbench().expect("workbench");
     let id = row.id.clone();
     let compared = wb.update(w.cx, |w, cx| w.compare_version(&id, cx));
@@ -327,12 +333,14 @@ fn a_server_baseline_is_confirmed_and_compared(cx: &mut TestAppContext) {
             })
         })
     });
+    assert!(w.wb(|_, cx| trace.read(cx).baseline_name() == Some("Release 1")));
 
     let wb = w.workbench().expect("workbench");
     wb.update(w.cx, |w, cx| w.stop_comparing(cx));
     w.until("comparison stopped", |w| {
         w.read_tab(|t, _| t.comparison().is_none())
     });
+    assert!(w.wb(|_, cx| trace.read(cx).baseline_name().is_none()));
     let _ = stop.send(());
 }
 

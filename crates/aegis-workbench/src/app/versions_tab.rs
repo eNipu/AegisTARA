@@ -581,9 +581,13 @@ impl Workbench {
                 None => (Vec::new(), Vec::new(), None),
             };
             let banner = pending_note(link.status.pending, &self.catalog);
-            return tab.update(cx, |t, cx| {
+            let changed = tab.update(cx, |t, cx| {
                 t.set_hosted_state(rows, changes, banner, comparison, cx)
             });
+            if changed {
+                self.refresh_trace_comparison(cx);
+            }
+            return changed;
         }
         let mut banner = None;
         let rows = match self.folder() {
@@ -736,6 +740,7 @@ impl Workbench {
         if let Some(tab) = self.versions.clone() {
             let base = Some((id.to_owned(), name, Arc::new(base)));
             tab.update(cx, |t, cx| t.set_comparison(base, Some(c), cx));
+            self.refresh_trace_comparison(cx);
         }
         true
     }
@@ -772,6 +777,7 @@ impl Workbench {
         }
         if let Some(tab) = self.versions.clone() {
             tab.update(cx, |t, cx| t.set_comparison(None, None, cx));
+            self.refresh_trace_comparison(cx);
         }
     }
 
@@ -788,7 +794,9 @@ impl Workbench {
             return;
         };
         let c = comparison(&base, &name, self.workspace.project()).ok();
-        tab.update(cx, |t, cx| t.update_comparison(c, cx));
+        if tab.update(cx, |t, cx| t.update_comparison(c, cx)) {
+            self.refresh_trace_comparison(cx);
+        }
     }
 
     /// Brings the project back to version `id`. The version is read (and
@@ -919,6 +927,7 @@ impl Workbench {
             let _ = link.session.send(SessionCommand::CompareWith(None));
         }
         if let Some(e) = self.versions.take() {
+            self.refresh_trace_comparison(cx);
             remove(&self.area, &e, window, cx);
         }
     }
