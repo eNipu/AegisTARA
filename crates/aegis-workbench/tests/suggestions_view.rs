@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use aegis_client::commands::Edit;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
 use aegis_client::suggest::TreeSuggestionAction;
@@ -84,7 +85,23 @@ fn contains(w: &Workbench, tree: TreeId, node: NodeId) -> bool {
 #[gpui::test]
 fn toolbar_reviews_exact_proposals_and_bulk_accept_is_one_undo(cx: &mut TestAppContext) {
     let (wb, tree, cx) = open_tree(cx, false);
-    let (tab, inspector, root, other_tree) = cx.read_entity(&wb, |w, cx| {
+    // The built-in sample ships one tree; add a second so the test can check
+    // that ghosts stay scoped to their own tree tab.
+    let other_tree = TreeId::new_v7();
+    cx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            assert!(w.apply_edit(
+                &Edit::NewTree {
+                    id: other_tree,
+                    root: "Second sample tree".into(),
+                    threat: None,
+                },
+                cx,
+            ));
+        });
+    });
+    cx.run_until_parked();
+    let (tab, inspector, root) = cx.read_entity(&wb, |w, cx| {
         let project = w.workspace().project();
         let model = project
             .attack_tree_idx(&tree)
@@ -94,11 +111,6 @@ fn toolbar_reviews_exact_proposals_and_bulk_accept_is_one_undo(cx: &mut TestAppC
             w.active_tree_tab(cx).expect("tree tab"),
             w.inspector().clone(),
             model.id_of(model.root()).expect("root node"),
-            project
-                .attack_trees()
-                .find(|&(_, id, _)| id != tree)
-                .expect("second sample tree")
-                .1,
         )
     });
     let digest = |cx: &mut VisualTestContext| {
