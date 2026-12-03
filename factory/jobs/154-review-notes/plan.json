@@ -1,0 +1,165 @@
+{
+  "job": "154-review-notes",
+  "slices": [
+    {
+      "id": "154a",
+      "title": "Find hosted target changes by accepted sequence",
+      "tier": "hard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/connection.rs",
+        "crates/aegis-model/src/lib.rs",
+        "crates/aegis-model/src/review.rs",
+        "crates/aegis-proto/proto/aegis/v1/aegis.proto",
+        "crates/aegis-server/src/actor.rs",
+        "crates/aegis-server/src/service.rs",
+        "crates/aegis-server/src/registry.rs",
+        "crates/aegis-server/src/store/mod.rs",
+        "crates/aegis-server/src/store/memory.rs",
+        "crates/aegis-server/src/store/folder.rs",
+        "crates/aegis-server/src/store/postgres.rs",
+        "crates/aegis-model/tests/review_targets.rs",
+        "crates/aegis-server/tests/registry.rs",
+        "crates/aegis-server/tests/review_rpc.rs",
+        "crates/aegis-server/tests/license.rs",
+        "crates/aegis-server/tests/postgres.rs"
+      ],
+      "max_lines": 596,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-model",
+        "crates/aegis-proto",
+        "crates/aegis-server",
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-model --test review_targets",
+        "cargo test --locked -p aegis-server --test review_rpc",
+        "cargo test --locked -p aegis-server --test license an_expired_license_refuses_review_notes_but_still_lists_them",
+        "cargo test --locked -p aegis-server --test postgres review_notes_are_kept_and_tampering_shows"
+      ]
+    },
+    {
+      "id": "154b",
+      "title": "Persist standalone review notes in the project folder",
+      "tier": "hard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-model/src/review.rs",
+        "crates/aegis-model/src/store/snapshot.rs",
+        "crates/aegis-client/src/folder.rs",
+        "crates/aegis-client/src/review.rs",
+        "crates/aegis-client/src/review_folder.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/tests/review_folder.rs"
+      ],
+      "max_lines": 587,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-model",
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test review_folder"
+      ]
+    },
+    {
+      "id": "154c",
+      "title": "Connect saved review records to desktop project state",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/review.rs",
+        "crates/aegis-client/src/session.rs",
+        "crates/aegis-client/src/state.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/src/app/review_state.rs",
+        "crates/aegis-client/tests/review_session.rs",
+        "crates/aegis-workbench/tests/review_views.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 504,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test review_session",
+        "cargo test --locked -p aegis-workbench --test review_views"
+      ]
+    },
+    {
+      "id": "154d",
+      "title": "Show inspector threads and filter workbench grids",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/inspector.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/review_state.rs",
+        "crates/aegis-workbench/src/app/review_thread.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/table_tab.rs",
+        "crates/aegis-workbench/src/app/table_chrome.rs",
+        "crates/aegis-workbench/src/app/tree_folder_tab.rs",
+        "crates/aegis-client/src/review.rs",
+        "crates/aegis-workbench/tests/review_views.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 504,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test review_views inspector",
+        "cargo test --locked -p aegis-workbench --test review_views filters"
+      ]
+    },
+    {
+      "id": "154e",
+      "title": "Open the Reviews queue and include notes in reports",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/reports_tab.rs",
+        "crates/aegis-workbench/src/app/reviews_tab.rs",
+        "crates/aegis-workbench/src/app/review_state.rs",
+        "crates/aegis-workbench/src/app/review_thread.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/src/traceability.rs",
+        "crates/aegis-model/src/store/snapshot.rs",
+        "crates/aegis-workbench/tests/review_views.rs",
+        "crates/aegis-client/tests/cli_report.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/tests/palette.rs",
+        "crates/aegis-workbench/tests/command_wiring.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 540,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test review_views reviews_tab",
+        "cargo test --locked -p aegis-workbench --test review_views reports",
+        "cargo test --locked -p aegis-client --test cli_report"
+      ]
+    }
+  ]
+}

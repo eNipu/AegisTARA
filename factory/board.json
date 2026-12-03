@@ -1042,7 +1042,7 @@
     {
       "id": "113-platform-fidelity",
       "title": "Platform fidelity: GPU renderer with software fallback, system appearance, macOS shortcuts and fonts (D25, UI-07)",
-      "stage": "needs-human",
+      "stage": "cancelled",
       "worktree": "factory/worktrees/113-platform-fidelity",
       "branch": "factory/113-platform-fidelity",
       "round": 3,
@@ -1052,7 +1052,7 @@
         "ui": "PASS",
         "code": "PASS"
       },
-      "decision": "ESCALATE",
+      "decision": "Owner decision (2026-12-03): no Slint renderer; superseded by GPUI workbench",
       "updated_at": "2026-10-31T09:21:14Z",
       "notes": "Round 3 PASS on all four reviews after the round-2 fixes (translated hint, Ctrl+Y redo off macOS, dead code removed). UI-07 code-complete: Skia + software fallback, AEGIS_RENDERER, cupertino/fluent, persisted System/Light/Dark, one shortcut table, native UI/mono fonts, software headless tests. fmt/clippy/tests/deny pass; offline release build proven on macOS aarch64. ESCALATE: owner-run UI-07.2 spike (ADR 0063) and Windows offline build plus macOS Japanese/menu-bar manual checks remain.",
       "history": [
@@ -1068,7 +1068,8 @@
           "ui": "pending",
           "code": "CHANGES"
         }
-      ]
+      ],
+      "updated": "2026-12-03T13:01:34Z"
     },
     {
       "id": "116-undo-toasts",
@@ -4285,8 +4286,8 @@
       "base": null,
       "reviews": {},
       "history": [],
-      "decision": "spec has open questions (NEXT: human)",
-      "updated": "2026-12-03T09:37:10Z"
+      "decision": "Waiting on 087-company-library (owner decision 2026-12-03): land 087 first, then wire 144 to 087 draft writer and browser",
+      "updated": "2026-12-03T13:03:37Z"
     },
     {
       "id": "151-trace-graph",
@@ -4421,6 +4422,74 @@
       ],
       "decision": null,
       "updated": "2026-12-03T12:00:50Z"
+    },
+    {
+      "id": "154-review-notes",
+      "title": "Review notes (REV-01 to REV-03), remaining part",
+      "branch": "factory/154-review-notes",
+      "stage": "merged",
+      "slice": "154e",
+      "base": "12e58b9596a16031b10da51965aeba8996ec6c19",
+      "reviews": {
+        "slice": "154e",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "154a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "mistral-large-4-0-high",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 562
+        },
+        {
+          "slice": "154b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gemini-4-neon-medium",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 558
+        },
+        {
+          "slice": "154c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 643
+        },
+        {
+          "slice": "154d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 3,
+          "review_tries": 2,
+          "lines": 605
+        },
+        {
+          "slice": "154e",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 840
+        }
+      ],
+      "decision": "",
+      "updated": "2026-12-03T17:08:37Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
