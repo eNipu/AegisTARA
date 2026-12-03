@@ -5,10 +5,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use aegis_model::{Project, ReviewTarget, StoreError};
+use aegis_model::{NodeId, Project, ReviewTarget, StoreError};
 use aegis_proto as pb;
 use serde::{Deserialize, Deserializer, Serialize};
-use uuid::{Uuid, Variant, Version};
 
 use crate::folder::{FolderError, WorkspaceFolder, io_at, read_capped};
 use crate::review::{ReviewAction, ReviewChange, ReviewThread, threads};
@@ -142,11 +141,11 @@ impl FolderReviews {
         let mut roots = HashMap::new();
         let mut text_bytes = 0;
         for (index, entry) in self.entries.iter().enumerate() {
-            let id = Uuid::parse_str(&entry.entry_id)
+            let id: NodeId = entry
+                .entry_id
+                .parse()
                 .map_err(|_| FolderError::Reviews("invalid entry ID"))?;
-            if id.get_version() != Some(Version::SortRand)
-                || id.get_variant() != Variant::RFC4122
-                || id.to_string() != entry.entry_id
+            if id.to_string() != entry.entry_id
                 || !ids.insert(id)
                 || entry.ordinal != index as u64 + 1
             {
@@ -309,7 +308,7 @@ impl WorkspaceFolder {
         if self.load_reviews()? != *reviews {
             return Err(FolderError::Reviews("the review record changed on disk"));
         }
-        let entry_id = Uuid::now_v7().to_string();
+        let entry_id = NodeId::new_v7().to_string();
         let (thread_id, kind, start, text) = match action {
             ReviewAction::Start { target, text } => {
                 (entry_id.clone(), Kind::Note, Some(target), text)
