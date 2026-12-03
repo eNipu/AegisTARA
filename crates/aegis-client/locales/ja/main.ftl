@@ -7,6 +7,13 @@ draft-warning = 下書き: このレポートには、まだサーバーに保�
 project-notes = プロジェクトのメモ
 descriptions = 説明
 
+tree-table-name = 名前
+tree-table-list-mode = ツリー一覧
+tree-table-table-mode = テーブル
+tree-table-initial = 初期
+tree-table-residual = 残留
+tree-table-comment = コメント
+
 section-executive-summary = 1. エグゼクティブサマリー
 section-item-definition = アイテム定義
 item-description = アイテムの説明

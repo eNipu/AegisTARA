@@ -38,6 +38,27 @@ const TABLE_FOLDERS: [(TableId, Folder); 10] = [
     (TableId::Fragments, Folder::Fragments),
 ];
 
+const TREE_FOLDER: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::Trees);
+const TREE_FACTOR: &str = "initial-factor-elapsed-time";
+const TREE_KEYS: [&str; 16] = [
+    "id",
+    "name",
+    TREE_FACTOR,
+    "initial-factor-expertise",
+    "initial-factor-knowledge",
+    "initial-factor-window-of-opportunity",
+    "initial-factor-equipment",
+    "initial-feasibility",
+    "residual-factor-elapsed-time",
+    "residual-factor-expertise",
+    "residual-factor-knowledge",
+    "residual-factor-window-of-opportunity",
+    "residual-factor-equipment",
+    "residual-feasibility",
+    "conditions",
+    "comment",
+];
+
 fn open_workbench(
     cx: &mut TestAppContext,
     settings_path: Option<PathBuf>,
@@ -349,6 +370,126 @@ fn column_visibility_persists_across_workbench_reopen_and_protects_id(cx: &mut T
     });
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn tree_folder_preferences_restore_and_protect_id(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("aegis-tree-table-{}", ElementId::new_v7()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let path = Settings::path_in(&dir);
+    std::fs::write(&path, "{}").expect("write older settings without the mode");
+
+    let (_, wb, vcx) = open_workbench(cx, Some(path.clone()));
+    wb.update_in(vcx, |w, window, cx| w.open(TREE_FOLDER, window, cx));
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.tree_folder_tab(TREE_FOLDER))
+        .expect("Attack Trees folder opens");
+    vcx.read_entity(&tab, |t, _| {
+        assert!(!t.table_mode());
+        assert!(t.rows().is_empty());
+    });
+
+    // Simulate an unrelated settings edit made after this workbench opened.
+    let mut disk = Settings::load(&path);
+    disk.export_dir = "another export directory".into();
+    disk.save(&path).expect("save unrelated settings");
+    wb.update(vcx, |w, cx| w.set_tree_table_mode(true, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert!(t.table_mode());
+        assert_eq!(t.visible_keys().collect::<Vec<_>>(), TREE_KEYS);
+        assert_eq!(t.rows().len(), 1);
+        assert_eq!(t.rows()[0].cells[1].text, "Execute a forged remote command");
+    });
+    wb.update(vcx, |w, cx| {
+        w.set_tree_table_column_visible(TREE_FACTOR, false, cx);
+        w.set_tree_table_column_visible("id", false, cx);
+    });
+    let hidden: Vec<_> = TREE_KEYS
+        .into_iter()
+        .filter(|&k| k != TREE_FACTOR)
+        .collect();
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.visible_keys().collect::<Vec<_>>(), hidden);
+        assert_eq!(t.rows()[0].cells.len(), hidden.len());
+    });
+    assert_eq!(Settings::load(&path).export_dir, "another export directory");
+
+    let (_, wb, vcx) = open_workbench(cx, Some(Settings::path_in(&dir.join("other"))));
+    wb.update_in(vcx, |w, window, cx| w.open(TREE_FOLDER, window, cx));
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.tree_folder_tab(TREE_FOLDER))
+        .expect("open Attack Trees with separate settings");
+    vcx.read_entity(&tab, |t, _| {
+        assert!(!t.table_mode());
+        assert_eq!(t.visible_keys().collect::<Vec<_>>(), TREE_KEYS);
+    });
+
+    let (_, wb, vcx) = open_workbench(cx, Some(path.clone()));
+    wb.update_in(vcx, |w, window, cx| w.open(TREE_FOLDER, window, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.tree_folder_tab(TREE_FOLDER))
+        .expect("reopen Attack Trees");
+    vcx.read_entity(&tab, |t, _| {
+        assert!(t.table_mode());
+        assert_eq!(t.visible_keys().collect::<Vec<_>>(), hidden);
+    });
+    wb.update(vcx, |w, cx| w.set_tree_table_mode(false, cx));
+    vcx.read_entity(&tab, |t, _| assert!(!t.table_mode()));
+    assert!(
+        !Settings::load_for_edit(&path)
+            .expect("saved")
+            .tree_table_mode
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn tree_folder_refreshes_comment_and_opens_canvas(cx: &mut TestAppContext) {
+    let (_, wb, vcx) = open_workbench(cx, None);
+    wb.update_in(vcx, |w, window, cx| {
+        w.open(TREE_FOLDER, window, cx);
+        w.set_tree_table_mode(true, cx);
+        w.set_tree_table_column_visible(TREE_FACTOR, false, cx);
+    });
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.tree_folder_tab(TREE_FOLDER))
+        .expect("Attack Trees opens");
+    let tree = vcx.read_entity(&tab, |t, _| {
+        assert!(t.table_mode());
+        assert!(!t.visible_keys().any(|key| key == TREE_FACTOR));
+        let Some(Selection::Tree(tree)) = t.rows()[0].target else {
+            panic!("sample tree target");
+        };
+        tree
+    });
+    wb.update(vcx, |w, cx| {
+        assert!(w.apply_edit(
+            &aegis_client::commands::Edit::SetDescription {
+                target: ElementRef::Tree(tree),
+                text: "Recheck the residual rating".into(),
+            },
+            cx,
+        ));
+    });
+    vcx.read_entity(&tab, |t, _| {
+        let comment = t
+            .visible_keys()
+            .position(|k| k == "comment")
+            .expect("comment");
+        assert_eq!(
+            t.rows()[0].cells[comment].text,
+            "Recheck the residual rating"
+        );
+    });
+    tab.update_in(vcx, |t, w, cx| {
+        t.open_row_target(Selection::Tree(tree), w, cx)
+    });
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.read_entity(&wb, |w, cx| w.active_tree_tab(cx).is_some()));
 }
 
 #[gpui::test]
