@@ -4063,6 +4063,74 @@
       ],
       "decision": "",
       "updated": "2026-12-03T06:19:54Z"
+    },
+    {
+      "id": "235-app-settings-rest",
+      "title": "App settings, remaining categories",
+      "branch": "factory/235-app-settings-rest",
+      "stage": "merged",
+      "slice": "235e",
+      "base": "13fc80b4f1b61db28ece3c5439d3d71e46ff5500",
+      "reviews": {
+        "slice": "235e",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "235a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 512
+        },
+        {
+          "slice": "235b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 508
+        },
+        {
+          "slice": "235c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 179
+        },
+        {
+          "slice": "235d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 432
+        },
+        {
+          "slice": "235e",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 160
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-03T07:22:18Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

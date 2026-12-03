@@ -28,5 +28,5 @@ then proposes to turn it into a check or a rule.
 - L41 [builder] When a command goes to the server session and the view also changes locally at once, a test of the view passes without the session ever answering; let the session's answer drive the view, or assert on the session's state. Evidence: job 203 slice 203e (review CHANGES). seen: 1
 - L42 [builder] Prevent gate failure: too big to review: 323 changed lines, cap 300; ask the planner to split Evidence: job 227-legacy-workspace-migration slice 227b. seen: 1
 - L43 [builder] Prevent gate failure: command failed: scripts/ci.sh Evidence: job 227-legacy-workspace-migration slice 227c. seen: 1
-- L44 [builder] Prevent gate failure: command failed: scripts/ci.sh crates/aegis-model crates/aegis-client Evidence: job 209-gpui-outputs-settings slice 209a. Evidence: job 209-gpui-outputs-settings slice 209c. seen: 2
+- L44 [builder] Prevent gate failure: command failed: scripts/ci.sh crates/aegis-model crates/aegis-client Evidence: job 209-gpui-outputs-settings slice 209a. Evidence: job 209-gpui-outputs-settings slice 209c. Evidence: job 235-app-settings-rest slice 235a. seen: 3 PROMOTE
 - L45 [builder] Prevent gate failure: too big to review: 436 changed lines, cap 365; ask the planner to split Evidence: job 209-gpui-outputs-settings slice 209b. seen: 1

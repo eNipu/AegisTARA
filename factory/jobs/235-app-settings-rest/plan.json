@@ -1,0 +1,175 @@
+{
+  "job": "235-app-settings-rest",
+  "slices": [
+    {
+      "id": "235a",
+      "title": "Add appearance and language preferences",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/src/settings.rs",
+        "crates/aegis-workbench/src/app/app_settings_preferences.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/shell.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/table_tab.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs",
+        "crates/aegis-workbench/tests/update_view.rs"
+      ],
+      "max_lines": 580,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --lib settings::tests",
+        "cargo test --locked -p aegis-client --test app_settings",
+        "cargo test --locked -p aegis-workbench --test app_settings_view --test update_view"
+      ]
+    },
+    {
+      "id": "235b",
+      "title": "Customize workbench shortcuts",
+      "tier": "hard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/src/settings.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-workbench/src/app/app_settings_keymap.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/status_bar.rs",
+        "crates/aegis-workbench/tests/command_wiring.rs",
+        "crates/aegis-workbench/tests/palette_view.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs",
+        "crates/aegis-workbench/tests/update_view.rs"
+      ],
+      "max_lines": 580,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test command_table --test app_settings",
+        "cargo test --locked -p aegis-workbench --test command_wiring --test palette_view",
+        "cargo test --locked -p aegis-workbench --test app_settings_view --test update_view"
+      ]
+    },
+    {
+      "id": "235c",
+      "title": "Apply Markdown editing and autosave defaults",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/src/settings.rs",
+        "crates/aegis-workbench/src/app/app_settings_editor.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/markdown_editor.rs",
+        "crates/aegis-workbench/src/app/item_text_page.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/markdown_editor_view.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs",
+        "crates/aegis-workbench/tests/update_view.rs",
+        "crates/aegis-workbench/src/app/shell.rs"
+      ],
+      "max_lines": 480,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test app_settings",
+        "cargo test --locked -p aegis-workbench --test markdown_editor_view --test app_settings_view",
+        "cargo test --locked -p aegis-workbench --test app_settings_view --test update_view"
+      ]
+    },
+    {
+      "id": "235d",
+      "title": "Check English spelling locally in Markdown",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/src/settings.rs",
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/src/spell_check.rs",
+        "crates/aegis-workbench/src/app/app_settings_editor.rs",
+        "crates/aegis-workbench/src/app/shell.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/item_text_page.rs",
+        "crates/aegis-workbench/src/app/markdown_editor.rs",
+        "crates/aegis-workbench/tests/markdown_editor_view.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs"
+      ],
+      "max_lines": 455,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --lib spell_check",
+        "cargo test --locked -p aegis-client --test app_settings",
+        "cargo test --locked -p aegis-workbench --test markdown_editor_view --test app_settings_view"
+      ]
+    },
+    {
+      "id": "235e",
+      "title": "Expose developer tools and AI provider availability",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/app_settings.rs",
+        "crates/aegis-client/tests/app_settings.rs",
+        "crates/aegis-workbench/src/app/app_settings.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/src/app/app_settings_developer.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/shell.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/app_settings_view.rs",
+        "crates/aegis-workbench/tests/update_view.rs",
+        "crates/aegis-workbench/tests/command_wiring.rs"
+      ],
+      "max_lines": 325,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-client --test app_settings",
+        "cargo test --locked -p aegis-workbench --test app_settings_view --test update_view",
+        "cargo test --locked -p aegis-workbench --test command_wiring"
+      ]
+    }
+  ]
+}
