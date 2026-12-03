@@ -25,6 +25,8 @@ pub enum Category {
     Appearance,
     /// The interface language.
     Language,
+    /// Workbench keyboard shortcuts.
+    Keymap,
     /// Server administration (administrators only).
     Administration,
     /// The open server project's access.
@@ -41,6 +43,7 @@ impl Category {
             Self::Updates => "app-settings-updates",
             Self::Appearance => "app-settings-appearance",
             Self::Language => "app-settings-language",
+            Self::Keymap => "app-settings-keymap",
             Self::Administration => "app-settings-administration",
             Self::Project => "app-settings-project",
         }
@@ -75,6 +78,7 @@ impl Category {
                 "app-settings-font-size",
             ],
             Self::Language => &["app-settings-ui-language"],
+            Self::Keymap => &["app-settings-keymap-reset-all"],
             Self::Project => &[
                 "app-settings-members",
                 "app-settings-edit-lock",
@@ -96,6 +100,7 @@ pub fn categories(admin: bool, server_project: bool) -> Vec<Category> {
         Category::Updates,
         Category::Appearance,
         Category::Language,
+        Category::Keymap,
     ];
     if admin {
         shown.push(Category::Administration);

@@ -294,7 +294,8 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
             Category::License,
             Category::Updates,
             Category::Appearance,
-            Category::Language
+            Category::Language,
+            Category::Keymap,
         ]
     );
     assert_eq!(accounts[0], "Not signed in to a company server.");
@@ -429,6 +430,7 @@ fn changes_the_password_and_signs_out(cx: &mut TestAppContext) {
             Category::Updates,
             Category::Appearance,
             Category::Language,
+            Category::Keymap,
             Category::Administration
         ]
     );
@@ -683,7 +685,8 @@ fn a_user_without_admin_rights_sees_no_administration(cx: &mut TestAppContext) {
             Category::License,
             Category::Updates,
             Category::Appearance,
-            Category::Language
+            Category::Language,
+            Category::Keymap,
         ]
     );
     let _ = stop.send(());
@@ -826,4 +829,91 @@ fn sessions_event_log_and_project_access(cx: &mut TestAppContext) {
         !categories.contains(&Category::Project) && category != Category::Project
     });
     let _ = stop.send(());
+}
+
+#[gpui::test]
+fn shortcuts_save_reject_and_reset_through_settings(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let mac = cfg!(target_os = "macos");
+    let mut initial = Settings::default();
+    let (other, other_chord, edit, canonical, collision, original, recovery) = if mac {
+        (
+            &mut initial.other_keymap,
+            "ctrl-alt-8",
+            "alt-cmd-7",
+            "cmd-alt-7",
+            "alt-cmd-b",
+            "cmd-k",
+            "cmd-,",
+        )
+    } else {
+        (
+            &mut initial.mac_keymap,
+            "cmd-alt-8",
+            "alt-ctrl-7",
+            "ctrl-alt-7",
+            "alt-ctrl-b",
+            "ctrl-k",
+            "ctrl-,",
+        )
+    };
+    other.insert("palette".into(), other_chord.into());
+
+    let mut w = open_with_preferences(cx, &rt, "keymap", Some(&initial));
+    let path = w.dir.join("settings.json");
+    w.open_settings();
+    w.with_settings(|v, window, cx| {
+        v.select(Category::Keymap, cx);
+        v.edit_shortcut("palette", window, cx);
+        v.set_shortcut_text(edit, window, cx);
+        v.save_shortcut(cx);
+        assert_eq!(v.shortcut_error(), None);
+        assert_eq!(v.next_keymap().keys_for("palette"), Some(canonical));
+        assert_eq!(v.next_keymap().keys_for("app-settings"), Some(recovery));
+    });
+    let saved = fs::read(&path).expect("saved settings");
+    let settings = Settings::load(&path);
+    let (active, inactive, initial_inactive) = if mac {
+        (
+            &settings.mac_keymap,
+            &settings.other_keymap,
+            &initial.other_keymap,
+        )
+    } else {
+        (
+            &settings.other_keymap,
+            &settings.mac_keymap,
+            &initial.mac_keymap,
+        )
+    };
+    assert_eq!(active.get("palette").map(String::as_str), Some(canonical));
+    assert_eq!(inactive, initial_inactive);
+    w.with_settings(|v, window, cx| {
+        v.set_shortcut_text(collision, window, cx);
+        v.save_shortcut(cx);
+        let feedback = v.shortcut_error().expect("collision feedback");
+        assert!(feedback.contains("palette") && feedback.contains("toggle-inspector"));
+        assert_eq!(v.next_keymap().keys_for("palette"), Some(canonical));
+    });
+    assert_eq!(fs::read(&path).expect("settings after rejection"), saved);
+
+    let mut invalid = settings;
+    let active = if mac {
+        &mut invalid.mac_keymap
+    } else {
+        &mut invalid.other_keymap
+    };
+    active.insert("app-settings".into(), edit.into());
+    active.insert("grid-paste".into(), "malformed".into());
+    invalid.save(&path).expect("preexisting invalid settings");
+    w.with_settings(|v, _, cx| {
+        v.reset_shortcut("app-settings", cx);
+        assert_eq!(v.next_keymap().keys_for("palette"), Some(original));
+        assert_eq!(v.next_keymap().keys_for("app-settings"), Some(recovery));
+        v.reset_shortcut("grid-paste", cx);
+        assert_eq!(v.next_keymap().keys_for("palette"), Some(canonical));
+        v.reset_shortcut("palette", cx);
+        assert_eq!(v.next_keymap().keys_for("palette"), Some(original));
+    });
+    assert_eq!(Settings::load(&path), initial);
 }

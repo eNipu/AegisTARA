@@ -8,9 +8,9 @@ use aegis_client::command_table::command;
 use aegis_client::explorer::ExplorerKey;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::pages::selection_visual_id;
-use aegis_client::settings::Appearance;
+use aegis_client::settings::{Appearance, Settings};
 use aegis_client::view::Selection;
-use aegis_workbench::app::{Workbench, apply_appearance, bind_all};
+use aegis_workbench::app::{Workbench, apply_appearance, bind_all, init_keymap};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::dock::DockPlacement;
 
@@ -43,8 +43,16 @@ fn type_text(cx: &mut VisualTestContext, text: &str) {
 }
 
 fn open(cx: &mut TestAppContext) -> (Entity<Workbench>, &mut VisualTestContext) {
+    open_with_settings(cx, &Settings::default())
+}
+
+fn open_with_settings<'a>(
+    cx: &'a mut TestAppContext,
+    settings: &Settings,
+) -> (Entity<Workbench>, &'a mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
+        init_keymap(settings, cx);
         bind_all(cx);
     });
     let catalog = Rc::new(Catalog::load(Language::En));
@@ -87,5 +95,50 @@ fn the_palette_reaches_a_threat_and_runs_a_command(cx: &mut TestAppContext) {
     open_palette(cx);
     type_text(cx, &Catalog::load(Language::En).tr("cmd-toggle-explorer"));
     press(cx, "enter");
+    assert!(!cx.update(|_, cx| area.read(cx).is_dock_open(DockPlacement::Left)));
+}
+
+#[gpui::test]
+fn customized_chords_dispatch_and_match_the_palette_hint(cx: &mut TestAppContext) {
+    let mut settings = Settings::default();
+    let (active, new_palette, old_palette, new_explorer, old_explorer, hint) =
+        if cfg!(target_os = "macos") {
+            (
+                &mut settings.mac_keymap,
+                "cmd-alt-7",
+                "cmd-k",
+                "cmd-alt-m",
+                "cmd-b",
+                "⌥⌘M",
+            )
+        } else {
+            (
+                &mut settings.other_keymap,
+                "ctrl-alt-7",
+                "ctrl-k",
+                "ctrl-alt-m",
+                "ctrl-b",
+                "Ctrl+Alt+M",
+            )
+        };
+    active.insert("palette".into(), new_palette.into());
+    active.insert("toggle-explorer".into(), new_explorer.into());
+    let (view, cx) = open_with_settings(cx, &settings);
+    press(cx, old_palette);
+    assert!(!cx.update(|_, cx| view.read(cx).palette_open()));
+    press(cx, new_palette);
+    assert!(cx.update(|_, cx| view.read(cx).palette_open()));
+    assert_eq!(
+        cx.update(|_, cx| view
+            .read(cx)
+            .palette_command_hint("toggle-explorer")
+            .map(str::to_owned)),
+        Some(hint.to_owned())
+    );
+    press(cx, "escape");
+    let area = cx.update(|_, cx| view.read(cx).area().clone());
+    press(cx, old_explorer);
+    assert!(cx.update(|_, cx| area.read(cx).is_dock_open(DockPlacement::Left)));
+    press(cx, new_explorer);
     assert!(!cx.update(|_, cx| area.read(cx).is_dock_open(DockPlacement::Left)));
 }

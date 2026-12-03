@@ -1838,7 +1838,9 @@ impl Workbench {
                 let mac = cfg!(target_os = "macos");
                 let mut groups: Vec<ShortcutGroup> = Vec::new();
                 for c in commands() {
-                    let keys = c.keys_for(mac).map(|k| shortcut_label(&k, mac));
+                    let keys = super::commands::launch_keymap(cx)
+                        .keys_for(c.id)
+                        .map(|k| shortcut_label(k, mac));
                     let label = self.catalog.tr(&c.label_id()).into();
                     let row = (
                         icon(c.icon).unwrap_or(IconName::File),
@@ -2472,6 +2474,19 @@ impl Workbench {
         self.palette.is_some()
     }
 
+    /// The shortcut label displayed by a command row in the open palette.
+    #[must_use]
+    pub fn palette_command_hint(&self, id: &str) -> Option<&str> {
+        self.palette
+            .as_ref()?
+            .entries
+            .iter()
+            .find_map(|entry| match entry.target {
+                PaletteTarget::Command(command) if id == command => Some(entry.keys.as_str()),
+                _ => None,
+            })
+    }
+
     /// Opens the palette over the window, or closes it when it is open.
     fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
@@ -2480,6 +2495,14 @@ impl Workbench {
         }
         let mac = cfg!(target_os = "macos");
         let mut entries = entries(Some(&self.workspace), &self.catalog, mac);
+        for entry in &mut entries {
+            if let PaletteTarget::Command(id) = entry.target {
+                entry.keys = super::commands::launch_keymap(cx)
+                    .keys_for(id)
+                    .map(|keys| shortcut_label(keys, mac))
+                    .unwrap_or_default();
+            }
+        }
         if self.read_only.is_none() {
             entries.extend(template_entries(&self.library, &self.catalog));
         }
@@ -2676,8 +2699,8 @@ impl Workbench {
             .filter_map(|&id| {
                 let spec = command(id)?;
                 let mut tip = self.catalog.tr(&spec.tooltip_id());
-                if let Some(keys) = spec.keys_for(mac) {
-                    tip = format!("{tip} ({})", shortcut_label(&keys, mac));
+                if let Some(keys) = super::commands::launch_keymap(cx).keys_for(id) {
+                    tip = format!("{tip} ({})", shortcut_label(keys, mac));
                 }
                 let (can_undo, can_redo) = match &self.hosted {
                     Some(link) => (link.status.can_undo, link.status.can_redo),
@@ -2702,9 +2725,9 @@ impl Workbench {
         let folder_label = self.folder.as_ref().map(|f| f.root().display().to_string());
         let picked_hint = self.picked.as_ref().map(|(_, name)| {
             let mac = cfg!(target_os = "macos");
-            let keys = command("drop-here")
-                .and_then(|c| c.keys_for(mac))
-                .map(|k| shortcut_label(&k, mac))
+            let keys = super::commands::launch_keymap(cx)
+                .keys_for("drop-here")
+                .map(|k| shortcut_label(k, mac))
                 .unwrap_or_default();
             let args = [("name", name.as_str()), ("keys", keys.as_str())];
             self.catalog.tr_with("workbench-picked", &args)
