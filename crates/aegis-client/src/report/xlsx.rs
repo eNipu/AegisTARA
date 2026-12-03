@@ -12,6 +12,7 @@
 
 use std::fmt::Write as _;
 
+use crate::i18n::{Catalog, Language};
 use crate::pages;
 use crate::workspace::Workspace;
 
@@ -87,14 +88,16 @@ fn sheet_name(raw: &str) -> String {
 
 /// Makes sheet names unique by appending ` (2)`, ` (3)`, ... when a name
 /// repeats.
-fn unique_names(sheets: &mut [Sheet], reserved: Option<&str>) {
+fn unique_names(sheets: &mut [Sheet], reserved: &[&str]) {
     use std::collections::HashSet;
     let mut seen: HashSet<String> = HashSet::new();
     for sheet in sheets {
         let base = sheet.name.clone();
         let mut candidate = base.clone();
         let mut i = 2usize;
-        while reserved.is_some_and(|name| candidate.eq_ignore_ascii_case(name))
+        while reserved
+            .iter()
+            .any(|name| candidate.eq_ignore_ascii_case(name))
             || !seen.insert(candidate.clone())
         {
             candidate = format!("{base} ({i})");
@@ -1257,7 +1260,26 @@ pub(super) fn workbook_xlsx(
             }
         }
     }
-    unique_names(&mut sheets, evidence.as_ref().map(|_| "Evidence"));
+    let catalog = Catalog::load(Language::En);
+    let mut inheritance = super::doc::base_inheritance_rows(p, &sys.scope, &catalog, |_, _| true);
+    let mut reserved = Vec::new();
+    if !inheritance.is_empty() {
+        reserved.push("Base inheritance");
+    }
+    if evidence.is_some() {
+        reserved.push("Evidence");
+    }
+    unique_names(&mut sheets, &reserved);
+    if !inheritance.is_empty() {
+        inheritance.insert(
+            0,
+            vec!["ID".to_owned(), "Name".to_owned(), "Status".to_owned()],
+        );
+        sheets.push(Sheet {
+            name: "Base inheritance".to_owned(),
+            rows: inheritance,
+        });
+    }
     if let Some(mut rows) = evidence {
         rows.insert(0, vec!["Field".to_owned(), "Value".to_owned()]);
         sheets.push(Sheet {

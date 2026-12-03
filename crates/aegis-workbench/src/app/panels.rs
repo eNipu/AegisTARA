@@ -60,7 +60,8 @@ pub struct ExplorerPanel {
     mode: ExplorerMode,
     rows: Vec<ExplorerRow>,
     selected: Option<ExplorerKey>,
-    base_marks: HashMap<Selection, BaseMark>,
+    base_marks: Arc<HashMap<Selection, BaseMark>>,
+    base_counts: HashMap<ExplorerKey, (usize, usize)>,
     base_pack: Option<Arc<LibraryPack>>,
     base_entries: Vec<(usize, SharedString)>,
     base_expanded: bool,
@@ -84,7 +85,8 @@ impl ExplorerPanel {
             mode: ExplorerMode::Project,
             rows: Vec::new(),
             selected: None,
-            base_marks: HashMap::new(),
+            base_marks: Arc::default(),
+            base_counts: HashMap::new(),
             base_pack: None,
             base_entries: Vec::new(),
             base_expanded: false,
@@ -115,9 +117,21 @@ impl ExplorerPanel {
     }
 
     /// Shows the inherited or overridden mark of each part made from a template.
-    pub fn set_base_marks(&mut self, marks: HashMap<Selection, BaseMark>, cx: &mut Context<Self>) {
+    pub fn set_base_marks(
+        &mut self,
+        marks: Arc<HashMap<Selection, BaseMark>>,
+        counts: HashMap<ExplorerKey, (usize, usize)>,
+        cx: &mut Context<Self>,
+    ) {
         self.base_marks = marks;
+        self.base_counts = counts;
         cx.notify();
+    }
+
+    /// Inherited and overridden counts for a displayed folder.
+    #[must_use]
+    pub fn base_counts(&self, key: ExplorerKey) -> (usize, usize) {
+        self.base_counts.get(&key).copied().unwrap_or_default()
     }
 
     /// The base mark shown for `sel`, if it was made from a template.
@@ -342,6 +356,7 @@ fn row(
     r: &ExplorerRow,
     selected: bool,
     base: Option<BaseMark>,
+    subtotals: Vec<String>,
     t: &Tokens,
     wb: &WeakEntity<Workbench>,
 ) -> Stateful<Div> {
@@ -417,6 +432,13 @@ fn row(
         .children(square)
         .child(div().flex_1())
         .children(dot)
+        .children(subtotals.into_iter().map(|text| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(color(&t.ink_muted))
+                .child(text)
+        }))
         .children(count)
         .on_click(move |ev, window, cx| {
             let open = ev.click_count() >= 2;
@@ -447,13 +469,26 @@ impl Render for ExplorerPanel {
         } else {
             &self.light
         };
+        let workbench = self.workbench.upgrade();
+        let catalog = workbench.as_ref().map(|w| &w.read(cx).catalog);
         let rows = self.rows.iter().enumerate().map(|(ix, r)| {
             let base = match r.key {
                 ExplorerKey::Element(_, _, sel) => self.base_mark(sel),
                 _ => None,
             };
             let selected = self.selected == Some(r.key);
-            row(ix, r, selected, base, t, &self.workbench)
+            let (inherited, overridden) = self.base_counts(r.key);
+            let subtotals = [
+                ("base-count-inherited", inherited),
+                ("base-count-overridden", overridden),
+            ]
+            .into_iter()
+            .filter(|&(_, count)| count > 0)
+            .filter_map(|(key, count)| {
+                Some(catalog?.tr_with(key, &[("count", &count.to_string())]))
+            })
+            .collect();
+            row(ix, r, selected, base, subtotals, t, &self.workbench)
         });
         let wb = self.workbench.clone();
         let tree = div()

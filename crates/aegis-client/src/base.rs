@@ -555,6 +555,15 @@ pub enum BaseMark {
 }
 
 impl BaseMark {
+    /// Fluent key for the short status shown in views and reports.
+    #[must_use]
+    pub const fn text_key(self) -> &'static str {
+        match self {
+            Self::Inherited => "base-status-inherited",
+            Self::Overridden => "base-status-overridden",
+        }
+    }
+
     /// `Overridden` when `changed`.
     const fn of(changed: bool) -> Self {
         if changed {
@@ -753,6 +762,9 @@ pub fn base_marks(project: &Project) -> HashMap<Selection, BaseMark> {
         }
     }
     for (t, (changed, linked)) in trees {
+        if project.attack_tree_idx(&t).is_none() {
+            continue;
+        }
         let changed = changed || own_nodes(project, t, &linked) > 0;
         marks.insert(Selection::Tree(t), BaseMark::of(changed));
     }

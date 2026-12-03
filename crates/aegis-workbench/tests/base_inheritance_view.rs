@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use aegis_client::base::{BaseField, BaseMark, PartKind, base_links, missing_system_parts};
 use aegis_client::commands::Edit;
-use aegis_client::explorer::{ExplorerKey, Folder, Owner};
+use aegis_client::explorer::{ExplorerKey, ExplorerMode, Folder, Owner};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
 use aegis_client::templates::template_of;
@@ -198,6 +198,139 @@ fn a_renamed_part_shows_overridden_and_resets_to_base_with_undo(cx: &mut TestApp
     undo(&view, cx);
     assert_eq!(mark(&view, cx, id), Some(BaseMark::Overridden));
     assert_eq!(asset_name(&view, cx, id), "Main firmware");
+}
+
+#[gpui::test]
+fn scoped_folders_and_open_canvases_refresh_marks(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let (system, _) = derive(&view, cx);
+    let owner = Owner::System(system);
+    let item_key = ExplorerKey::Folder(owner, Folder::ItemDefinition);
+    let component_key = ExplorerKey::Folder(owner, Folder::Components);
+    let assets_key = ExplorerKey::Folder(owner, Folder::Assets);
+    let (component, tree, node) = cx.read_entity(&view, |w, _| {
+        let links = base_links(w.workspace().project());
+        let component = links
+            .iter()
+            .find(|l| l.system == system && l.part == "ECU")
+            .unwrap();
+        let step = links
+            .iter()
+            .find(|l| l.system == system && l.part == "can-inject")
+            .unwrap();
+        let (Selection::Component(component), Selection::TreeNode(tree, node)) =
+            (component.target, step.target)
+        else {
+            panic!("ECU diagram and tree links")
+        };
+        (component, tree, node)
+    });
+    let explorer = cx.read_entity(&view, |w, _| w.explorer().clone());
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            for key in [
+                ExplorerKey::Folder(Owner::Project, Folder::Systems),
+                ExplorerKey::System(system),
+            ] {
+                if !w.state().expanded.contains(&key) {
+                    w.toggle(key, cx);
+                }
+            }
+            w.open(
+                ExplorerKey::Element(owner, Folder::Trees, Selection::Tree(tree)),
+                window,
+                cx,
+            );
+        })
+    });
+    redraw(cx);
+    let tree_tab = cx.update(|_, cx| view.read(cx).active_tree_tab(cx).unwrap());
+    cx.read_entity(&explorer, |p, _| {
+        let row = p.rows().iter().find(|r| r.key == item_key).unwrap();
+        assert!(!row.expanded);
+        assert_eq!(row.count, Some(6));
+        assert_eq!(p.base_counts(item_key), (6, 0));
+        assert_eq!(p.base_counts(assets_key), (2, 0));
+    });
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            w.toggle(item_key, cx);
+            w.open(item_key, window, cx);
+        })
+    });
+    redraw(cx);
+    let item_tab = cx.read_entity(&view, |w, _| w.item_tab(item_key).unwrap().clone());
+    cx.read_entity(&explorer, |p, _| {
+        assert!(
+            p.rows()
+                .iter()
+                .find(|r| r.key == item_key)
+                .unwrap()
+                .expanded
+        );
+        assert_eq!(p.base_counts(item_key), (6, 0));
+        assert_eq!(p.base_counts(component_key), (1, 0));
+    });
+    let check = |cx: &mut VisualTestContext, mark, counts| {
+        assert_eq!(
+            cx.read_entity(&item_tab, |t, _| t.base_mark(component)),
+            mark
+        );
+        assert_eq!(cx.read_entity(&tree_tab, |t, _| t.base_mark(node)), mark);
+        assert_eq!(
+            cx.read_entity(&explorer, |p, _| p.base_counts(item_key)),
+            counts
+        );
+    };
+    check(cx, Some(BaseMark::Inherited), (6, 0));
+    cx.update(|_, cx| {
+        view.update(cx, |w, cx| {
+            assert!(w.apply_edit(
+                &Edit::RenameComponent {
+                    component,
+                    name: "Main ECU".into()
+                },
+                cx
+            ));
+            assert!(w.apply_edit(
+                &Edit::RenameTreeNode {
+                    tree,
+                    node,
+                    label: "Inject CAN messages".into()
+                },
+                cx
+            ));
+        })
+    });
+    redraw(cx);
+    check(cx, Some(BaseMark::Overridden), (5, 1));
+    undo(&view, cx);
+    undo(&view, cx);
+    check(cx, Some(BaseMark::Inherited), (6, 0));
+    cx.update(|_, cx| view.update(cx, |w, cx| w.set_explorer_mode(ExplorerMode::TaraSteps, cx)));
+    let step_key = ExplorerKey::Folder(Owner::Project, Folder::ItemDefinition);
+    cx.read_entity(&explorer, |p, _| {
+        assert_eq!(p.base_counts(step_key), (6, 0));
+        assert!(
+            !p.rows()
+                .iter()
+                .find(|r| r.key == step_key)
+                .unwrap()
+                .expanded
+        );
+    });
+    cx.update(|_, cx| view.update(cx, |w, cx| w.toggle(step_key, cx)));
+    assert_eq!(
+        cx.read_entity(&explorer, |p, _| p.base_counts(step_key)),
+        (6, 0)
+    );
+    check(cx, Some(BaseMark::Inherited), (6, 0));
+    assert!(cx.update(|_, cx| view.update(cx, |w, cx| {
+        w.select(ExplorerKey::System(system), cx);
+        w.detach_base(system, cx)
+    })));
+    redraw(cx);
+    check(cx, None, (0, 0));
 }
 
 #[gpui::test]
