@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -30,6 +31,7 @@ use aegis_client::systems::{missing_system_names, system_rows};
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
+use aegis_model::library::{LibraryError, LibraryPack};
 use aegis_model::{ElementId, ElementKind, ElementNamesDef, Methodology};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
@@ -124,6 +126,7 @@ struct Palette {
 pub(super) struct ItemView {
     pub project_name: SharedString,
     pub diagram: Option<aegis_client::item_diagram::ItemDiagram>,
+    pub base_marks: HashMap<aegis_model::ComponentId, aegis_client::base::BaseMark>,
     pub strip: Option<super::item_tab::IntegrationStrip>,
     pub review: Option<super::item_tab::ReviewStrip>,
     pub texts: Vec<super::item_text_page::TextSectionView>,
@@ -858,10 +861,17 @@ impl Workbench {
         let rows = self.index.rows(&self.state);
         let selected = self.state.selected;
         let mode = self.state.mode;
-        let marks = aegis_client::base::base_marks(self.workspace.project());
+        let counts = rows
+            .iter()
+            .filter_map(|row| {
+                let counts = self.index.base_counts(row.key);
+                (counts != (0, 0)).then_some((row.key, counts))
+            })
+            .collect();
         self.explorer.update(cx, |p, cx| {
             p.set_rows(mode, rows, selected, cx);
-            p.set_base_marks(marks, cx);
+            p.set_base_marks(Arc::clone(self.index.base_marks()), counts, cx);
+            p.set_base_pack(&self.library, cx);
         });
         cx.notify();
     }
@@ -962,7 +972,16 @@ impl Workbench {
             let catalog = Rc::clone(&self.catalog);
             let tree_tab = cx.new(|cx| {
                 TreeTab::new(
-                    tree_id, segments, slot, sel_node, ws, read_only, wb, catalog, cx,
+                    tree_id,
+                    segments,
+                    slot,
+                    sel_node,
+                    ws,
+                    self.base_marks(),
+                    read_only,
+                    wb,
+                    catalog,
+                    cx,
                 )
             });
             let handle = panel_handle(tree_tab.clone());
@@ -2121,7 +2140,130 @@ impl Workbench {
         Some(id)
     }
 
-    /// The base library the palette offers system templates from.
+    /// The system explicitly selected in the explorer and its current name.
+    pub(super) fn base_target(&self) -> Option<(ElementId, &str)> {
+        let Some(ExplorerKey::System(id)) = self.state.selected else {
+            return None;
+        };
+        let element = self.workspace.project().element(id)?;
+        Some((id, element.name()))
+    }
+
+    /// Adds template copies to the selected, unpinned system.
+    pub fn derive_into_system(
+        &mut self,
+        item: usize,
+        system: ElementId,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.base_target().is_some_and(|(id, _)| id == system)
+            && self.apply_edit(
+                &aegis_client::commands::Edit::DeriveIntoSystem {
+                    pack: Arc::clone(&self.library),
+                    item,
+                    system,
+                },
+                cx,
+            )
+    }
+
+    /// Ends inheritance on the selected system, keeping its contents.
+    pub fn detach_base(&mut self, system: ElementId, cx: &mut Context<Self>) -> bool {
+        self.base_target().is_some_and(|(id, _)| id == system)
+            && self.apply_edit(&aegis_client::commands::Edit::DetachBase { system }, cx)
+    }
+
+    /// Restores a missing part on the selected system using the active pack.
+    pub fn readd_base_part(
+        &mut self,
+        system: ElementId,
+        link: ElementId,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.base_target().is_some_and(|(id, _)| id == system)
+            && aegis_client::base::missing_system_parts(self.workspace.project(), system)
+                .iter()
+                .any(|part| part.id == link)
+            && self.apply_edit(
+                &aegis_client::commands::Edit::ReaddBasePart {
+                    pack: Arc::clone(&self.library),
+                    link,
+                },
+                cx,
+            )
+    }
+
+    /// Loads a checked Base pack for this session, keeping the active pack on failure.
+    pub fn load_base_library(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        self.install_base_library(Self::decode_base_library(path), cx)
+    }
+
+    fn decode_base_library(path: &Path) -> Result<LibraryPack, LibraryError> {
+        if !path
+            .symlink_metadata()
+            .map_err(|_| LibraryError::Io)?
+            .is_file()
+        {
+            return Err(LibraryError::Io);
+        }
+        let mut file = File::open(path).map_err(|_| LibraryError::Io)?;
+        if !file.metadata().map_err(|_| LibraryError::Io)?.is_file() {
+            return Err(LibraryError::Io);
+        }
+        LibraryPack::from_reader(&mut file)
+    }
+
+    fn install_base_library(
+        &mut self,
+        decoded: Result<LibraryPack, LibraryError>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let error = match decoded {
+            Ok(pack) => {
+                let active = &self.library;
+                if active.id() == pack.id()
+                    && active.pack_version() == pack.pack_version()
+                    && active.as_ref() != &pack
+                {
+                    "explorer-base-pack-conflict"
+                } else {
+                    self.set_library(Arc::new(pack), cx);
+                    self.set_note(Some(self.catalog.tr("explorer-base-pack-loaded")), cx);
+                    return true;
+                }
+            }
+            Err(LibraryError::TooLarge) => "explorer-base-pack-too-large",
+            Err(LibraryError::Io) => "explorer-base-pack-io",
+            Err(_) => "explorer-base-pack-invalid",
+        };
+        self.set_note(Some(self.catalog.tr(error)), cx);
+        false
+    }
+
+    pub(super) fn prompt_base_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(self.catalog.tr("explorer-base-load").into()),
+        });
+        let executor = cx.background_executor().clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = selection.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let decoded = executor
+                    .spawn(async move { Self::decode_base_library(&path) })
+                    .await;
+                let _ = this.update_in(cx, |w, _, cx| {
+                    w.install_base_library(decoded, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// The base library the explorer and palette offer system templates from.
     #[must_use]
     pub fn library(&self) -> &Arc<aegis_model::library::LibraryPack> {
         &self.library
@@ -2317,9 +2459,16 @@ impl Workbench {
             Owner::System(s) => (self.integration_strip(s), self.review_strip(s)),
             _ => (None, None),
         };
+        let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project(), owner);
+        let base_marks = diagram
+            .iter()
+            .flat_map(|d| &d.boxes)
+            .filter_map(|b| Some((b.id, *self.base_marks().get(&Selection::Component(b.id))?)))
+            .collect();
         ItemView {
             project_name: SharedString::from(self.name.clone()),
-            diagram: aegis_client::item_diagram::item_diagram(self.workspace.project(), owner),
+            diagram,
+            base_marks,
             strip,
             review,
             texts: self.item_texts(owner),
@@ -2329,6 +2478,10 @@ impl Workbench {
             source_default: self.settings.editor_source_default.unwrap_or_default(),
             spell_check: self.settings.editor_spell_check.unwrap_or_default(),
         }
+    }
+
+    pub(super) fn base_marks(&self) -> &HashMap<Selection, aegis_client::base::BaseMark> {
+        self.index.base_marks()
     }
 
     /// The item definition schematic tab opened for `key`, if any.
@@ -2819,7 +2972,14 @@ impl Workbench {
             .collect();
         for (e, (segments, slot)) in updates {
             e.update(cx, |t, cx| {
-                t.refresh(segments, slot, &self.workspace, read_only, cx);
+                t.refresh(
+                    segments,
+                    slot,
+                    &self.workspace,
+                    self.base_marks(),
+                    read_only,
+                    cx,
+                );
             });
         }
     }
