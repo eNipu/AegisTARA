@@ -8,7 +8,7 @@ use std::time::Duration;
 use aegis_client::app_settings::Category;
 use aegis_client::folder::WorkspaceFolder;
 use aegis_client::license_file::LocalLicense;
-use aegis_client::settings::Settings;
+use aegis_client::settings::{Appearance, Settings};
 use aegis_client::update_panel::UpdatePanel;
 use aegis_model::{Methodology, Project};
 use gpui::{
@@ -37,6 +37,9 @@ pub enum Screen {
 /// The window's root view.
 pub struct Shell {
     config: StartConfig,
+    main_window: AnyWindowHandle,
+    font_size: gpui::Pixels,
+    compact_density: bool,
     screen: Screen,
     server: Option<Entity<ServerPane>>,
     server_project: bool,
@@ -45,12 +48,37 @@ pub struct Shell {
     _poll: Option<Task<()>>,
     app_settings: Option<(WindowHandle<Root>, Entity<AppSettingsView>)>,
     _settings_subscription: Option<Subscription>,
+    _appearance_subscription: Subscription,
     updates: Entity<Updates>,
 }
 
 impl Shell {
     /// The shell on the start screen.
     pub fn new(config: StartConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = config
+            .settings_path
+            .as_deref()
+            .map(Settings::load)
+            .unwrap_or_default();
+        Self::with_launch_settings(config, &settings, window, cx)
+    }
+
+    pub(super) fn with_launch_settings(
+        config: StartConfig,
+        settings: &Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let font_size = px(f32::from(settings.font_size()));
+        window.set_rem_size(font_size);
+        apply_appearance(config.appearance, window, cx);
+        let appearance_subscription = cx.observe_window_appearance(window, |this, window, cx| {
+            if matches!(this.screen, Screen::Start(_))
+                && this.config.appearance == Appearance::System
+            {
+                apply_appearance(Appearance::System, window, cx);
+            }
+        });
         let (server, server_subscription) = match &config.server {
             Some(setup) => {
                 let pane = cx.new(|cx| ServerPane::new(&config, setup, window, cx));
@@ -78,6 +106,9 @@ impl Shell {
         let updates = cx.new(|_| Updates::new(panel, runtime));
         Self {
             config,
+            main_window: window.window_handle(),
+            font_size,
+            compact_density: settings.compact_density(),
             screen,
             server,
             server_project: false,
@@ -86,6 +117,7 @@ impl Shell {
             _poll: None,
             app_settings: None,
             _settings_subscription: None,
+            _appearance_subscription: appearance_subscription,
             updates,
         }
     }
@@ -119,16 +151,18 @@ impl Shell {
 
     /// Brings the App settings window to the front, opening it when closed.
     pub fn open_app_settings(&mut self, cx: &mut Context<Self>) {
-        if let Some((handle, _)) = &self.app_settings
+        if let Some((handle, view)) = &self.app_settings
             && handle
                 .update(cx, |_, window, _| window.activate_window())
                 .is_ok()
         {
+            view.update(cx, |v, cx| v.reload_preferences(cx));
             return;
         }
         let source = self.settings_source(cx);
         let updates = self.updates.clone();
-        let (catalog, appearance) = (self.config.catalog.clone(), self.config.appearance);
+        let catalog = self.config.catalog.clone();
+        let settings_path = self.config.settings_path.clone();
         let bounds = Bounds::centered(None, size(px(900.), px(640.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -140,8 +174,10 @@ impl Shell {
         };
         let mut made = None;
         let opened = cx.open_window(options, |window, cx| {
-            apply_appearance(appearance, window, cx);
-            let view = cx.new(|cx| AppSettingsView::new(catalog, source, updates, window, cx));
+            window.set_rem_size(self.font_size);
+            let view = cx.new(|cx| {
+                AppSettingsView::new(catalog, source, updates, settings_path, window, cx)
+            });
             made = Some(view.clone());
             cx.new(|cx| Root::new(view, window, cx))
         });
@@ -151,6 +187,41 @@ impl Shell {
             (Ok(_), None) => return,
         };
         self._settings_subscription = Some(cx.subscribe(&view, |this, _, ev, cx| match ev {
+            AppSettingsEvent::AppearanceChanged(appearance) => {
+                this.config.appearance = *appearance;
+                let _ = this
+                    .main_window
+                    .update(cx, |_, window, cx| match &this.screen {
+                        Screen::Start(_) => apply_appearance(*appearance, window, cx),
+                        Screen::Workbench(wb) => {
+                            wb.update(cx, |w, cx| w.set_appearance(*appearance, window, cx));
+                        }
+                    });
+            }
+            AppSettingsEvent::EditorChanged {
+                source_default,
+                autosave,
+                spell_check,
+            } => {
+                if let Screen::Workbench(wb) = &this.screen {
+                    wb.update(cx, |w, cx| {
+                        w.set_editor_preferences(*source_default, *autosave, *spell_check, cx)
+                    });
+                }
+            }
+            AppSettingsEvent::DeveloperSourceChanged(enabled) => {
+                if let Screen::Workbench(wb) = &this.screen {
+                    wb.update(cx, |w, cx| w.set_developer_source_view(*enabled, cx));
+                }
+            }
+            AppSettingsEvent::OpenProblems => {
+                if let Screen::Workbench(wb) = &this.screen {
+                    let _ = this.main_window.update(cx, |_, window, cx| {
+                        window.activate_window();
+                        wb.update(cx, |w, cx| w.open_bottom_problems(window, cx));
+                    });
+                }
+            }
             AppSettingsEvent::SignOut => {
                 if let Some(pane) = &this.server {
                     pane.update(cx, |p, cx| p.sign_out(cx));
@@ -170,6 +241,7 @@ impl Shell {
             session: pane.and_then(|p| p.session().cloned()),
             signin: pane.map(ServerPane::view),
             server_project: self.server_project,
+            workbench_open: self.workbench().is_some(),
             local_license: license,
         }
     }
@@ -213,6 +285,10 @@ impl Shell {
         {
             wb.update(cx, |w, cx| w.pump_hosted(window, cx));
         }
+        self.update_settings_source(cx);
+    }
+
+    fn update_settings_source(&self, cx: &mut Context<Self>) {
         if let Some((_, view)) = &self.app_settings {
             let source = self.settings_source(cx);
             view.update(cx, |v, cx| v.set_source(source, cx));
@@ -329,7 +405,11 @@ impl Shell {
         let c = &self.config;
         let (catalog, appearance, path) =
             (c.catalog.clone(), c.appearance, c.settings_path.clone());
-        cx.new(|cx| Workbench::new(catalog, appearance, path, window, cx))
+        cx.new(|cx| {
+            let mut workbench = Workbench::new(catalog, appearance, path, window, cx);
+            workbench.compact_density = self.compact_density;
+            workbench
+        })
     }
 
     fn show_workbench(
@@ -351,6 +431,7 @@ impl Shell {
                 let (screen, subscription) = start(&this.config, this.server.clone(), window, cx);
                 this.screen = screen;
                 this._subscription = subscription;
+                this.update_settings_source(cx);
                 window.set_window_title("AegisTARA");
                 cx.notify();
             }
@@ -368,8 +449,26 @@ impl Shell {
                 }
             }
             WorkbenchEvent::CheckForUpdates => this.check_for_updates(cx),
+            WorkbenchEvent::AppearanceChanged(appearance) => {
+                this.config.appearance = *appearance;
+                if let Some((_, view)) = &this.app_settings {
+                    view.update(cx, |v, cx| {
+                        v.preferences.appearance = appearance.code().to_owned();
+                        cx.notify();
+                    });
+                }
+            }
+            WorkbenchEvent::DeveloperSourceChanged(enabled) => {
+                if let Some((_, view)) = &this.app_settings {
+                    view.update(cx, |v, cx| {
+                        v.preferences.developer_source_view = *enabled;
+                        cx.notify();
+                    });
+                }
+            }
         });
         self.screen = Screen::Workbench(wb);
+        self.update_settings_source(cx);
         cx.notify();
     }
 }

@@ -111,6 +111,7 @@ pub struct TableTab {
     pub(super) syncing_filter: bool,
     _filter_sub: Subscription,
     pub(super) developer_source_enabled: bool,
+    pub(super) compact_density: bool,
     pub(super) source_mode: bool,
     pub(super) source_text: SharedString,
     pub(super) breadcrumb: Vec<SharedString>,
@@ -177,6 +178,7 @@ impl TableTab {
             syncing_filter: false,
             _filter_sub,
             developer_source_enabled,
+            compact_density: false,
             source_mode: false,
             source_text: SharedString::default(),
             breadcrumb: Vec::new(),
@@ -507,7 +509,8 @@ impl TableTab {
         let stride = self.visible_cols.len().max(1);
         cell_box(self.width_of(col), line)
             .id(("table-cell", vis_row * stride + vis_col))
-            .py_1()
+            .when(self.compact_density, |d| d.py_0p5())
+            .when(!self.compact_density, |d| d.py_1())
             .flex()
             .items_center()
             .min_w_0()
@@ -579,7 +582,8 @@ impl TableTab {
                 let key = col.key;
                 let active = self.filters.column(key).is_some() || self.filter_col == Some(key);
                 cell_box(self.width_of(col), line)
-                    .py_1p5()
+                    .when(self.compact_density, |d| d.py_0p5())
+                    .when(!self.compact_density, |d| d.py_1p5())
                     .flex()
                     .items_center()
                     .gap_1()

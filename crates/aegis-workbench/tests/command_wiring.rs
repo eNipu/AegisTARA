@@ -11,7 +11,9 @@ use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::{Appearance, Settings};
 use aegis_client::view::Selection;
 use aegis_model::ElementRef;
-use aegis_workbench::app::{Workbench, bindings, dispatch_id, icon};
+use aegis_workbench::app::{
+    Workbench, apply_appearance, bind_all, bindings, dispatch_id, icon, init_keymap,
+};
 use aegis_workbench::local;
 use aegis_workbench::sample::workbench_sample;
 use gpui::{AppContext as _, TestAppContext};
@@ -198,4 +200,58 @@ fn workbench_hooks_toggle_developer_source_apply_edit_and_open_target(cx: &mut T
     assert!(vcx2.read_entity(&wb2, |w, _| w.developer_source_view()));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
+fn developer_source_command_toggles_without_a_settings_path(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let catalog = Rc::new(Catalog::load(Language::En));
+    let (wb, vcx) = cx
+        .add_window_view(|window, cx| Workbench::new(catalog, Appearance::Light, None, window, cx));
+
+    assert!(!vcx.read_entity(&wb, |w, _| w.developer_source_view()));
+    for enabled in [true, false] {
+        wb.update_in(vcx, |w, window, cx| {
+            w.run("toggle-developer-source", window, cx);
+        });
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.developer_source_view()),
+            enabled
+        );
+    }
+}
+
+#[gpui::test]
+fn invalid_launch_map_restores_every_default_binding(cx: &mut TestAppContext) {
+    let mut settings = Settings::default();
+    let (active, custom, default) = if cfg!(target_os = "macos") {
+        (&mut settings.mac_keymap, "cmd-alt-7", "cmd-k")
+    } else {
+        (&mut settings.other_keymap, "ctrl-alt-7", "ctrl-k")
+    };
+    active.insert("palette".into(), custom.into());
+    active.insert("unknown".into(), custom.into());
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        init_keymap(&settings, cx);
+        bind_all(cx);
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Workbench::new(
+            Rc::new(Catalog::load(Language::En)),
+            Appearance::Light,
+            None,
+            window,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes(custom);
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| view.read(cx).palette_open()));
+    cx.simulate_keystrokes(default);
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| view.read(cx).palette_open()));
 }

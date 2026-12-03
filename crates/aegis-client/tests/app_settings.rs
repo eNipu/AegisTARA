@@ -15,7 +15,10 @@ use aegis_client::view::AdminAction;
 use aegis_proto::LicenseInfo;
 use aegis_proto::license_info::State;
 
-use Category::{Accounts, Administration, License, Project, Updates};
+use Category::{
+    Accounts, Administration, AiProviders, Appearance, Developer, Editor, Keymap,
+    Language as LanguageCategory, License, Project, Updates,
+};
 
 fn en() -> Catalog {
     Catalog::load(Language::En)
@@ -23,18 +26,65 @@ fn en() -> Catalog {
 
 #[test]
 fn categories_follow_admin_and_server_project() {
-    assert_eq!(categories(false, false), vec![Accounts, License, Updates]);
+    assert_eq!(
+        categories(false, false),
+        vec![
+            Accounts,
+            License,
+            Updates,
+            Appearance,
+            LanguageCategory,
+            Keymap,
+            Editor,
+            AiProviders,
+            Developer,
+        ]
+    );
     assert_eq!(
         categories(true, false),
-        vec![Accounts, License, Updates, Administration]
+        vec![
+            Accounts,
+            License,
+            Updates,
+            Appearance,
+            LanguageCategory,
+            Keymap,
+            Editor,
+            AiProviders,
+            Developer,
+            Administration
+        ]
     );
     assert_eq!(
         categories(false, true),
-        vec![Accounts, License, Updates, Project]
+        vec![
+            Accounts,
+            License,
+            Updates,
+            Appearance,
+            LanguageCategory,
+            Keymap,
+            Editor,
+            AiProviders,
+            Developer,
+            Project
+        ]
     );
     assert_eq!(
         categories(true, true),
-        vec![Accounts, License, Updates, Administration, Project]
+        vec![
+            Accounts,
+            License,
+            Updates,
+            Appearance,
+            LanguageCategory,
+            Keymap,
+            Editor,
+            AiProviders,
+            Developer,
+            Administration,
+            Project
+        ]
     );
 }
 
@@ -42,20 +92,77 @@ fn categories_follow_admin_and_server_project() {
 fn search_matches_labels_and_items_ignoring_case() {
     let c = en();
     let all = categories(true, true);
-    let five = vec![Accounts, License, Updates, Administration, Project];
-    assert_eq!(search(&all, "", &c), five);
-    assert_eq!(search(&all, "  ", &c), five);
+    assert_eq!(search(&all, "", &c), all);
+    assert_eq!(search(&all, "  ", &c), all);
     assert_eq!(search(&all, "password", &c), vec![Accounts, Administration]);
     assert_eq!(search(&all, "SEAT", &c), vec![License]);
     assert_eq!(search(&all, "lock", &c), vec![Project]);
     assert_eq!(search(&all, "admin", &c), vec![Administration]);
     assert_eq!(search(&all, "download", &c), vec![Updates]);
+    assert_eq!(search(&all, "markdown source mode", &c), vec![Editor]);
+    assert_eq!(search(&all, "applying Markdown", &c), vec![Editor]);
+    assert_eq!(search(&all, "english spelling", &c), vec![Editor]);
     assert_eq!(search(&all, "zzz", &c), Vec::<Category>::new());
     assert_eq!(search(&all, "rename", &c), Vec::<Category>::new());
     assert_eq!(search(&all, "project name", &c), vec![Project]);
     let few = categories(false, false);
     assert_eq!(search(&few, "password", &c), vec![Accounts]);
     assert_eq!(search(&few, "lock", &c), Vec::<Category>::new());
+}
+
+#[test]
+fn preference_search_uses_localized_row_labels() {
+    let shown = categories(true, true);
+    let ja = Catalog::load(Language::Ja);
+    assert_eq!(search(&shown, "文字サイズ", &ja), vec![Appearance]);
+    assert_eq!(
+        search(&shown, "インターフェースの言語", &ja),
+        vec![LanguageCategory]
+    );
+    assert_eq!(search(&shown, " TABLE DENSITY ", &en()), vec![Appearance]);
+}
+
+#[test]
+fn developer_and_ai_provider_rows_are_searchable_in_each_locale() {
+    let shown = categories(false, false);
+    for (language, source, phase) in [
+        (Language::En, "read-only JSON", "Phase 7"),
+        (Language::Ja, "読み取り専用の JSON", "フェーズ 7"),
+        (Language::Pseudo, "réâd-ônly JSON", "Phâsé 7"),
+    ] {
+        let catalog = Catalog::load(language);
+        assert_eq!(search(&shown, source, &catalog), vec![Developer]);
+        assert_eq!(search(&shown, phase, &catalog), vec![AiProviders]);
+        for category in [Developer, AiProviders] {
+            let label = catalog.tr(category.label_id());
+            assert!(!label.starts_with('['));
+            assert_eq!(search(&shown, &label, &catalog), vec![category]);
+        }
+    }
+}
+
+#[test]
+fn spelling_check_search_and_status_are_localized() {
+    let shown = categories(true, true);
+    for (language, query) in [
+        (Language::En, "spelling check"),
+        (Language::Ja, "スペルチェック"),
+        (Language::Pseudo, "spéllîng chéck"),
+    ] {
+        let catalog = Catalog::load(language);
+        assert_eq!(search(&shown, query, &catalog), vec![Editor]);
+        for id in [
+            "app-settings-editor-spell-check-help",
+            "md-check-spelling",
+            "md-spelling-checking",
+            "md-spelling-clear",
+            "md-spelling-unavailable",
+        ] {
+            assert!(!catalog.tr(id).starts_with('['), "{id} in {language:?}");
+        }
+        let findings = catalog.tr_with("md-spelling-findings", &[("words", "typo")]);
+        assert!(findings.contains("typo"), "{findings} in {language:?}");
+    }
 }
 
 #[test]
