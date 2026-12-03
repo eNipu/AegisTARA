@@ -1,0 +1,76 @@
+{
+  "job": "151-trace-graph",
+  "slices": [
+    {
+      "id": "151a",
+      "title": "Filter the trace graph by system",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/trace_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 280,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test v3_workbench_ui traceability_"
+      ]
+    },
+    {
+      "id": "151b",
+      "title": "Show baseline changes on the graph",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/pages.rs",
+        "crates/aegis-workbench/src/app/trace_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/versions_tab.rs",
+        "crates/aegis-workbench/tests/versions_view.rs",
+        "crates/aegis-workbench/tests/versions_hosted.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 320,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test versions_view traceability_",
+        "cargo test --locked -p aegis-workbench --test versions_hosted a_server_baseline_is_confirmed_and_compared"
+      ]
+    },
+    {
+      "id": "151c",
+      "title": "Export the graph and measure redraws",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/app/trace_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs",
+        "crates/aegis-workbench/tests/support/trace_graph_frame.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 288,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test v3_workbench_ui traceability_graph_svg",
+        "cargo test --release --locked -p aegis-workbench --lib traceability_frame_2000 -- --nocapture"
+      ]
+    }
+  ]
+}
