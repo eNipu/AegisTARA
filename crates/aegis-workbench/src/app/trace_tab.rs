@@ -610,7 +610,7 @@ impl TraceTab {
 }
 
 impl Render for TraceTab {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = if cx.theme().is_dark() {
             &self.dark
         } else {
@@ -694,11 +694,12 @@ impl Render for TraceTab {
             );
         let body = match self.mode {
             TraceMode::Graph => vec![self.render_graph(&t, cx)],
-            TraceMode::ExternalRefs => vec![
-                self.ensure_external_refs_editor(window, cx)
-                    .clone()
-                    .into_any_element(),
-            ],
+            TraceMode::ExternalRefs => self
+                .external_refs
+                .iter()
+                .cloned()
+                .map(IntoElement::into_any_element)
+                .collect(),
             TraceMode::Matrix => vec![
                 header.into_any_element(),
                 div()

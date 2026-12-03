@@ -225,7 +225,12 @@ impl ExternalRefsEditor {
             }
             let refs = project.external_refs(target).to_vec();
             let editing = match index {
-                Some(i) => Some((i, refs.get(i).cloned()?)),
+                Some(i) => {
+                    let Some(original) = refs.get(i).cloned() else {
+                        return false;
+                    };
+                    Some((i, original))
+                }
                 None => None,
             };
             (refs, editing)
