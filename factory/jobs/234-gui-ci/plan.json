@@ -1,0 +1,16 @@
+{
+  "job": "234-gui-ci",
+  "slices": [
+    {
+      "id": "234a",
+      "title": "Run Workbench GUI tests on macOS CI",
+      "tier": "small",
+      "risk": "normal",
+      "allow": [".github/workflows/ci.yml"],
+      "max_lines": 28,
+      "new_deps": false,
+      "ci": [],
+      "checks": ["actionlint .github/workflows/ci.yml", "git diff --check"]
+    }
+  ]
+}
