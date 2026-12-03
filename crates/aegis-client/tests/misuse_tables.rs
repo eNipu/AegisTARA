@@ -35,7 +35,7 @@ fn misuse_cases_grid_threat_chips_scopes_and_delete_undo() {
         Edit::AddAsset {
             id: asset,
             name: "Fob".into(),
-            properties: vec![0],
+            properties: (0..m.properties().count()).collect(),
         },
         Edit::AddThreat {
             id: t1,
@@ -150,17 +150,15 @@ fn misuse_cases_grid_threat_chips_scopes_and_delete_undo() {
             current: "LF".into()
         }
     );
-    run(
-        &mut ws,
-        &edit_cell(
-            ws.project(),
-            tid,
-            Selection::MisuseCase(m1),
-            cols[2],
-            &CellInput::Text(String::new()),
-        )
-        .expect("blank"),
-    );
+    let blank_edit = edit_cell(
+        ws.project(),
+        tid,
+        Selection::MisuseCase(m1),
+        cols[2],
+        &CellInput::Text(String::new()),
+    )
+    .expect("blank");
+    run(&mut ws, &blank_edit);
     assert_eq!(mc(&ws, Owner::Project)[0].cells[2].text, "");
     let prev = mc(&ws, Owner::Project);
     let paste = paste_tsv(
@@ -189,10 +187,8 @@ fn misuse_cases_grid_threat_chips_scopes_and_delete_undo() {
     );
     let mut sel = GridSelection::single(0, 2);
     sel.extend_to(1, 2);
-    run(
-        &mut ws,
-        &fill_down(ws.project(), tid, &after, &cols, sel).expect("fill"),
-    );
+    let fill_edit = fill_down(ws.project(), tid, &after, &cols, sel).expect("fill");
+    run(&mut ws, &fill_edit);
     assert_eq!(mc(&ws, Owner::Project)[1].cells[2].text, "New");
     assert!(add_row_edit(ws.project(), tid, Owner::System(sys), "X").is_err());
 }
