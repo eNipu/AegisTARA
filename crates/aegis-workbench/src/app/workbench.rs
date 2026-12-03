@@ -18,9 +18,14 @@ use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{problems, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
 use aegis_client::report::preview::ReportPreview;
-use aegis_client::report::{ExportKind, ReportContext, ReportOptions, export_report_bytes};
+use aegis_client::report::{
+    EvidenceRevision, ExportKind, ReportContext, ReportOptions, ReportProfile,
+    export_evidence_bytes,
+};
 use aegis_client::sample::can_add_sample;
-use aegis_client::settings::{Appearance, Settings, WorkbenchLayout, default_export_dir};
+use aegis_client::settings::{
+    Appearance, Settings, WorkbenchLayout, default_export_dir, write_private_file,
+};
 use aegis_client::systems::system_rows;
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
@@ -121,6 +126,37 @@ pub(super) struct ItemView {
     pub read_only: bool,
 }
 
+#[derive(PartialEq, Eq)]
+enum ReportSource {
+    Local(PathBuf),
+    Hosted(String),
+}
+
+#[derive(PartialEq, Eq)]
+struct ReportStamp {
+    generation: u64,
+    source: ReportSource,
+    seq: u64,
+}
+
+fn write_local_evidence(
+    workspace: &Workspace,
+    kind: ExportKind,
+    context: &ReportContext,
+    options: &ReportOptions,
+    path: &Path,
+) -> Result<usize, String> {
+    let bytes = export_evidence_bytes(
+        workspace,
+        kind,
+        context,
+        options,
+        EvidenceRevision::LocalSaved,
+    )?;
+    write_private_file(path, &bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.len())
+}
+
 /// The window's root view.
 pub struct Workbench {
     pub(super) workspace: Workspace,
@@ -136,7 +172,8 @@ pub struct Workbench {
     pub(super) area: Entity<DockArea>,
     pub(super) tabs: HashMap<ExplorerKey, Tab>,
     shortcuts: Option<Entity<ShortcutsTab>>,
-    reports: Option<Entity<ReportsTab>>,
+    pub(super) reports: Option<Entity<ReportsTab>>,
+    pub(super) workspace_generation: u64,
     pub(super) excel_import: Option<Entity<ExcelImportTab>>,
     pub(super) figures: Option<Entity<FiguresTab>>,
     pub(super) versions: Option<Entity<VersionsTab>>,
@@ -373,6 +410,7 @@ impl Workbench {
             tabs: HashMap::from([(OVERVIEW, overview)]),
             shortcuts: None,
             reports: None,
+            workspace_generation: 0,
             excel_import: None,
             figures: None,
             versions: None,
@@ -505,6 +543,10 @@ impl Workbench {
         let changes = self.changes_snapshot();
         self.bottom
             .update(cx, |b, cx| b.refresh(&self.workspace, changes, cx));
+        if let Some(tab) = &self.reports {
+            let status = self.report_source_error();
+            tab.update(cx, |t, cx| t.set_source_status(status, cx));
+        }
     }
 
     /// Whether "Add the sample TARA" is offered: an editable server project
@@ -1779,6 +1821,13 @@ impl Workbench {
     /// What the report of `opts` would print, for the Reports tab.
     #[must_use]
     pub fn report_preview(&self, opts: &ReportOptions) -> ReportPreview {
+        if let Some(problem) = self.report_scope_error(&opts.profile) {
+            return ReportPreview {
+                title: problem,
+                watermark: String::new(),
+                sections: Vec::new(),
+            };
+        }
         let ctx = self.report_context();
         aegis_client::report::preview::report_preview(&self.workspace, &ctx, opts)
     }
@@ -1790,6 +1839,62 @@ impl Workbench {
             .into_iter()
             .map(|r| r.name)
             .collect()
+    }
+
+    pub(super) fn report_source_error(&self) -> Option<String> {
+        if self.hosted.is_some() {
+            self.has_unsaved_changes()
+                .then(|| self.catalog.tr("workbench-report-pending"))
+        } else {
+            (self.folder().is_none() || self.has_unsaved_changes())
+                .then(|| self.catalog.tr("workbench-report-save"))
+        }
+    }
+
+    pub(super) fn report_scope_error(&self, profile: &ReportProfile) -> Option<String> {
+        let project = self.workspace.project();
+        let missing: Vec<_> = profile
+            .filters
+            .systems
+            .iter()
+            .filter(|name| {
+                !project
+                    .elements(ElementKind::System)
+                    .any(|(_, e)| e.name() == name.as_str())
+            })
+            .collect();
+        if missing.is_empty() {
+            return None;
+        }
+        let names: String = format!("{missing:?}").chars().take(240).collect();
+        Some(
+            self.catalog
+                .tr_with("workbench-report-invalid-scope", &[("names", &names)]),
+        )
+    }
+
+    pub(super) fn report_export_error(&self, profile: &ReportProfile) -> Option<String> {
+        self.report_source_error()
+            .or_else(|| self.report_scope_error(profile))
+    }
+
+    fn report_stamp(&self) -> Option<ReportStamp> {
+        let (source, seq) = if let Some(link) = &self.hosted {
+            (
+                ReportSource::Hosted(link.project_id.clone()),
+                link.confirmed_seq,
+            )
+        } else {
+            (
+                ReportSource::Local(self.folder()?.to_path_buf()),
+                self.workspace.confirmed_seq(),
+            )
+        };
+        Some(ReportStamp {
+            generation: self.workspace_generation,
+            source,
+            seq,
+        })
     }
 
     /// Exports `kind` using `opts` to `path`, returning the written byte count.
@@ -1807,10 +1912,10 @@ impl Workbench {
             // Writing it here would leave the server's event log without it.
             return Err("a server project is exported through its session".to_owned());
         }
-        let ctx = self.report_context();
-        let bytes = export_report_bytes(&self.workspace, kind, &ctx, opts, None, true)?;
-        std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
-        Ok(bytes.len())
+        if let Some(problem) = self.report_export_error(&opts.profile) {
+            return Err(problem);
+        }
+        write_local_evidence(&self.workspace, kind, &self.report_context(), opts, path)
     }
 
     /// Prompts for a save path and writes the selected report export format.
@@ -1821,6 +1926,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(problem) = self.report_export_error(&opts.profile) {
+            self.set_note(Some(problem), cx);
+            return;
+        }
+        let Some(stamp) = self.report_stamp() else {
+            return;
+        };
         let stem: String = self
             .name
             .chars()
@@ -1840,25 +1952,50 @@ impl Workbench {
             .map(Path::to_path_buf)
             .unwrap_or_else(default_export_dir);
         let rx = cx.prompt_for_new_path(&dir, Some(&filename));
+        let executor = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(path))) = rx.await {
-                let _ = this.update_in(cx, |w, _, cx| {
-                    if w.hosted.is_some() {
-                        w.export_hosted(kind, opts, path, cx);
-                        return;
+            let Ok(Ok(Some(path))) = rx.await else {
+                return;
+            };
+            let Ok(Some(task)) = this.update_in(cx, |w, _, cx| {
+                if w.report_stamp().as_ref() != Some(&stamp) {
+                    if w.workspace_generation == stamp.generation {
+                        w.set_note(Some(w.catalog.tr("workbench-report-source-changed")), cx);
                     }
-                    match w.export_report_to_path(kind, &opts, &path) {
+                    return None;
+                }
+                if let Some(problem) = w.report_export_error(&opts.profile) {
+                    w.set_note(Some(problem), cx);
+                    return None;
+                }
+                if w.hosted.is_some() {
+                    w.export_hosted(kind, opts, path, cx);
+                    return None;
+                }
+                let project = w.workspace.project().clone();
+                let context = w.report_context();
+                Some(executor.spawn(async move {
+                    let workspace = Workspace::new(project, context.seq);
+                    match write_local_evidence(&workspace, kind, &context, &opts, &path) {
                         Ok(_) => {
                             let label = path
                                 .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| path.display().to_string());
-                            w.set_note(Some(format!("Exported {label}")), cx);
+                                .unwrap_or(path.as_os_str())
+                                .to_string_lossy();
+                            format!("Exported {label}")
                         }
-                        Err(err) => w.set_note(Some(err), cx),
+                        Err(error) => error,
                     }
-                });
-            }
+                }))
+            }) else {
+                return;
+            };
+            let note = task.await;
+            let _ = this.update_in(cx, |w, _, cx| {
+                if w.workspace_generation == stamp.generation {
+                    w.set_note(Some(note), cx);
+                }
+            });
         })
         .detach();
     }
@@ -2137,7 +2274,10 @@ impl Workbench {
                 let project_name = SharedString::from(self.name.clone());
                 let systems = self.system_names();
                 let wb = cx.weak_entity();
-                let e = cx.new(|cx| ReportsTab::new(title, project_name, preview, systems, wb, cx));
+                let status = self.report_source_error();
+                let e = cx.new(|cx| {
+                    ReportsTab::new(title, project_name, preview, systems, status, wb, cx)
+                });
                 self.reports = Some(e.clone());
                 e
             }

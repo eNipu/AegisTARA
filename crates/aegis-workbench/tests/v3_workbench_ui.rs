@@ -930,13 +930,55 @@ fn reports_tab_system_scope_and_exports_write_valid_files(cx: &mut TestAppContex
     vcx.run_until_parked();
     assert!(vcx.read_entity(&tab, |t, _| t.profile().filters.systems.is_empty()));
 
-    let dir = std::env::temp_dir().join(format!("aegis-reports-export-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create temp export dir");
-
-    let opts = ReportOptions {
+    tab.update(vcx, |t, cx| t.toggle_system("Missing fixture system", cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert!(t.preview().title.contains("Missing fixture system"));
+        assert!(t.preview().sections.is_empty());
+        assert_eq!(t.profile().filters.systems, ["Missing fixture system"]);
+    });
+    let stale = ReportOptions {
         profile: vcx.read_entity(&tab, |t, _| t.profile().clone()),
         ..ReportOptions::default()
     };
+    tab.update(vcx, |t, cx| t.clear_systems(cx));
+
+    let dir = std::env::temp_dir().join(format!("aegis-reports-export-{}", AssetId::new_v7()));
+    std::fs::create_dir_all(&dir).expect("create temp export dir");
+    let folder = dir.join("saved");
+    let other = dir.join("other");
+    let refused = dir.join("refused.html");
+    let mut opts = ReportOptions {
+        profile: vcx.read_entity(&tab, |t, _| t.profile().clone()),
+        ..ReportOptions::default()
+    };
+    opts.profile.filters.systems.push(first_sys.clone());
+    let refusal = vcx.read_entity(&wb, |w, _| {
+        w.export_report_to_path(ExportKind::Report, &opts, &refused)
+    });
+    assert!(
+        refusal
+            .expect_err("unsaved project")
+            .contains("Save the project")
+    );
+    assert!(!refused.exists());
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.save_as(&folder, window, cx).expect("save fixture");
+            w.save_as(&other, window, cx)
+                .expect("save alternate folder");
+            w.open_folder(&folder, window, cx).expect("open fixture");
+            assert!(w.reports_tab().is_none());
+        })
+    });
+    let refusal = vcx.read_entity(&wb, |w, _| {
+        w.export_report_to_path(ExportKind::Report, &stale, &refused)
+    });
+    assert!(
+        refusal
+            .expect_err("stale scope")
+            .contains("Missing fixture system")
+    );
+    assert!(!refused.exists());
 
     for (kind, prefix) in [
         (ExportKind::Report, "<"),
@@ -964,7 +1006,66 @@ fn reports_tab_system_scope_and_exports_write_valid_files(cx: &mut TestAppContex
         .expect("csv export succeeds");
     let csv_text = std::fs::read_to_string(&csv_out).expect("read csv");
     assert_eq!(csv_len, csv_text.len());
-    assert!(csv_text.contains('\n'));
+    let digest = vcx.read_entity(&wb, |w, _| {
+        w.workspace().project().snapshot_digest().expect("digest")
+    });
+    assert!(csv_text.contains("Saved snapshot"));
+    assert!(csv_text.contains(&digest));
+    assert!(csv_text.contains(&first_sys));
+
+    let prompt = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            wb.update(cx, |w, cx| {
+                w.export_report(ExportKind::RiskRegister, opts.clone(), window, cx);
+            })
+        });
+        vcx.run_until_parked();
+    };
+    prompt(vcx);
+    vcx.simulate_new_path_selection(|_| None);
+    vcx.run_until_parked();
+    assert!(!folder.join("saved.csv").exists());
+    assert_eq!(
+        std::fs::read_to_string(&csv_out).expect("read csv"),
+        csv_text
+    );
+
+    prompt(vcx);
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_folder(&other, window, cx).expect("switch folder");
+            w.open_folder(&folder, window, cx).expect("reopen fixture");
+        })
+    });
+    vcx.simulate_new_path_selection(|_| Some(refused.clone()));
+    vcx.run_until_parked();
+    assert!(!refused.exists(), "a replacement invalidates the picker");
+
+    prompt(vcx);
+    let reopened = dir.join("reopened.csv");
+    vcx.simulate_new_path_selection(|_| Some(reopened.clone()));
+    vcx.run_until_parked();
+    let reopened_csv = std::fs::read_to_string(&reopened).expect("picked export");
+    assert!(reopened_csv.contains("Saved snapshot"));
+    assert!(reopened_csv.contains(&digest));
+
+    assert!(wb.update(vcx, |w, cx| w.apply_edit(
+        &Edit::AddAsset {
+            id: AssetId::new_v7(),
+            name: "Unsaved report edit".into(),
+            properties: vec![0],
+        },
+        cx
+    )));
+    let refusal = vcx.read_entity(&wb, |w, _| {
+        w.export_report_to_path(ExportKind::Report, &opts, &refused)
+    });
+    assert!(
+        refusal
+            .expect_err("unsaved edit")
+            .contains("Save the project")
+    );
+    assert!(!refused.exists());
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -842,3 +842,8 @@ versions-restored-name = 「{ $name }」を復元
 versions-restored = 「{ $name }」を復元しました。復元前の状態はバージョンとして残っています。
 versions-server-no-restore = サーバーのベースラインはまだここでは復元できません。比較して、変更をもう一度行ってください。
 versions-server-changes = サーバーが確定した変更
+
+workbench-report-save = エビデンスを出力する前に、プロジェクトをフォルダーに保存してください。
+workbench-report-pending = エビデンスを出力する前に、保留中の編集がサーバーで確定するまでお待ちください。
+workbench-report-invalid-scope = 利用できないシステム: { $names }。「All systems」を選ぶか、利用できないシステムの選択を解除してください。
+workbench-report-source-changed = プロジェクトのリビジョンが変わりました。もう一度エクスポートを選んでください。

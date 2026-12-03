@@ -2013,6 +2013,43 @@ async fn a_stale_system_name_stops_the_report_export() {
     server.stop().await;
 }
 
+#[tokio::test]
+async fn evidence_refuses_pending_edits_at_the_expected_sequence() {
+    let dir = std::env::temp_dir().join(format!("aegis-pending-evidence-{}", std::process::id()));
+    let server = TestServer::start(Duration::from_secs(1)).await;
+    let alice = server.session("alice", false);
+    let project_id = create_and_open(&alice, "Vehicle").await;
+    start_editing(&alice).await;
+    let view = alice.view();
+    let confirmed_seq = view.project.as_ref().expect("project").confirmed_seq;
+    let path = dir.join("pending.csv");
+    alice
+        .send(add_asset_command("Unconfirmed"))
+        .expect("edit sent");
+    alice
+        .send(Command::ExportEvidence {
+            kind: aegis_client::report::ExportKind::RiskRegister,
+            path: path.clone(),
+            profile: Box::default(),
+            project_id,
+            confirmed_seq,
+        })
+        .expect("export sent");
+    until(&alice, "pending evidence refusal", |vm| {
+        vm.notices.iter().any(|n| {
+            n.text
+                .contains("confirm pending edits before exporting evidence")
+        })
+    })
+    .await;
+    assert!(!path.exists());
+    until(&alice, "edit confirmed", project_ready).await;
+    assert!(!path.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(alice);
+    server.stop().await;
+}
+
 /// The snapshot is the version downloaded on open; local edits reach it only
 /// through a new download (job 208).
 #[tokio::test]
