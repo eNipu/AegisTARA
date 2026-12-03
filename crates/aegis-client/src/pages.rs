@@ -1993,28 +1993,53 @@ pub fn shared_step_blocks(ws: &Workspace) -> Vec<BlockRow<aegis_model::SharedSte
         .collect()
 }
 
-/// The glossary (FND-11) or the related documents (FND-12): column message IDs
-/// and one row per element, led by the term or title. Other kinds have no
-/// columns beyond the name. Time O(elements × attributes).
-#[must_use]
-pub fn project_list(
-    ws: &Workspace,
-    kind: aegis_model::ElementKind,
-) -> ([&'static str; 4], Vec<Vec<String>>) {
-    use aegis_model::{AttrValue, ElementKind};
-    let (headers, keys): ([&str; 4], [&str; 3]) = if kind == ElementKind::Term {
-        (
-            ["term", "term-description", "term-japanese", "id"],
-            ["description", "ja", ""],
-        )
-    } else {
-        (
-            [
+/// Which project-wide reference list is projected (FND-11, FND-12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ProjectListKind {
+    /// Glossary terms (`ElementKind::Term`).
+    Glossary,
+    /// Related documents (`ElementKind::Document`).
+    Documents,
+}
+
+impl ProjectListKind {
+    /// The model element kind backing this list.
+    #[must_use]
+    pub const fn element_kind(self) -> ElementKind {
+        match self {
+            Self::Glossary => ElementKind::Term,
+            Self::Documents => ElementKind::Document,
+        }
+    }
+
+    /// The column message IDs for this list.
+    #[must_use]
+    pub const fn headers(self) -> [&'static str; 4] {
+        match self {
+            Self::Glossary => ["term", "term-description", "term-japanese", "id"],
+            Self::Documents => [
                 "document-title",
                 "document-id",
                 "document-version",
                 "document-link",
             ],
+        }
+    }
+}
+
+fn project_list_with_ids(
+    ws: &Workspace,
+    kind: ElementKind,
+) -> ([&'static str; 4], Vec<(ElementId, Vec<String>)>) {
+    use aegis_model::AttrValue;
+    let (headers, keys): ([&'static str; 4], [&str; 3]) = if kind == ElementKind::Term {
+        (
+            ProjectListKind::Glossary.headers(),
+            ["description", "ja", ""],
+        )
+    } else {
+        (
+            ProjectListKind::Documents.headers(),
             ["document-id", "version", "link"],
         )
     };
@@ -2033,10 +2058,29 @@ pub fn project_list(
             if kind == ElementKind::Term {
                 row.push(project.element_visual_id(id).unwrap_or_default());
             }
-            row
+            (id, row)
         })
         .collect();
     (headers, rows)
+}
+
+/// Rows for the glossary (FND-11) or related documents (FND-12) with each
+/// row's stable [`ElementId`]. Time O(elements × attributes).
+#[must_use]
+pub fn project_list_rows(ws: &Workspace, list: ProjectListKind) -> Vec<(ElementId, Vec<String>)> {
+    project_list_with_ids(ws, list.element_kind()).1
+}
+
+/// The glossary (FND-11) or the related documents (FND-12): column message IDs
+/// and one row per element, led by the term or title. Other kinds have no
+/// columns beyond the name. Time O(elements × attributes).
+#[must_use]
+pub fn project_list(
+    ws: &Workspace,
+    kind: aegis_model::ElementKind,
+) -> ([&'static str; 4], Vec<Vec<String>>) {
+    let (headers, rows) = project_list_with_ids(ws, kind);
+    (headers, rows.into_iter().map(|(_, row)| row).collect())
 }
 
 /// Every misuse case (FND-13) as `visual id · name`, with the threats it links
