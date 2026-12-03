@@ -183,6 +183,26 @@ fn toolbar_reviews_exact_proposals_and_bulk_accept_is_one_undo(cx: &mut TestAppC
     );
     click(cx, &format!("tree-ghost-{accepted_node}"));
     assert!(drawn(cx, format!("tree-suggestion-selected-{accepted}")));
+    for _ in 0..3 {
+        click(cx, "tree-detail-mode");
+    }
+    assert!(drawn(cx, format!("tree-detail-feasibility-{root}-0")));
+    assert!(drawn(cx, format!("tree-ghost-{accepted_node}")));
+    let factor_count = cx.read_entity(&wb, |w, _| {
+        w.workspace()
+            .project()
+            .methodology()
+            .feasibility_factors()
+            .len()
+    });
+    for (group, count) in [("factor", factor_count), ("feasibility", 2), ("risk", 2)] {
+        for index in 0..count {
+            assert!(!drawn(
+                cx,
+                format!("tree-detail-{group}-{accepted_node}-{index}")
+            ));
+        }
+    }
     click(cx, &format!("tree-suggestion-accept-{accepted}"));
     assert!(!drawn(cx, format!("tree-ghost-{accepted_node}")));
     assert!(drawn(cx, format!("tree-committed-node-{accepted_node}")));

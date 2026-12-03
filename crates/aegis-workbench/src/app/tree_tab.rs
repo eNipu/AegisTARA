@@ -7,15 +7,15 @@
 //! and live evaluation stay in `aegis-client`.
 
 use aegis_canvas::{
-    Direction, DisplayList, Item, LayoutConfig, Minimap, NodeKind, NodeStyle, Paint, Point,
-    RenderOptions, Scene, Size, Tone, Viewport, render as render_scene,
+    DetailLevel, DetailMode, Direction, DisplayList, Item, LayoutConfig, Minimap, NodeKind,
+    NodeStyle, Paint, Point, RenderOptions, Scene, Size, Tone, Viewport, render_detail,
 };
 use aegis_client::base::BaseMark;
 use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
 use aegis_client::library::{InsertMode, InsertOptions, LibraryView};
 use aegis_client::table::Tone as ClientTone;
-use aegis_client::view::{Selection, SuggestionRow, tree_scene_with_ghosts};
+use aegis_client::view::{Selection, SuggestionRow, detailed_tree_scene_with_ghosts};
 use aegis_client::workspace::Workspace;
 use aegis_model::library::LibraryPack;
 use aegis_model::{GateKind, GhostTreeNode, NodeId, NodeIdx, SuggestionId, TreeId};
@@ -62,6 +62,7 @@ pub struct TreeTab {
     base_marks: HashMap<NodeId, BaseMark>,
     pub(super) selected: Option<NodeId>,
     viewport: Viewport,
+    detail_mode: DetailMode,
     pub(super) read_only: bool,
     pub(super) library: Option<LibraryView>,
     pub(super) suggestion_branch: Option<SuggestionId>,
@@ -113,6 +114,7 @@ impl TreeTab {
             base_marks: HashMap::new(),
             selected: selected_node,
             viewport: Viewport::new(Size::new(DEFAULT_VIEW_W, DEFAULT_VIEW_H)),
+            detail_mode: DetailMode::Auto,
             read_only,
             library: None,
             suggestion_branch: None,
@@ -447,12 +449,13 @@ impl TreeTab {
     /// Produces the current toolkit-neutral display list from `aegis-canvas`.
     #[must_use]
     pub fn display_list(&self) -> DisplayList {
-        render_scene(
+        render_detail(
             &self.scene,
             &self.viewport,
             &RenderOptions {
                 selected: self.focused_index(),
             },
+            self.detail_mode,
         )
     }
 
@@ -638,7 +641,9 @@ impl TreeTab {
             .cache()
             .evaluate_residual_tree(project, self.tree_id)
             .is_ok();
-        let Some((scene, ghosts)) = tree_scene_with_ghosts(ws, self.tree_id, residual) else {
+        let Some((scene, ghosts)) =
+            detailed_tree_scene_with_ghosts(ws, self.tree_id, residual, &self.catalog)
+        else {
             return;
         };
         self.fit_new_ghosts |= self.ghosts.is_empty() && !ghosts.is_empty();
@@ -726,6 +731,20 @@ impl Render for TreeTab {
         let t = self.tokens(cx).clone();
         let list = self.display_list();
         let zoom_pct = self.zoom_percent();
+        let zoom = self.viewport.zoom;
+        let detail = self.detail_mode.resolve(zoom);
+        let level = self.catalog.tr(match detail {
+            DetailLevel::Compact => "workbench-tree-detail-compact",
+            DetailLevel::Factors => "workbench-tree-detail-factors",
+            DetailLevel::Full => "workbench-tree-detail-full",
+        });
+        let detail_label = self.catalog.tr_with(
+            match self.detail_mode {
+                DetailMode::Auto => "workbench-tree-detail-auto",
+                DetailMode::Pinned(_) => "workbench-tree-detail-pinned",
+            },
+            &[("level", &level)],
+        );
 
         let root_id = self
             .scene
@@ -739,7 +758,7 @@ impl Render for TreeTab {
         let can_edit = self.can_edit_nodes();
         let can_delete = can_edit && self.selected.is_some() && self.selected != root_id;
 
-        let tool_btn = |id: &'static str, label: &'static str, enabled: bool| {
+        let tool_btn = |id: &'static str, label: &str, enabled: bool| {
             let mut el = div()
                 .id(id)
                 .px_2()
@@ -748,7 +767,7 @@ impl Render for TreeTab {
                 .border_1()
                 .border_color(color(&t.line_strong))
                 .text_xs()
-                .child(label);
+                .child(label.to_owned());
             if enabled {
                 el = el
                     .bg(color(&t.surface))
@@ -861,6 +880,23 @@ impl Render for TreeTab {
                     this.fit(cx);
                 },
             )))
+            .child(
+                tool_btn("tree-detail-mode", &detail_label, true)
+                    .debug_selector(|| "tree-detail-mode".to_owned())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.detail_mode = match this.detail_mode {
+                            DetailMode::Auto => DetailMode::Pinned(DetailLevel::Compact),
+                            DetailMode::Pinned(DetailLevel::Compact) => {
+                                DetailMode::Pinned(DetailLevel::Factors)
+                            }
+                            DetailMode::Pinned(DetailLevel::Factors) => {
+                                DetailMode::Pinned(DetailLevel::Full)
+                            }
+                            DetailMode::Pinned(DetailLevel::Full) => DetailMode::Auto,
+                        };
+                        cx.notify();
+                    })),
+            )
             .child(
                 tool_btn("tree-library", "Library", true)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_library(cx))),
@@ -992,6 +1028,17 @@ impl Render for TreeTab {
         .left_0();
 
         let (ex_bg, ex_fg) = tone_pill_colors(ClientTone::Medium, dark_mode, &t);
+        let scaled = |length| px(length * zoom);
+        let line_height = scaled(18.0);
+        let cell = || {
+            div()
+                .min_w_0()
+                .h(line_height)
+                .line_height(line_height)
+                .text_size(scaled(12.0))
+                .truncate()
+        };
+        let row = || h_flex().flex_none().h(line_height).gap(scaled(4.0));
 
         // Interactive node layer positioned from `DisplayList` rects.
         let mut nodes_layer = div().size_full().relative().child(edge_layer);
@@ -1000,6 +1047,7 @@ impl Render for TreeTab {
             let Item::Rect {
                 rect,
                 node: Some(v),
+                stroke,
                 ..
             } = item
             else {
@@ -1015,6 +1063,7 @@ impl Render for TreeTab {
             let is_sel = focused_pos == Some(pos);
             let ghost = self.ghosts.get(&pos);
             let is_ghost = ghost.is_some();
+            let simple_chrome = detail == DetailLevel::Compact && stroke.is_none();
             let is_critical = style.is_some_and(|s| s.critical);
             let tone_color = if is_ghost {
                 color(&t.accent)
@@ -1025,7 +1074,7 @@ impl Render for TreeTab {
             };
             let score = style
                 .and_then(|s| s.score.clone())
-                .unwrap_or_else(|| "Unrated".to_owned());
+                .unwrap_or_else(|| self.catalog.tr("workbench-tree-detail-unrated"));
             let excluded = style.and_then(|s| s.excluded.clone());
             let via = style.and_then(|s| s.via.clone());
             let capped = style.and_then(|s| s.capped.clone());
@@ -1036,6 +1085,50 @@ impl Render for TreeTab {
             } else {
                 color(&t.line_strong)
             };
+
+            let mut rows = Vec::new();
+            if detail != DetailLevel::Compact
+                && let Some(annotation) = self.scene.node_detail(*v)
+            {
+                for (i, pair) in annotation.factors.chunks(2).enumerate() {
+                    let mut factors = row();
+                    for (column, factor) in pair.iter().enumerate() {
+                        let index = i * 2 + column;
+                        factors = factors.child(
+                            cell()
+                                .id(("tree-factor", index))
+                                .debug_selector(move || {
+                                    format!("tree-detail-factor-{node_id}-{index}")
+                                })
+                                .flex_1()
+                                .child(factor.clone()),
+                        );
+                    }
+                    if pair.len() == 1 {
+                        factors = factors.child(div().flex_1());
+                    }
+                    rows.push(factors.into_any_element());
+                }
+                if detail == DetailLevel::Full {
+                    for (group, pair) in [
+                        ("feasibility", annotation.feasibility.as_ref()),
+                        ("risk", annotation.risks.as_ref()),
+                    ] {
+                        for (index, text) in pair.into_iter().flatten().enumerate() {
+                            rows.push(
+                                cell()
+                                    .id((group, index))
+                                    .debug_selector(move || {
+                                        format!("tree-detail-{group}-{node_id}-{index}")
+                                    })
+                                    .flex_none()
+                                    .child(text.clone())
+                                    .into_any_element(),
+                            );
+                        }
+                    }
+                }
+            }
 
             let card = div()
                 .id(("tree-node", pos))
@@ -1049,18 +1142,20 @@ impl Render for TreeTab {
                 .absolute()
                 .left(px(rect.origin.x))
                 .top(px(rect.origin.y))
-                .w(px(rect.size.w.max(120.0)))
-                .h(px(rect.size.h.max(44.0)))
+                .w(px(rect.size.w))
+                .h(px(rect.size.h))
                 .flex()
-                .rounded_md()
+                .when(!simple_chrome, |d| d.rounded_md())
                 .overflow_hidden()
                 .bg(if is_sel || is_ghost {
                     color(&t.accent_wash)
                 } else {
                     color(&t.surface)
                 })
-                .border_1()
-                .when(is_ghost && is_sel, |d| d.border_2())
+                .when(!simple_chrome || is_sel || is_ghost, |d| {
+                    let width = if is_ghost && is_sel { 2.0 } else { 1.0 };
+                    d.border(px(width * zoom.min(1.0)))
+                })
                 .border_color(border)
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
@@ -1083,109 +1178,91 @@ impl Render for TreeTab {
                         cx.stop_propagation();
                     }),
                 )
-                .child(div().w(px(5.)).h_full().bg(tone_color))
+                .child(div().w(scaled(5.0)).h_full().flex_none().bg(tone_color))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .px_2()
-                        .py_1()
+                        .px(scaled(8.0))
+                        .py(scaled(6.0))
                         .flex()
                         .flex_col()
-                        .justify_between()
                         .child(
-                            h_flex()
-                                .gap_1()
+                            row()
                                 .items_center()
                                 .child(
-                                    div()
+                                    cell()
                                         .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_xs()
                                         .font_semibold()
                                         .text_color(color(&t.ink))
                                         .child(label),
                                 )
                                 .when_some(self.base_mark(node_id), |d, mark| {
                                     d.child(
-                                        div()
-                                            .flex_none()
-                                            .text_xs()
+                                        cell()
                                             .text_color(color(&t.ink_muted))
                                             .child(self.catalog.tr(mark.text_key())),
                                     )
                                 })
                                 .child(
-                                    div()
-                                        .px_1()
-                                        .rounded_sm()
-                                        .bg(color(&t.raised))
-                                        .text_xs()
+                                    cell()
+                                        .px(scaled(4.0))
+                                        .when(!simple_chrome, |d| {
+                                            d.rounded_sm().bg(color(&t.raised))
+                                        })
                                         .text_color(color(&t.ink_muted))
                                         .child(gate_label(kind)),
                                 )
                                 .when(is_ghost, |d| {
                                     d.child(
-                                        div()
-                                            .flex_none()
-                                            .px_1()
+                                        cell()
+                                            .px(scaled(4.0))
                                             .rounded_sm()
                                             .bg(color(&t.surface))
-                                            .text_xs()
                                             .text_color(color(&t.accent))
                                             .child(self.catalog.tr("workbench-tree-proposed")),
                                     )
                                 }),
                         )
                         .child(
-                            h_flex()
-                                .gap_1()
+                            row()
                                 .items_center()
                                 .when(ghost.is_none_or(|g| g.feasibility.is_some()), |d| {
-                                    d.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(color(&t.ink_muted))
-                                            .child(score),
-                                    )
+                                    d.child(cell().text_color(color(&t.ink_muted)).child(score))
                                 })
                                 .when_some(via, |d, v| {
                                     d.child(
-                                        div()
-                                            .px_1()
+                                        cell()
+                                            .px(scaled(4.0))
                                             .rounded_sm()
                                             .bg(color(&t.raised))
-                                            .text_xs()
                                             .text_color(color(&t.ink_muted))
-                                            .truncate()
                                             .child(v),
                                     )
                                 })
                                 .when_some(capped, |d, c| {
                                     d.child(
-                                        div()
+                                        cell()
                                             .id(("tree-capped", *v as usize))
-                                            .px_1()
+                                            .px(scaled(4.0))
                                             .rounded_sm()
                                             .bg(color(&t.accent_wash))
-                                            .text_xs()
                                             .text_color(color(&t.accent))
                                             .child(format!("capped: {c}")),
                                     )
                                 })
                                 .when_some(excluded, |d, _| {
                                     d.child(
-                                        div()
-                                            .px_1()
+                                        cell()
+                                            .px(scaled(4.0))
                                             .rounded_sm()
                                             .bg(ex_bg)
-                                            .text_xs()
                                             .text_color(ex_fg)
                                             .child("excluded"),
                                     )
                                 }),
-                        ),
+                        )
+                        .children(rows),
                 );
             nodes_layer = nodes_layer.child(card);
         }
@@ -1242,7 +1319,7 @@ impl Render for TreeTab {
                     .id("tree-node-menu")
                     .absolute()
                     .left(px(rect.origin.x))
-                    .top(px(rect.origin.y + rect.size.h.max(44.0)))
+                    .top(px(rect.bottom()))
                     .min_w(px(180.))
                     .py_1()
                     .rounded_md()
