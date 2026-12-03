@@ -1673,8 +1673,14 @@ a seat after the next start (II.4.6).
 
 **Conversion.** The GPUI workbench converts such a folder on open with
 `aegis_workbench::convert::convert_legacy` (`FolderStore` plus
-`Loaded::rebuild`), writing workspace files beside the old files and deleting
-nothing (job 164).
+`Loaded::rebuild`): the old store's files are copied into a hidden staging
+folder `.<name> (converted).aegis-converting` under `.aegis-legacy/`, the
+workspace files and the versions are written beside the copy, and the
+staging folder is renamed in one step to `<old name> (converted)`; the old
+folder is never written and the copy stays inside the new folder as an
+archive that `aegis-server import-folder` can still import with its full
+history (ADR 0078, job 227). The note after opening says what was kept as
+versions, what is only in the archive and what stayed in the old folder.
 
 ## II.5 Client core (`crates/aegis-client`)
 

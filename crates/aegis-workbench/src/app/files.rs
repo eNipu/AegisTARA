@@ -13,8 +13,8 @@ use aegis_model::Project;
 use gpui::{Context, PathPromptOptions, PromptButton, PromptLevel, Window};
 
 use super::status_bar::StatusSnapshot;
-use super::workbench::{Body, OVERVIEW, Workbench, WorkbenchEvent, remove};
-use crate::convert::{convert_legacy, is_legacy};
+use super::workbench::{Body, OVERVIEW, Workbench, WorkbenchEvent, now_ms, remove};
+use crate::convert::{Conversion, ConvertBy, convert_legacy, converted_copy, is_legacy};
 
 /// What happens once the project may be left.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,15 +218,29 @@ impl Workbench {
         if self.folder.as_ref().is_some_and(|f| f.holds(path)) {
             return Ok(());
         }
+        let legacy = is_legacy(path);
+        let held = |p: PathBuf| self.folder.as_ref().is_some_and(|f| f.holds(&p));
+        if legacy && converted_copy(path).is_some_and(held) {
+            return Ok(());
+        }
         if save_first && self.folder.is_some() && self.has_unsaved_changes() {
             self.save(cx)?;
         }
-        let converted = is_legacy(path);
         let methodology = Arc::clone(&self.methodology);
-        let (folder, project) = if converted {
-            convert_legacy(path, methodology)?
+        let (folder, project, note) = if legacy {
+            let name = self.catalog.tr("convert-version-name");
+            let by = ConvertBy {
+                actor: &self.actor,
+                now_ms: now_ms(),
+                version_name: &name,
+            };
+            let c = convert_legacy(path, methodology, &by).map_err(|e| e.to_string())?;
+            let note = self.converted_note(&c);
+            (c.folder, c.project, Some(note))
         } else {
-            WorkspaceFolder::open(path, methodology).map_err(|e| e.to_string())?
+            let (folder, project) =
+                WorkspaceFolder::open(path, methodology).map_err(|e| e.to_string())?;
+            (folder, project, None)
         };
         let name = folder.name();
         self.replace(project, name, Some(folder), window, cx);
@@ -237,10 +251,67 @@ impl Workbench {
             )
         });
         self.refresh_bottom(cx);
-        if converted {
-            self.note = Some(self.catalog.tr("workbench-converted"));
+        if note.is_some() {
+            self.note = note;
         }
         Ok(())
+    }
+
+    /// The note after opening an old folder: converted, converted again, or
+    /// an earlier copy opened, then what was kept as versions, what is only
+    /// in the archive and what stayed in the old folder.
+    fn converted_note(&self, c: &Conversion) -> String {
+        let name = |p: &Path| p.file_name().unwrap_or_default().display().to_string();
+        let folder = name(&c.destination);
+        let catalog = &self.catalog;
+        if c.reopened {
+            return catalog.tr_with("workbench-converted-again", &[("folder", folder.as_str())]);
+        }
+        let mut parts = Vec::new();
+        if let Some(earlier) = &c.earlier {
+            let earlier = name(earlier);
+            parts.push(catalog.tr_with(
+                "workbench-converted-stale",
+                &[("folder", folder.as_str()), ("earlier", earlier.as_str())],
+            ));
+        } else {
+            parts.push(catalog.tr_with("workbench-converted", &[("folder", folder.as_str())]));
+        }
+        if c.baselines_kept > 0 {
+            let versions = c.baselines_kept.to_string();
+            parts.push(catalog.tr_with(
+                "workbench-converted-kept",
+                &[("versions", versions.as_str())],
+            ));
+        }
+        let a = &c.archived;
+        if a.changes > 0
+            || a.figures > 0
+            || a.reviews > 0
+            || a.memberships > 0
+            || !c.not_imported.is_empty()
+        {
+            let changes = a.changes.to_string();
+            let figures = a.figures.to_string();
+            let reviews = a.reviews.to_string();
+            let members = a.memberships.to_string();
+            let baselines = c.not_imported.len().to_string();
+            parts.push(catalog.tr_with(
+                "workbench-converted-archived",
+                &[
+                    ("changes", changes.as_str()),
+                    ("figures", figures.as_str()),
+                    ("reviews", reviews.as_str()),
+                    ("members", members.as_str()),
+                    ("baselines", baselines.as_str()),
+                ],
+            ));
+        }
+        if a.left_behind > 0 {
+            let other = a.left_behind.to_string();
+            parts.push(catalog.tr_with("workbench-converted-left", &[("other", other.as_str())]));
+        }
+        parts.join(" ")
     }
 
     /// Shows `project` named `name` from `folder` (`None`: not a folder),
