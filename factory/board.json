@@ -3957,6 +3957,54 @@
       ],
       "decision": null,
       "updated": "2026-12-02T10:33:17Z"
+    },
+    {
+      "id": "227-legacy-workspace-migration",
+      "title": "Legacy-folder migration safety (follow-up to 164)",
+      "branch": "factory/227-legacy-workspace-migration",
+      "stage": "merged",
+      "slice": "227c",
+      "base": "0c29bc54c31da26e76fbbfbe3c7865e7d2ca92a7",
+      "reviews": {
+        "slice": "227c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "227a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 557
+        },
+        {
+          "slice": "227b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 3,
+          "review_tries": 2,
+          "lines": 291
+        },
+        {
+          "slice": "227c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "mistral-large-4-0-high",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 210
+        }
+      ],
+      "decision": "",
+      "updated": "2026-12-03T03:24:04Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

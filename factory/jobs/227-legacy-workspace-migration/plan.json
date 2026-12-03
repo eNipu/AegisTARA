@@ -1,0 +1,74 @@
+{
+  "job": "227-legacy-workspace-migration",
+  "slices": [
+    {
+      "id": "227a",
+      "title": "Convert an old folder through a staged copy into a new sibling folder",
+      "tier": "hard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/convert.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/tests/convert.rs",
+        "crates/aegis-workbench/tests/folder_view.rs",
+        "crates/aegis-client/locales/*"
+      ],
+      "max_lines": 560,
+      "new_deps": false,
+      "ci": ["crates/aegis-workbench"],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test convert",
+        "cargo test --locked -p aegis-workbench --test folder_view"
+      ]
+    },
+    {
+      "id": "227b",
+      "title": "Old baselines become versions in the converted folder",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/versions.rs",
+        "crates/aegis-client/tests/versions.rs",
+        "crates/aegis-workbench/src/convert.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/tests/convert.rs",
+        "crates/aegis-workbench/tests/convert_versions.rs",
+        "crates/aegis-workbench/tests/folder_view.rs",
+        "crates/aegis-client/locales/*"
+      ],
+      "max_lines": 300,
+      "new_deps": false,
+      "ci": ["crates/aegis-client", "crates/aegis-workbench"],
+      "checks": [
+        "cargo test --locked -p aegis-client --test versions",
+        "cargo test --locked -p aegis-workbench --test convert --test convert_versions",
+        "cargo test --locked -p aegis-workbench --test folder_view --test versions_view"
+      ]
+    },
+    {
+      "id": "227c",
+      "title": "Inventory of what was archived, the conversion note, every legacy fixture and the ADR",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/convert.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/tests/convert.rs",
+        "crates/aegis-workbench/tests/convert_versions.rs",
+        "crates/aegis-workbench/tests/convert_fixtures.rs",
+        "crates/aegis-workbench/tests/folder_view.rs",
+        "crates/aegis-client/locales/*",
+        "docs/adr/*",
+        "docs/architecture.md"
+      ],
+      "max_lines": 220,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test convert --test convert_versions --test convert_fixtures",
+        "cargo test --locked -p aegis-workbench --test folder_view",
+        "grep -q \"aegis-legacy\" docs/architecture.md"
+      ]
+    }
+  ]
+}
