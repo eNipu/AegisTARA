@@ -934,7 +934,7 @@ fn shared_step_selection_exposes_both_forward_relations() {
 #[test]
 fn shared_blocks_page_table_and_description_select_the_shared_step() {
     let (ws, _, _, shared, component) = linked_workspace(1);
-    assert_eq!(Page::SharedBlocks.index(), 9);
+    assert_eq!(Page::SharedBlocks.index(), 10);
     assert_eq!(Page::SharedBlocks.group(), Some(PageGroup::Feasibility));
     assert_eq!(
         Page::SharedBlocks.tables(),
