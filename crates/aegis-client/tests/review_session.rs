@@ -324,6 +324,23 @@ async fn reviewer_appends_and_stale_completion_stays_with_its_project() {
     })
     .await;
 
+    reviewer
+        .send(Command::AppendReview {
+            request_id: 4,
+            action: note(""),
+        })
+        .expect("queue invalid append");
+    let failed = wait(&reviewer, |vm| {
+        matches!(project(vm).review_write_result, Some((4, Err(_))))
+    })
+    .await;
+    assert!(
+        snapshot(project(&failed))
+            .expect("preserved record")
+            .threads
+            .is_empty()
+    );
+
     let _ = reviewer.drain_and_shutdown(Duration::from_secs(5)).await;
     let _ = owner.drain_and_shutdown(Duration::from_secs(5)).await;
     reviewer_task.await.expect("reviewer task");

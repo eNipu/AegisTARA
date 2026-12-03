@@ -15,6 +15,9 @@ pub struct ReviewSnapshot {
 
 impl ReviewSnapshot {
     /// Groups the answer after checking the server's integrity verdict.
+    ///
+    /// # Errors
+    /// Returns an error when the record failed its integrity check.
     pub fn checked(answer: pb::ListReviewEntriesResponse) -> Result<Self, String> {
         Ok(Self {
             threads: checked_threads(&answer)?,
@@ -25,6 +28,7 @@ impl ReviewSnapshot {
     }
 
     /// Compares the target at the displayed accepted sequence.
+    #[must_use]
     pub fn change_at(&self, note: &pb::ReviewEntry, seq: u64) -> ReviewChange {
         if self.change_through_seq != Some(seq) || note.op_seq > seq {
             return ReviewChange::Unknown;

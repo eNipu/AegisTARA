@@ -187,7 +187,7 @@ struct DrainRequest {
 /// A handle to a running session.
 #[derive(Clone)]
 pub struct Session {
-    commands: mpsc::Sender<Command>,
+    commands: mpsc::Sender<QueuedCommand>,
     drain: mpsc::Sender<DrainRequest>,
     view: watch::Receiver<Arc<ViewModel>>,
     /// Commands sent so far, shared by every clone; locked around each send
@@ -304,27 +304,35 @@ impl Session {
     ///
     /// The command back, if the queue is full or the session has stopped.
     pub fn send(&self, command: Command) -> Result<(), Command> {
-        self.send_ticket(command).map(|_| ())
+        self.send_ticket(command, None).map(|_| ())
     }
 
-    /// Sends a command and returns its ticket: the number of commands sent
-    /// through this session so far, this one included.
-    fn send_ticket(&self, command: Command) -> Result<u64, Command> {
-        let review = match &command {
-            Command::LoadReviews | Command::AddReview(_) | Command::AppendReview { .. } => self
-                .view()
-                .project
+    /// Queues a review command for the exact revision the caller displayed.
+    ///
+    /// # Errors
+    /// Returns the command if the queue cannot accept it.
+    pub fn send_review_at(&self, command: Command, revision: (u64, u64)) -> Result<(), Command> {
+        self.send_ticket(command, Some(revision)).map(|_| ())
+    }
+
+    fn send_ticket(
+        &self,
+        command: Command,
+        review: Option<ReviewRevision>,
+    ) -> Result<u64, Command> {
+        let view = self.view();
+        let review = review.or_else(|| {
+            view.project
                 .as_ref()
-                .map(|p| (p.review_epoch, p.confirmed_seq)),
-            _ => None,
-        };
+                .map(|p| (p.review_epoch, p.confirmed_seq))
+        });
         let mut tickets = self
             .tickets
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.commands
-            .try_send(QueuedCommand { command, review })
-            .map_err(|e| e.into_inner().command)?;
+            .try_send((command, review))
+            .map_err(|e| e.into_inner().0)?;
         *tickets += 1;
         Ok(*tickets)
     }
@@ -345,7 +353,7 @@ impl Session {
         command: Command,
         timeout: Duration,
     ) -> Result<Arc<ViewModel>, Command> {
-        let ticket = self.send_ticket(command)?;
+        let ticket = self.send_ticket(command, None)?;
         let deadline = std::time::Instant::now() + timeout;
         loop {
             let view = self.view();
@@ -379,25 +387,34 @@ struct Lease {
     length: Duration,
 }
 
+type ReviewRevision = (u64, u64);
+type ReviewWrite = (u64, Option<u64>);
+type ReviewRecord = Result<Arc<crate::review::ReviewSnapshot>, String>;
+type QueuedCommand = (Command, Option<ReviewRevision>);
+
 #[derive(Default)]
 struct Reviews {
-    snapshot: Option<Result<Arc<crate::review::ReviewSnapshot>, String>>,
+    snapshot: Option<ReviewRecord>,
     write_result: Option<(u64, Result<(), String>)>,
-    seq: Option<u64>,
     generation: u64,
     loading: bool,
-    refresh: bool,
+    current: bool,
 }
 
 impl Reviews {
-    fn invalidate(&mut self) {
-        if let Some(Ok(snapshot)) = &mut self.snapshot
+    fn can_add(&self) -> bool {
+        matches!(&self.snapshot, Some(Ok(snapshot)) if snapshot.can_add)
+    }
+
+    fn refresh(&mut self, invalidate_horizon: bool) {
+        if invalidate_horizon
+            && let Some(Ok(snapshot)) = &mut self.snapshot
             && snapshot.change_through_seq.is_some()
         {
             Arc::make_mut(snapshot).change_through_seq = None;
         }
         self.generation += 1;
-        self.refresh = true;
+        self.current = false;
     }
 }
 
@@ -526,17 +543,8 @@ enum Internal<P> {
         epoch: u64,
         result: Result<Vec<pb::HistoryEntry>, ClientError>,
     },
-    ReviewsLoaded {
-        epoch: u64,
-        generation: u64,
-        result: Result<pb::ListReviewEntriesResponse, ClientError>,
-    },
-    ReviewAppended {
-        epoch: u64,
-        project_id: String,
-        request_id: Option<u64>,
-        result: Result<(), ClientError>,
-    },
+    ReviewsLoaded(u64, u64, ReviewRecord),
+    ReviewAppended(String, ReviewWrite, Result<(), ClientError>),
     Figures {
         epoch: u64,
         result: Result<Vec<FigureAttachment>, ClientError>,
@@ -612,7 +620,7 @@ struct Actor<P: CredentialProvider> {
     /// A project whose local numbers disagreed with the server's: its
     /// numbers come from the server from then on.
     distrusted: Option<String>,
-    commands: mpsc::Receiver<Command>,
+    commands: mpsc::Receiver<QueuedCommand>,
     drain_rx: mpsc::Receiver<DrainRequest>,
     drain: Option<DrainState>,
     exiting: bool,
@@ -652,7 +660,7 @@ struct Actor<P: CredentialProvider> {
     replica_rev: u64,
     /// Why the last close or switch of the project could not save.
     leave_failed: Option<String>,
-    review_writes: std::collections::HashMap<String, (u64, Option<u64>)>,
+    review_writes: std::collections::HashMap<String, ReviewWrite>,
 }
 
 impl<P: CredentialProvider> Actor<P> {
@@ -685,7 +693,7 @@ impl<P: CredentialProvider> Actor<P> {
             tokio::select! {
                 command = self.commands.recv() => {
                     match command {
-                        Some(Command::Shutdown) => {
+                        Some((Command::Shutdown, _)) => {
                             self.handled += 1;
                             self.begin_drain(
                                 DrainAction::Shutdown,
@@ -1020,30 +1028,32 @@ impl<P: CredentialProvider> Actor<P> {
                 Ok(_) => {}
                 Err(e) => self.on_failure("Could not load the history", &e),
             },
-            Internal::ReviewsLoaded {
-                epoch,
-                generation,
-                result,
-            } => {
+            Internal::ReviewsLoaded(epoch, generation, result) => {
                 if let Some(open) = self.open.as_mut().filter(|open| open.epoch == epoch) {
                     open.reviews.loading = false;
                     if open.reviews.generation == generation {
-                        open.reviews.snapshot = Some(
-                            result
-                                .map_err(|e| e.to_string())
-                                .and_then(crate::review::ReviewSnapshot::checked)
-                                .map(Arc::new),
-                        );
+                        open.reviews.snapshot = Some(result);
                     }
                 }
             }
-            Internal::ReviewAppended {
-                epoch,
-                project_id,
-                request_id,
-                result,
-            } => {
-                self.on_review_appended(epoch, &project_id, request_id, result);
+            Internal::ReviewAppended(project, write, result) => {
+                if self.review_writes.remove(&project) == Some(write)
+                    && let Some(open) = self.open.as_mut().filter(|open| open.id == project)
+                {
+                    let (epoch, request_id) = write;
+                    open.reviews.refresh(result.is_ok() || open.epoch != epoch);
+                    if open.epoch == epoch {
+                        let outcome = result.map_err(|error| {
+                            format!("Could not confirm the review submission: {error}")
+                        });
+                        if let Some(id) = request_id {
+                            open.reviews.write_result = Some((id, outcome.clone()));
+                        }
+                        if let Err(error) = outcome {
+                            self.notice(Severity::Warning, error);
+                        }
+                    }
+                }
             }
             Internal::Figures { epoch, result } => match result {
                 Ok(figs) if current(&self.open, epoch) => {
@@ -1395,43 +1405,45 @@ impl<P: CredentialProvider> Actor<P> {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let seq = open.ws.confirmed_seq();
-        if open.reviews.seq != Some(seq) {
-            open.reviews.seq = Some(seq);
-            open.reviews.invalidate();
-        }
-        if !open.reviews.refresh || open.reviews.loading || open.resyncing || self.conn.is_none() {
+        if open.reviews.current || open.reviews.loading || open.resyncing || self.conn.is_none() {
             return;
         }
         open.reviews.loading = true;
-        open.reviews.refresh = false;
+        open.reviews.current = true;
         let (epoch, generation, id) = (open.epoch, open.reviews.generation, open.id.clone());
         self.spawn(move |conn| async move {
-            Internal::ReviewsLoaded {
-                epoch,
-                generation,
-                result: conn.review_entries_with_changes(&id).await,
-            }
+            let result = conn
+                .review_entries_with_changes(&id)
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(crate::review::ReviewSnapshot::checked)
+                .map(Arc::new);
+            Internal::ReviewsLoaded(epoch, generation, result)
         });
     }
 
-    fn append_review(&mut self, request_id: Option<u64>, action: crate::review::ReviewAction) {
-        let Some(open) = self.open.as_mut() else {
+    fn append_review(
+        &mut self,
+        revision: Option<ReviewRevision>,
+        request_id: Option<u64>,
+        action: crate::review::ReviewAction,
+    ) {
+        let Some(open) = self
+            .open
+            .as_mut()
+            .filter(|o| revision.is_some_and(|r| r.0 == o.epoch))
+        else {
             return;
         };
         let seq = open.ws.confirmed_seq();
         let reason = if open.ws.pending_batches() > 0 {
             Some("Save pending edits before adding a review note.")
-        } else if open.resyncing || self.drain.is_some() {
-            Some("The displayed project changed or is being reloaded or closed.")
-        } else if self.review_writes.contains_key(&open.id) {
-            Some("A review submission is already in progress.")
-        } else if self.conn.is_none()
-            || !open
-                .reviews
-                .snapshot
-                .as_ref()
-                .is_some_and(|s| s.as_ref().is_ok_and(|s| s.can_add))
+        } else if revision != Some((open.epoch, seq))
+            || open.resyncing
+            || self.drain.is_some()
+            || self.conn.is_none()
+            || self.review_writes.contains_key(&open.id)
+            || !open.reviews.can_add()
         {
             Some("Review submissions are unavailable for this project.")
         } else {
@@ -1446,48 +1458,12 @@ impl<P: CredentialProvider> Actor<P> {
         }
         let (epoch, project_id) = (open.epoch, open.id.clone());
         let request = action.request(project_id.clone(), seq);
-        self.review_writes
-            .insert(project_id.clone(), (epoch, request_id));
+        let write = (epoch, request_id);
+        self.review_writes.insert(project_id.clone(), write);
         self.spawn(move |conn| async move {
-            Internal::ReviewAppended {
-                epoch,
-                project_id,
-                request_id,
-                result: conn.add_review_entry(request).await.map(|_| ()),
-            }
+            let result = conn.add_review_entry(request).await.map(|_| ());
+            Internal::ReviewAppended(project_id, write, result)
         });
-    }
-
-    fn on_review_appended(
-        &mut self,
-        epoch: u64,
-        project_id: &str,
-        request_id: Option<u64>,
-        result: Result<(), ClientError>,
-    ) {
-        if self.review_writes.remove(project_id) != Some((epoch, request_id)) {
-            return;
-        }
-        let Some(open) = self.open.as_mut().filter(|open| open.id == project_id) else {
-            return;
-        };
-        // A list started before completion may have missed the append.
-        if result.is_ok() || open.epoch != epoch {
-            open.reviews.invalidate();
-        } else {
-            open.reviews.generation += 1;
-            open.reviews.refresh = true;
-        }
-        if open.epoch == epoch {
-            let result =
-                result.map_err(|error| format!("Could not confirm the review submission: {error}"));
-            if let Some(id) = request_id {
-                open.reviews.write_result = Some((id, result.clone()));
-            }
-            if let Err(error) = result {
-                self.notice(Severity::Warning, error);
-            }
-        }
     }
 
     fn load_figures(&self) {
@@ -2003,16 +1979,19 @@ impl<P: CredentialProvider> Actor<P> {
         // The old workspace goes away with its undo history (UI-10.7).
         let steps = open.ws.take_cleared();
         open.resyncing = true;
-        open.reviews.invalidate();
+        open.reviews.refresh(true);
         open.reviews.loading = false;
-        if let Some(&(epoch, Some(id))) = self.review_writes.get(&open.id)
-            && epoch == open.epoch
-        {
-            open.reviews.write_result = Some((
-                id,
-                Err("Reload interrupted the review submission.".to_owned()),
-            ));
-        }
+        open.reviews.write_result = self
+            .review_writes
+            .get(&open.id)
+            .filter(|(epoch, _)| *epoch == open.epoch)
+            .and_then(|(_, id)| *id)
+            .map(|id| {
+                (
+                    id,
+                    Err("Reload interrupted the review submission.".to_owned()),
+                )
+            });
         open.status_pending = false;
         open.risks_pending = false;
         open.risks_again = false;
@@ -2571,7 +2550,10 @@ impl<P: CredentialProvider> Actor<P> {
         }
         match result {
             Ok(last_seq) => {
-                let accepted = self.open.as_mut().map(|o| o.ws.on_accepted(last_seq));
+                let accepted = self.open.as_mut().map(|o| {
+                    o.reviews.refresh(true);
+                    o.ws.on_accepted(last_seq)
+                });
                 if matches!(accepted, Some(Err(WorkspaceError::Desync { .. }))) {
                     self.resync("the server's sequence does not match");
                     return;
@@ -2637,7 +2619,7 @@ impl<P: CredentialProvider> Actor<P> {
 
     // ---- commands --------------------------------------------------------
 
-    fn on_command(&mut self, command: Command) {
+    fn on_command(&mut self, (command, review): QueuedCommand) {
         match command {
             Command::Shutdown => {}
             Command::Reconnect => {
@@ -2871,13 +2853,14 @@ impl<P: CredentialProvider> Actor<P> {
             Command::LoadReviews => {
                 if let Some(open) = self.open.as_mut()
                     && !open.reviews.loading
+                    && review.is_some_and(|r| r.0 == open.epoch)
                 {
-                    open.reviews.refresh = true;
+                    open.reviews.current = false;
                 }
             }
-            Command::AddReview(action) => self.append_review(None, action),
+            Command::AddReview(action) => self.append_review(review, None, action),
             Command::AppendReview { request_id, action } => {
-                self.append_review(Some(request_id), action)
+                self.append_review(review, Some(request_id), action)
             }
             Command::PutFigure {
                 caption,
@@ -3966,9 +3949,7 @@ impl<P: CredentialProvider> Actor<P> {
                     && !open.resyncing
                     && open.ws.pending_batches() == 0
                     && !self.review_writes.contains_key(&open.id)
-                    && open.reviews.snapshot.as_ref().is_some_and(|snapshot| {
-                        snapshot.as_ref().is_ok_and(|snapshot| snapshot.can_add)
-                    }),
+                    && open.reviews.can_add(),
                 review_epoch: open.epoch,
                 excel_preview: open.excel_preview.clone(),
                 palette_elements: pages::palette_elements(&open.ws),
