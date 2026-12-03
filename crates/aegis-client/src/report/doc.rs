@@ -16,6 +16,7 @@ use aegis_canvas::{
 };
 use aegis_model::{ElementKind, ElementRef, ItemRef, Project, ThreatId, TreeId};
 
+use crate::base::{BaseMark, base_marks};
 use crate::commands::TREATMENTS;
 use crate::i18n::{Catalog, Language};
 use crate::outline::to_outline_referenced;
@@ -654,6 +655,85 @@ fn has_filter(filters: &ReportFilters) -> bool {
             .is_some_and(|c| !c.trim().is_empty())
 }
 
+fn asset_matches(
+    name: &str,
+    filters: &ReportFilters,
+    comp_assets: Option<&BTreeSet<String>>,
+) -> bool {
+    comp_assets.is_none_or(|allowed| allowed.contains(name))
+        && (filters.assets.is_empty() || filters.assets.iter().any(|asset| asset == name))
+}
+
+/// Live inheritance rows, scoped and filtered by selection identity before
+/// formatting. Node IDs are qualified by the owning tree's visible ID.
+pub(super) fn base_inheritance_rows(
+    project: &Project,
+    scope: &Scope,
+    catalog: &Catalog,
+    includes: impl Fn(Selection, &str) -> bool,
+) -> Vec<Vec<String>> {
+    fn identity(project: &Project, selection: Selection) -> Option<(String, &str)> {
+        let visible = pages::selection_visual_id(project, selection);
+        let id_or = |id: &dyn std::fmt::Display| {
+            if visible.is_empty() {
+                id.to_string()
+            } else {
+                visible.clone()
+            }
+        };
+        Some(match selection {
+            Selection::Component(id) => (
+                id_or(&id),
+                project.component(project.component_idx(&id)?)?.name(),
+            ),
+            Selection::Interface(id) => (
+                id_or(&id),
+                project.interface(project.interface_idx(&id)?)?.name(),
+            ),
+            Selection::Asset(id) => (id_or(&id), project.asset(project.asset_idx(&id)?)?.name()),
+            Selection::Threat(id) => (
+                id_or(&id),
+                project
+                    .threat_scenario(project.threat_scenario_idx(&id)?)?
+                    .name(),
+            ),
+            Selection::Tree(id) => {
+                let tree = project.attack_tree(project.attack_tree_idx(&id)?)?;
+                (id_or(&id), tree.get(tree.root())?.label())
+            }
+            Selection::TreeNode(id, node) => {
+                let tree = project.attack_tree(project.attack_tree_idx(&id)?)?;
+                (
+                    format!("{} / {node}", id_or(&id)),
+                    tree.get(tree.idx_of(&node)?)?.label(),
+                )
+            }
+            _ => return None,
+        })
+    }
+
+    let inherited = catalog.tr(BaseMark::Inherited.text_key());
+    let overridden = catalog.tr(BaseMark::Overridden.text_key());
+    let mut rows: Vec<_> = base_marks(project)
+        .into_iter()
+        .filter_map(|(selection, mark)| {
+            let (id, name) = identity(project, selection)?;
+            if !includes(selection, name)
+                || !scope.shows(|u| crate::systems::selection_systems(project, u, selection))
+            {
+                return None;
+            }
+            let status = match mark {
+                BaseMark::Inherited => &inherited,
+                BaseMark::Overridden => &overridden,
+            };
+            Some(vec![id, name.to_owned(), status.clone()])
+        })
+        .collect();
+    rows.sort_unstable();
+    rows
+}
+
 /// Management summary (RPT-09): who answers for which goal and claim, in the
 /// report's systems. Nothing when no party is responsible for any.
 /// Time O(parties × (goals + claims)).
@@ -1210,12 +1290,8 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         let asset_rows: Vec<_> = pages::asset_rows(ws)
             .into_iter()
             .filter(|a| {
-                let comp_ok = comp_assets
-                    .as_ref()
-                    .is_none_or(|allowed| allowed.contains(&a.name));
-                let asset_ok = profile.filters.assets.is_empty()
-                    || profile.filters.assets.iter().any(|x| x == &a.name);
-                comp_ok && asset_ok && scope.shows(|u| Some(u.asset(project.asset_idx(&a.id)?)))
+                asset_matches(&a.name, &profile.filters, comp_assets.as_ref())
+                    && scope.shows(|u| Some(u.asset(project.asset_idx(&a.id)?)))
             })
             .collect();
         b.push(table(
@@ -1829,6 +1905,33 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
                     .collect(),
             ));
         }
+    }
+
+    let inheritance =
+        base_inheritance_rows(
+            project,
+            &scope,
+            &catalog,
+            |selection, name| match selection {
+                Selection::Component(_) | Selection::Interface(_) => sections.item_definition,
+                Selection::Asset(_) => {
+                    sections.assets && asset_matches(name, &profile.filters, comp_assets.as_ref())
+                }
+                Selection::Threat(id) => sections.threats && (!filter_on || filtered.contains(&id)),
+                Selection::Tree(_) | Selection::TreeNode(..) => sections.attack_trees,
+                _ => false,
+            },
+        );
+    if !inheritance.is_empty() {
+        b.push(Heading(2, catalog.tr("report-base-inheritance")));
+        b.push(table(
+            &[
+                catalog.tr("id"),
+                catalog.tr("report-base-name"),
+                catalog.tr("report-base-status"),
+            ],
+            inheritance,
+        ));
     }
 
     b

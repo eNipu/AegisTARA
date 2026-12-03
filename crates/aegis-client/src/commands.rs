@@ -883,12 +883,40 @@ pub enum Edit {
         /// Name of the system.
         name: String,
     },
+    /// Materializes a template in an existing system without a base.
+    DeriveIntoSystem {
+        /// The pack.
+        pack: std::sync::Arc<aegis_model::library::LibraryPack>,
+        /// Position of the template in the pack.
+        item: usize,
+        /// Existing system ID.
+        system: ElementId,
+    },
+    /// Ends inheritance while keeping the system's materialized records.
+    DetachBase {
+        /// Attached system ID.
+        system: ElementId,
+    },
     /// Sets one field of a part made from a template back to its base value (job 212).
     ResetToBase {
         /// The base link.
         link: ElementId,
         /// The field to reset.
         field: crate::base::BaseField,
+    },
+    /// Recreates a removed base part at its system's pinned version.
+    ReaddBasePart {
+        /// The exact pinned library pack.
+        pack: std::sync::Arc<aegis_model::library::LibraryPack>,
+        /// The missing target's base link.
+        link: ElementId,
+    },
+    /// Removes an added leaf step from an inherited tree.
+    ResetOwnTreeStep {
+        /// The inherited tree.
+        tree: TreeId,
+        /// The local leaf.
+        node: NodeId,
     },
     /// Applies the Base changed review of a system against a newer template
     /// version (job 212); `take_base` has one entry per review row.
@@ -2164,7 +2192,10 @@ fn component_system(project: &Project, id: &ComponentId) -> Option<ElementId> {
 }
 
 /// The element `id`, if it is a system.
-fn live_system(project: &Project, id: ElementId) -> Result<&aegis_model::Element, EditError> {
+pub(crate) fn live_system(
+    project: &Project,
+    id: ElementId,
+) -> Result<&aegis_model::Element, EditError> {
     project
         .element(id)
         .filter(|e| e.kind() == ElementKind::System)
@@ -3589,8 +3620,18 @@ impl Edit {
                 id,
                 name,
             } => crate::templates::derive_ops(project, pack, *item, *id, name, actor, now_ms)?,
+            Edit::DeriveIntoSystem { pack, item, system } => {
+                crate::templates::derive_into_ops(project, pack, *item, *system, actor, now_ms)?
+            }
+            Edit::DetachBase { system } => crate::templates::detach_ops(project, *system, &p)?,
             Edit::ResetToBase { link, field } => {
                 crate::base::reset_ops(project, *link, *field, &p)?
+            }
+            Edit::ReaddBasePart { pack, link } => {
+                crate::base::readd_part_ops(project, pack, *link, &p)?
+            }
+            Edit::ResetOwnTreeStep { tree, node } => {
+                crate::base::reset_own_step_ops(project, *tree, *node, &p)?
             }
             Edit::ApplyBaseReview {
                 pack,

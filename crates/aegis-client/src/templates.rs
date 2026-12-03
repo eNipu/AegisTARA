@@ -17,14 +17,14 @@
 
 use std::collections::BTreeMap;
 
-use aegis_model::library::{ItemKind, LibraryItem, LibraryPack, SystemTemplate};
+use aegis_model::library::{ItemKind, LibraryItem, LibraryPack, Switch, SystemTemplate};
 use aegis_model::{
     AssetId, AttrValue, ComponentId, ConditionId, ElementId, ElementKind, ElementRef, InterfaceId,
     Op, Project, PropertySet, Provenance, ThreatId, TreeId,
 };
 
 use crate::base::{self, PartKind};
-use crate::commands::EditError;
+use crate::commands::{EditError, live_system};
 use crate::view::Selection;
 
 /// Attribute key of the template a system was made from.
@@ -71,6 +71,51 @@ fn system_template(
     }
 }
 
+pub(crate) fn answer_description(pack: &LibraryPack, template_name: &str) -> String {
+    format!(
+        "Integration property from template {} ({} {}).",
+        template_name,
+        pack.id(),
+        pack.pack_version()
+    )
+}
+
+/// Creates a condition and records its ID as the system's answer.
+pub(crate) fn switch_answer_ops(
+    system: ElementId,
+    name: &str,
+    description: &str,
+    switch: &Switch,
+    provenance: &Provenance,
+) -> Result<(ConditionId, [Op; 2]), EditError> {
+    let text = format!("{name}: {}", switch.label);
+    if description.chars().count() > MAX_CONDITION_TEXT || text.chars().count() > MAX_CONDITION_TEXT
+    {
+        return Err(err(
+            "the system name is too long for its integration properties",
+        ));
+    }
+    let id = ConditionId::new_v7();
+    Ok((
+        id,
+        [
+            Op::AddCondition {
+                id,
+                name: text.into(),
+                description: description.into(),
+                present: switch.on,
+                provenance: provenance.clone(),
+            },
+            Op::SetElementAttribute {
+                id: system,
+                key: switch_attribute_key(&switch.key).into(),
+                value: Some(AttrValue::Text(id.to_string().into())),
+                provenance: provenance.clone(),
+            },
+        ],
+    ))
+}
+
 /// The ops that make system `system` named `name` from system template `item`
 /// of `pack`, as one batch.
 ///
@@ -80,7 +125,6 @@ fn system_template(
 /// blank name; [`EditError::Library`] if the item is not a system template,
 /// the name makes a condition text too long, or the template names a part
 /// this methodology or pack does not have.
-#[allow(clippy::too_many_lines)]
 pub fn derive_ops(
     project: &Project,
     pack: &LibraryPack,
@@ -90,40 +134,97 @@ pub fn derive_ops(
     actor: &str,
     now_ms: u64,
 ) -> Result<Vec<Op>, EditError> {
-    let (it, template) = system_template(pack, item)?;
     let name = name.trim();
+    let mut ops = vec![Op::AddElement {
+        id: system,
+        kind: ElementKind::System,
+        name: name.into(),
+        provenance: Provenance::human(actor, now_ms),
+    }];
+    ops.extend(materialize_ops(
+        project, pack, item, system, name, actor, now_ms,
+    )?);
+    Ok(ops)
+}
+
+pub(crate) fn derive_into_ops(
+    project: &Project,
+    pack: &LibraryPack,
+    item: usize,
+    system: ElementId,
+    actor: &str,
+    now_ms: u64,
+) -> Result<Vec<Op>, EditError> {
+    let el = live_system(project, system)?;
+    if el.attribute(TEMPLATE_KEY).is_some() || el.attribute(TEMPLATE_VERSION_KEY).is_some() {
+        return Err(err(
+            "this system already has a base; review it or use Detach first",
+        ));
+    }
+    if el
+        .attributes()
+        .iter()
+        .any(|(key, _)| key.starts_with(ANSWER_PREFIX))
+    {
+        return Err(err(
+            "this system already has integration property attributes",
+        ));
+    }
+    materialize_ops(project, pack, item, system, el.name(), actor, now_ms)
+}
+
+pub(crate) fn detach_ops(
+    project: &Project,
+    system: ElementId,
+    provenance: &Provenance,
+) -> Result<Vec<Op>, EditError> {
+    let el = live_system(project, system)?;
+    if el.attribute(TEMPLATE_KEY).is_none() && el.attribute(TEMPLATE_VERSION_KEY).is_none() {
+        return Err(err("this system has no base to detach"));
+    }
+    let mut ops: Vec<_> = el
+        .attributes()
+        .iter()
+        .filter(|(key, _)| {
+            key.as_ref() == TEMPLATE_KEY
+                || key.as_ref() == TEMPLATE_VERSION_KEY
+                || key.starts_with(ANSWER_PREFIX)
+        })
+        .map(|(key, _)| Op::SetElementAttribute {
+            id: system,
+            key: key.clone(),
+            value: None,
+            provenance: provenance.clone(),
+        })
+        .collect();
+    ops.extend(base::remove_links_ops(project, system, provenance));
+    Ok(ops)
+}
+
+#[allow(clippy::too_many_lines)]
+fn materialize_ops(
+    project: &Project,
+    pack: &LibraryPack,
+    item: usize,
+    system: ElementId,
+    name: &str,
+    actor: &str,
+    now_ms: u64,
+) -> Result<Vec<Op>, EditError> {
+    let (it, template) = system_template(pack, item)?;
     if name.is_empty() {
         return Err(EditError::EmptyName);
     }
-    let human = Provenance::human(actor, now_ms);
     let prov = Provenance::catalog(actor, now_ms);
     let m = project.methodology();
-    let description = format!(
-        "Integration property from template {} ({} {}).",
-        it.name,
-        pack.id(),
-        pack.pack_version()
-    );
-    let switches = template.switches();
-    let texts: Vec<String> = switches
-        .iter()
-        .map(|s| format!("{name}: {}", s.label))
-        .collect();
-    if description.chars().count() > MAX_CONDITION_TEXT
-        || texts.iter().any(|t| t.chars().count() > MAX_CONDITION_TEXT)
-    {
+    let description = answer_description(pack, &it.name);
+    if description.chars().count() > MAX_CONDITION_TEXT {
         return Err(err(
             "the system name is too long for its integration properties",
         ));
     }
 
     let mut ops = vec![
-        Op::AddElement {
-            id: system,
-            kind: ElementKind::System,
-            name: name.into(),
-            provenance: human,
-        },
         Op::SetElementAttribute {
             id: system,
             key: TEMPLATE_KEY.into(),
@@ -139,22 +240,10 @@ pub fn derive_ops(
     ];
 
     let mut map: BTreeMap<String, ConditionId> = BTreeMap::new();
-    for (switch, text) in switches.iter().zip(texts) {
-        let id = ConditionId::new_v7();
-        ops.push(Op::AddCondition {
-            id,
-            name: text.into(),
-            description: description.as_str().into(),
-            present: switch.on,
-            provenance: prov.clone(),
-        });
-        ops.push(Op::SetElementAttribute {
-            id: system,
-            key: switch_attribute_key(&switch.key).into(),
-            value: Some(AttrValue::Text(id.to_string().into())),
-            provenance: prov.clone(),
-        });
-        map.insert(switch.key.clone(), id);
+    for switch in template.switches() {
+        let (id, answer) = switch_answer_ops(system, name, &description, &switch, &prov)?;
+        ops.extend(answer);
+        map.insert(switch.key, id);
     }
     let condition = |key: &String| {
         map.get(key)
