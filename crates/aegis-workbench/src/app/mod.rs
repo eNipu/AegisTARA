@@ -26,6 +26,7 @@ mod panels;
 mod picker_view;
 mod project_settings_tab;
 mod reports_tab;
+mod review_state;
 mod server;
 mod settings_tab;
 mod shell;

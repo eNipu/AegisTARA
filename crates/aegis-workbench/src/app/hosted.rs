@@ -107,6 +107,7 @@ impl Workbench {
             leaving: None,
             leave_timeout: LEAVE_TIMEOUT,
         });
+        self.hosted_reviews.mirror(p);
         self.refresh_bottom(cx);
         cx.notify();
     }
@@ -314,7 +315,7 @@ impl Workbench {
         let new_rev = p.current_rev != link.rev;
         link.rev = p.current_rev;
         let status = HostedStatus::of(p);
-        let mut changed = status != link.status;
+        let mut changed = self.hosted_reviews.mirror(p) || status != link.status;
         link.status = status;
         let mut notice = new_problem(vm, link.seen_notice);
         link.seen_notice = link.seen_notice.max(newest_notice_id(vm));

@@ -187,7 +187,7 @@ struct DrainRequest {
 /// A handle to a running session.
 #[derive(Clone)]
 pub struct Session {
-    commands: mpsc::Sender<Command>,
+    commands: mpsc::Sender<QueuedCommand>,
     drain: mpsc::Sender<DrainRequest>,
     view: watch::Receiver<Arc<ViewModel>>,
     /// Commands sent so far, shared by every clone; locked around each send
@@ -268,6 +268,7 @@ impl Session {
             handled: 0,
             replica_rev: 0,
             leave_failed: None,
+            review_writes: Default::default(),
         };
         let task = tokio::spawn(actor.run());
         (
@@ -309,13 +310,31 @@ impl Session {
     /// Sends a command and returns its ticket: the number of commands sent
     /// through this session so far, this one included.
     fn send_ticket(&self, command: Command) -> Result<u64, Command> {
+        let scope = match &command {
+            Command::LoadReviews | Command::AddReview(_) | Command::AppendReview { .. } => {
+                self.view().project.as_ref().map(ReviewScope::of)
+            }
+            _ => None,
+        };
+        self.queue(command, scope)
+    }
+
+    /// Sends a review command scoped to the project view the caller is displaying.
+    ///
+    /// # Errors
+    /// The command queue is full or the session has stopped.
+    pub fn send_project_review(&self, view: &ProjectView, command: Command) -> Result<(), Command> {
+        self.queue(command, Some(ReviewScope::of(view))).map(|_| ())
+    }
+
+    fn queue(&self, command: Command, review: Option<ReviewScope>) -> Result<u64, Command> {
         let mut tickets = self
             .tickets
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.commands.try_send(command).map_err(|e| match e {
-            mpsc::error::TrySendError::Full(c) | mpsc::error::TrySendError::Closed(c) => c,
-        })?;
+        self.commands
+            .try_send(QueuedCommand { command, review })
+            .map_err(|e| e.into_inner().command)?;
         *tickets += 1;
         Ok(*tickets)
     }
@@ -368,6 +387,47 @@ struct Lease {
     token: String,
     last_ok: Instant,
     length: Duration,
+}
+
+struct QueuedCommand {
+    command: Command,
+    review: Option<ReviewScope>,
+}
+
+struct ReviewScope {
+    epoch: u64,
+    seq: u64,
+}
+
+impl ReviewScope {
+    fn of(view: &ProjectView) -> Self {
+        Self {
+            epoch: view.review_epoch,
+            seq: view.confirmed_seq,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Reviews {
+    snapshot: Option<Result<Arc<crate::review::ReviewSnapshot>, String>>,
+    write_result: Option<(u64, Result<(), String>)>,
+    seq: Option<u64>,
+    generation: u64,
+    loading: bool,
+    refresh: bool,
+}
+
+impl Reviews {
+    fn invalidate(&mut self) {
+        if let Some(Ok(snapshot)) = &mut self.snapshot
+            && snapshot.change_through_seq.is_some()
+        {
+            Arc::make_mut(snapshot).change_through_seq = None;
+        }
+        self.generation += 1;
+        self.refresh = true;
+    }
 }
 
 struct Open {
@@ -425,6 +485,7 @@ struct Open {
     had_pending: bool,
     /// Figures attached to the project or its elements (job 073).
     figures: Vec<FigureAttachment>,
+    reviews: Reviews,
     /// Current dry-run preview of an Excel TARA import (job 080).
     excel_preview: Option<crate::excel::ExcelPreview>,
     /// The last published copy of `ws` and the workspace revision it was
@@ -493,6 +554,17 @@ enum Internal<P> {
     History {
         epoch: u64,
         result: Result<Vec<pb::HistoryEntry>, ClientError>,
+    },
+    ReviewsLoaded {
+        epoch: u64,
+        generation: u64,
+        result: Result<pb::ListReviewEntriesResponse, ClientError>,
+    },
+    ReviewAppended {
+        epoch: u64,
+        project_id: String,
+        request_id: Option<u64>,
+        result: Result<(), ClientError>,
     },
     Figures {
         epoch: u64,
@@ -569,7 +641,7 @@ struct Actor<P: CredentialProvider> {
     /// A project whose local numbers disagreed with the server's: its
     /// numbers come from the server from then on.
     distrusted: Option<String>,
-    commands: mpsc::Receiver<Command>,
+    commands: mpsc::Receiver<QueuedCommand>,
     drain_rx: mpsc::Receiver<DrainRequest>,
     drain: Option<DrainState>,
     exiting: bool,
@@ -609,6 +681,7 @@ struct Actor<P: CredentialProvider> {
     replica_rev: u64,
     /// Why the last close or switch of the project could not save.
     leave_failed: Option<String>,
+    review_writes: std::collections::HashMap<String, (u64, Option<u64>)>,
 }
 
 impl<P: CredentialProvider> Actor<P> {
@@ -641,7 +714,7 @@ impl<P: CredentialProvider> Actor<P> {
             tokio::select! {
                 command = self.commands.recv() => {
                     match command {
-                        Some(Command::Shutdown) => {
+                        Some(QueuedCommand { command: Command::Shutdown, .. }) => {
                             self.handled += 1;
                             self.begin_drain(
                                 DrainAction::Shutdown,
@@ -653,7 +726,7 @@ impl<P: CredentialProvider> Actor<P> {
                         None => break,
                         Some(command) => {
                             self.handled += 1;
-                            self.on_command(command);
+                            self.on_command(command.command, command.review);
                         }
                     }
                 }
@@ -976,6 +1049,31 @@ impl<P: CredentialProvider> Actor<P> {
                 Ok(_) => {}
                 Err(e) => self.on_failure("Could not load the history", &e),
             },
+            Internal::ReviewsLoaded {
+                epoch,
+                generation,
+                result,
+            } => {
+                if let Some(open) = self.open.as_mut().filter(|open| open.epoch == epoch) {
+                    open.reviews.loading = false;
+                    if open.reviews.generation == generation {
+                        open.reviews.snapshot = Some(
+                            result
+                                .map_err(|e| e.to_string())
+                                .and_then(crate::review::ReviewSnapshot::checked)
+                                .map(Arc::new),
+                        );
+                    }
+                }
+            }
+            Internal::ReviewAppended {
+                epoch,
+                project_id,
+                request_id,
+                result,
+            } => {
+                self.on_review_appended(epoch, &project_id, request_id, result);
+            }
             Internal::Figures { epoch, result } => match result {
                 Ok(figs) if current(&self.open, epoch) => {
                     if let Some(open) = self.open.as_mut() {
@@ -1320,6 +1418,113 @@ impl<P: CredentialProvider> Actor<P> {
                 result: conn.history(&id, HISTORY_ROWS).await,
             }
         });
+    }
+
+    fn load_reviews(&mut self) {
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let seq = open.ws.confirmed_seq();
+        if open.reviews.seq != Some(seq) {
+            open.reviews.seq = Some(seq);
+            open.reviews.invalidate();
+        }
+        if !open.reviews.refresh || open.reviews.loading || open.resyncing || self.conn.is_none() {
+            return;
+        }
+        open.reviews.loading = true;
+        open.reviews.refresh = false;
+        let (epoch, generation, id) = (open.epoch, open.reviews.generation, open.id.clone());
+        self.spawn(move |conn| async move {
+            Internal::ReviewsLoaded {
+                epoch,
+                generation,
+                result: conn.review_entries_with_changes(&id).await,
+            }
+        });
+    }
+
+    fn append_review(
+        &mut self,
+        scope: Option<ReviewScope>,
+        request_id: Option<u64>,
+        action: crate::review::ReviewAction,
+    ) {
+        let Some(scope) = scope else { return };
+        let Some(open) = self.open.as_mut().filter(|open| open.epoch == scope.epoch) else {
+            return;
+        };
+        let reason = if open.ws.pending_batches() > 0 {
+            Some("Save pending edits before adding a review note.")
+        } else if open.resyncing || self.drain.is_some() || scope.seq != open.ws.confirmed_seq() {
+            Some("The displayed project changed or is being reloaded or closed.")
+        } else if self.review_writes.contains_key(&open.id) {
+            Some("A review submission is already in progress.")
+        } else if self.conn.is_none()
+            || !open
+                .reviews
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.as_ref().is_ok_and(|snapshot| snapshot.can_add))
+        {
+            Some("Review submissions are unavailable for this project.")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            if let Some(id) = request_id {
+                open.reviews.write_result = Some((id, Err(reason.to_owned())));
+            }
+            self.notice(Severity::Warning, reason);
+            return;
+        }
+        let epoch = open.epoch;
+        let project_id = open.id.clone();
+        let request = action.request(project_id.clone(), scope.seq);
+        self.review_writes
+            .insert(project_id.clone(), (epoch, request_id));
+        self.spawn(move |conn| async move {
+            Internal::ReviewAppended {
+                epoch,
+                project_id,
+                request_id,
+                result: conn.add_review_entry(request).await.map(|_| ()),
+            }
+        });
+    }
+
+    fn on_review_appended(
+        &mut self,
+        epoch: u64,
+        project_id: &str,
+        request_id: Option<u64>,
+        result: Result<(), ClientError>,
+    ) {
+        if self.review_writes.get(project_id) != Some(&(epoch, request_id)) {
+            return;
+        }
+        self.review_writes.remove(project_id);
+        let Some(open) = self.open.as_mut().filter(|open| open.id == project_id) else {
+            return;
+        };
+        // A list started before completion may have missed the append.
+        if result.is_ok() || open.epoch != epoch {
+            open.reviews.invalidate();
+        } else {
+            open.reviews.generation += 1;
+            open.reviews.refresh = true;
+        }
+        if open.epoch == epoch {
+            let result =
+                result.map_err(|error| format!("Could not confirm the review submission: {error}"));
+            let error = result.as_ref().err().cloned();
+            if let Some(id) = request_id {
+                open.reviews.write_result = Some((id, result));
+            }
+            if let Some(error) = error {
+                self.notice(Severity::Warning, error);
+            }
+        }
     }
 
     fn load_figures(&self) {
@@ -1784,6 +1989,7 @@ impl<P: CredentialProvider> Actor<P> {
                     saved_ms: None,
                     had_pending: false,
                     figures: Vec::new(),
+                    reviews: Reviews::default(),
                     excel_preview: None,
                     replica: None,
                 });
@@ -1834,6 +2040,16 @@ impl<P: CredentialProvider> Actor<P> {
         // The old workspace goes away with its undo history (UI-10.7).
         let steps = open.ws.take_cleared();
         open.resyncing = true;
+        open.reviews.invalidate();
+        open.reviews.loading = false;
+        if let Some(&(epoch, Some(id))) = self.review_writes.get(&open.id)
+            && epoch == open.epoch
+        {
+            open.reviews.write_result = Some((
+                id,
+                Err("A reload interrupted confirmation of the review submission.".to_owned()),
+            ));
+        }
         open.status_pending = false;
         open.risks_pending = false;
         open.risks_again = false;
@@ -2458,7 +2674,7 @@ impl<P: CredentialProvider> Actor<P> {
 
     // ---- commands --------------------------------------------------------
 
-    fn on_command(&mut self, command: Command) {
+    fn on_command(&mut self, command: Command, review: Option<ReviewScope>) {
         match command {
             Command::Shutdown => {}
             Command::Reconnect => {
@@ -2689,6 +2905,18 @@ impl<P: CredentialProvider> Actor<P> {
             Command::CompareWith(Some(baseline)) => self.compare_with(baseline),
             Command::LoadHistory => self.load_history(),
             Command::LoadFigures => self.load_figures(),
+            Command::LoadReviews => {
+                if let Some(open) = self.open.as_mut()
+                    && review.is_some_and(|scope| scope.epoch == open.epoch)
+                    && !open.reviews.loading
+                {
+                    open.reviews.refresh = true;
+                }
+            }
+            Command::AddReview(action) => self.append_review(review, None, action),
+            Command::AppendReview { request_id, action } => {
+                self.append_review(review, Some(request_id), action)
+            }
             Command::PutFigure {
                 caption,
                 target,
@@ -3609,6 +3837,7 @@ impl<P: CredentialProvider> Actor<P> {
     }
 
     fn publish(&mut self) {
+        self.load_reviews();
         self.ensure_selection();
         let engine_ok = self.engine_ok();
         self.revision += 1;
@@ -3768,6 +3997,17 @@ impl<P: CredentialProvider> Actor<P> {
                 suggestion_branch: open.ws.suggestions().cloned(),
                 selected_suggestion,
                 figures: open.figures.clone(),
+                reviews: open.reviews.snapshot.clone(),
+                review_write_result: open.reviews.write_result.clone(),
+                can_append_review: self.conn.is_some()
+                    && self.drain.is_none()
+                    && !open.resyncing
+                    && open.ws.pending_batches() == 0
+                    && !self.review_writes.contains_key(&open.id)
+                    && open.reviews.snapshot.as_ref().is_some_and(|snapshot| {
+                        snapshot.as_ref().is_ok_and(|snapshot| snapshot.can_add)
+                    }),
+                review_epoch: open.epoch,
                 excel_preview: open.excel_preview.clone(),
                 palette_elements: pages::palette_elements(&open.ws),
                 entry: open.entry.clone(),

@@ -537,6 +537,14 @@ pub struct ProjectView {
     /// Attached figures (PNG, JPEG, or sanitized static SVG) on the project or
     /// elements (job 073, ARC-01, RPT-06).
     pub figures: Vec<crate::report::FigureAttachment>,
+    /// Checked review record or the latest load error.
+    pub reviews: Option<Result<Arc<crate::review::ReviewSnapshot>, String>>,
+    /// Latest identified append outcome in the open project.
+    pub review_write_result: Option<(u64, Result<(), String>)>,
+    /// Whether a review append can start at the displayed sequence.
+    pub can_append_review: bool,
+    /// Identifies this open or reload for project-scoped review commands.
+    pub review_epoch: u64,
     /// Current dry-run preview of an Excel TARA import, if any (job 080, INT-02).
     pub excel_preview: Option<crate::excel::ExcelPreview>,
     /// All project elements indexed by visual ID and name for the command palette (FND-07).

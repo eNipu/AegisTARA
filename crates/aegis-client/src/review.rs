@@ -4,6 +4,80 @@
 use aegis_model::{ElementRef, ReviewTarget};
 use aegis_proto as pb;
 
+/// A checked hosted review record and its accepted change coverage.
+#[derive(Clone, Debug)]
+pub struct ReviewSnapshot {
+    pub threads: Vec<ReviewThread>,
+    pub change_through_seq: Option<u64>,
+    pub target_last_changed: std::collections::HashMap<String, u64>,
+    pub can_add: bool,
+}
+
+impl ReviewSnapshot {
+    /// Groups the answer after checking the server's integrity verdict.
+    ///
+    /// # Errors
+    /// The server reported a broken review record.
+    pub fn checked(answer: pb::ListReviewEntriesResponse) -> Result<Self, String> {
+        Ok(Self {
+            threads: checked_threads(&answer)?,
+            change_through_seq: answer.change_through_seq,
+            target_last_changed: answer.target_last_changed,
+            can_add: answer.can_add,
+        })
+    }
+
+    /// Compares the target at the displayed accepted sequence.
+    #[must_use]
+    pub fn change_at(&self, note: &pb::ReviewEntry, seq: u64) -> ReviewChange {
+        if self.change_through_seq != Some(seq) || note.op_seq > seq {
+            return ReviewChange::Unknown;
+        }
+        let Ok(target) = note.target.parse::<ReviewTarget>() else {
+            return ReviewChange::Unknown;
+        };
+        if self
+            .target_last_changed
+            .get(&target.to_string())
+            .is_some_and(|&latest| latest > note.op_seq)
+        {
+            ReviewChange::Changed
+        } else {
+            ReviewChange::Unchanged
+        }
+    }
+}
+
+impl ReviewAction {
+    pub(crate) fn request(self, project_id: String, op_seq: u64) -> pb::AddReviewEntryRequest {
+        let mut request = pb::AddReviewEntryRequest {
+            project_id,
+            op_seq,
+            ..Default::default()
+        };
+        request.kind = pb::ReviewKind::Note as i32;
+        match self {
+            Self::Start { target, text } => {
+                request.target = target.to_string();
+                request.text = text;
+            }
+            Self::Reply { thread_id, text } => {
+                request.thread_id = thread_id;
+                request.text = text;
+            }
+            Self::Resolve { thread_id } => {
+                request.thread_id = thread_id;
+                request.kind = pb::ReviewKind::Resolve as i32;
+            }
+            Self::Reopen { thread_id } => {
+                request.thread_id = thread_id;
+                request.kind = pb::ReviewKind::Reopen as i32;
+            }
+        }
+        request
+    }
+}
+
 /// How the target's current content compares to the note's capture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReviewChange {

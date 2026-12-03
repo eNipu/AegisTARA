@@ -362,6 +362,9 @@ impl Workbench {
         .risk_pills;
         self.name = name;
         self.folder = folder;
+        self.hosted_reviews = Default::default();
+        self.local_reviews = Default::default();
+        self.load_local_reviews();
         self.picked = None;
         self.last_tree_selection = None;
         self.close_excel_import(window, cx);
@@ -424,6 +427,7 @@ impl Workbench {
             .save(self.workspace.project())
             .map_err(|e| e.to_string())?;
         self.saved_seq = self.workspace.confirmed_seq();
+        self.update_local_review_changes();
         self.refresh_bottom(cx);
         cx.notify();
         Ok(())
@@ -451,12 +455,34 @@ impl Workbench {
         if self.folder.as_ref().is_some_and(|f| f.holds(path)) {
             return self.save(cx);
         }
+        let reviews = self
+            .folder
+            .as_ref()
+            .map(WorkspaceFolder::load_reviews)
+            .transpose();
+        let reviews = match reviews {
+            Ok(reviews) => reviews,
+            Err(error) => {
+                let error = error.to_string();
+                self.set_note(Some(error.clone()), cx);
+                return Err(error);
+            }
+        };
         self.commit_active_editors(cx)?;
         let folder =
             WorkspaceFolder::create(path, self.workspace.project()).map_err(|e| e.to_string())?;
+        if let Some(reviews) = reviews
+            && let Err(error) = folder.save_reviews(&reviews)
+        {
+            let error = error.to_string();
+            self.set_note(Some(error.clone()), cx);
+            return Err(error);
+        }
         self.name = folder.name();
         self.folder = Some(folder);
         self.saved_seq = self.workspace.confirmed_seq();
+        self.local_reviews = Default::default();
+        self.load_local_reviews();
         self.renamed(window, cx);
         self.refresh_versions(cx);
         Ok(())
