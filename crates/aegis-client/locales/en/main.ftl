@@ -655,6 +655,12 @@ workbench-tree-move-up = Move up
 workbench-tree-move-down = Move down
 workbench-tree-delete = Delete
 workbench-tree-search = Search the library
+workbench-tree-suggest-steps = Suggest steps
+workbench-tree-suggestions = Review suggestions
+workbench-tree-suggestion-accept = Accept
+workbench-tree-suggestion-reject = Reject
+workbench-tree-suggestion-accept-all = Accept all
+workbench-tree-suggestion-reject-all = Reject all
 
 cmd-show-traceability = Traceability matrix
 cmd-show-traceability-tip = See what each threat traces to and what is not linked yet.

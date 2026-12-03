@@ -21,9 +21,10 @@ use aegis_client::settings::Appearance;
 use aegis_client::signin::{LoginForm, SignInView, Stage};
 use aegis_client::state::{Mode, NumbersCheck, ViewModel};
 use aegis_client::transport::TransportKind;
+use aegis_client::view::Selection;
 use aegis_client::workspace::Workspace;
 use aegis_license::TrustedKeys;
-use aegis_model::{AssetId, Project};
+use aegis_model::{AssetId, GhostPreview, NodeId, Project, TreeId};
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
 use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
 use aegis_server::auth_layer::{AuthLayer, PasswordAuthn};
@@ -34,7 +35,7 @@ use aegis_workbench::app::{
     ServerPane, ServerSetup, Shell, StartConfig, StatusSnapshot, Workbench, apply_appearance,
     bind_all,
 };
-use gpui::{App, Entity, TestAppContext, VisualTestContext};
+use gpui::{App, Entity, Modifiers, TestAppContext, VisualTestContext};
 use tokio::net::TcpListener;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
@@ -414,6 +415,158 @@ fn an_edit_reaches_the_server_and_undo_and_reopen_agree(cx: &mut TestAppContext)
     assert!(!w.shows("Hosted Asset"), "the undo reached the server");
     assert_eq!(w.status().confirmed_seq, confirmed);
 
+    let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
+
+fn click_tree_control(w: &mut Window<'_>, selector: &str) {
+    w.cx.update(|window, cx| window.draw(cx).clear(cx));
+    let bounds =
+        w.cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("missing {selector}"));
+    w.cx.simulate_click(bounds.center(), Modifiers::default());
+    w.cx.run_until_parked();
+}
+
+fn has_tree_node(project: &Project, tree: TreeId, node: NodeId) -> bool {
+    project
+        .attack_tree_idx(&tree)
+        .and_then(|idx| project.attack_tree(idx))
+        .is_some_and(|tree| tree.idx_of(&node).is_some())
+}
+
+#[gpui::test]
+fn hosted_tree_review(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "tree-review");
+    w.admin(&url);
+    let project = w.create("Tree review");
+    w.begin_edit();
+    w.run("add-sample");
+    w.until("sample saved", |w| {
+        w.status().saved() && w.wb(|w, _| w.workspace().project().attack_trees().next().is_some())
+    });
+    let session = w.session();
+    let before = session.view();
+    let before = before.project.as_ref().expect("project");
+    let tree = before
+        .current
+        .project
+        .attack_trees()
+        .next()
+        .expect("sample tree")
+        .1;
+    let digest = before.current.project.snapshot_digest().expect("digest");
+    let wb = w.workbench().expect("workbench");
+    w.cx.update(|window, cx| {
+        wb.update(cx, |w, cx| w.open_target(Selection::Tree(tree), window, cx));
+    });
+    w.cx.run_until_parked();
+
+    click_tree_control(&mut w, "tree-suggest-steps");
+    w.until("previews mirrored", |w| {
+        w.wb(|w, _| w.workspace().suggestions().is_some())
+    });
+    assert_eq!(
+        session
+            .view()
+            .project
+            .as_ref()
+            .expect("project")
+            .current_rev,
+        before.current_rev
+    );
+    let (branch, rows) = w.wb(|w, _| {
+        let ws = w.workspace();
+        assert_eq!(ws.confirmed_seq(), before.confirmed_seq);
+        assert_eq!(ws.project().snapshot_digest().expect("digest"), digest);
+        let branch = ws.suggestions().expect("pending proposals");
+        let rows: Vec<_> = branch
+            .items()
+            .iter()
+            .map(|item| {
+                let GhostPreview::TreeNode {
+                    tree: target, id, ..
+                } = item.preview()
+                else {
+                    panic!("expected tree proposal");
+                };
+                assert_eq!(*target, tree);
+                (item.id(), *id)
+            })
+            .collect();
+        (branch.id(), rows)
+    });
+    assert!(rows.len() >= 2);
+    let (rejected, rejected_node) = rows[0];
+    click_tree_control(&mut w, &format!("tree-suggestion-reject-{rejected}"));
+    w.until("rejection mirrored", |w| {
+        w.wb(|w, _| {
+            w.workspace()
+                .suggestions()
+                .is_some_and(|b| b.len() == rows.len() - 1 && b.get(rejected).is_none())
+        })
+    });
+    assert_eq!(
+        session
+            .view()
+            .project
+            .as_ref()
+            .expect("project")
+            .current_rev,
+        before.current_rev
+    );
+    w.wb(|w, _| {
+        assert_eq!(
+            w.workspace().project().snapshot_digest().expect("digest"),
+            digest
+        )
+    });
+
+    click_tree_control(&mut w, &format!("tree-suggestion-accept-all-{branch}"));
+    w.until("accepted nodes saved", |w| {
+        let status = w.status();
+        status.saved()
+            && status.confirmed_seq > before.confirmed_seq
+            && w.wb(|w, _| {
+                w.workspace().suggestions().is_none()
+                    && rows[1..]
+                        .iter()
+                        .all(|&(_, node)| has_tree_node(w.workspace().project(), tree, node))
+            })
+    });
+    let bob = bob_session(&rt, &url);
+    let view = open_in(&bob, &project);
+    let saved = &view
+        .project
+        .as_ref()
+        .expect("bob's project")
+        .current
+        .project;
+    assert!(!has_tree_node(saved, tree, rejected_node));
+    assert!(
+        rows[1..]
+            .iter()
+            .all(|&(_, node)| has_tree_node(saved, tree, node))
+    );
+
+    let accepted_seq = w.status().confirmed_seq;
+    w.run("undo");
+    w.until("undo saved", |w| {
+        let status = w.status();
+        status.saved() && status.confirmed_seq > accepted_seq
+    });
+    w.back_to_start();
+    w.reopen(&project);
+    w.wb(|w, _| {
+        let project = w.workspace().project();
+        assert!(
+            rows.iter()
+                .all(|&(_, node)| !has_tree_node(project, tree, node))
+        );
+        assert!(w.workspace().suggestions().is_none());
+    });
     let _ = bob.send(Command::Shutdown);
     let _ = stop.send(());
 }
