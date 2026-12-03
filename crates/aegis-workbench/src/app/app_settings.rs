@@ -54,6 +54,8 @@ pub enum AppSettingsEvent {
         source_default: Option<bool>,
         /// Save after applying Markdown changes.
         autosave: Option<bool>,
+        /// Offer a local English spelling check.
+        spell_check: Option<bool>,
     },
 }
 

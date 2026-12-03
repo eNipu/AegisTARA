@@ -93,6 +93,7 @@ fn search_matches_labels_and_items_ignoring_case() {
     assert_eq!(search(&all, "download", &c), vec![Updates]);
     assert_eq!(search(&all, "markdown source mode", &c), vec![Editor]);
     assert_eq!(search(&all, "applying Markdown", &c), vec![Editor]);
+    assert_eq!(search(&all, "english spelling", &c), vec![Editor]);
     assert_eq!(search(&all, "zzz", &c), Vec::<Category>::new());
     assert_eq!(search(&all, "rename", &c), Vec::<Category>::new());
     assert_eq!(search(&all, "project name", &c), vec![Project]);
@@ -111,6 +112,30 @@ fn preference_search_uses_localized_row_labels() {
         vec![LanguageCategory]
     );
     assert_eq!(search(&shown, " TABLE DENSITY ", &en()), vec![Appearance]);
+}
+
+#[test]
+fn spelling_check_search_and_status_are_localized() {
+    let shown = categories(true, true);
+    for (language, query) in [
+        (Language::En, "spelling check"),
+        (Language::Ja, "スペルチェック"),
+        (Language::Pseudo, "spéllîng chéck"),
+    ] {
+        let catalog = Catalog::load(language);
+        assert_eq!(search(&shown, query, &catalog), vec![Editor]);
+        for id in [
+            "app-settings-editor-spell-check-help",
+            "md-check-spelling",
+            "md-spelling-checking",
+            "md-spelling-clear",
+            "md-spelling-unavailable",
+        ] {
+            assert!(!catalog.tr(id).starts_with('['), "{id} in {language:?}");
+        }
+        let findings = catalog.tr_with("md-spelling-findings", &[("words", "typo")]);
+        assert!(findings.contains("typo"), "{findings} in {language:?}");
+    }
 }
 
 #[test]

@@ -243,9 +243,17 @@ impl ItemTab {
             .collect()
     }
 
-    pub(super) fn set_editor_source_default(&self, source_default: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_editor_preferences(
+        &self,
+        source_default: bool,
+        spell_check: bool,
+        cx: &mut Context<Self>,
+    ) {
         for editor in self.all_editors() {
-            editor.update(cx, |e, _| e.set_source_default(source_default));
+            editor.update(cx, |e, cx| {
+                e.set_source_default(source_default);
+                e.set_spell_check_enabled(spell_check, cx);
+            });
         }
     }
 
@@ -475,7 +483,7 @@ impl ItemTab {
         self.set_review(view.review, cx);
         self.set_texts(view.texts, view.read_only, cx);
         self.set_entries(view.functions, view.assumptions, view.read_only, cx);
-        self.set_editor_source_default(view.source_default, cx);
+        self.set_editor_preferences(view.source_default, view.spell_check, cx);
     }
 
     /// The Text page: the Markdown switch, then each text under its heading.

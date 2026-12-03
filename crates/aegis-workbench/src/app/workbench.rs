@@ -131,6 +131,7 @@ pub(super) struct ItemView {
     pub assumptions: Vec<EntryView>,
     pub read_only: bool,
     pub source_default: bool,
+    pub spell_check: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -2281,14 +2282,20 @@ impl Workbench {
         &mut self,
         source_default: Option<bool>,
         autosave: Option<bool>,
+        spell_check: Option<bool>,
         cx: &mut Context<Self>,
     ) {
         self.settings.editor_source_default = source_default;
         self.settings.editor_autosave = autosave;
+        self.settings.editor_spell_check = spell_check;
         for tab in self.tabs.values() {
             if let Body::Item(item) = &tab.body {
                 item.update(cx, |t, cx| {
-                    t.set_editor_source_default(source_default.unwrap_or_default(), cx);
+                    t.set_editor_preferences(
+                        source_default.unwrap_or_default(),
+                        spell_check.unwrap_or_default(),
+                        cx,
+                    );
                 });
             }
         }
@@ -2311,6 +2318,7 @@ impl Workbench {
             assumptions,
             read_only: self.read_only().is_some(),
             source_default: self.settings.editor_source_default.unwrap_or_default(),
+            spell_check: self.settings.editor_spell_check.unwrap_or_default(),
         }
     }
 

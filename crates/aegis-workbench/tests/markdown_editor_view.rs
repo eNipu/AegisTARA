@@ -215,3 +215,69 @@ fn source_default_applies_to_the_next_draft_and_allows_manual_override(cx: &mut 
     assert!(begin(&view, cx));
     assert!(cx.read_entity(&view, |e, _| e.is_source()));
 }
+
+#[gpui::test]
+fn spelling_checks_are_explicit_and_follow_the_current_draft(cx: &mut TestAppContext) {
+    use aegis_client::spell_check::{MAX_DRAFT_BYTES, SpellError, WordList};
+
+    let (view, log, cx) = open(cx);
+    assert!(begin(&view, cx));
+    draft(&view, cx, "Known Typoo TYPOO");
+    let known = || WordList::read(&b"known\n"[..]);
+    let message = |cx: &mut VisualTestContext| cx.read_entity(&view, |e, _| e.spelling_message());
+    cx.update(|window, cx| {
+        view.update(cx, |e, cx| {
+            assert!(!e.offers_spell_check(cx));
+            e.check_spelling_with(|| panic!("disabled check started"), window, cx);
+            e.set_spell_check_enabled(true, cx);
+            assert!(e.offers_spell_check(cx));
+            assert_eq!(e.spelling_message(), None);
+            e.check_spelling_with(known, window, cx);
+            assert_eq!(e.spelling_message().as_deref(), Some("Checking spelling…"));
+            e.check_spelling_with(|| panic!("second check started"), window, cx);
+        });
+    });
+    redraw(cx);
+    assert_eq!(message(cx).as_deref(), Some("Possible misspellings: Typoo"));
+    assert_eq!(
+        cx.read_entity(&view, |e, cx| e.draft(cx)).as_deref(),
+        Some("Known Typoo TYPOO")
+    );
+
+    cx.update(|window, cx| {
+        view.update(cx, |e, cx| {
+            e.check_spelling_with(known, window, cx);
+            e.set_draft("Known", window, cx);
+        });
+    });
+    redraw(cx);
+    assert_eq!(message(cx), None);
+
+    cx.update(|window, cx| {
+        view.update(cx, |e, cx| e.check_spelling_with(known, window, cx));
+    });
+    redraw(cx);
+    assert_eq!(
+        message(cx).as_deref(),
+        Some("No possible misspellings found.")
+    );
+
+    cx.update(|window, cx| {
+        view.update(cx, |e, cx| {
+            e.check_spelling_with(|| Err(SpellError::Unavailable), window, cx);
+        });
+    });
+    redraw(cx);
+    assert_eq!(
+        message(cx).as_deref(),
+        Some("The local English dictionary is unavailable.")
+    );
+    cx.update(|_, cx| view.update(cx, |e, cx| e.set_spell_check_enabled(false, cx)));
+    assert_eq!(message(cx), None);
+    assert!(!cx.read_entity(&view, |e, cx| e.offers_spell_check(cx)));
+
+    cx.update(|_, cx| view.update(cx, |e, cx| e.set_spell_check_enabled(true, cx)));
+    draft(&view, cx, &"é".repeat(MAX_DRAFT_BYTES / 2 + 1));
+    assert!(!cx.read_entity(&view, |e, cx| e.offers_spell_check(cx)));
+    assert!(commits(&log).is_empty());
+}

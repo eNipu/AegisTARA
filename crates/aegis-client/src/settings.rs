@@ -166,6 +166,9 @@ pub struct Settings {
     /// Save the open standalone folder after applying Markdown. Absent is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_autosave: Option<bool>,
+    /// Offer an explicit local English spelling check. Absent is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor_spell_check: Option<bool>,
     /// Custom macOS workbench shortcuts by command ID.
     pub mac_keymap: BTreeMap<String, String>,
     /// Custom workbench shortcuts on other platforms by command ID.
@@ -632,6 +635,7 @@ mod tests {
             compact_density: Some(true),
             editor_source_default: Some(true),
             editor_autosave: Some(false),
+            editor_spell_check: Some(true),
             mac_keymap: BTreeMap::new(),
             other_keymap: BTreeMap::new(),
             left_panel: 240,

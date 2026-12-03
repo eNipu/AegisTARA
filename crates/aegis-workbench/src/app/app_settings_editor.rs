@@ -20,10 +20,18 @@ impl AppSettingsView {
         }
     }
 
+    /// Sets the spelling check preference. `None` resets it.
+    pub fn set_editor_spell_check(&mut self, value: Option<bool>, cx: &mut Context<Self>) {
+        if self.save_preference(|s| s.editor_spell_check = value, cx) {
+            self.emit_editor_preferences(cx);
+        }
+    }
+
     fn emit_editor_preferences(&self, cx: &mut Context<Self>) {
         cx.emit(AppSettingsEvent::EditorChanged {
             source_default: self.preferences.editor_source_default,
             autosave: self.preferences.editor_autosave,
+            spell_check: self.preferences.editor_spell_check,
         });
     }
 
@@ -59,6 +67,13 @@ impl AppSettingsView {
                 cx,
             ))
             .child(muted(cx, self.tr("app-settings-editor-autosave-help")))
+            .child(self.editor_row(
+                "app-settings-editor-spell-check",
+                self.preferences.editor_spell_check,
+                Self::set_editor_spell_check,
+                cx,
+            ))
+            .child(muted(cx, self.tr("app-settings-editor-spell-check-help")))
             .children(
                 self.preference_error
                     .as_ref()

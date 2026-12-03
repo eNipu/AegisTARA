@@ -1010,8 +1010,11 @@ fn editor_preferences_apply_to_existing_tabs_and_save_only_accepted_commits(
         v.select(Category::Editor, cx);
         v.set_editor_source_default(Some(true), cx);
         v.set_editor_autosave(Some(true), cx);
+        v.set_editor_spell_check(Some(true), cx);
     });
     begin(w.cx, "**Autosaved Markdown**");
+    assert!(w.cx.read_entity(&editor, |e, cx| e.offers_spell_check(cx)));
+    assert_eq!(Settings::load(&path).editor_spell_check, Some(true));
     assert!(w.cx.read_entity(&editor, |e, _| e.is_source()));
     w.with_settings(|v, _, cx| v.set_editor_source_default(None, cx));
     assert_eq!(
@@ -1057,8 +1060,19 @@ fn editor_preferences_apply_to_existing_tabs_and_save_only_accepted_commits(
     missing_editor.update_in(w.cx, |e, window, cx| {
         assert!(e.begin_edit(window, cx));
         e.set_draft("Rejected Markdown", window, cx);
-        assert!(e.commit(cx));
     });
+    w.with_settings(|v, _, cx| {
+        v.set_editor_spell_check(Some(false), cx);
+        v.set_editor_spell_check(Some(true), cx);
+    });
+    assert!(w.cx.read_entity(&missing_editor, |e, cx| e.offers_spell_check(cx)));
+    w.with_settings(|v, _, cx| v.set_editor_spell_check(None, cx));
+    assert!(w.cx.read_entity(&missing_editor, |e, _| e.is_editing()));
+    assert!(
+        !w.cx
+            .read_entity(&missing_editor, |e, cx| e.offers_spell_check(cx))
+    );
+    assert!(missing_editor.update(w.cx, |e, cx| e.commit(cx)));
     w.cx.run_until_parked();
     assert_eq!(disk_text().as_deref(), Some("**Autosaved Markdown**"));
     assert!(w.cx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
@@ -1071,6 +1085,7 @@ fn editor_preferences_apply_to_existing_tabs_and_save_only_accepted_commits(
         v.set_editor_autosave(None, cx);
     });
     let saved = Settings::load(&path);
+    assert_eq!(saved.editor_spell_check, None);
     assert_eq!(saved.editor_source_default, Some(true));
     assert_eq!(saved.editor_autosave, None);
     assert_eq!(saved.compact_density, Some(true));

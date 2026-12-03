@@ -6,17 +6,18 @@ use std::rc::Rc;
 
 use aegis_client::i18n::Catalog;
 use aegis_client::item_text::{Format, Mention, format_change, mention_query, parse_mention};
+use aegis_client::spell_check::{MAX_DRAFT_BYTES, SpellError, WordList};
 use aegis_client::view::Selection;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, InputEvent, Textarea, TextareaState};
 use gpui_component::text::TextView;
-use gpui_component::{ActiveTheme as _, Sizable as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
 
 use super::color;
 use crate::theme::{Tokens, dark, light};
@@ -93,6 +94,24 @@ struct MentionPopup {
     at: usize,
 }
 
+fn system_dictionary() -> Result<WordList, SpellError> {
+    #[cfg(target_os = "macos")]
+    {
+        const PATH: &str = "/usr/share/dict/words";
+        let unavailable = |_| SpellError::Unavailable;
+        if !std::fs::metadata(PATH).map_err(unavailable)?.is_file() {
+            return Err(SpellError::Unavailable);
+        }
+        let file = std::fs::File::open(PATH).map_err(unavailable)?;
+        if !file.metadata().map_err(unavailable)?.is_file() {
+            return Err(SpellError::Unavailable);
+        }
+        WordList::read(file)
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err(SpellError::Unavailable)
+}
+
 /// A Markdown text shown formatted; click to edit it.
 pub struct MarkdownEditor {
     id: SharedString,
@@ -103,6 +122,10 @@ pub struct MarkdownEditor {
     editing: bool,
     source: bool,
     source_default: bool,
+    spell_check: bool,
+    draft_generation: u64,
+    spell_task: Option<(u64, Task<()>)>,
+    spell_result: Option<Result<Vec<String>, SpellError>>,
     read_only: bool,
     input: Option<(Entity<TextareaState>, Subscription)>,
     mentions: Option<MentionSource>,
@@ -132,6 +155,10 @@ impl MarkdownEditor {
             editing: false,
             source: false,
             source_default: false,
+            spell_check: false,
+            draft_generation: 0,
+            spell_task: None,
+            spell_result: None,
             read_only: false,
             input: None,
             mentions: None,
@@ -216,6 +243,7 @@ impl MarkdownEditor {
         if !matches!(ev, InputEvent::Change) {
             return;
         }
+        self.invalidate_spelling();
         let (value, cursor) = {
             let s = input.read(cx);
             (s.value().to_string(), s.cursor())
@@ -255,6 +283,81 @@ impl MarkdownEditor {
         self.source_default = source_default;
     }
 
+    /// Enables the spelling action without running a check.
+    pub fn set_spell_check_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.spell_check != enabled {
+            self.spell_check = enabled;
+            self.invalidate_spelling();
+            cx.notify();
+        }
+    }
+
+    fn invalidate_spelling(&mut self) {
+        self.draft_generation = self.draft_generation.wrapping_add(1);
+        self.spell_result = None;
+    }
+
+    /// Whether this draft can show the spelling action.
+    #[must_use]
+    pub fn offers_spell_check(&self, cx: &App) -> bool {
+        self.spell_check
+            && self.editing
+            && self
+                .input
+                .as_ref()
+                .is_some_and(|(input, _)| input.read(cx).value().len() <= MAX_DRAFT_BYTES)
+    }
+
+    /// Runs a spelling check with the supplied local dictionary loader.
+    pub fn check_spelling_with(
+        &mut self,
+        load: impl FnOnce() -> Result<WordList, SpellError> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.offers_spell_check(cx) || self.spell_task.is_some() {
+            return;
+        }
+        let Some(draft) = self.draft(cx) else {
+            return;
+        };
+        let generation = self.draft_generation;
+        let worker = cx
+            .background_executor()
+            .spawn(async move { load().map(|words| words.unknown_words(&draft)) });
+        self.spell_result = None;
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let result = worker.await;
+            let _ = this.update_in(cx, |editor, _, cx| {
+                editor.spell_task = None;
+                if editor.draft_generation == generation {
+                    editor.spell_result = Some(result);
+                }
+                cx.notify();
+            });
+        });
+        self.spell_task = Some((generation, task));
+        cx.notify();
+    }
+
+    /// The localized status for the current draft, if a check was requested.
+    #[must_use]
+    pub fn spelling_message(&self) -> Option<String> {
+        match &self.spell_result {
+            Some(Ok(words)) if words.is_empty() => Some(self.catalog.tr("md-spelling-clear")),
+            Some(Ok(words)) => Some(
+                self.catalog
+                    .tr_with("md-spelling-findings", &[("words", &words.join(", "))]),
+            ),
+            Some(Err(SpellError::Unavailable)) => Some(self.catalog.tr("md-spelling-unavailable")),
+            None => self
+                .spell_task
+                .as_ref()
+                .filter(|(generation, _)| *generation == self.draft_generation)
+                .map(|_| self.catalog.tr("md-spelling-checking")),
+        }
+    }
+
     /// Opens the text box with the current text. `false` when read-only or
     /// already editing.
     pub fn begin_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -287,8 +390,11 @@ impl MarkdownEditor {
     /// Replaces the text box value, as typing does.
     pub fn set_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((input, _)) = &self.input {
+            let input = input.clone();
+            self.invalidate_spelling();
             let text = SharedString::from(text.to_owned());
             input.update(cx, |s, cx| s.set_value(text, window, cx));
+            cx.notify();
         }
     }
 
@@ -375,6 +481,7 @@ impl MarkdownEditor {
 
     /// Drops the text box.
     fn leave(&mut self) {
+        self.invalidate_spelling();
         self.editing = false;
         self.source = false;
         self.input = None;
@@ -483,7 +590,22 @@ impl MarkdownEditor {
                     .on_click(cx.listener(move |s, _, window, cx| s.apply_tool(tool, window, cx))),
             );
         }
+        if self.offers_spell_check(cx) {
+            tools = tools.child(
+                Button::new(SharedString::from(format!("md-spell-{id}")))
+                    .ghost()
+                    .small()
+                    .label(self.catalog.tr("md-check-spelling"))
+                    .disabled(self.spell_task.is_some())
+                    .on_click(cx.listener(|s, _, window, cx| {
+                        s.check_spelling_with(system_dictionary, window, cx);
+                    })),
+            );
+        }
         let mut col = div().flex().flex_col().gap_1().child(tools);
+        if let Some(message) = self.spelling_message() {
+            col = col.child(div().text_sm().child(message));
+        }
         if let Some((input, _)) = &self.input {
             col = col.child(Textarea::new(input));
         }
