@@ -1,0 +1,116 @@
+{
+  "job": "209-gpui-outputs-settings",
+  "slices": [
+    {
+      "id": "209a",
+      "title": "Render revision identity and system scope in evidence",
+      "tier": "standard",
+      "risk": "high",
+      "max_lines": 380,
+      "ci": [
+        "crates/aegis-model",
+        "crates/aegis-client"
+      ],
+      "allow": [
+        "crates/aegis-model/src/store/snapshot.rs",
+        "crates/aegis-client/src/report/mod.rs",
+        "crates/aegis-client/src/report/doc.rs",
+        "crates/aegis-client/src/report/html.rs",
+        "crates/aegis-client/src/report/pdf.rs",
+        "crates/aegis-client/src/report/csv.rs",
+        "crates/aegis-client/src/report/xlsx.rs",
+        "crates/aegis-client/tests/system_reports.rs",
+        "crates/aegis-client/tests/report_builder.rs",
+        "crates/aegis-client/tests/report_evidence.rs"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test report_evidence --test system_reports --test report_builder"
+      ],
+      "new_deps": false
+    },
+    {
+      "id": "209b",
+      "title": "Export from a saved or confirmed project revision",
+      "tier": "standard",
+      "risk": "normal",
+      "max_lines": 365,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/session.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/src/app/reports_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/tests/session.rs",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs",
+        "crates/aegis-workbench/tests/hosted_edit.rs"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test session",
+        "cargo test --locked -p aegis-workbench --test hosted_edit --test v3_workbench_ui"
+      ],
+      "new_deps": false
+    },
+    {
+      "id": "209c",
+      "title": "Open project settings and analysis controls from separate tree nodes",
+      "tier": "standard",
+      "risk": "normal",
+      "max_lines": 335,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "allow": [
+        "crates/aegis-client/src/explorer.rs",
+        "crates/aegis-client/tests/explorer.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/status_bar.rs",
+        "crates/aegis-workbench/src/app/settings_tab.rs",
+        "crates/aegis-workbench/src/app/project_settings_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/tests/explorer_view.rs",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test explorer",
+        "cargo test --locked -p aegis-workbench --test explorer_view --test v3_workbench_ui"
+      ],
+      "new_deps": false
+    },
+    {
+      "id": "209d",
+      "title": "Show current project policies and report defaults",
+      "tier": "standard",
+      "risk": "normal",
+      "max_lines": 550,
+      "ci": [],
+      "allow": [
+        "crates/aegis-workbench/src/app/project_settings_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/shell.rs",
+        "crates/aegis-workbench/src/app/reports_tab.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs",
+        "crates/aegis-workbench/tests/hosted_edit.rs"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test v3_workbench_ui --test hosted_edit --test app_settings_view"
+      ],
+      "new_deps": false
+    }
+  ]
+}
