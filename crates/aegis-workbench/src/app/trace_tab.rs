@@ -12,9 +12,10 @@ use aegis_client::view::Selection;
 use aegis_model::ElementId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Bounds, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, PathBuilder, Pixels, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, point, px,
+    AnyElement, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, PathBuilder, Pixels, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div,
+    point, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{
@@ -24,6 +25,7 @@ use gpui_component::{
 use std::{collections::HashMap, rc::Rc};
 
 use super::color;
+use super::external_refs_editor::ExternalRefsEditor;
 use super::panels::dock_panel;
 use super::widgets::{breadcrumb_bar, styled_chip};
 use super::workbench::Workbench;
@@ -64,6 +66,13 @@ pub(super) struct TraceGraphView {
     pub(super) totals: Vec<usize>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TraceMode {
+    Matrix,
+    Graph,
+    ExternalRefs,
+}
+
 /// The matrix with its coverage numbers.
 pub struct TraceTab {
     focus_handle: FocusHandle,
@@ -72,7 +81,8 @@ pub struct TraceTab {
     matrix: Traceability,
     selected: Option<usize>,
     graph_view: TraceGraphView,
-    graph_mode: bool,
+    mode: TraceMode,
+    external_refs: Option<Entity<ExternalRefsEditor>>,
     graph_scroll: ScrollHandle,
     /// The graph box whose chain is lit: its column and element.
     lit: Option<(usize, Selection)>,
@@ -104,7 +114,8 @@ impl TraceTab {
             matrix,
             selected: None,
             graph_view,
-            graph_mode: false,
+            mode: TraceMode::Matrix,
+            external_refs: None,
             graph_scroll: ScrollHandle::new(),
             lit: None,
             baseline: None,
@@ -236,13 +247,47 @@ impl TraceTab {
     /// Whether the graph is shown instead of the matrix.
     #[must_use]
     pub fn graph_mode(&self) -> bool {
-        self.graph_mode
+        self.mode == TraceMode::Graph
     }
 
     /// Switches between the matrix and the graph.
     pub fn set_graph_mode(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.graph_mode = on;
+        self.mode = if on {
+            TraceMode::Graph
+        } else {
+            TraceMode::Matrix
+        };
         cx.notify();
+    }
+
+    /// Whether the external references editor is shown.
+    #[must_use]
+    pub fn external_refs_mode(&self) -> bool {
+        self.mode == TraceMode::ExternalRefs
+    }
+
+    /// Switches to the external references editor, initializing it on first use.
+    pub fn set_external_refs_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mode = TraceMode::ExternalRefs;
+        self.ensure_external_refs_editor(window, cx);
+        cx.notify();
+    }
+
+    /// The external references editor child, once opened.
+    #[must_use]
+    pub fn external_refs_editor(&self) -> Option<&Entity<ExternalRefsEditor>> {
+        self.external_refs.as_ref()
+    }
+
+    fn ensure_external_refs_editor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> &Entity<ExternalRefsEditor> {
+        let catalog = Rc::clone(&self.catalog);
+        let wb = self.workbench.clone();
+        self.external_refs
+            .get_or_insert_with(|| cx.new(|cx| ExternalRefsEditor::new(catalog, wb, window, cx)))
     }
 
     /// The number of the box whose chain is lit.
@@ -304,7 +349,7 @@ impl TraceTab {
 
     /// Captures the current graph and prompts to save it as a standalone SVG.
     pub fn export_svg(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.graph_mode {
+        if self.mode != TraceMode::Graph {
             return;
         }
         let graph = &self.graph().graph;
@@ -516,7 +561,10 @@ impl TraceTab {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.graph_mode {
+        if self.mode == TraceMode::ExternalRefs {
+            return;
+        }
+        if self.mode == TraceMode::Graph {
             if self.focus_handle.is_focused(window) {
                 self.on_graph_key(ev.keystroke.key.as_str(), window, cx);
             }
@@ -562,7 +610,7 @@ impl TraceTab {
 }
 
 impl Render for TraceTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = if cx.theme().is_dark() {
             &self.dark
         } else {
@@ -617,6 +665,7 @@ impl Render for TraceTab {
             };
             base.id(id).cursor_pointer().child(self.catalog.tr(key))
         };
+        let graph = self.mode == TraceMode::Graph;
         let modes = h_flex()
             .gap_1()
             .px_3()
@@ -625,18 +674,32 @@ impl Render for TraceTab {
                 mode_chip(
                     "trace-mode-matrix",
                     "workbench-trace-matrix",
-                    !self.graph_mode,
+                    self.mode == TraceMode::Matrix,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.set_graph_mode(false, cx))),
             )
             .child(
-                mode_chip("trace-mode-graph", "workbench-trace-graph", self.graph_mode)
+                mode_chip("trace-mode-graph", "workbench-trace-graph", graph)
                     .on_click(cx.listener(|this, _, _, cx| this.set_graph_mode(true, cx))),
+            )
+            .child(
+                mode_chip(
+                    "trace-mode-external-refs",
+                    "section-external-refs",
+                    self.mode == TraceMode::ExternalRefs,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.set_external_refs_mode(window, cx);
+                })),
             );
-        let body = if self.graph_mode {
-            vec![self.render_graph(&t, cx)]
-        } else {
-            vec![
+        let body = match self.mode {
+            TraceMode::Graph => vec![self.render_graph(&t, cx)],
+            TraceMode::ExternalRefs => vec![
+                self.ensure_external_refs_editor(window, cx)
+                    .clone()
+                    .into_any_element(),
+            ],
+            TraceMode::Matrix => vec![
                 header.into_any_element(),
                 div()
                     .id("trace-rows")
@@ -645,7 +708,7 @@ impl Render for TraceTab {
                     .overflow_y_scroll()
                     .children(rows)
                     .into_any_element(),
-            ]
+            ],
         };
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
@@ -657,9 +720,9 @@ impl Render for TraceTab {
             .text_color(color(&t.ink))
             .child(breadcrumb_bar(&crumbs, None, &t))
             // Attached after `rows` is consumed so the closure can borrow `cx` mutably.
-            .child(modes.when(self.graph_mode, |d| d.child(self.export_button(cx))))
-            .when(self.graph_mode, |d| d.child(self.system_picker(cx)))
-            .when(self.graph_mode, |d| {
+            .child(modes.when(graph, |d| d.child(self.export_button(cx))))
+            .when(graph, |d| d.child(self.system_picker(cx)))
+            .when(graph, |d| {
                 d.children(self.baseline_name().map(|name| {
                     div().px_3().pt_2().text_xs().child(
                         self.catalog
@@ -667,14 +730,16 @@ impl Render for TraceTab {
                     )
                 }))
             })
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .px_3()
-                    .py_2()
-                    .children(coverage),
-            )
+            .when(self.mode != TraceMode::ExternalRefs, |d| {
+                d.child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .px_3()
+                        .py_2()
+                        .children(coverage),
+                )
+            })
             .children(body)
     }
 }
