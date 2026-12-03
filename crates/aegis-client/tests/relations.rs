@@ -408,18 +408,19 @@ fn project() -> Project {
             provenance: provenance.clone(),
         });
     }
-    let mu = ElementId::new_v7();
-    ops.push(Op::AddElement {
-        id: mu,
-        kind: aegis_model::ElementKind::MisuseCase,
-        name: "MU00".into(),
-        provenance: provenance.clone(),
-    });
-    ops.push(Op::LinkElement {
-        id: mu,
-        target: LinkTarget::Threat(threat),
-        provenance: provenance.clone(),
-    });
+    for (mu, mu_name) in [(ElementId::new_v7(), "MU00"), (ElementId::new_v7(), "MU01")] {
+        ops.push(Op::AddElement {
+            id: mu,
+            kind: aegis_model::ElementKind::MisuseCase,
+            name: mu_name.into(),
+            provenance: provenance.clone(),
+        });
+        ops.push(Op::LinkElement {
+            id: mu,
+            target: LinkTarget::Threat(threat),
+            provenance: provenance.clone(),
+        });
+    }
     ops.push(Op::SetAssumptionExcludes {
         id: as00,
         trees: vec![tree_id],
@@ -783,7 +784,7 @@ fn threat_misuse_cases_forward_reverse_stale_and_callbacks() {
     let threat = ThreatId::new_v7();
     let mu0 = ElementId::new_v7();
     let mu1 = ElementId::new_v7();
-    let prop = m.properties().next().expect("property");
+    let props = m.all_properties();
     let cat = m.threat_categories().next().expect("category");
 
     let mut project = Project::new(m);
@@ -791,7 +792,7 @@ fn threat_misuse_cases_forward_reverse_stale_and_callbacks() {
         Op::AddAsset {
             id: asset,
             name: "Gateway".into(),
-            properties: prop.into(),
+            properties: props,
             provenance: p_prov.clone(),
         },
         Op::AddThreatScenario {
@@ -799,6 +800,8 @@ fn threat_misuse_cases_forward_reverse_stale_and_callbacks() {
             name: "Spoof CAN frame".into(),
             asset,
             category: cat,
+            catalog_refs: vec![],
+            damages: vec![],
             provenance: p_prov.clone(),
         },
         Op::AddElement {
@@ -913,6 +916,7 @@ fn keys_and_labels_are_valid() {
         (RelationKey::CLAIM_ASSUMPTIONS, "claim-assumptions"),
         (RelationKey::ASSUMPTION_CONDITIONS, "assumption-conditions"),
         (RelationKey::ASSUMPTION_EXCLUDES, "assumption-excludes"),
+        (RelationKey::THREAT_MISUSE_CASES, "threat-misuse-cases"),
     ];
     let keys: HashSet<RelationKey> = RELATIONS.iter().map(|row| row.key).collect();
     assert_eq!(keys.len(), RELATIONS.len(), "a relation key repeats");

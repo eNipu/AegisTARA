@@ -67,12 +67,13 @@ fn seed_asset_and_threats(ws: &mut Workspace, recorded: &mut Vec<Op>) -> (Threat
     let asset = AssetId::new_v7();
     let t1 = ThreatId::new_v7();
     let t2 = ThreatId::new_v7();
+    let all_props: Vec<usize> = (0..ws.project().methodology().properties().count()).collect();
     recorded.extend(run(
         ws,
         &Edit::AddAsset {
             id: asset,
             name: "Brake controller".into(),
-            properties: vec![0],
+            properties: all_props,
         },
     ));
     recorded.extend(run(
