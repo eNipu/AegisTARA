@@ -1,6 +1,6 @@
 //! `Project::save` and `Project::load`: the `aegis-project` v1 snapshot.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::sync::Arc;
 
@@ -56,6 +56,24 @@ struct ReviewFingerprint {
     hash: Sha256,
 }
 
+struct CanonicalJson<'a>(&'a Value);
+
+impl Serialize for CanonicalJson<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Value::Array(items) => s.collect_seq(items.iter().map(CanonicalJson)),
+            Value::Object(map) => {
+                let sorted: BTreeMap<&str, CanonicalJson<'_>> = map
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), CanonicalJson(v)))
+                    .collect();
+                sorted.serialize(s)
+            }
+            other => other.serialize(s),
+        }
+    }
+}
+
 impl ReviewFingerprint {
     fn add(&mut self, section: &str, mut record: Value) -> Result<(), StoreError> {
         if let Some(fields) = record.as_object_mut() {
@@ -63,7 +81,8 @@ impl ReviewFingerprint {
             // The snapshot can omit a visual ID based on the row's position.
             fields.remove("visual_id");
         }
-        let bytes = serde_json::to_vec(&(section, record)).map_err(wire::encode_error)?;
+        let bytes =
+            serde_json::to_vec(&(section, CanonicalJson(&record))).map_err(wire::encode_error)?;
         self.hash.update((bytes.len() as u64).to_le_bytes());
         self.hash.update(bytes);
         Ok(())
