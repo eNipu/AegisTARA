@@ -20,10 +20,8 @@
 //! 5. Read the copy through the server's reader (its recovery changes only
 //!    the copy), write the workspace files into staging, and rename staging
 //!    to the destination in one step. The copy stays as the archive.
-//! 6. While the copy's store is open, list its baselines and write each
-//!    readable one as a version in the staging folder's history (oldest
-//!    first), carrying a baseline of the same name, then the current
-//!    project as the newest version.
+//! 6. While the copy's store is open, write each readable old baseline as a
+//!    version in staging's history (oldest first), then the current project.
 //!
 //! Any refusal removes the staging folder. A crash leaves either a marked
 //! staging folder (removed on the next try) or a finished copy whose marker
@@ -89,12 +87,8 @@ pub enum ConvertStop {
 
 /// Who a conversion records as the author of its versions.
 pub struct ConvertBy<'a> {
-    /// The actor saved as the author of the conversion version.
     pub actor: &'a str,
-    /// When the conversion version is saved, in milliseconds since the
-    /// Unix epoch.
     pub now_ms: u64,
-    /// The name of the conversion version.
     pub version_name: &'a str,
 }
 
@@ -112,11 +106,9 @@ pub struct Conversion {
     /// When a new copy was made: an earlier copy of another state of a
     /// folder with this name.
     pub earlier: Option<PathBuf>,
-    /// Old baselines that now mark a version in the new folder's history.
-    /// `0` when reopened.
+    /// Old baselines that now mark a version. `0` when reopened.
     pub baselines_kept: usize,
-    /// Shown names of old baselines left only in the archive. Empty when
-    /// reopened.
+    /// Shown names of baselines left only in the archive. Empty when reopened.
     pub not_imported: Vec<String>,
 }
 
@@ -467,10 +459,9 @@ fn too_large_file(rel: &Path, limits: &ConvertLimits) -> ConvertError {
     }
 }
 
-/// The read step: the copied old store in staging, open through the
-/// server's own reader (its crash recovery runs on the copy only), with the
-/// project it holds and its baselines listed. The store stays open so each
-/// baseline snapshot is loaded on its own while its version is written.
+/// The read step: the copied old store, open through the server's reader
+/// (its recovery runs on the copy only), with the project and its baselines
+/// listed; each baseline snapshot is loaded on its own.
 struct OldStore {
     runtime: tokio::runtime::Runtime,
     store: FolderStore,
@@ -488,22 +479,16 @@ impl OldStore {
             .map_err(read)?;
         let (store, project_id, loaded, baselines) = runtime.block_on(async {
             let store = FolderStore::open_existing(archive).map_err(read)?;
-            let meta = store
-                .list(1)
-                .await
-                .map_err(read)?
-                .into_iter()
-                .next()
-                .ok_or(ConvertError::NoProject)?;
+            let metas = store.list(1).await.map_err(read)?;
+            let meta = metas.into_iter().next().ok_or(ConvertError::NoProject)?;
+            let found = format!("{} {}", meta.methodology_key, meta.methodology_version);
+            let expected = format!("{} {}", methodology.key(), methodology.version());
             if meta.methodology_key != methodology.key()
                 || meta.methodology_version != methodology.version()
             {
                 return Err(ConvertError::OtherMethodology {
-                    found: shown(&format!(
-                        "{} {}",
-                        meta.methodology_key, meta.methodology_version
-                    )),
-                    expected: shown(&format!("{} {}", methodology.key(), methodology.version())),
+                    found: shown(&found),
+                    expected: shown(&expected),
                 });
             }
             let loaded = store
@@ -536,12 +521,9 @@ impl OldStore {
             .ok_or_else(|| read("the baseline is gone"))
     }
 
-    /// Writes every old baseline as a version in the history of `staging`,
-    /// oldest first, each carrying a baseline of its cleaned name, then the
-    /// current project as the newest version. Returns how many baselines now
-    /// mark a version and the shown names of those left only in the archive.
-    /// The history store is dropped before this returns.
-    ///
+    /// Writes every old baseline as a version in `staging`'s history, oldest
+    /// first, each carrying a baseline of its cleaned name, then the current
+    /// project as the newest version; the store is dropped before returning.
     /// O(baselines × one snapshot + the project's files).
     fn import_versions(
         &self,
@@ -557,52 +539,38 @@ impl OldStore {
         for (i, meta) in self.baselines.iter().enumerate() {
             let name = baseline_name(&meta.name, i + 1, &used);
             used.push(name.clone());
+            let (by, at) = (&meta.created_by, meta.created_ms);
             let identity = baseline_identity(meta);
-            let imported = self
-                .load_baseline(meta)
-                .and_then(|bytes| Project::load(&bytes[..], Arc::clone(methodology)).map_err(read))
-                .and_then(|project| project.to_workspace_files().map_err(read))
-                .and_then(|files| {
-                    store
-                        .save_with_identity(
-                            &files,
-                            &name,
-                            &meta.created_by,
-                            meta.created_ms,
-                            identity.as_ref(),
-                        )
-                        .map_err(write)
-                });
-            let id = match imported {
-                Ok(Some(version)) => {
-                    previous = Some(version.id.clone());
-                    version.id
+            let saved = (|| {
+                let bytes = self.load_baseline(meta)?;
+                let project = Project::load(&bytes[..], Arc::clone(methodology)).map_err(read)?;
+                let files = project.to_workspace_files().map_err(read)?;
+                store
+                    .save_with_identity(&files, &name, by, at, identity.as_ref())
+                    .map_err(write)
+            })();
+            let id = match saved {
+                Ok(Some(v)) => {
+                    previous = Some(v.id.clone());
+                    Some(v.id)
                 }
-                Ok(None) => match &previous {
-                    Some(id) => id.clone(),
-                    None => {
-                        not_imported.push(shown(&name));
-                        continue;
-                    }
-                },
-                Err(_) => {
-                    not_imported.push(shown(&name));
-                    continue;
-                }
+                Ok(None) => previous.clone(),
+                Err(_) => None,
             };
-            match store.mark_baseline(&id, &name, &meta.created_by, meta.created_ms) {
-                Ok(()) => kept += 1,
-                Err(_) => not_imported.push(shown(&name)),
+            match id {
+                Some(id) if store.mark_baseline(&id, &name, by, at).is_ok() => kept += 1,
+                _ => not_imported.push(shown(&name)),
             }
         }
         let files = self.project.to_workspace_files().map_err(write)?;
+        let identity = VersionIdentity::of(methodology);
         store
             .save_with_identity(
                 &files,
                 by.version_name,
                 by.actor,
                 by.now_ms,
-                Some(&VersionIdentity::of(methodology)),
+                Some(&identity),
             )
             .map_err(write)?;
         drop(store);
@@ -631,10 +599,9 @@ fn baseline_identity(meta: &BaselineMeta) -> Option<VersionIdentity> {
 }
 
 /// The version name for the old baseline `raw` at 1-based position `n`:
-/// every control character replaced with a space, trimmed, cut to
-/// [`MAX_NAME_CHARS`] characters, `Baseline {n}` when empty, and ` (2)`,
-/// ` (3)` … when already used in this conversion (the base cut so the whole
-/// stays within the limit). O(name).
+/// control characters become spaces, trimmed, cut to [`MAX_NAME_CHARS`],
+/// `Baseline {n}` when empty, ` (2)`, ` (3)` … when already used (the base
+/// cut so the whole stays within the limit). O(name).
 fn baseline_name(raw: &str, n: usize, used: &[String]) -> String {
     let cleaned: String = raw
         .chars()
