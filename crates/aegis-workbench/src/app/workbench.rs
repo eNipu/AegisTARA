@@ -2037,6 +2037,58 @@ impl Workbench {
         write_local_evidence(&self.workspace, kind, &self.report_context(), opts, path)
     }
 
+    pub(super) fn export_trace_svg(
+        &mut self,
+        svg: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hosted.is_some() {
+            self.set_note(Some(self.catalog.tr("workbench-trace-export-hosted")), cx);
+            return;
+        }
+        let Some(source) = self.trace_tab().map(Entity::entity_id) else {
+            return;
+        };
+        let generation = self.workspace_generation;
+        let dir = self
+            .folder()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(default_export_dir);
+        let rx = cx.prompt_for_new_path(&dir, Some("traceability.svg"));
+        let executor = cx.background_executor().clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = rx.await else {
+                return;
+            };
+            let Ok(Some(task)) = this.update_in(cx, |w, _, _| {
+                if w.workspace_generation != generation
+                    || w.hosted.is_some()
+                    || w.trace_tab().map(Entity::entity_id) != Some(source)
+                {
+                    return None;
+                }
+                Some(executor.spawn(async move { write_private_file(&path, svg.as_bytes()) }))
+            }) else {
+                return;
+            };
+            let result = task.await;
+            let _ = this.update_in(cx, |w, _, cx| {
+                if w.workspace_generation == generation {
+                    let note = match result {
+                        Ok(()) => w.catalog.tr("workbench-trace-export-saved"),
+                        Err(error) => w.catalog.tr_with(
+                            "workbench-trace-export-error",
+                            &[("error", &error.to_string())],
+                        ),
+                    };
+                    w.set_note(Some(note), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Prompts for a save path and writes the selected report export format.
     pub fn export_report(
         &mut self,

@@ -694,6 +694,10 @@ cmd-show-summary-tip = Read the executive summary the report prints.
 workbench-trace-matrix = Matrix
 workbench-trace-graph = Graph
 workbench-trace-system-filter = Filter by system
+workbench-trace-export-svg = Export SVG
+workbench-trace-export-hosted = SVG export is available for local projects only.
+workbench-trace-export-saved = Traceability SVG exported.
+workbench-trace-export-error = Could not export traceability SVG: { $error }
 
 # App settings (job 213)
 app-settings-title = App settings

@@ -685,6 +685,10 @@ cmd-show-summary-tip = レポートに出力されるエグゼクティブサマ
 workbench-trace-matrix = マトリクス
 workbench-trace-graph = グラフ
 workbench-trace-system-filter = システムで絞り込み
+workbench-trace-export-svg = SVG をエクスポート
+workbench-trace-export-hosted = SVG のエクスポートはローカルプロジェクトでのみ利用できます。
+workbench-trace-export-saved = トレーサビリティの SVG をエクスポートしました。
+workbench-trace-export-error = トレーサビリティの SVG をエクスポートできませんでした: { $error }
 
 # App settings (job 213)
 app-settings-title = アプリ設定

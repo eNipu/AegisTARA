@@ -13,12 +13,13 @@ use aegis_model::ElementId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Bounds, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, canvas, div, point, px,
+    ParentElement as _, PathBuilder, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, point, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
+    v_flex,
 };
 use std::{collections::HashMap, rc::Rc};
 
@@ -27,6 +28,10 @@ use super::panels::dock_panel;
 use super::widgets::{breadcrumb_bar, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
+
+#[cfg(test)]
+#[path = "../../tests/support/trace_graph_frame.rs"]
+mod trace_graph_frame;
 
 /// Column header message IDs, in the order of [`cells`].
 const HEADERS: [&str; 7] = [
@@ -68,6 +73,7 @@ pub struct TraceTab {
     selected: Option<usize>,
     graph_view: TraceGraphView,
     graph_mode: bool,
+    graph_scroll: ScrollHandle,
     /// The graph box whose chain is lit: its column and element.
     lit: Option<(usize, Selection)>,
     baseline: Option<String>,
@@ -99,6 +105,7 @@ impl TraceTab {
             selected: None,
             graph_view,
             graph_mode: false,
+            graph_scroll: ScrollHandle::new(),
             lit: None,
             baseline: None,
             marks: HashMap::new(),
@@ -295,6 +302,45 @@ impl TraceTab {
         });
     }
 
+    /// Captures the current graph and prompts to save it as a standalone SVG.
+    pub fn export_svg(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.graph_mode {
+            return;
+        }
+        let graph = &self.graph().graph;
+        let svg = aegis_canvas::to_svg(
+            &graph.render(self.lit_box()),
+            graph.size(),
+            &aegis_canvas::SvgOptions::light(),
+        );
+        let wb = self.workbench.clone();
+        let source = cx.entity_id();
+        window.defer(cx, move |window, cx| {
+            let _ = wb.update(cx, |w, cx| {
+                if w.trace_tab().is_some_and(|tab| tab.entity_id() == source) {
+                    w.export_trace_svg(svg, window, cx);
+                }
+            });
+        });
+    }
+
+    fn export_button(&self, cx: &mut Context<Self>) -> Button {
+        let hosted = self
+            .workbench
+            .upgrade()
+            .is_some_and(|w| w.read(cx).hosted_status().is_some());
+        let button = Button::new("trace-export-svg")
+            .xsmall()
+            .label(self.catalog.tr("workbench-trace-export-svg"))
+            .disabled(hosted)
+            .on_click(cx.listener(|this, _, window, cx| this.export_svg(window, cx)));
+        if hosted {
+            button.tooltip(self.catalog.tr("workbench-trace-export-hosted"))
+        } else {
+            button
+        }
+    }
+
     /// Opens the threat of row `row` in its table.
     pub fn open_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.matrix.rows.get(row).map(|r| r.target) else {
@@ -452,6 +498,7 @@ impl TraceTab {
             });
         div()
             .id("trace-graph")
+            .track_scroll(&self.graph_scroll)
             .flex_1()
             .min_h_0()
             .overflow_scroll()
@@ -585,7 +632,8 @@ impl Render for TraceTab {
             .child(
                 mode_chip("trace-mode-graph", "workbench-trace-graph", self.graph_mode)
                     .on_click(cx.listener(|this, _, _, cx| this.set_graph_mode(true, cx))),
-            );
+            )
+            .when(self.graph_mode, |d| d.child(self.export_button(cx)));
         let body = if self.graph_mode {
             vec![self.render_graph(&t, cx)]
         } else {
