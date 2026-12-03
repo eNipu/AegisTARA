@@ -344,6 +344,9 @@ impl Workbench {
         if let Some(reports) = self.reports.take() {
             remove(&self.area, &reports, window, cx);
         }
+        if let Some(reviews) = self.reviews.take() {
+            remove(&self.area, &reviews, window, cx);
+        }
         let project = ws.project();
         self.methodology = Arc::clone(project.methodology());
         self.names = project.methodology().element_names().clone();

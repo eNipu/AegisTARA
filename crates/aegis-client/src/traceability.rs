@@ -295,6 +295,44 @@ pub(crate) fn element_label(
     )
 }
 
+/// Whether `sel` currently exists in `project`. Time O(1).
+#[must_use]
+pub fn selection_exists(project: &aegis_model::Project, sel: Selection) -> bool {
+    use Selection as S;
+    match sel {
+        S::Component(id) => project.component_idx(&id).is_some(),
+        S::Interface(id) => project.interface_idx(&id).is_some(),
+        S::DataFlow(id) => project.data_flow_idx(&id).is_some(),
+        S::TrustBoundary(id) => project.trust_boundary_idx(&id).is_some(),
+        S::Asset(id) => project.asset_idx(&id).is_some(),
+        S::Damage(id) => project.damage_scenario_idx(&id).is_some(),
+        S::Threat(id) => project.threat_scenario_idx(&id).is_some(),
+        S::Tree(id) => project.attack_tree_idx(&id).is_some(),
+        S::TreeNode(tree, node) => project
+            .attack_tree_idx(&tree)
+            .and_then(|i| project.attack_tree(i))
+            .and_then(|t| t.idx_of(&node))
+            .is_some(),
+        S::Control(id) => project.security_control_idx(&id).is_some(),
+        S::Goal(id) => project.cybersecurity_goal_idx(&id).is_some(),
+        S::Claim(id) => project.cybersecurity_claim_idx(&id).is_some(),
+        S::SharedStep(id) => project.shared_step_idx(&id).is_some(),
+        S::Party(id) => project.party_idx(&id).is_some(),
+        S::Condition(id) => project.condition_idx(&id).is_some(),
+        S::Assumption(id) => project.assumption_idx(&id).is_some(),
+    }
+}
+
+fn join_visual_label(vid: String, label: String) -> String {
+    if vid.is_empty() {
+        label
+    } else if label.is_empty() {
+        vid
+    } else {
+        format!("{vid} · {label}")
+    }
+}
+
 /// The notes of every open review thread the view shows (REV-03), one row
 /// each: element, author, date and text. A thread about an element that is
 /// gone, or that this build cannot read, is listed only when `all` is true.
@@ -308,19 +346,55 @@ pub fn open_note_rows(
     catalog: &crate::i18n::Catalog,
     lang: crate::i18n::Language,
 ) -> Vec<Vec<String>> {
-    use aegis_model::ElementRef;
+    use aegis_model::{ElementRef, ReviewTarget};
     let project = ws.project();
-    let gone = |target| {
-        !matches!(
-            target,
-            ElementRef::Project | ElementRef::ItemDescription | ElementRef::ItemScope
-        ) && project.visual_id(target).is_none()
-    };
     let mut out = Vec::new();
     for thread in threads.iter().filter(|t| t.open) {
-        let element = match thread.element {
-            Some(target) if !gone(target) => element_label(project, target, all, shows),
-            _ => all.then(|| catalog.tr("review-gone")),
+        let target = thread
+            .notes
+            .first()
+            .and_then(|n| n.target.parse::<ReviewTarget>().ok())
+            .or_else(|| thread.element.map(ReviewTarget::Element));
+        let element = match target {
+            Some(t) => match crate::review::selection_for_target(t) {
+                Some(sel) => {
+                    if !selection_exists(project, sel) {
+                        all.then(|| catalog.tr("review-gone"))
+                    } else {
+                        let in_scope = match sel {
+                            Selection::TreeNode(tree, _) => {
+                                shows(sel) || shows(Selection::Tree(tree))
+                            }
+                            other => shows(other),
+                        };
+                        in_scope.then(|| {
+                            join_visual_label(
+                                pages::selection_visual_id(project, sel),
+                                table::selection_label(project, sel),
+                            )
+                        })
+                    }
+                }
+                None => match t {
+                    ReviewTarget::Element(ElementRef::Project) => {
+                        Some(catalog.tr("review-target-project"))
+                    }
+                    ReviewTarget::Element(ElementRef::ItemDescription) => {
+                        Some(catalog.tr("item-description"))
+                    }
+                    ReviewTarget::Element(ElementRef::ItemScope) => Some(catalog.tr("item-scope")),
+                    ReviewTarget::Element(elem) => {
+                        let gone = matches!(elem, ElementRef::Element(id) if project.element(id).is_none());
+                        if gone {
+                            all.then(|| catalog.tr("review-gone"))
+                        } else {
+                            element_label(project, elem, all, shows)
+                        }
+                    }
+                    _ => all.then(|| catalog.tr("review-gone")),
+                },
+            },
+            None => all.then(|| catalog.tr("review-gone")),
         };
         let Some(element) = element else {
             continue;

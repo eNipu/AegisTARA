@@ -13,6 +13,12 @@ use gpui::Context;
 
 pub(super) type OpenTargets = Arc<HashSet<ReviewTarget>>;
 
+pub(super) enum ReviewReportState<'a> {
+    Ready(&'a [ReviewThread]),
+    Loading,
+    Unavailable(&'a str),
+}
+
 #[derive(Default)]
 struct ThreadIndex {
     by_target: HashMap<ReviewTarget, Vec<usize>>,
@@ -163,6 +169,20 @@ impl Workbench {
         match &self.local_reviews.record {
             Some(Err(e)) => Err(e),
             _ => Ok(&self.local_reviews.threads),
+        }
+    }
+
+    pub(super) fn review_report_state(&self) -> ReviewReportState<'_> {
+        if self.hosted.is_some() {
+            return match &self.hosted_reviews.snapshot {
+                Some(Ok(s)) => ReviewReportState::Ready(&s.threads),
+                Some(Err(e)) => ReviewReportState::Unavailable(e),
+                None => ReviewReportState::Loading,
+            };
+        }
+        match &self.local_reviews.record {
+            Some(Err(e)) => ReviewReportState::Unavailable(e),
+            _ => ReviewReportState::Ready(&self.local_reviews.threads),
         }
     }
 

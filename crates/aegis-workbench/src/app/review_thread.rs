@@ -16,9 +16,14 @@ use gpui_component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_f
 
 use super::workbench::Workbench;
 
-/// Review discussion and draft for the selected element.
+enum ThreadScope {
+    Target(ReviewTarget),
+    Thread(String),
+}
+
+/// Review discussion and draft for the selected element or fallback thread.
 pub struct ReviewThreadBody {
-    target: ReviewTarget,
+    scope: ThreadScope,
     catalog: Rc<Catalog>,
     workbench: WeakEntity<Workbench>,
     _subscription: Option<Subscription>,
@@ -34,6 +39,24 @@ impl ReviewThreadBody {
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_scope(ThreadScope::Target(target), catalog, workbench, cx)
+    }
+
+    pub(super) fn for_thread(
+        thread_id: String,
+        catalog: Rc<Catalog>,
+        workbench: WeakEntity<Workbench>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::with_scope(ThreadScope::Thread(thread_id), catalog, workbench, cx)
+    }
+
+    fn with_scope(
+        scope: ThreadScope,
+        catalog: Rc<Catalog>,
+        workbench: WeakEntity<Workbench>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let subscription = workbench.upgrade().map(|wb| {
             cx.observe(&wb, |body: &mut Self, wb, cx| {
                 body.sync_result(wb.read(cx));
@@ -41,7 +64,7 @@ impl ReviewThreadBody {
             })
         });
         Self {
-            target,
+            scope,
             catalog,
             workbench,
             _subscription: subscription,
@@ -51,9 +74,22 @@ impl ReviewThreadBody {
         }
     }
 
-    /// The stable identity displayed by this discussion.
-    pub fn target(&self) -> ReviewTarget {
-        self.target
+    /// The stable identity displayed by this discussion, if this build can parse it.
+    #[must_use]
+    pub fn target(&self) -> Option<ReviewTarget> {
+        match self.scope {
+            ThreadScope::Target(target) => Some(target),
+            ThreadScope::Thread(_) => None,
+        }
+    }
+
+    /// The thread ID when displaying an unparseable target inline.
+    #[must_use]
+    pub fn thread_id(&self) -> Option<&str> {
+        match &self.scope {
+            ThreadScope::Thread(id) => Some(id),
+            ThreadScope::Target(_) => None,
+        }
     }
 
     /// Localized change status shown next to the note's author and time.
@@ -67,6 +103,9 @@ impl ReviewThreadBody {
 
     /// Opens a composer for a new thread or a reply.
     pub fn compose(&mut self, thread: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if thread.is_none() && matches!(self.scope, ThreadScope::Thread(_)) {
+            return;
+        }
         if self.pending.is_none() && self.draft.is_none() {
             let placeholder = self.catalog.tr("review-draft");
             self.draft = Some((
@@ -82,6 +121,16 @@ impl ReviewThreadBody {
         self.draft.as_ref().map(|(_, input)| input)
     }
 
+    /// Resolves or reopens `thread_id`.
+    pub fn set_thread_open(&mut self, thread_id: String, open: bool, cx: &mut Context<Self>) {
+        let action = if open {
+            ReviewAction::Reopen { thread_id }
+        } else {
+            ReviewAction::Resolve { thread_id }
+        };
+        self.send(action, false, cx);
+    }
+
     /// Submits the active draft.
     pub fn submit(&mut self, cx: &mut Context<Self>) {
         let Some((thread, input)) = &self.draft else {
@@ -91,15 +140,16 @@ impl ReviewThreadBody {
         if text.is_empty() {
             return;
         }
-        let action = match thread {
-            Some(id) => ReviewAction::Reply {
+        let action = match (thread, &self.scope) {
+            (Some(id), _) => ReviewAction::Reply {
                 thread_id: id.clone(),
                 text,
             },
-            None => ReviewAction::Start {
-                target: self.target,
+            (None, ThreadScope::Target(target)) => ReviewAction::Start {
+                target: *target,
                 text,
             },
+            (None, ThreadScope::Thread(_)) => return,
         };
         self.send(action, true, cx);
     }
@@ -156,9 +206,19 @@ impl Render for ReviewThreadBody {
         let workbench = wb.read(cx);
         let available = workbench.can_add_review() && self.pending.is_none();
         let composing = self.draft.is_some();
-        match workbench.review_threads_for(self.target) {
+        let threads: Result<Vec<&aegis_client::review::ReviewThread>, &str> = match &self.scope {
+            ThreadScope::Target(target) => {
+                workbench.review_threads_for(*target).map(Iterator::collect)
+            }
+            ThreadScope::Thread(id) => workbench.review_threads().map(|all| {
+                all.iter()
+                    .filter(|t| t.notes.first().is_some_and(|n| n.thread_id == *id))
+                    .collect()
+            }),
+        };
+        match threads {
             Ok(threads) => {
-                for (i, thread) in threads.enumerate() {
+                for (i, thread) in threads.into_iter().enumerate() {
                     let Some(first) = thread.notes.first() else {
                         continue;
                     };
@@ -257,7 +317,7 @@ impl Render for ReviewThreadBody {
                                 })),
                         ),
                 );
-        } else {
+        } else if matches!(self.scope, ThreadScope::Target(_)) {
             body = body.child(
                 Button::new("review-start")
                     .small()
