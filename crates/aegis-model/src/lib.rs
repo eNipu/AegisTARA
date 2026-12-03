@@ -246,6 +246,7 @@ mod party;
 mod paths;
 mod project;
 mod provenance;
+mod review;
 mod sensitivity;
 mod store;
 mod suggest;
@@ -334,6 +335,7 @@ pub use party::{MAX_PARTIES, MAX_RESPONSIBLE, Party, PartyKind};
 pub use paths::{AttackPath, AttackPaths, ChokePoint};
 pub use project::{MAX_NAME_CHARS, Project, ProjectEvalCache};
 pub use provenance::{Provenance, ProvenanceSource};
+pub use review::ReviewTarget;
 pub use sensitivity::{
     FeasibilityTippingPoint, ImpactTippingPoint, StepTippingPoint, ThreatSensitivity,
 };

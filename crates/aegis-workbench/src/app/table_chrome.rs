@@ -78,10 +78,15 @@ fn ghost_btn(id: impl Into<ElementId>) -> Button {
     Button::new(id).ghost().xsmall()
 }
 
+pub(super) fn notes_chip(catalog: &aegis_client::i18n::Catalog, active: bool) -> Button {
+    ghost_btn("grid-notes")
+        .label(catalog.tr("grid-notes"))
+        .when(active, |b| b.primary())
+}
+
 impl TableTab {
-    fn recompute_filtered(&mut self, cx: &mut Context<Self>) {
-        self.filtered_indices = self.filters.matching_rows(&self.rows, self.table.columns());
-        self.clamp_selection();
+    pub(super) fn recompute_filtered(&mut self, cx: &mut Context<Self>) {
+        self.match_filters(self.selected_targets());
         cx.notify();
     }
 
@@ -248,9 +253,10 @@ impl TableTab {
         self.recompute_filtered(cx);
     }
 
-    /// Clears all per-column filters and restores the full row list.
+    /// Clears column and Notes filters and restores the full row list.
     pub fn clear_filters(&mut self, cx: &mut Context<Self>) {
         self.filters.clear_all();
+        self.notes_only = false;
         self.recompute_filtered(cx);
     }
 
@@ -379,7 +385,11 @@ impl TableTab {
             .children(del_btn)
             .children(fill_btn)
             .children(chips)
-            .when(self.filters.is_active(), |bar| {
+            .child(
+                notes_chip(&self.catalog, self.notes_only)
+                    .on_click(cx.listener(|t, _, _, cx| t.set_notes_only(!t.notes_only, cx))),
+            )
+            .when(self.filters.is_active() || self.notes_only, |bar| {
                 bar.child(
                     ghost_btn("table-clear-filters")
                         .label(self.catalog.tr("grid-clear-filters"))

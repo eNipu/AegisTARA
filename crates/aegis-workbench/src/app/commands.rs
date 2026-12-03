@@ -86,6 +86,7 @@ command_actions! {
     "import-excel" => ImportExcel,
     "show-figures" => ShowFigures,
     "show-versions" => ShowVersions,
+    "show-reviews" => ShowReviews,
 }
 
 const MAC: bool = cfg!(target_os = "macos");
@@ -182,6 +183,7 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
                 "close-tab",
                 "next-tab",
                 "previous-tab",
+                "show-reviews",
             ],
         ),
         menu(CommandGroup::Navigate.name(), &["palette", "go-to-cause"]),
