@@ -14,9 +14,11 @@ use aegis_client::folder::WorkspaceFolder;
 use aegis_client::grid::GridSelection;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
+use aegis_client::systems::SystemView;
 use aegis_client::timeline::TimelineRow;
 use aegis_client::versions::{HISTORY_DIR, VersionIdentity, VersionStore};
-use aegis_model::{Methodology, Project};
+use aegis_client::view::Selection;
+use aegis_model::{AssetId, ComponentId, ElementId, Methodology, Project, ThreatId};
 use aegis_workbench::app::{VersionsTab, Workbench, apply_appearance, bind_all};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
@@ -333,6 +335,176 @@ fn close_tab_closes_versions(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn traceability_graph_follows_baseline_comparison(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let dir = other_folder("trace-comparison");
+    open_folder(&view, cx, &dir).expect("open");
+    let system = ElementId::new_v7();
+    let other = ElementId::new_v7();
+    let component = ComponentId::new_v7();
+    let asset = AssetId::new_v7();
+    let edited = ThreatId::new_v7();
+    let untouched = ThreatId::new_v7();
+    let removed = ThreatId::new_v7();
+    let added = ThreatId::new_v7();
+    let threat = |id, name: &str| Edit::AddThreat {
+        id,
+        name: name.into(),
+        asset,
+        category: 0,
+    };
+    let apply = |cx: &mut VisualTestContext, edits: &[Edit]| {
+        view.update(cx, |w, cx| {
+            for edit in edits {
+                assert!(w.apply_edit(edit, cx), "{edit:?}");
+            }
+        });
+    };
+    apply(
+        cx,
+        &[
+            Edit::AddSystem {
+                id: system,
+                name: "Brake".into(),
+            },
+            Edit::AddSystem {
+                id: other,
+                name: "Steering".into(),
+            },
+            Edit::AddComponent {
+                id: component,
+                name: "Controller".into(),
+                parent: None,
+            },
+            Edit::MoveToSystem {
+                components: vec![component],
+                system: Some(system),
+            },
+            Edit::AddAssetBound {
+                id: asset,
+                name: "Brake commands".into(),
+                properties: vec![0],
+                component,
+            },
+            threat(edited, "Commands modified"),
+            threat(untouched, "Commands disclosed"),
+            threat(removed, "Commands delayed"),
+        ],
+    );
+    assert!(save_version(&view, cx, "Release A"));
+    let id = select_newest(&view, cx);
+    assert!(mark_baseline(&view, cx, "Release A"));
+    apply(
+        cx,
+        &[
+            Edit::RemoveThreat { threat: removed },
+            threat(added, "Commands blocked"),
+            Edit::SetThreatFeasibility {
+                threat: added,
+                level: Some(0),
+            },
+        ],
+    );
+    let open_graph = |cx: &mut VisualTestContext| {
+        run(&view, cx, "show-traceability");
+        let graph = cx
+            .read_entity(&view, |w, _| w.trace_tab().cloned())
+            .expect("traceability tab");
+        graph.update(cx, |t, cx| {
+            t.set_graph_mode(true, cx);
+            t.set_system_view(SystemView::only(system), cx);
+        });
+        graph
+    };
+    let graph = open_graph(cx);
+    let added_key = Some("trace-baseline-added");
+    let edited_target = Selection::Threat(edited);
+    let added_target = Selection::Threat(added);
+    graph.update(cx, |t, cx| {
+        let index = t
+            .graph()
+            .boxes
+            .iter()
+            .position(|(column, target, _)| (*column, *target) == (1, added_target))
+            .expect("added threat box");
+        t.light_box(u32::try_from(index).expect("box index"), cx);
+    });
+    assert!(compare(&view, cx, &id));
+    cx.read_entity(&graph, |t, _| {
+        assert_eq!(t.baseline_name(), Some("Release A"));
+        assert!(t.lit_box().is_some());
+        for column in [1, 2] {
+            assert_eq!(t.baseline_mark(column, added_target), added_key);
+            assert_eq!(t.baseline_mark(column, Selection::Threat(untouched)), None);
+            assert_eq!(t.baseline_mark(column, Selection::Threat(removed)), None);
+        }
+        assert!(t.graph().boxes.iter().any(|(column, target, _)| {
+            (*column, *target) == (1, Selection::Threat(untouched))
+        }));
+    });
+    graph.update(cx, |t, cx| t.set_system_view(SystemView::only(other), cx));
+    assert_eq!(
+        cx.read_entity(&graph, |t, _| t.baseline_mark(1, added_target)),
+        None
+    );
+    graph.update(cx, |t, cx| t.set_system_view(SystemView::only(system), cx));
+
+    apply(
+        cx,
+        &[Edit::RenameThreat {
+            threat: edited,
+            name: "Commands altered".into(),
+        }],
+    );
+    cx.read_entity(&graph, |t, _| {
+        assert_eq!(
+            t.baseline_mark(1, edited_target),
+            Some("trace-baseline-changed")
+        );
+        assert_eq!(t.baseline_mark(2, edited_target), None);
+    });
+    apply(
+        cx,
+        &[Edit::SetThreatFeasibility {
+            threat: edited,
+            level: Some(0),
+        }],
+    );
+    assert_eq!(
+        cx.read_entity(&graph, |t, _| t.baseline_mark(2, edited_target)),
+        Some("trace-baseline-risk")
+    );
+    run(&view, cx, "undo");
+    run(&view, cx, "undo");
+    cx.read_entity(&graph, |t, _| {
+        assert_eq!(t.baseline_mark(1, edited_target), None);
+        assert_eq!(t.baseline_mark(2, edited_target), None);
+    });
+
+    run(&view, cx, "close-tab");
+    assert!(cx.read_entity(&view, |w, _| w.trace_tab().is_none()));
+    let graph = open_graph(cx);
+    cx.read_entity(&graph, |t, _| {
+        assert_eq!(t.baseline_name(), Some("Release A"));
+        assert_eq!(t.baseline_mark(2, added_target), added_key);
+    });
+    view.update(cx, |w, cx| w.stop_comparing(cx));
+    cx.read_entity(&graph, |t, _| {
+        assert_eq!(t.baseline_name(), None);
+        assert_eq!(t.baseline_mark(2, added_target), None);
+    });
+    assert!(compare(&view, cx, &id));
+    run(&view, cx, "show-versions");
+    run(&view, cx, "close-tab");
+    assert!(tab(&view, cx).is_none());
+    cx.read_entity(&graph, |t, _| {
+        assert_eq!(t.baseline_name(), None);
+        assert_eq!(t.baseline_mark(1, added_target), None);
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui::test]
 fn compare_follows_edits(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     let dir = folder_with(&view, cx, "compare", "Main ECU");
@@ -506,6 +678,9 @@ const NEW_IDS: &[&str] = &[
     "versions-baseline-saved",
     "versions-compare",
     "versions-compared-with",
+    "trace-baseline-added",
+    "trace-baseline-changed",
+    "trace-baseline-risk",
     "versions-stop-compare",
     "versions-restore",
     "versions-restore-title",
