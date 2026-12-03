@@ -84,7 +84,7 @@ fn restores_asset_to_its_linked_component_and_refuses_a_newer_pack() {
     };
     run(&mut ws, &Edit::RemoveAsset { asset });
     let missing = missing_system_parts(ws.project(), system);
-    assert_eq!(missing, [old.clone()]);
+    assert_eq!(missing, std::slice::from_ref(&old));
     let before = saved(&ws);
     let pin = template_of(ws.project(), system);
     let version = format!("\"pack_version\":\"{}\"", pack.pack_version());
@@ -145,7 +145,10 @@ fn restores_branch_and_its_links_beneath_the_inherited_gate() {
         },
     );
     let before = saved(&ws);
-    assert_eq!(missing_tree_parts(ws.project(), &pack, tree), [old.clone()]);
+    assert_eq!(
+        missing_tree_parts(ws.project(), &pack, tree),
+        std::slice::from_ref(&old)
+    );
     run(&mut ws, &Edit::ReaddBasePart { pack, link: old.id });
     let after = Project::load(saved(&ws).as_slice(), methodology()).expect("reload");
     let (restored_tree, restored) = node(&after, "diag");
@@ -276,7 +279,10 @@ fn restores_a_threat_and_recreates_its_missing_tree() {
     run(&mut ws, &Edit::RemoveThreat { threat });
     run(&mut ws, &Edit::RemoveTree { tree });
     let before = saved(&ws);
-    assert_eq!(missing_system_parts(ws.project(), system), [old.clone()]);
+    assert_eq!(
+        missing_system_parts(ws.project(), system),
+        std::slice::from_ref(&old)
+    );
     assert!(missing_tree_parts(ws.project(), &pack, tree).is_empty());
     run(&mut ws, &Edit::ReaddBasePart { pack, link: old.id });
     let after = Project::load(saved(&ws).as_slice(), methodology()).expect("reload");
