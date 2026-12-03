@@ -15,7 +15,9 @@ use aegis_client::connection::{PasswordLogin, Public};
 use aegis_client::hosted::HostedStatus;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::provider::memory_secrets;
+use aegis_client::report::doc::{Block, Style};
 use aegis_client::report::{ExportKind, ReportOptions};
+use aegis_client::review::ReviewAction;
 use aegis_client::session::{Session, SessionConfig};
 use aegis_client::settings::Appearance;
 use aegis_client::signin::{LoginForm, SignInView, Stage};
@@ -24,7 +26,7 @@ use aegis_client::transport::TransportKind;
 use aegis_client::view::Selection;
 use aegis_client::workspace::Workspace;
 use aegis_license::TrustedKeys;
-use aegis_model::{AssetId, GhostPreview, NodeId, Project, TreeId};
+use aegis_model::{AssetId, ElementRef, GhostPreview, NodeId, Project, ReviewTarget, TreeId};
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
 use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
 use aegis_server::auth_layer::{AuthLayer, PasswordAuthn};
@@ -648,6 +650,79 @@ fn a_broken_lock_rolls_the_edit_back_and_goes_read_only(cx: &mut TestAppContext)
     assert!(note.contains("edit lock"), "{note}");
 
     let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn summary_tab_shows_and_updates_hosted_open_review_notes(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "summary-reviews");
+    w.admin(&url);
+    w.create("Gateway");
+    w.run("show-summary");
+
+    let review_block = |w: &mut Window<'_>| {
+        w.wb(|w, cx| {
+            w.summary_tab()
+                .expect("Summary open")
+                .read(cx)
+                .blocks()
+                .windows(2)
+                .find(|pair| matches!(&pair[0], Block::Heading(3, title) if title == "Open review notes"))
+                .map(|pair| pair[1].clone())
+        })
+    };
+    let empty = |w: &mut Window<'_>| {
+        matches!(
+            review_block(w),
+            Some(Block::Paragraph(text, Style::Muted)) if text == "No open review threads."
+        )
+    };
+    let has_note = |w: &mut Window<'_>, note: &str| matches!(review_block(w), Some(Block::Table { rows, .. }) if rows.iter().flatten().any(|cell| cell == note));
+    w.until("empty review snapshot", empty);
+
+    let wb = w.workbench().expect("workbench");
+    let open_note = "Check power feed";
+    let resolved_note = "Check firmware";
+    for text in [open_note, resolved_note] {
+        wb.update(w.cx, |w, cx| {
+            w.append_review(
+                ReviewAction::Start {
+                    target: ReviewTarget::Element(ElementRef::Project),
+                    text: text.into(),
+                },
+                cx,
+            )
+            .expect("submit review");
+        });
+        w.until(text, |w| {
+            has_note(w, text) && w.wb(|w, _| w.can_add_review())
+        });
+    }
+
+    let resolve = |w: &mut Window<'_>, text: &str| {
+        wb.update(w.cx, |w, cx| {
+            let thread_id = w
+                .review_threads()
+                .expect("hosted review threads")
+                .iter()
+                .filter_map(|thread| thread.notes.first())
+                .find(|note| note.text == text)
+                .expect("review note")
+                .thread_id
+                .clone();
+            w.append_review(ReviewAction::Resolve { thread_id }, cx)
+                .expect("resolve review");
+        });
+    };
+    resolve(&mut w, resolved_note);
+    w.until("only the open thread", |w| {
+        has_note(w, open_note) && !has_note(w, resolved_note) && w.wb(|w, _| w.can_add_review())
+    });
+    resolve(&mut w, open_note);
+    w.until("no open review threads", empty);
+
     let _ = stop.send(());
 }
 
