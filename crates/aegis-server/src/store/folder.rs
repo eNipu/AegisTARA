@@ -1155,6 +1155,47 @@ impl ProjectStore for FolderStore {
         .await
     }
 
+    async fn visit_review_ops<A: Send + 'static>(
+        &self,
+        id: ProjectId,
+        after: u64,
+        through: u64,
+        mut accumulator: A,
+        mut visit: impl FnMut(&mut A, &StoredOp) -> Result<(), StoreFault> + Send + 'static,
+    ) -> Result<A, StoreFault> {
+        self.blocking(move |inner, _| {
+            let project = current(&inner.root, id)?;
+            if after >= through {
+                return Ok(accumulator);
+            }
+            if through > project.last_seq {
+                return Err(corrupt("committed op history is truncated"));
+            }
+            let mut reader = HistoryReader::open(&inner.root, &project)?;
+            let mut head = genesis(id);
+            for expected in 1..=through {
+                let (op, prev, hash) = reader
+                    .next()?
+                    .ok_or_else(|| corrupt("committed op history is truncated"))?;
+                if op.seq != expected {
+                    return Err(corrupt(format!("op history gap at {expected}")));
+                }
+                if prev != head || hash != link(&prev, &op) {
+                    return Err(corrupt(format!("invalid op history link at {expected}")));
+                }
+                head = hash;
+                if expected > after {
+                    visit(&mut accumulator, &op)?;
+                }
+            }
+            if through == project.last_seq && head != decode_hash(&project.last_hash)? {
+                return Err(corrupt("committed op history head does not match"));
+            }
+            Ok(accumulator)
+        })
+        .await
+    }
+
     async fn active_editors(&self, since_ms: u64) -> Result<Vec<(String, u64)>, StoreFault> {
         self.blocking(move |inner, _| {
             let Some(project) = read_state(&inner.root)? else {

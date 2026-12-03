@@ -267,6 +267,21 @@ pub trait ProjectStore: Send + Sync + 'static {
         limit: usize,
     ) -> impl Future<Output = Result<Vec<StoredOp>, StoreFault>> + Send;
 
+    /// Visits the accepted ops in ascending, gap-free order in `(after, through]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Missing` for an unknown project, `Corrupt` for incomplete
+    /// history, or any fault returned by the visitor.
+    fn visit_review_ops<A: Send + 'static>(
+        &self,
+        id: ProjectId,
+        after: u64,
+        through: u64,
+        accumulator: A,
+        visit: impl FnMut(&mut A, &StoredOp) -> Result<(), StoreFault> + Send + 'static,
+    ) -> impl Future<Output = Result<A, StoreFault>> + Send;
+
     /// Every subject that had an op accepted at or after `since_ms`, with
     /// the time of their latest one, in any project. Rebuilds the seat
     /// ledger after a restart (backlog 039).

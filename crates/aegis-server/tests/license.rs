@@ -280,10 +280,13 @@ async fn an_expired_license_refuses_review_notes_but_still_lists_them() {
     let record = alice
         .list_review_entries(pb::ListReviewEntriesRequest {
             project_id: project,
+            include_change_status: true,
         })
         .await
         .expect("reading is never gated")
         .into_inner();
     assert_eq!(record.entries.len(), 1);
+    assert!(!record.can_add);
+    assert_eq!(record.change_through_seq, Some(0));
     server.stop().await;
 }

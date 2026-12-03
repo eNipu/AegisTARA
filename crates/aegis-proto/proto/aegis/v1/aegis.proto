@@ -651,11 +651,17 @@ message ReviewEntry {
 
 message ListReviewEntriesRequest {
   string project_id = 1;
+  bool include_change_status = 2;
 }
 
 message ListReviewEntriesResponse {
   repeated ReviewEntry entries = 1;
   bool intact = 2;
+  // Coverage ends at this accepted sequence. A newer note has unknown status.
+  optional uint64 change_through_seq = 3;
+  // Latest accepted change per canonical target within the covered suffix.
+  map<string, uint64> target_last_changed = 4;
+  bool can_add = 5;
 }
 
 message GetServerSettingsRequest {}

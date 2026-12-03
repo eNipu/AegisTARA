@@ -1053,4 +1053,153 @@ async fn review_notes_are_kept_and_tampering_shows() {
         .expect("tamper");
     let record = store.review_entries(m.id).await.expect("list");
     assert_eq!(first_broken(m.id, &record), Some(3));
+
+    // Check bounded op-history visiting and accepted target change positions in Postgres.
+    use aegis_model::{AttackTree, GateKind, Node, NodeId, Op, OpCodec, Provenance, TreeId};
+    use aegis_server::methodologies::Methodologies;
+    use aegis_server::pb::aegis_server::Aegis;
+    use aegis_server::{AegisService, Principal, Registry, pb};
+    use tonic::Request;
+
+    let registry = Arc::new(Registry::new(
+        Arc::clone(&store),
+        Arc::new(Methodologies::builtin().expect("builtin")),
+        Arc::new(common::fast_config()),
+    ));
+    let service = AegisService::new(Arc::clone(&registry));
+    let who = Principal::user("alice");
+    let req = |msg| {
+        let mut r = Request::new(msg);
+        common::add_contract_headers(&mut r);
+        r.extensions_mut().insert(who.clone());
+        r
+    };
+    let project = registry
+        .create("Review PG", common::METHODOLOGY)
+        .await
+        .expect("project")
+        .id;
+    let project_str = project.to_string();
+    let lease = service
+        .acquire_lock(req(pb::LockRequest {
+            project_id: project_str.clone(),
+        }))
+        .await
+        .expect("lease")
+        .into_inner();
+    let methodology = common::methodology();
+    let fx = common::fixture(&methodology);
+    let codec = OpCodec::new(methodology);
+    let root = NodeId::new_v7();
+    let tree = TreeId::new_v7();
+    let add_tree = Op::AddAttackTree {
+        role: Default::default(),
+        id: tree,
+        tree: AttackTree::new(root, Node::gate(GateKind::Or, "Original")).expect("tree"),
+        step_feasibility: vec![],
+        provenance: Provenance::human("alice", 50),
+    };
+    let encode = |ops: &[Op]| -> Vec<bytes::Bytes> {
+        ops.iter()
+            .map(|op| codec.encode(op).expect("encode").into())
+            .collect()
+    };
+    let s1 = service
+        .submit_ops(req(pb::SubmitOpsRequest {
+            project_id: project_str.clone(),
+            lock_token: lease.token.clone(),
+            base_seq: 0,
+            ops: encode(&[fx.ops[0].clone(), fx.ops[1].clone(), add_tree]),
+        }))
+        .await
+        .expect("initial")
+        .into_inner()
+        .last_seq;
+    assert_eq!(s1, 3);
+
+    let asset_target = format!("asset:{}", fx.asset);
+    let damage_target = format!("damage:{}", fx.damage);
+    let node_target = format!("tree_node:{tree}:{root}");
+    for target in [&asset_target, &damage_target, &node_target] {
+        service
+            .add_review_entry(req(pb::AddReviewEntryRequest {
+                project_id: project_str.clone(),
+                kind: pb::ReviewKind::Note.into(),
+                thread_id: String::new(),
+                target: target.clone(),
+                op_seq: s1,
+                text: "Check".into(),
+            }))
+            .await
+            .expect("note");
+    }
+
+    let s2 = service
+        .submit_ops(req(pb::SubmitOpsRequest {
+            project_id: project_str.clone(),
+            lock_token: lease.token.clone(),
+            base_seq: s1,
+            ops: encode(&[
+                Op::RenameAsset {
+                    id: fx.asset,
+                    name: "Changed".into(),
+                    provenance: Provenance::human("alice", 40),
+                },
+                Op::RenameTreeNode {
+                    tree,
+                    id: root,
+                    label: "Changed".into(),
+                    provenance: Provenance::human("alice", 30),
+                },
+                Op::RemoveAttackTree { id: tree },
+            ]),
+        }))
+        .await
+        .expect("edits")
+        .into_inner()
+        .last_seq;
+    assert_eq!(s2, 6);
+
+    let listed = service
+        .list_review_entries(req(pb::ListReviewEntriesRequest {
+            project_id: project_str,
+            include_change_status: true,
+        }))
+        .await
+        .expect("list")
+        .into_inner();
+    assert_eq!(listed.change_through_seq, Some(6));
+    assert_eq!(listed.target_last_changed.get(&asset_target), Some(&4));
+    assert_eq!(listed.target_last_changed.get(&node_target), Some(&6));
+    assert!(!listed.target_last_changed.contains_key(&damage_target));
+
+    let bounded = store
+        .visit_review_ops(project, 3, 5, Vec::new(), |seqs, op| {
+            seqs.push(op.seq);
+            Ok(())
+        })
+        .await
+        .expect("bounded visit");
+    assert_eq!(bounded, vec![4, 5]);
+    let empty = store
+        .visit_review_ops(project, 5, 5, Vec::new(), |seqs, op| {
+            seqs.push(op.seq);
+            Ok(())
+        })
+        .await
+        .expect("empty visit");
+    assert!(empty.is_empty());
+    assert!(matches!(
+        store
+            .visit_review_ops(project, 3, 7, (), |_, _| Ok(()))
+            .await,
+        Err(StoreFault::Corrupt(_))
+    ));
+    assert!(matches!(
+        store
+            .visit_review_ops(ProjectId::new_v7(), 0, 1, (), |_, _| Ok(()))
+            .await,
+        Err(StoreFault::Missing)
+    ));
+    registry.shutdown().await;
 }

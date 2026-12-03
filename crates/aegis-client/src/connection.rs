@@ -425,11 +425,32 @@ impl<P: CredentialProvider> Connection<P> {
         &self,
         project: &str,
     ) -> Result<pb::ListReviewEntriesResponse, ClientError> {
+        self.list_review_entries(project, false).await
+    }
+
+    /// Lists the review record with accepted target change positions when available.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn review_entries_with_changes(
+        &self,
+        project: &str,
+    ) -> Result<pb::ListReviewEntriesResponse, ClientError> {
+        self.list_review_entries(project, true).await
+    }
+
+    async fn list_review_entries(
+        &self,
+        project: &str,
+        include_change_status: bool,
+    ) -> Result<pb::ListReviewEntriesResponse, ClientError> {
         Ok(self
             .client
             .clone()
             .list_review_entries(pb::ListReviewEntriesRequest {
                 project_id: project.to_owned(),
+                include_change_status,
             })
             .await?
             .into_inner())

@@ -182,6 +182,35 @@ impl ProjectStore for MemoryStore {
         })
     }
 
+    async fn visit_review_ops<A: Send + 'static>(
+        &self,
+        id: ProjectId,
+        after: u64,
+        through: u64,
+        mut accumulator: A,
+        mut visit: impl FnMut(&mut A, &StoredOp) -> Result<(), StoreFault> + Send + 'static,
+    ) -> Result<A, StoreFault> {
+        self.with(|m| {
+            let entry = m.get(&id).ok_or(StoreFault::Missing)?;
+            if after >= through {
+                return Ok(accumulator);
+            }
+            let start = usize::try_from(after).ok();
+            let end = usize::try_from(through).ok();
+            let ops = start
+                .zip(end)
+                .and_then(|(start, end)| entry.ops.get(start..end))
+                .ok_or_else(|| StoreFault::Corrupt("review op history is truncated".into()))?;
+            for (expected, op) in (after + 1..=through).zip(ops) {
+                if op.seq != expected {
+                    return Err(StoreFault::Corrupt(format!("op history gap at {expected}")));
+                }
+                visit(&mut accumulator, op)?;
+            }
+            Ok(accumulator)
+        })
+    }
+
     async fn active_editors(&self, since_ms: u64) -> Result<Vec<(String, u64)>, StoreFault> {
         Ok(self.with(|m| {
             let mut latest: BTreeMap<String, u64> = BTreeMap::new();

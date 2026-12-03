@@ -84,6 +84,19 @@ impl ProjectStore for FaultStore {
         review_entries(project: ProjectId) -> Result<Vec<ReviewEntry>, StoreFault>;
     }
 
+    async fn visit_review_ops<A: Send + 'static>(
+        &self,
+        id: ProjectId,
+        after: u64,
+        through: u64,
+        accumulator: A,
+        visit: impl FnMut(&mut A, &StoredOp) -> Result<(), StoreFault> + Send + 'static,
+    ) -> Result<A, StoreFault> {
+        self.inner
+            .visit_review_ops(id, after, through, accumulator, visit)
+            .await
+    }
+
     async fn load(&self, id: ProjectId) -> Result<Option<LoadedProject>, StoreFault> {
         self.load_calls.fetch_add(1, Ordering::SeqCst);
         if self.failures_left.swap(0, Ordering::SeqCst) > 0 {

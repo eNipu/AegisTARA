@@ -5,9 +5,11 @@
 //! (Q4), call the project's actor through the [`Registry`], and map the
 //! result or [`ServerError`] to a response or status.
 
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use aegis_model::{Op, OpCodec, ReviewTarget};
 use bytes::Bytes;
 use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
@@ -126,6 +128,89 @@ impl<S: ProjectStore> AegisService<S> {
             return Err(ServerError::NotAuthorized.into());
         }
         Ok(who)
+    }
+
+    async fn review_changes(
+        &self,
+        id: ProjectId,
+        record: &[ReviewEntry],
+    ) -> Option<(u64, HashMap<String, u64>)> {
+        let notes: Vec<_> = record
+            .iter()
+            .filter(|note| note.entry.kind == ReviewKind::Note)
+            .filter_map(|note| {
+                let target = note.entry.target.parse::<ReviewTarget>().ok()?;
+                Some((target, note.entry.op_seq))
+            })
+            .collect();
+        if notes.is_empty() {
+            return None;
+        }
+        let status = self
+            .registry
+            .with(id, |h| async move { h.status().await })
+            .await
+            .ok()?;
+        let through = status.last_seq;
+        let mut targets = HashMap::new();
+        let mut removals = HashMap::new();
+        let mut after = through;
+        for (target, seq) in notes {
+            if seq <= through {
+                after = after.min(seq);
+                targets.insert(target, 0);
+                if let ReviewTarget::TreeNode(tree, _) = target {
+                    removals.insert(tree, 0);
+                }
+            }
+        }
+        if after == through {
+            return Some((through, HashMap::new()));
+        }
+
+        let hosted = self
+            .registry
+            .methodologies()
+            .get_by_digest(&status.methodology_digest)
+            .filter(|pack| pack.methodology.key() == status.methodology_key)?;
+        let codec = OpCodec::new(Arc::clone(&hosted.methodology));
+        let (targets, removals) = self
+            .registry
+            .store()
+            .visit_review_ops(
+                id,
+                after,
+                through,
+                (targets, removals),
+                move |state, stored| {
+                    let op = codec
+                        .decode(&stored.op)
+                        .map_err(|error| StoreFault::Corrupt(error.to_string()))?;
+                    op.visit_review_targets(|target| {
+                        if let Some(seq) = state.0.get_mut(&target) {
+                            *seq = stored.seq;
+                        }
+                    });
+                    if let Op::RemoveAttackTree { id } = op
+                        && let Some(seq) = state.1.get_mut(&id)
+                    {
+                        *seq = stored.seq;
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .ok()?;
+        let changes = targets
+            .into_iter()
+            .filter_map(|(target, mut seq)| {
+                if let ReviewTarget::TreeNode(tree, _) = target {
+                    seq = seq.max(removals.get(&tree).copied().unwrap_or(0));
+                }
+                (seq > 0).then(|| (target.to_string(), seq))
+            })
+            .collect();
+        Some((through, changes))
     }
 
     fn accounts(&self) -> Result<&Accounts, Status> {
@@ -1200,17 +1285,33 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         request: Request<pb::ListReviewEntriesRequest>,
     ) -> Result<Response<pb::ListReviewEntriesResponse>, Status> {
         let id = project_id(&request.get_ref().project_id)?;
-        self.require_access(&request, id, Permission::Read)?;
+        let who = self.require_access(&request, id, Permission::Read)?;
+        let can_add = self.access_allows(id, &who, Permission::Review)
+            && self
+                .registry
+                .license()
+                .is_none_or(|gate| gate.allows_writing().is_ok());
         let record = self
             .registry
             .store()
             .review_entries(id)
             .await
             .map_err(|e| missing(e, id))?;
-        Ok(Response::new(pb::ListReviewEntriesResponse {
-            intact: first_broken(id, &record).is_none(),
+        let intact = first_broken(id, &record).is_none();
+        let mut response = pb::ListReviewEntriesResponse {
+            intact,
+            can_add,
             entries: record.iter().map(review_entry).collect(),
-        }))
+            ..Default::default()
+        };
+        if intact
+            && request.get_ref().include_change_status
+            && let Some((through, changes)) = self.review_changes(id, &record).await
+        {
+            response.change_through_seq = Some(through);
+            response.target_last_changed = changes;
+        }
+        Ok(Response::new(response))
     }
 
     async fn record_export(
