@@ -4822,15 +4822,10 @@ pub enum Command {
     },
     /// Write review evidence for the specified confirmed project revision.
     ExportEvidence {
-        /// What to write.
         kind: crate::report::ExportKind,
-        /// Where.
         path: std::path::PathBuf,
-        /// The selected report profile.
         profile: Box<crate::report::ReportProfile>,
-        /// The expected open project.
         project_id: String,
-        /// The expected confirmed server sequence.
         confirmed_seq: u64,
     },
     /// Admin: load the users.
