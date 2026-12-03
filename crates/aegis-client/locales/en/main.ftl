@@ -473,6 +473,7 @@ inspector-base-overridden = Changed here
 inspector-base-none = none
 inspector-base-reset = Reset to base
 inspector-base-removed = Removed here: { $name }
+inspector-base-added = Added: { $name }
 inspector-base-own = { $count } own step(s) in this tree
 base-field-name = Name
 base-field-gate = Gate

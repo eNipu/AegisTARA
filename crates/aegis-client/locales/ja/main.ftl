@@ -464,6 +464,7 @@ inspector-base-overridden = ここで変更済み
 inspector-base-none = なし
 inspector-base-reset = ベースに戻す
 inspector-base-removed = ここで削除: { $name }
+inspector-base-added = 追加: { $name }
 inspector-base-own = このツリー独自のステップ: { $count } 個
 base-field-name = 名前
 base-field-gate = ゲート

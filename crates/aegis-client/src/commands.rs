@@ -904,6 +904,20 @@ pub enum Edit {
         /// The field to reset.
         field: crate::base::BaseField,
     },
+    /// Recreates a removed base part at its system's pinned version.
+    ReaddBasePart {
+        /// The exact pinned library pack.
+        pack: std::sync::Arc<aegis_model::library::LibraryPack>,
+        /// The missing target's base link.
+        link: ElementId,
+    },
+    /// Removes an added leaf step from an inherited tree.
+    ResetOwnTreeStep {
+        /// The inherited tree.
+        tree: TreeId,
+        /// The local leaf.
+        node: NodeId,
+    },
     /// Applies the Base changed review of a system against a newer template
     /// version (job 212); `take_base` has one entry per review row.
     ApplyBaseReview {
@@ -3612,6 +3626,12 @@ impl Edit {
             Edit::DetachBase { system } => crate::templates::detach_ops(project, *system, &p)?,
             Edit::ResetToBase { link, field } => {
                 crate::base::reset_ops(project, *link, *field, &p)?
+            }
+            Edit::ReaddBasePart { pack, link } => {
+                crate::base::readd_part_ops(project, pack, *link, &p)?
+            }
+            Edit::ResetOwnTreeStep { tree, node } => {
+                crate::base::reset_own_step_ops(project, *tree, *node, &p)?
             }
             Edit::ApplyBaseReview {
                 pack,
