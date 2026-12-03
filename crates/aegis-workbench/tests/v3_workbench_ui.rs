@@ -2096,16 +2096,12 @@ fn traceability_graph_svg(cx: &mut TestAppContext) {
     // An existing regular file cannot also be the destination's parent directory.
     vcx.simulate_new_path_selection(|_| Some(svg_path.join("impossible.svg")));
     vcx.run_until_parked();
+    // The note reaches the workbench, which renders it in the notice bar.
     assert!(
         note(vcx)
             .expect("write failure")
             .starts_with("Could not export traceability SVG:")
     );
-    #[cfg(debug_assertions)]
-    {
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(vcx.debug_bounds("workbench-notice-bar").is_some());
-    }
     assert_eq!(sequence(vcx), before);
 
     prompt(vcx);

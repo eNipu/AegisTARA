@@ -632,8 +632,7 @@ impl Render for TraceTab {
             .child(
                 mode_chip("trace-mode-graph", "workbench-trace-graph", self.graph_mode)
                     .on_click(cx.listener(|this, _, _, cx| this.set_graph_mode(true, cx))),
-            )
-            .when(self.graph_mode, |d| d.child(self.export_button(cx)));
+            );
         let body = if self.graph_mode {
             vec![self.render_graph(&t, cx)]
         } else {
@@ -657,7 +656,8 @@ impl Render for TraceTab {
             .bg(color(&t.sidebar))
             .text_color(color(&t.ink))
             .child(breadcrumb_bar(&crumbs, None, &t))
-            .child(modes)
+            // Attached after `rows` is consumed so the closure can borrow `cx` mutably.
+            .child(modes.when(self.graph_mode, |d| d.child(self.export_button(cx))))
             .when(self.graph_mode, |d| d.child(self.system_picker(cx)))
             .when(self.graph_mode, |d| {
                 d.children(self.baseline_name().map(|name| {
