@@ -9,6 +9,8 @@ project-notes = Project notes
 descriptions = Descriptions
 
 tree-table-name = Name
+tree-table-list-mode = Tree list
+tree-table-table-mode = Table
 tree-table-initial = Initial
 tree-table-residual = Residual
 tree-table-comment = Comment

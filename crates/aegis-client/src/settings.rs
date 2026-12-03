@@ -192,6 +192,8 @@ pub struct Settings {
     /// Visible column keys per table (`table_key` -> ordered keys); absent
     /// means the default [`ColumnSpec::visible`] set (UI-14).
     pub table_columns: BTreeMap<String, Vec<String>>,
+    /// Show Attack Trees folders as tables instead of lists.
+    pub tree_table_mode: bool,
     /// Chosen column widths per table (`table_key` -> column key -> logical
     /// pixels); a column without one has its [`ColumnSpec::width`].
     pub table_widths: BTreeMap<String, BTreeMap<String, u16>>,
@@ -645,6 +647,7 @@ mod tests {
             system_views: Vec::new(),
             workbench_layouts: Vec::new(),
             table_columns: BTreeMap::new(),
+            tree_table_mode: true,
             table_widths: BTreeMap::new(),
             developer_source_view: false,
         };

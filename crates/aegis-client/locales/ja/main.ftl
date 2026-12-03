@@ -8,6 +8,8 @@ project-notes = プロジェクトのメモ
 descriptions = 説明
 
 tree-table-name = 名前
+tree-table-list-mode = ツリー一覧
+tree-table-table-mode = テーブル
 tree-table-initial = 初期
 tree-table-residual = 残留
 tree-table-comment = コメント

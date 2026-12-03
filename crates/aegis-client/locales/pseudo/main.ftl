@@ -9,6 +9,8 @@ project-notes = ⟦Prôjéct nôtés␣⟧
 descriptions = ⟦Déscrîptîôns␣⟧
 
 tree-table-name = ⟦Nâmé␣⟧
+tree-table-list-mode = ⟦Tréé lîst␣⟧
+tree-table-table-mode = ⟦Tâblé␣⟧
 tree-table-initial = ⟦Înîtîâl␣⟧
 tree-table-residual = ⟦Résîdûâl␣⟧
 tree-table-comment = ⟦Cômmént␣⟧
