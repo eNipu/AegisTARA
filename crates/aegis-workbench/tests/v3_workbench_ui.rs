@@ -1696,9 +1696,6 @@ fn report_defaults_are_shared_by_the_form_and_preview(cx: &mut TestAppContext) {
     profile.filters.systems.clear();
     let expected = vcx.read_entity(&wb, |w, _| {
         assert_eq!(w.default_report_profile(), profile);
-        assert!(profile.branding.approvers.is_empty());
-        assert!(profile.branding.revisions.is_empty());
-        assert!(profile.branding.logo.is_none());
         w.report_preview(&ReportOptions {
             profile: profile.clone(),
             ..ReportOptions::default()
@@ -1710,18 +1707,47 @@ fn report_defaults_are_shared_by_the_form_and_preview(cx: &mut TestAppContext) {
         assert_eq!(tab.profile(), &profile);
         assert_eq!(tab.preview(), &expected);
     });
+    // The settings view renders the same effective profile, labels its
+    // workstation source and marks unset cover fields Unrecorded.
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let sections = vcx.read_entity(&wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx)
+    });
+    let rows = |title: &str| {
+        sections
+            .iter()
+            .find(|(t, _)| t == title)
+            .expect("section")
+            .1
+            .clone()
+    };
+    let cover = rows("Report defaults");
+    assert_eq!(cover[0], "Workstation profile: Release cover");
+    for expected in [
+        "Report language: Japanese",
+        "Classification: Confidential",
+        "Document ID: TARA-209",
+        "Approvers: Unrecorded",
+        "Logo: Unrecorded",
+        "Cover revision: Unrecorded",
+    ] {
+        assert!(cover.iter().any(|r| r == expected), "missing {expected}");
+    }
+    assert!(rows("Languages").contains(&"Report language: Japanese".to_owned()));
     std::fs::remove_dir_all(dir).expect("remove preferences");
 }
 
 #[gpui::test]
 fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut TestAppContext) {
-    use aegis_client::base::base_review;
-    use aegis_client::templates::template_of;
     use aegis_model::library::{LibraryPack, PackMeta};
     use std::sync::Arc;
 
     let (wb, vcx) = open_workbench(cx, Appearance::Light);
     let demo = LibraryPack::builtin_demo();
+    let pack_id = demo.id().to_owned();
     let template = demo.item_by_id("ecu-template").expect("ECU template").0;
     let version = demo.pack_version().to_owned();
     let newer = LibraryPack::new(
@@ -1735,35 +1761,214 @@ fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut
         demo.items().to_vec(),
     )
     .expect("updated catalogue");
-    let system = vcx.update(|_, cx| {
+    vcx.update(|_, cx| {
         wb.update(cx, |w, cx| {
             w.set_library(Arc::new(demo), cx);
-            let system = w.derive_system(template, cx).expect("derived system");
+            w.derive_system(template, cx).expect("derived system");
             w.set_library(Arc::new(newer), cx);
-            system
         })
     });
-    vcx.read_entity(&wb, |w, _| {
-        let project = w.workspace().project();
-        let m = project.methodology();
-        let safety = m.impact_category("safety").expect("safety category");
-        let lowest = m.levels(safety).next().expect("first impact level");
-        assert_eq!(
-            m.impact_category_label_for_lang(safety, "ja"),
-            Some("安全性")
-        );
-        assert_eq!(
-            m.level_label_for_lang(safety, lowest, "ja"),
-            Some("無視可能")
-        );
-        assert_eq!(
-            template_of(project, system),
-            Some(("aegis-demo/ecu-template".into(), version.clone()))
-        );
-        let review = base_review(project, w.library(), system)
-            .expect("valid base")
-            .expect("update");
-        assert_eq!(review.from, version);
-        assert_eq!(review.to, "99.0.0");
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let sections = vcx.read_entity(&wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx)
     });
+    let titles: Vec<_> = sections.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "General",
+            "Methodology and scales",
+            "Risk acceptance",
+            "Identifiers",
+            "Languages",
+            "Base library versions",
+            "Members and roles",
+            "Checks",
+            "Report defaults",
+        ]
+    );
+    let rows = |title: &str| {
+        sections
+            .iter()
+            .find(|(t, _)| t == title)
+            .expect("section")
+            .1
+            .clone()
+    };
+    let general = rows("General");
+    assert_eq!(general[0], "Sample project");
+    assert_eq!(general[1], "Product, phase and owner: Unrecorded");
+    let methodology = rows("Methodology and scales");
+    assert!(methodology[0].contains("ISO/SAE 21434 + UN R155"));
+    assert!(methodology[1].starts_with("Pinned digest: "));
+    assert!(methodology.contains(&"CAL is unavailable.".to_owned()));
+    assert_eq!(
+        rows("Risk acceptance")[1],
+        "Acceptance thresholds and designated approvers are unavailable."
+    );
+    let identifiers = rows("Identifiers");
+    assert!(identifiers[0].contains("SC"));
+    assert_eq!(identifiers[1], "At least two digits: T00, D00, SC00");
+    let checks = rows("Checks");
+    assert!(checks[0].starts_with("Built-in errors flag missing feasibility"));
+    assert_eq!(
+        checks[1],
+        "Project-specific severity overrides are unavailable."
+    );
+    // Standalone projects show local access, not hosted management.
+    assert_eq!(rows("Members and roles"), ["Local access"]);
+    // Installed catalogue, pinned template with a matching available update,
+    // and the sample systems without a catalogue pin.
+    let library = rows("Base library versions");
+    assert_eq!(library[0], format!("Installed: {pack_id} @ 99.0.0"));
+    let pinned = library
+        .iter()
+        .find(|r| r.contains("aegis-demo/ecu-template"))
+        .expect("pinned system");
+    assert!(pinned.contains(&format!("@ {version}")));
+    assert!(pinned.ends_with("Update available: 99.0.0"));
+    assert!(library.contains(&"Gateway · No catalogue pin".to_owned()));
+    assert!(library.contains(&"Brake ECU · No catalogue pin".to_owned()));
+    // The built-in profile source is labelled, distinct from workstation.
+    let cover = rows("Report defaults");
+    assert_eq!(cover[0], "Built-in profile: Default");
+    assert!(cover.contains(&"Report language: English".to_owned()));
+    assert!(cover.contains(&"Approvers: Unrecorded".to_owned()));
+    // A content-language edit reaches the view; undo restores it; the edit
+    // leaves inherent and residual risk of known threats untouched.
+    assert_eq!(
+        rows("Languages")[0],
+        "Content languages: Single-language content"
+    );
+    let threats = vcx.read_entity(&wb, |w, _| {
+        let p = w.workspace().project();
+        [
+            "Spoof a remote command to the TCU",
+            "Tamper with the TCU firmware image",
+        ]
+        .map(|name| {
+            let (_, id, _) = p
+                .threat_scenarios()
+                .find(|(_, _, t)| t.name() == name)
+                .expect("known sample threat");
+            (
+                id,
+                p.evaluate_risk(id).expect("inherent risk"),
+                p.evaluate_residual_risk(id).expect("residual risk"),
+            )
+        })
+    });
+    let edit = Edit::SetProjectLanguages {
+        langs: vec!["en".into(), "ja".into()],
+    };
+    assert!(wb.update(vcx, |w, cx| w.apply_edit(&edit, cx)));
+    vcx.run_until_parked();
+    let (langs, after) = vcx.read_entity(&wb, |w, cx| {
+        let rows = w
+            .project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx);
+        let langs = rows
+            .iter()
+            .find(|(t, _)| t == "Languages")
+            .expect("section")
+            .1
+            .clone();
+        let p = w.workspace().project();
+        let after: Vec<_> = threats
+            .iter()
+            .map(|(id, _, _)| {
+                (
+                    p.evaluate_risk(*id).expect("inherent risk"),
+                    p.evaluate_residual_risk(*id).expect("residual risk"),
+                )
+            })
+            .collect();
+        (langs, after)
+    });
+    assert_eq!(langs[0], "Content languages: en, ja");
+    for ((_, inherent, residual), (i2, r2)) in threats.iter().zip(&after) {
+        assert_eq!((inherent, residual), (i2, r2));
+    }
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    let restored = vcx.read_entity(&wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx)
+            .iter()
+            .find(|(t, _)| t == "Languages")
+            .expect("section")
+            .1
+            .clone()
+    });
+    assert_eq!(restored[0], "Content languages: Single-language content");
+
+    // A Japanese catalog renders localized scales and matrix cells.
+    let (ja_wb, ja_vcx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Workbench::new(
+            Rc::new(Catalog::load(Language::Ja)),
+            Appearance::Light,
+            None,
+            window,
+            cx,
+        )
+    });
+    ja_vcx.update(|window, cx| ja_wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let ja_sections = ja_vcx.read_entity(&ja_wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx)
+    });
+    let ja_rows = |title: &str| {
+        ja_sections
+            .iter()
+            .find(|(t, _)| t == title)
+            .expect("section")
+            .1
+            .clone()
+    };
+    let ja_m = ja_rows("方法論と尺度");
+    let feas = ja_m
+        .iter()
+        .find(|r| r.starts_with("攻撃実現可能性 · "))
+        .expect("feasibility axis");
+    let ja_feas = ["高い", "中", "低い", "極めて低い"];
+    for label in ja_feas {
+        assert!(feas.contains(label));
+    }
+    let safety = ja_m
+        .iter()
+        .find(|r| r.starts_with("安全性 · 無視可能: "))
+        .expect("safety matrix row");
+    let cells_part = safety.split_once(": ").expect("cells").1;
+    // Risk labels contain spaces ("リスク 1"); a new cell starts at a token
+    // with the matrix arrow.
+    let mut cells: Vec<String> = Vec::new();
+    for token in cells_part.split(' ') {
+        if token.contains('→') || cells.is_empty() {
+            cells.push(token.to_owned());
+        } else {
+            let last = cells.last_mut().expect("cell");
+            last.push(' ');
+            last.push_str(token);
+        }
+    }
+    assert_eq!(cells.len(), ja_feas.len());
+    for cell in &cells {
+        let (f, r) = cell.split_once('→').expect("matrix cell");
+        assert!(ja_feas.contains(&f));
+        assert!(["リスク 1", "リスク 2", "リスク 3", "リスク 4", "リスク 5"].contains(&r));
+    }
+    assert_eq!(ja_rows("一般")[1], "製品、フェーズ、オーナー：未記録");
+    let ja_cover = ja_rows("レポートの既定値");
+    assert_eq!(ja_cover[0], "組み込みプロファイル：Default");
+    assert!(ja_cover.contains(&"ロゴ：未記録".to_owned()));
 }

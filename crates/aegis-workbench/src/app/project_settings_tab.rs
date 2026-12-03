@@ -6,12 +6,11 @@ use aegis_client::base::base_review;
 use aegis_client::commands::Edit;
 use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::i18n::Catalog;
-use aegis_client::report::ReportLanguage;
 use aegis_client::templates::template_of;
 use aegis_model::library::LibraryPack;
 use aegis_model::{ElementKind, Methodology, Project, VisualPrefix};
 use gpui::{
-    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, div,
 };
@@ -158,6 +157,110 @@ impl ProjectSettingsTab {
             ))
         }
     }
+
+    /// The nine titled sections and display rows `render` draws.
+    #[must_use]
+    pub fn sections(&self, cx: &App) -> Vec<(String, Vec<String>)> {
+        let Some(entity) = self.workbench.upgrade() else {
+            return Vec::new();
+        };
+        let wb = entity.read(cx);
+        let c = &self.catalog;
+        let project = wb.workspace().project();
+        let m = project.methodology();
+        let hosted = wb.hosted.is_some();
+        let missing = c.tr("project-settings-unrecorded");
+        let field = |key: &str, value: &str| c.tr_with(key, &[("value", value)]);
+        let profile = wb.default_report_profile();
+        let langs = [
+            "report-language-en",
+            "report-language-ja",
+            "report-language-bilingual",
+        ];
+        let language = c.tr(langs[profile.language as usize]);
+        let s = &wb.settings;
+        let named = s
+            .report_profiles
+            .iter()
+            .any(|p| p.name == s.report_profile_name);
+        let source = ["project-settings-builtin", "project-settings-workstation"][named as usize];
+        let b = &profile.branding;
+        let has_logo = b.logo.is_some() as usize;
+        let logo = ["project-settings-unrecorded", "item-integration-yes"][has_logo];
+        let class = b.classification.label(c);
+        let doc = present(&b.document_id, &missing);
+        let approvers = b.approvers.join(", ");
+        let appr = present(&approvers, &missing);
+        let mut cover = vec![
+            field(source, present(&profile.name, &missing)),
+            field("project-settings-report-language", &language),
+            field("project-settings-classification", &class),
+            field("project-settings-document-id", doc),
+            field("project-settings-approvers", appr),
+            field("project-settings-logo", &c.tr(logo)),
+        ];
+        if b.revisions.is_empty() {
+            cover.push(field("project-settings-revision", &missing));
+        } else {
+            cover.extend(b.revisions.iter().map(|r| {
+                let v = format!(
+                    "{} · {} · {}",
+                    present(&r.revision, &missing),
+                    present(&r.date, &missing),
+                    present(&r.description, &missing)
+                );
+                field("project-settings-revision", &v)
+            }));
+        }
+        let lang = c.language().code();
+        let pack = format!(
+            "{} · {} @ {} · {}",
+            m.label_for_lang(lang),
+            m.key(),
+            m.version(),
+            m.pack_digest()
+        );
+        let pin = project.methodology_pin().unwrap_or(&missing);
+        let mut methodology = vec![pack, field("project-settings-pin", pin)];
+        methodology.push(c.tr("project-settings-no-cal"));
+        methodology.extend(methodology_rows(m, lang, &missing));
+        let mut general_rows = vec![wb.project_name().to_owned()];
+        general_rows.push(field("project-settings-unrecorded-fields", &missing));
+        use VisualPrefix as P;
+        let e = [P::Threat, P::Damage, P::Control];
+        let examples = e.iter().map(|p| p.format(0)).collect::<Vec<_>>().join(", ");
+        let width = field("project-settings-width", &examples);
+        let identifiers = vec![prefixes(), width];
+        let tags = language_tags(project);
+        let single = c.tr("project-settings-single-language");
+        let cl = present(&tags, &single);
+        let languages = vec![
+            field("project-settings-content-languages", cl),
+            field("project-settings-report-language", &language),
+        ];
+        let risk = vec![
+            c.tr("project-settings-claims"),
+            c.tr("project-settings-no-acceptance"),
+        ];
+        let checks = vec![
+            c.tr("project-settings-severities"),
+            c.tr("project-settings-no-overrides"),
+        ];
+        let access = (!hosted).then(|| c.tr("project-settings-local-access"));
+        let member_rows: Vec<String> = access.into_iter().collect();
+        let library_rows = catalogue_rows(project, wb.library(), c);
+        vec![
+            (c.tr("project-settings-general"), general_rows),
+            (c.tr("project-settings-methodology"), methodology),
+            (c.tr("project-settings-risk"), risk),
+            (c.tr("project-settings-identifiers"), identifiers),
+            (c.tr("project-settings-languages"), languages),
+            (c.tr("project-settings-library"), library_rows),
+            (c.tr("project-settings-members"), member_rows),
+            (c.tr("project-settings-checks"), checks),
+            (c.tr("project-settings-reports"), cover),
+        ]
+    }
 }
 
 fn language_tags(project: &Project) -> String {
@@ -263,12 +366,12 @@ fn prefixes() -> String {
     .join(", ")
 }
 
-fn section(c: &Catalog, title: &str, rows: Vec<String>, t: &Tokens) -> gpui::Div {
+fn section(title: String, rows: Vec<String>, t: &Tokens) -> gpui::Div {
     v_flex()
         .w_full()
         .gap_1()
         .items_start()
-        .child(section_heading(c.tr(title), color(&t.ink)))
+        .child(section_heading(title, color(&t.ink)))
         .children(
             rows.into_iter()
                 .map(|row| div().w_full().text_sm().child(row)),
@@ -282,126 +385,34 @@ impl Render for ProjectSettingsTab {
         } else {
             &self.light
         };
-        let c = &self.catalog;
         let crumbs = [self.project_name.clone(), self.title.clone()];
-        let body = self.workbench.upgrade().map(|entity| {
-            let wb = entity.read(cx);
-            let project = wb.workspace().project();
-            let m = project.methodology();
-            let hosted = wb.hosted.is_some();
-            let editable = wb.read_only().is_none();
-            let missing = c.tr("project-settings-unrecorded");
-            let field = |key: &str, value: &str| c.tr_with(key, &[("value", value)]);
-            let profile = wb.default_report_profile();
-            let language = c.tr(match profile.language {
-                ReportLanguage::English => "report-language-en",
-                ReportLanguage::Japanese => "report-language-ja",
-                ReportLanguage::Bilingual => "report-language-bilingual",
+        let wb = self.workbench.upgrade();
+        let hosted = wb.as_ref().is_some_and(|e| e.read(cx).hosted.is_some());
+        let editable = wb
+            .as_ref()
+            .is_some_and(|e| e.read(cx).read_only().is_none());
+        let host =
+            |id: &'static str, key: &'static str| hosted.then(|| self.action(id, key, manage, cx));
+        let obp = Workbench::open_bottom_problems;
+        let mut desc = Some(self.action("desc", "project-settings-description", open_desc, cx));
+        let mut reps = Some(self.action("settings-reports", "cmd-show-reports", show_reports, cx));
+        let mut rename = host("rename", "app-settings-rename-project");
+        let mut members = host("members", "project-settings-members");
+        let mut panels = Vec::new();
+        for (i, (title, rows)) in self.sections(cx).into_iter().enumerate() {
+            let panel = section(title, rows, t);
+            panels.push(match i {
+                0 => panel.children(desc.take()).children(rename.take()),
+                4 => panel.child(self.language_editor(editable, cx)),
+                6 => panel.children(members.take()),
+                7 => panel.child(self.action("settings-problems", "explorer-problems", obp, cx)),
+                8 => panel.children(reps.take()),
+                _ => panel,
             });
-            let s = &wb.settings;
-            let n = &s.report_profile_name;
-            let named = s.report_profiles.iter().any(|p| p.name == *n);
-            let source = if named {
-                "project-settings-workstation"
-            } else {
-                "project-settings-builtin"
-            };
-            let b = &profile.branding;
-            let logo = if b.logo.is_some() {
-                "item-integration-yes"
-            } else {
-                "project-settings-unrecorded"
-            };
-            let class = b.classification.label(c);
-            let doc = present(&b.document_id, &missing);
-            let approvers = b.approvers.join(", ");
-            let appr = present(&approvers, &missing);
-            let mut cover = vec![
-                field(source, present(&profile.name, &missing)),
-                field("project-settings-report-language", &language),
-                field("project-settings-classification", &class),
-                field("project-settings-document-id", doc),
-                field("project-settings-approvers", appr),
-                field("project-settings-logo", &c.tr(logo)),
-            ];
-            if b.revisions.is_empty() {
-                cover.push(field("project-settings-revision", &missing));
-            } else {
-                cover.extend(b.revisions.iter().map(|r| {
-                    let v = format!(
-                        "{} · {} · {}",
-                        present(&r.revision, &missing),
-                        present(&r.date, &missing),
-                        present(&r.description, &missing)
-                    );
-                    field("project-settings-revision", &v)
-                }));
-            }
-            let lang = c.language().code();
-            let pack = format!(
-                "{} · {} @ {} · {}",
-                m.label_for_lang(lang),
-                m.key(),
-                m.version(),
-                m.pack_digest()
-            );
-            let pin = project.methodology_pin().unwrap_or(&missing);
-            let mut methodology = vec![pack, field("project-settings-pin", pin)];
-            methodology.push(c.tr("project-settings-no-cal"));
-            methodology.extend(methodology_rows(m, lang, &missing));
-            let management =
-                |w: &mut Workbench, window: &mut Window, cx: &mut Context<Workbench>| {
-                    w.run("project-management", window, cx);
-                };
-            let host = |id: &'static str, key: &'static str| {
-                hosted.then(|| self.action(id, key, management, cx))
-            };
-            let rename = host("rename", "app-settings-rename-project");
-            let members = host("members", "project-settings-members");
-            let mut general_rows = vec![wb.project_name().to_owned()];
-            general_rows.push(field("project-settings-unrecorded-fields", &missing));
-            let general = section(c, "project-settings-general", general_rows, t)
-                .child(self.action("desc", "project-settings-description", open_desc, cx))
-                .children(rename);
-            use VisualPrefix as P;
-            let e = [P::Threat, P::Damage, P::Control];
-            let examples = e.iter().map(|p| p.format(0)).collect::<Vec<_>>().join(", ");
-            let width = field("project-settings-width", &examples);
-            let identifiers = vec![prefixes(), width];
-            let tags = language_tags(project);
-            let single = c.tr("project-settings-single-language");
-            let cl = present(&tags, &single);
-            let languages = vec![
-                field("project-settings-content-languages", cl),
-                field("project-settings-report-language", &language),
-            ];
-            let risk = vec![
-                c.tr("project-settings-claims"),
-                c.tr("project-settings-no-acceptance"),
-            ];
-            let checks = vec![
-                c.tr("project-settings-severities"),
-                c.tr("project-settings-no-overrides"),
-            ];
-            let access = (!hosted).then(|| c.tr("project-settings-local-access"));
-            let member_rows = access.into_iter().collect();
-            let library_rows = catalogue_rows(project, wb.library(), c);
-            let obp = Workbench::open_bottom_problems;
-            let problems = self.action("settings-problems", "explorer-problems", obp, cx);
-            let reports = self.action("settings-reports", "cmd-show-reports", show_reports, cx);
-            v_flex().gap_4().p_3().text_color(color(&t.ink)).children([
-                general,
-                section(c, "project-settings-methodology", methodology, t),
-                section(c, "project-settings-risk", risk, t),
-                section(c, "project-settings-identifiers", identifiers, t),
-                section(c, "project-settings-languages", languages, t)
-                    .child(self.language_editor(editable, cx)),
-                section(c, "project-settings-library", library_rows, t),
-                section(c, "project-settings-members", member_rows, t).children(members),
-                section(c, "project-settings-checks", checks, t).child(problems),
-                section(c, "project-settings-reports", cover, t).child(reports),
-            ])
-        });
+        }
+        let ink = color(&t.ink);
+        let wrap = v_flex().gap_4().p_3().text_color(ink);
+        let body = (!panels.is_empty()).then(|| wrap.children(panels));
         v_flex()
             .size_full()
             .bg(color(&t.surface))
@@ -420,6 +431,10 @@ impl Render for ProjectSettingsTab {
 
 fn open_desc(w: &mut Workbench, window: &mut Window, cx: &mut Context<Workbench>) {
     w.open(DESCRIPTION, window, cx);
+}
+
+fn manage(w: &mut Workbench, window: &mut Window, cx: &mut Context<Workbench>) {
+    w.run("project-management", window, cx);
 }
 
 fn show_reports(w: &mut Workbench, window: &mut Window, cx: &mut Context<Workbench>) {
