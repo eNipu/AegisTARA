@@ -41,6 +41,7 @@
 )]
 
 pub mod access;
+pub mod detail;
 pub mod diagram;
 pub mod display;
 pub mod geometry;
@@ -56,11 +57,12 @@ pub mod tiles;
 pub mod trace_graph;
 pub mod viewport;
 
+pub use detail::{DetailLevel, DetailMode, NodeDetail, detail_layout};
 pub use diagram::{DiagramConfig, Flow, Part, data_flow_diagram};
 pub use display::{Align, DisplayList, Item};
 pub use geometry::{Point, Rect, Size};
 pub use minimap::Minimap;
-pub use render::{RenderOptions, render};
+pub use render::{RenderOptions, render, render_detail};
 pub use scene::{Direction, Edge, LayoutConfig, NodeKind, NodeStyle, Scene};
 pub use style::{Paint, Stroke, Tone};
 pub use svg::{SvgOptions, SvgTheme, scene_to_svg, to_svg};
