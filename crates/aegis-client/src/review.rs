@@ -1,8 +1,25 @@
 //! Review notes (REV-01) as the screens and reports read them: the server's
 //! append-only record grouped into threads.
 
-use aegis_model::ElementRef;
+use aegis_model::{ElementRef, ReviewTarget};
 use aegis_proto as pb;
+
+/// How the target's current content compares to the note's capture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewChange {
+    Unchanged,
+    Changed,
+    Unknown,
+}
+
+/// An action to append to the standalone review record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewAction {
+    Start { target: ReviewTarget, text: String },
+    Reply { thread_id: String, text: String },
+    Resolve { thread_id: String },
+    Reopen { thread_id: String },
+}
 
 /// One thread: a note, its replies, and where it stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
