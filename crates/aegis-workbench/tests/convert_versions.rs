@@ -387,6 +387,45 @@ fn a_stop_before_the_rename_retries_to_the_same_versions() {
 }
 
 #[test]
+fn a_name_cut_at_a_space_does_not_block_its_trimmed_twin() {
+    let dir = scratch("cut-space");
+    let m = methodology();
+    old_folder(&dir, &m, m.version());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let trimmed = "a".repeat(199);
+    runtime.block_on(async {
+        let store = FolderStore::open(&dir).expect("store");
+        let project = store.list(1).await.expect("list").remove(0).id;
+        let full = VersionIdentity::of(&m);
+        // The 200-character cut of this name ends at a space.
+        let long = format!("{trimmed} x{}", "b".repeat(10));
+        let first = renamed_sample("C1");
+        add_baseline(&store, project, &long, &saved(&first), 10, Some(&full)).await;
+        let second = renamed_sample("C2");
+        add_baseline(&store, project, &trimmed, &saved(&second), 20, Some(&full)).await;
+        drop(store);
+    });
+    let c = convert_legacy(&dir, Arc::clone(&m), &by()).expect("converts");
+    assert_eq!(c.baselines_kept, 2);
+    assert!(c.not_imported.is_empty());
+    let dest = c.destination.clone();
+    drop(c);
+    let store = VersionStore::open(&dest).expect("history");
+    let list = store.list().expect("list");
+    assert_eq!(list.len(), 3);
+    let suffix_name = format!("{} (2)", "a".repeat(196));
+    assert_eq!(list[1].name, suffix_name);
+    assert_eq!(list[1].baselines, [suffix_name.as_str()]);
+    assert_eq!(list[2].name, trimmed);
+    assert_eq!(list[2].baselines, [trimmed.as_str()]);
+    drop(store);
+    cleanup(&dir);
+}
+
+#[test]
 fn the_converted_folder_opens_with_its_history_inside() {
     let dir = scratch("opens");
     let m = methodology();
