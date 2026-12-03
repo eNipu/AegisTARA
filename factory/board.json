@@ -4518,6 +4518,44 @@
       ],
       "decision": null,
       "updated": "2026-12-03T17:53:23Z"
+    },
+    {
+      "id": "156-glossary-documents",
+      "title": "Glossary and related documents (FND-11, FND-12), remaining part",
+      "branch": "factory/156-glossary-documents",
+      "stage": "merged",
+      "slice": "156b",
+      "base": "a0c0206c36cc3e5e5ed76f413b28ba3d0f34d280",
+      "reviews": {
+        "slice": "156b",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "156a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 2,
+          "review_tries": 2,
+          "lines": 233
+        },
+        {
+          "slice": "156b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 2,
+          "review_tries": 2,
+          "lines": 668
+        }
+      ],
+      "decision": "",
+      "updated": "2026-12-03T19:39:29Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

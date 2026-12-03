@@ -1,0 +1,54 @@
+{
+  "job": "156-glossary-documents",
+  "slices": [
+    {
+      "id": "156a",
+      "title": "Add reversible edits for glossary and document rows",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/pages.rs",
+        "crates/aegis-client/tests/glossary_documents.rs"
+      ],
+      "max_lines": 220,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test glossary_documents"
+      ]
+    },
+    {
+      "id": "156b",
+      "title": "Open and edit both lists from Outputs",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/glossary_documents_tab.rs",
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/overview_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs",
+        "crates/aegis-workbench/tests/hosted_edit.rs"
+      ],
+      "max_lines": 540,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test v3_workbench_ui glossary_documents",
+        "cargo test --locked -p aegis-workbench --test hosted_edit glossary_documents",
+        "cargo test --locked -p aegis-workbench --test command_wiring"
+      ]
+    }
+  ]
+}
