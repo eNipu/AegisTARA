@@ -4,6 +4,7 @@
 //! this view only draws them and sends session commands. The Updates
 //! category (job 233) is in `app_settings_updates`.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ use aegis_client::commands::Command;
 use aegis_client::i18n::Catalog;
 use aegis_client::license_file::LocalLicense;
 use aegis_client::session::Session;
+use aegis_client::settings::{Appearance, Settings};
 use aegis_client::signin::{SignInView, Stage};
 use aegis_client::state::{Me, ViewModel};
 use gpui::{
@@ -35,6 +37,8 @@ pub struct SettingsSource {
     pub signin: Option<SignInView>,
     /// Whether a server project is open in the workbench.
     pub server_project: bool,
+    /// Whether a local or hosted project is open in the workbench.
+    pub workbench_open: bool,
     /// The license file checked on this computer, if any.
     pub local_license: Option<LocalLicense>,
 }
@@ -44,6 +48,21 @@ pub struct SettingsSource {
 pub enum AppSettingsEvent {
     /// Sign out of the company server.
     SignOut,
+    /// Apply the saved theme in the main window.
+    AppearanceChanged(Appearance),
+    /// Apply the saved developer source view preference.
+    DeveloperSourceChanged(bool),
+    /// Show Problems in the main window.
+    OpenProblems,
+    /// Apply the saved Markdown preferences in the workbench.
+    EditorChanged {
+        /// Start a new Markdown draft in source mode.
+        source_default: Option<bool>,
+        /// Save after applying Markdown changes.
+        autosave: Option<bool>,
+        /// Offer a local English spelling check.
+        spell_check: Option<bool>,
+    },
 }
 
 /// The App settings window's view.
@@ -70,6 +89,12 @@ pub struct AppSettingsView {
     pub(super) updates: Entity<Updates>,
     pub(super) update_address: Entity<InputState>,
     pub(super) update_error: Option<String>,
+    pub(super) settings_path: Option<PathBuf>,
+    pub(super) preferences: Settings,
+    pub(super) preference_error: Option<SharedString>,
+    pub(super) keymap_input: Entity<InputState>,
+    pub(super) keymap_selection: Option<&'static str>,
+    pub(super) keymap_error: Option<SharedString>,
     seen: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
@@ -82,6 +107,7 @@ impl AppSettingsView {
         catalog: Rc<Catalog>,
         source: SettingsSource,
         updates: Entity<Updates>,
+        settings_path: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -100,10 +126,20 @@ impl AppSettingsView {
         let member_name = input("app-settings-member-name", false, cx);
         let project_name = input("app-settings-project-name-field", false, cx);
         let update_address = input("app-settings-update-address-placeholder", false, cx);
+        let keymap_input = input("app-settings-keymap-chord", false, cx);
         let address = updates.read(cx).panel().address().to_owned();
         update_address.update(cx, |i, cx| i.set_value(address, window, cx));
         let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
         let observe = cx.observe(&updates, |_, _, cx| cx.notify());
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.reload_preferences(cx);
+            }
+        });
+        let preferences = settings_path
+            .as_deref()
+            .map(Settings::load)
+            .unwrap_or_default();
         Self {
             catalog,
             source,
@@ -127,8 +163,14 @@ impl AppSettingsView {
             updates,
             update_address,
             update_error: None,
+            settings_path,
+            preferences,
+            preference_error: None,
+            keymap_input,
+            keymap_selection: None,
+            keymap_error: None,
             seen: None,
-            _subscriptions: vec![sub, observe],
+            _subscriptions: vec![sub, observe, activation],
         }
     }
 
@@ -138,6 +180,7 @@ impl AppSettingsView {
         let changed = seen != self.seen
             || source.signin != self.source.signin
             || source.server_project != self.source.server_project
+            || source.workbench_open != self.source.workbench_open
             || source.local_license != self.source.local_license;
         self.source = source;
         self.seen = seen;
@@ -198,7 +241,15 @@ impl AppSettingsView {
                 }
             }
             Category::Project => self.send(Command::LoadMemberships),
-            Category::Accounts | Category::License | Category::Updates => {}
+            Category::Accounts
+            | Category::License
+            | Category::Updates
+            | Category::Appearance
+            | Category::Language
+            | Category::Keymap
+            | Category::Editor
+            | Category::AiProviders
+            | Category::Developer => {}
         }
     }
 
@@ -324,7 +375,7 @@ impl AppSettingsView {
         self.catalog.tr(id).into()
     }
 
-    fn btn(
+    pub(super) fn btn(
         &self,
         id: &'static str,
         cx: &mut Context<Self>,
@@ -408,6 +459,12 @@ impl Render for AppSettingsView {
             Category::Accounts => self.render_accounts(cx),
             Category::License => col().children(self.license_lines()),
             Category::Updates => self.render_updates(cx),
+            Category::Appearance => self.render_appearance(cx),
+            Category::Language => self.render_language(cx),
+            Category::Keymap => self.render_keymap(cx),
+            Category::Editor => self.render_editor(cx),
+            Category::AiProviders => self.render_ai_providers(cx),
+            Category::Developer => self.render_developer(cx),
             Category::Administration => self.render_admin(cx),
             Category::Project => self.render_project(cx),
         };

@@ -247,7 +247,17 @@ fn the_updates_page_is_there_for_everyone_and_quiet_without_an_address(cx: &mut 
     let categories = w.with_settings(|v, _, _| v.categories());
     assert_eq!(
         categories,
-        vec![Category::Accounts, Category::License, Category::Updates]
+        vec![
+            Category::Accounts,
+            Category::License,
+            Category::Updates,
+            Category::Appearance,
+            Category::Language,
+            Category::Keymap,
+            Category::Editor,
+            Category::AiProviders,
+            Category::Developer,
+        ]
     );
     let lines = w.with_settings(|v, _, cx| {
         v.select(Category::Updates, cx);

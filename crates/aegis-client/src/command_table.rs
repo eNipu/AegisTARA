@@ -5,6 +5,8 @@
 //! Labels and tooltips are Fluent ids (`cmd-<id>`, `cmd-<id>-tip`); keys use
 //! GPUI keystroke spelling (`"cmd-shift-z"`). No UI toolkit here.
 
+use std::collections::BTreeMap;
+
 /// Which part of the workbench a command belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandGroup {
@@ -230,4 +232,110 @@ pub fn shortcut_label(keys: &str, mac: bool) -> String {
         out.push(&key);
         out.join("+")
     }
+}
+
+/// Why a saved shortcut map cannot be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeymapError {
+    /// There are more entries than commands.
+    TooManyEntries,
+    /// An entry does not refer to a command in the table.
+    UnknownCommand,
+    /// The command's shortcut is fixed or it has no shortcut.
+    FixedCommand(&'static str),
+    /// The command's chord does not meet the override rules.
+    InvalidChord(&'static str),
+    /// The two commands would respond to the same chord in overlapping contexts.
+    Collision(&'static str, &'static str),
+}
+
+/// Effective shortcuts for one platform, indexed by stable command ID.
+#[derive(Clone, Debug)]
+pub struct Keymap(BTreeMap<&'static str, String>);
+
+impl Keymap {
+    /// The built-in shortcuts for the platform.
+    #[must_use]
+    pub fn defaults(mac: bool) -> Self {
+        Self(
+            commands()
+                .iter()
+                .filter_map(|spec| Some((spec.id, spec.keys_for(mac)?)))
+                .collect(),
+        )
+    }
+
+    /// Resolves a platform's overrides against its built-in shortcuts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an invalid entry or a collision involving an override.
+    pub fn resolve(overrides: &BTreeMap<String, String>, mac: bool) -> Result<Self, KeymapError> {
+        if overrides.len() > commands().len() {
+            return Err(KeymapError::TooManyEntries);
+        }
+        let mut map = Self::defaults(mac);
+        for (id, value) in overrides {
+            let spec = command(id).ok_or(KeymapError::UnknownCommand)?;
+            if spec.id == "app-settings" || !map.0.contains_key(spec.id) {
+                return Err(KeymapError::FixedCommand(spec.id));
+            }
+            let keys = override_chord(value, mac).ok_or(KeymapError::InvalidChord(spec.id))?;
+            map.0.insert(spec.id, keys);
+        }
+        for spec in commands()
+            .iter()
+            .filter(|spec| overrides.contains_key(spec.id))
+        {
+            for other in commands().iter().filter(|other| {
+                spec.id != other.id
+                    && (spec.context.is_none()
+                        || other.context.is_none()
+                        || spec.context == other.context)
+            }) {
+                // A default outside the override grammar cannot match an override.
+                let chord = map
+                    .keys_for(other.id)
+                    .and_then(|keys| override_chord(keys, mac));
+                if chord.is_some() && chord.as_deref() == map.keys_for(spec.id) {
+                    return Err(KeymapError::Collision(spec.id, other.id));
+                }
+            }
+        }
+        Ok(map)
+    }
+
+    /// The effective chord for a command, in GPUI spelling.
+    #[must_use]
+    pub fn keys_for(&self, id: &str) -> Option<&str> {
+        self.0.get(id).map(String::as_str)
+    }
+}
+
+fn override_chord(value: &str, mac: bool) -> Option<String> {
+    if value.len() > 32 {
+        return None;
+    }
+    let primary = if mac { "cmd" } else { "ctrl" };
+    let (modifiers, key) = value.trim().rsplit_once('-')?;
+    if key.len() != 1 || !key.as_bytes().iter().all(u8::is_ascii_alphanumeric) {
+        return None;
+    }
+    let (mut has_primary, mut alt, mut shift) = (false, false, false);
+    for modifier in modifiers.split('-') {
+        let seen = match modifier {
+            "alt" => &mut alt,
+            "shift" => &mut shift,
+            modifier if modifier == primary => &mut has_primary,
+            _ => return None,
+        };
+        if std::mem::replace(seen, true) {
+            return None;
+        }
+    }
+    if !has_primary || !alt {
+        return None;
+    }
+    let shift = if shift { "-shift" } else { "" };
+    Some(format!("{primary}-alt{shift}-{}", key.to_ascii_lowercase()))
 }

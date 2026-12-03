@@ -42,6 +42,7 @@ pub mod sample;
 pub mod session;
 pub mod settings;
 pub mod signin;
+pub mod spell_check;
 pub mod state;
 pub mod suggest;
 pub mod systems;

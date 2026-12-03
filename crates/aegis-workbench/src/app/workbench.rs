@@ -130,6 +130,8 @@ pub(super) struct ItemView {
     pub functions: Vec<EntryView>,
     pub assumptions: Vec<EntryView>,
     pub read_only: bool,
+    pub source_default: bool,
+    pub spell_check: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -184,6 +186,7 @@ pub struct Workbench {
     summary: Option<Entity<SummaryTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
+    pub(super) compact_density: bool,
     pub(super) picked: Option<(ExplorerKey, String)>,
     pub(super) last_tree_selection: Option<Selection>,
     pub(super) note: Option<String>,
@@ -232,6 +235,10 @@ pub enum WorkbenchEvent {
     OpenProjectManagement,
     /// Open App settings on Updates and check.
     CheckForUpdates,
+    /// The workbench applied a theme chosen by its theme command.
+    AppearanceChanged(Appearance),
+    /// The workbench applied its developer source view command.
+    DeveloperSourceChanged(bool),
 }
 
 impl EventEmitter<WorkbenchEvent> for Workbench {}
@@ -427,6 +434,7 @@ impl Workbench {
             summary: None,
             palette: None,
             appearance,
+            compact_density: settings.compact_density(),
             picked: None,
             last_tree_selection: None,
             note: None,
@@ -919,6 +927,7 @@ impl Workbench {
             let widths = self.column_widths_for(table_id);
             t.update(cx, |t, _| {
                 t.widths = widths;
+                t.compact_density = self.compact_density;
                 t.set_breadcrumb(segments, slot);
             });
             let handle = panel_handle(t.clone());
@@ -1782,33 +1791,52 @@ impl Workbench {
 
     /// Switches light and dark and remembers the choice.
     fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.appearance = if cx.theme().is_dark() {
+        let appearance = if cx.theme().is_dark() {
             Appearance::Light
         } else {
             Appearance::Dark
         };
-        apply_appearance(self.appearance, window, cx);
-        if let Some(path) = &self.settings_path {
-            let mut settings = Settings::load(path);
-            settings.appearance = self.appearance.code().to_owned();
-            if let Err(err) = settings.save(path) {
-                eprintln!("could not save the appearance: {err}");
-            }
+        if let Some(path) = &self.settings_path
+            && let Err(err) = super::app_settings_preferences::write_preference(path, |settings| {
+                settings.appearance = appearance.code().to_owned();
+            })
+        {
+            eprintln!("could not save the appearance: {err}");
+            return;
         }
+        self.set_appearance(appearance, window, cx);
+        cx.emit(WorkbenchEvent::AppearanceChanged(appearance));
+    }
+
+    pub(super) fn set_appearance(
+        &mut self,
+        appearance: Appearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.appearance = appearance;
+        apply_appearance(appearance, window, cx);
         cx.notify();
     }
 
     /// Toggles the opt-in read-only developer JSON source view and persists
     /// the preference when a settings file is configured.
     fn toggle_developer_source(&mut self, cx: &mut Context<Self>) {
-        self.settings.developer_source_view = !self.settings.developer_source_view;
-        if let Some(path) = &self.settings_path {
-            let mut settings = Settings::load(path);
-            settings.developer_source_view = self.settings.developer_source_view;
-            if let Err(err) = settings.save(path) {
-                eprintln!("could not save the developer source view setting: {err}");
-            }
+        let enabled = !self.developer_source_view();
+        if let Some(path) = &self.settings_path
+            && let Err(err) = super::app_settings_preferences::write_preference(path, |settings| {
+                settings.developer_source_view = enabled;
+            })
+        {
+            eprintln!("could not save the developer source view setting: {err}");
+            return;
         }
+        self.set_developer_source_view(enabled, cx);
+        cx.emit(WorkbenchEvent::DeveloperSourceChanged(enabled));
+    }
+
+    pub(super) fn set_developer_source_view(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.settings.developer_source_view = enabled;
         self.refresh_tables(None, None, cx);
         cx.notify();
     }
@@ -1821,7 +1849,9 @@ impl Workbench {
                 let mac = cfg!(target_os = "macos");
                 let mut groups: Vec<ShortcutGroup> = Vec::new();
                 for c in commands() {
-                    let keys = c.keys_for(mac).map(|k| shortcut_label(&k, mac));
+                    let keys = super::commands::launch_keymap(cx)
+                        .keys_for(c.id)
+                        .map(|k| shortcut_label(k, mac));
                     let label = self.catalog.tr(&c.label_id()).into();
                     let row = (
                         icon(c.icon).unwrap_or(IconName::File),
@@ -2257,6 +2287,29 @@ impl Workbench {
         )
     }
 
+    pub(super) fn set_editor_preferences(
+        &mut self,
+        source_default: Option<bool>,
+        autosave: Option<bool>,
+        spell_check: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.editor_source_default = source_default;
+        self.settings.editor_autosave = autosave;
+        self.settings.editor_spell_check = spell_check;
+        for tab in self.tabs.values() {
+            if let Body::Item(item) = &tab.body {
+                item.update(cx, |t, cx| {
+                    t.set_editor_preferences(
+                        source_default.unwrap_or_default(),
+                        spell_check.unwrap_or_default(),
+                        cx,
+                    );
+                });
+            }
+        }
+    }
+
     /// Everything the Item definition tab of `owner` shows.
     pub(super) fn item_view(&self, owner: Owner) -> ItemView {
         let (functions, assumptions) = self.item_entries(owner);
@@ -2273,6 +2326,8 @@ impl Workbench {
             functions,
             assumptions,
             read_only: self.read_only().is_some(),
+            source_default: self.settings.editor_source_default.unwrap_or_default(),
+            spell_check: self.settings.editor_spell_check.unwrap_or_default(),
         }
     }
 
@@ -2455,6 +2510,19 @@ impl Workbench {
         self.palette.is_some()
     }
 
+    /// The shortcut label displayed by a command row in the open palette.
+    #[must_use]
+    pub fn palette_command_hint(&self, id: &str) -> Option<&str> {
+        self.palette
+            .as_ref()?
+            .entries
+            .iter()
+            .find_map(|entry| match entry.target {
+                PaletteTarget::Command(command) if id == command => Some(entry.keys.as_str()),
+                _ => None,
+            })
+    }
+
     /// Opens the palette over the window, or closes it when it is open.
     fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
@@ -2463,6 +2531,14 @@ impl Workbench {
         }
         let mac = cfg!(target_os = "macos");
         let mut entries = entries(Some(&self.workspace), &self.catalog, mac);
+        for entry in &mut entries {
+            if let PaletteTarget::Command(id) = entry.target {
+                entry.keys = super::commands::launch_keymap(cx)
+                    .keys_for(id)
+                    .map(|keys| shortcut_label(keys, mac))
+                    .unwrap_or_default();
+            }
+        }
         if self.read_only.is_none() {
             entries.extend(template_entries(&self.library, &self.catalog));
         }
@@ -2659,8 +2735,8 @@ impl Workbench {
             .filter_map(|&id| {
                 let spec = command(id)?;
                 let mut tip = self.catalog.tr(&spec.tooltip_id());
-                if let Some(keys) = spec.keys_for(mac) {
-                    tip = format!("{tip} ({})", shortcut_label(&keys, mac));
+                if let Some(keys) = super::commands::launch_keymap(cx).keys_for(id) {
+                    tip = format!("{tip} ({})", shortcut_label(keys, mac));
                 }
                 let (can_undo, can_redo) = match &self.hosted {
                     Some(link) => (link.status.can_undo, link.status.can_redo),
@@ -2685,9 +2761,9 @@ impl Workbench {
         let folder_label = self.folder.as_ref().map(|f| f.root().display().to_string());
         let picked_hint = self.picked.as_ref().map(|(_, name)| {
             let mac = cfg!(target_os = "macos");
-            let keys = command("drop-here")
-                .and_then(|c| c.keys_for(mac))
-                .map(|k| shortcut_label(&k, mac))
+            let keys = super::commands::launch_keymap(cx)
+                .keys_for("drop-here")
+                .map(|k| shortcut_label(k, mac))
                 .unwrap_or_default();
             let args = [("name", name.as_str()), ("keys", keys.as_str())];
             self.catalog.tr_with("workbench-picked", &args)

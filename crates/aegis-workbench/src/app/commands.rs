@@ -3,12 +3,14 @@
 //! in one place only (WBX-11).
 
 use std::rc::Rc;
+use std::sync::LazyLock;
 
-use aegis_client::command_table::{CommandGroup, command, commands};
+use aegis_client::command_table::{CommandGroup, Keymap, command, commands};
 use aegis_client::i18n::Catalog;
+use aegis_client::settings::Settings;
 use gpui::{
-    Action, App, Context, Div, InteractiveElement as _, KeyBinding, KeyBindingContextPredicate,
-    Menu, MenuItem, actions,
+    Action, App, Context, Div, Global, InteractiveElement as _, KeyBinding,
+    KeyBindingContextPredicate, Menu, MenuItem, actions,
 };
 
 use super::workbench::Workbench;
@@ -86,21 +88,45 @@ command_actions! {
     "show-versions" => ShowVersions,
 }
 
+const MAC: bool = cfg!(target_os = "macos");
+
+struct LaunchKeymap(Keymap);
+
+impl Global for LaunchKeymap {}
+
+/// Resolves the startup settings before registering workbench shortcuts.
+pub fn init_keymap(settings: &Settings, cx: &mut App) {
+    let overrides = if MAC {
+        &settings.mac_keymap
+    } else {
+        &settings.other_keymap
+    };
+    let keys = Keymap::resolve(overrides, MAC).unwrap_or_else(|_| Keymap::defaults(MAC));
+    cx.set_global(LaunchKeymap(keys));
+}
+
+pub(super) fn launch_keymap(cx: &App) -> &Keymap {
+    static DEFAULTS: LazyLock<Keymap> = LazyLock::new(|| Keymap::defaults(MAC));
+    cx.try_global::<LaunchKeymap>()
+        .map(|map| &map.0)
+        .unwrap_or(&DEFAULTS)
+}
+
 /// The key binding of every command with keys, on this platform's
 /// spelling and in the command's context.
 #[must_use]
 pub fn bindings(cx: &App) -> Vec<KeyBinding> {
-    let mac = cfg!(target_os = "macos");
+    let keymap = launch_keymap(cx);
     commands()
         .iter()
         .filter_map(|spec| {
-            let keys = spec.keys_for(mac)?;
+            let keys = keymap.keys_for(spec.id)?;
             let action = dispatch_id(spec.id)?;
             let context = spec
                 .context
                 .and_then(|c| KeyBindingContextPredicate::parse(c).ok())
                 .map(Rc::new);
-            KeyBinding::load(&keys, action, context, false, None, cx)
+            KeyBinding::load(keys, action, context, false, None, cx)
                 .map_err(|err| eprintln!("cannot bind {keys} to {}: {err}", spec.id))
                 .ok()
         })

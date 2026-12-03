@@ -21,6 +21,18 @@ pub enum Category {
     License,
     /// Update check and download; every user.
     Updates,
+    /// Theme, density and text size.
+    Appearance,
+    /// The interface language.
+    Language,
+    /// Workbench keyboard shortcuts.
+    Keymap,
+    /// Markdown editing and saving preferences.
+    Editor,
+    /// When AI provider configuration will be available.
+    AiProviders,
+    /// Opt-in source views and developer diagnostics.
+    Developer,
     /// Server administration (administrators only).
     Administration,
     /// The open server project's access.
@@ -35,6 +47,12 @@ impl Category {
             Self::Accounts => "app-settings-accounts",
             Self::License => "app-settings-license",
             Self::Updates => "app-settings-updates",
+            Self::Appearance => "app-settings-appearance",
+            Self::Language => "app-settings-language",
+            Self::Keymap => "app-settings-keymap",
+            Self::Editor => "app-settings-editor",
+            Self::AiProviders => "app-settings-ai-providers",
+            Self::Developer => "app-settings-developer",
             Self::Administration => "app-settings-administration",
             Self::Project => "app-settings-project",
         }
@@ -63,6 +81,24 @@ impl Category {
                 "app-settings-sessions",
                 "app-settings-event-log",
             ],
+            Self::Appearance => &[
+                "app-settings-theme",
+                "app-settings-density",
+                "app-settings-font-size",
+            ],
+            Self::Language => &["app-settings-ui-language"],
+            Self::Keymap => &["app-settings-keymap-reset-all"],
+            Self::Editor => &[
+                "app-settings-editor-source",
+                "app-settings-editor-autosave",
+                "app-settings-editor-spell-check",
+            ],
+            Self::AiProviders => &["app-settings-ai-providers-availability"],
+            Self::Developer => &[
+                "app-settings-developer-source",
+                "app-settings-developer-logs",
+                "app-settings-developer-problems",
+            ],
             Self::Project => &[
                 "app-settings-members",
                 "app-settings-edit-lock",
@@ -74,11 +110,21 @@ impl Category {
     }
 }
 
-/// The categories a user sees: Accounts, License and Updates always,
-/// Administration for administrators, Project when a server project is open.
+/// The categories a user sees, with Administration for administrators
+/// and Project when a server project is open.
 #[must_use]
 pub fn categories(admin: bool, server_project: bool) -> Vec<Category> {
-    let mut shown = vec![Category::Accounts, Category::License, Category::Updates];
+    let mut shown = vec![
+        Category::Accounts,
+        Category::License,
+        Category::Updates,
+        Category::Appearance,
+        Category::Language,
+        Category::Keymap,
+        Category::Editor,
+        Category::AiProviders,
+        Category::Developer,
+    ];
     if admin {
         shown.push(Category::Administration);
     }
