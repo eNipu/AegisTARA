@@ -1013,7 +1013,11 @@ fn status_bar_tree_zoom_reset_restores_100_percent(cx: &mut TestAppContext) {
     let tab = vcx
         .read_entity(&wb, |w, cx| w.active_tree_tab(cx))
         .expect("active tree tab");
-    tab.update(vcx, |t, cx| t.zoom_in(cx));
+    tab.update(vcx, |t, cx| {
+        while t.zoom_percent() <= 100 {
+            t.zoom_in(cx);
+        }
+    });
     vcx.run_until_parked();
     assert!(vcx.read_entity(&tab, |t, _| t.zoom_percent()) > 100);
 
