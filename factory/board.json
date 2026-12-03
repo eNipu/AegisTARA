@@ -4005,6 +4005,64 @@
       ],
       "decision": "",
       "updated": "2026-12-03T03:24:04Z"
+    },
+    {
+      "id": "209-gpui-outputs-settings",
+      "title": "Reports and Project settings in GPUI",
+      "branch": "factory/209-gpui-outputs-settings",
+      "stage": "merged",
+      "slice": "209d",
+      "base": "4d1b00f97e6733499b280fc1120aa1c7736e84ff",
+      "reviews": {
+        "slice": "209d",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "209a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "mistral-large-4-0-high",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 294
+        },
+        {
+          "slice": "209b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "mistral-large-4-0-high",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 354
+        },
+        {
+          "slice": "209c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "mistral-large-4-0-high",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 325
+        },
+        {
+          "slice": "209d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 2,
+          "lines": 545
+        }
+      ],
+      "decision": "",
+      "updated": "2026-12-03T06:19:54Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
