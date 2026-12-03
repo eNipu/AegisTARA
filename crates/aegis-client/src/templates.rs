@@ -24,7 +24,7 @@ use aegis_model::{
 };
 
 use crate::base::{self, PartKind};
-use crate::commands::EditError;
+use crate::commands::{EditError, live_system};
 use crate::view::Selection;
 
 /// Attribute key of the template a system was made from.
@@ -125,7 +125,6 @@ pub(crate) fn switch_answer_ops(
 /// blank name; [`EditError::Library`] if the item is not a system template,
 /// the name makes a condition text too long, or the template names a part
 /// this methodology or pack does not have.
-#[allow(clippy::too_many_lines)]
 pub fn derive_ops(
     project: &Project,
     pack: &LibraryPack,
@@ -135,12 +134,87 @@ pub fn derive_ops(
     actor: &str,
     now_ms: u64,
 ) -> Result<Vec<Op>, EditError> {
-    let (it, template) = system_template(pack, item)?;
     let name = name.trim();
+    let mut ops = vec![Op::AddElement {
+        id: system,
+        kind: ElementKind::System,
+        name: name.into(),
+        provenance: Provenance::human(actor, now_ms),
+    }];
+    ops.extend(materialize_ops(
+        project, pack, item, system, name, actor, now_ms,
+    )?);
+    Ok(ops)
+}
+
+pub(crate) fn derive_into_ops(
+    project: &Project,
+    pack: &LibraryPack,
+    item: usize,
+    system: ElementId,
+    actor: &str,
+    now_ms: u64,
+) -> Result<Vec<Op>, EditError> {
+    let el = live_system(project, system)?;
+    if el.attribute(TEMPLATE_KEY).is_some() || el.attribute(TEMPLATE_VERSION_KEY).is_some() {
+        return Err(err(
+            "this system already has a base; review it or use Detach first",
+        ));
+    }
+    if el
+        .attributes()
+        .iter()
+        .any(|(key, _)| key.starts_with(ANSWER_PREFIX))
+    {
+        return Err(err(
+            "this system already has integration property attributes",
+        ));
+    }
+    materialize_ops(project, pack, item, system, el.name(), actor, now_ms)
+}
+
+pub(crate) fn detach_ops(
+    project: &Project,
+    system: ElementId,
+    provenance: &Provenance,
+) -> Result<Vec<Op>, EditError> {
+    let el = live_system(project, system)?;
+    if el.attribute(TEMPLATE_KEY).is_none() && el.attribute(TEMPLATE_VERSION_KEY).is_none() {
+        return Err(err("this system has no base to detach"));
+    }
+    let mut ops: Vec<_> = el
+        .attributes()
+        .iter()
+        .filter(|(key, _)| {
+            key.as_ref() == TEMPLATE_KEY
+                || key.as_ref() == TEMPLATE_VERSION_KEY
+                || key.starts_with(ANSWER_PREFIX)
+        })
+        .map(|(key, _)| Op::SetElementAttribute {
+            id: system,
+            key: key.clone(),
+            value: None,
+            provenance: provenance.clone(),
+        })
+        .collect();
+    ops.extend(base::remove_links_ops(project, system, provenance));
+    Ok(ops)
+}
+
+#[allow(clippy::too_many_lines)]
+fn materialize_ops(
+    project: &Project,
+    pack: &LibraryPack,
+    item: usize,
+    system: ElementId,
+    name: &str,
+    actor: &str,
+    now_ms: u64,
+) -> Result<Vec<Op>, EditError> {
+    let (it, template) = system_template(pack, item)?;
     if name.is_empty() {
         return Err(EditError::EmptyName);
     }
-    let human = Provenance::human(actor, now_ms);
     let prov = Provenance::catalog(actor, now_ms);
     let m = project.methodology();
     let description = answer_description(pack, &it.name);
@@ -151,12 +225,6 @@ pub fn derive_ops(
     }
 
     let mut ops = vec![
-        Op::AddElement {
-            id: system,
-            kind: ElementKind::System,
-            name: name.into(),
-            provenance: human,
-        },
         Op::SetElementAttribute {
             id: system,
             key: TEMPLATE_KEY.into(),
