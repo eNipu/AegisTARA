@@ -25,11 +25,12 @@ fn fixture(hidden: bool) -> (Project, ElementId, ThreatId) {
     def.hide_misuse_cases = hidden;
     let mut project = Project::new(Arc::new(Methodology::new(def).expect("methodology")));
     let (case, asset, threat) = (ElementId::new_v7(), AssetId::new_v7(), ThreatId::new_v7());
+    let all_props: Vec<usize> = (0..project.methodology().properties().count()).collect();
     for edit in [
         Edit::AddAsset {
             id: asset,
             name: "Receiver".into(),
-            properties: vec![0],
+            properties: all_props,
         },
         Edit::AddThreat {
             id: threat,
