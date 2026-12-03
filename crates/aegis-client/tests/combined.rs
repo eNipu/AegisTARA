@@ -2,8 +2,10 @@
 
 use std::sync::Arc;
 
+use aegis_canvas::{LayoutConfig, detail_layout};
 use aegis_client::combined::{boundary_flows, systems_overview};
 use aegis_client::commands::Edit;
+use aegis_client::i18n::{Catalog, Language};
 use aegis_client::pages::{
     asset_rows, claim_rows, component_rows, control_rows, damage_rows, data_flow_detail,
     data_flow_rows, goal_rows, interface_rows, overview, overview_in, problems, risk_rows,
@@ -11,7 +13,9 @@ use aegis_client::pages::{
 };
 use aegis_client::state::PageData;
 use aegis_client::systems::{SystemView, filter_page, filter_threats, system_rows};
-use aegis_client::view::{Page, UiState, inspector, threat_rows, tree_scene};
+use aegis_client::view::{
+    Page, UiState, detailed_tree_scene_with_ghosts, inspector, threat_rows, tree_scene,
+};
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
     AssetId, ClaimId, ComponentId, ControlId, DamageId, DataFlowId, ElementId, GoalId, InterfaceId,
@@ -467,6 +471,223 @@ fn rated_threat(
     );
     run(ws, &Edit::SetThreatFeasibility { threat, level });
     threat
+}
+
+#[test]
+fn detailed_scene_projects_factors_and_worst_linked_risks() {
+    let mut fx = via_fixture(true, true);
+    let catalog = Catalog::load(Language::En);
+    let via = ItemRef::Component(fx.gw);
+    set_via(&mut fx, via);
+    for edit in [
+        Edit::SetStepFactor {
+            tree: fx.tree,
+            node: fx.step,
+            factor: 0,
+            level: Some(1),
+        },
+        Edit::SetStepFeasibility {
+            tree: fx.tree,
+            node: fx.step,
+            level: Some(3),
+        },
+        Edit::SetStepAttackType {
+            tree: fx.tree,
+            node: fx.step,
+            attack_type: Some(0),
+        },
+        Edit::AddCustomSetting {
+            id: ControlId::new_v7(),
+            name: "Port disabled".into(),
+            target: via,
+            rules: vec![(0, 0)],
+        },
+    ] {
+        run(&mut fx.ws, &edit);
+    }
+
+    let [severe, moderate] = [3, 1].map(|level| {
+        let damage = DamageId::new_v7();
+        run(
+            &mut fx.ws,
+            &Edit::AddDamage {
+                id: damage,
+                name: format!("Damage {level}"),
+            },
+        );
+        run(
+            &mut fx.ws,
+            &Edit::SetImpact {
+                damage,
+                category: 0,
+                level: Some(level),
+            },
+        );
+        damage
+    });
+    run(
+        &mut fx.ws,
+        &Edit::LinkDamage {
+            threat: fx.threat,
+            damage: moderate,
+            linked: true,
+        },
+    );
+    // Put the worst threat between two lower ones to exercise the maximum.
+    let highest = rated_threat(&mut fx.ws, fx.brake_ecu, severe, None);
+    let last = rated_threat(&mut fx.ws, fx.brake_ecu, moderate, None);
+    for threat in [highest, last] {
+        run(
+            &mut fx.ws,
+            &Edit::SetThreatTree {
+                threat,
+                tree: Some(fx.tree),
+            },
+        );
+    }
+
+    let other = rated_threat(&mut fx.ws, fx.brake_ecu, severe, None);
+    let other_tree = TreeId::new_v7();
+    run(
+        &mut fx.ws,
+        &Edit::NewTree {
+            id: other_tree,
+            root: "Other goal".into(),
+            threat: Some(other),
+        },
+    );
+    run(
+        &mut fx.ws,
+        &Edit::ReplaceTree {
+            tree: other_tree,
+            outline: "OR Other goal\n  - Independent path\n".into(),
+        },
+    );
+    let other_step = fx
+        .ws
+        .project()
+        .attack_tree_idx(&other_tree)
+        .and_then(|i| fx.ws.project().attack_tree(i))
+        .and_then(|tree| {
+            tree.iter()
+                .find(|(_, _, n)| n.label() == "Independent path")
+        })
+        .map(|(_, id, _)| id)
+        .expect("other step");
+    run(
+        &mut fx.ws,
+        &Edit::SetStepFeasibility {
+            tree: other_tree,
+            node: other_step,
+            level: Some(3),
+        },
+    );
+
+    let project = fx.ws.project();
+    let m = project.methodology();
+    let risk_label = |result: aegis_model::ThreatRisk| {
+        m.risk_level_label(result.max_risk().expect("rated risk"))
+            .expect("risk label")
+    };
+    let initial = risk_label(project.evaluate_risk(highest).expect("initial"));
+    let residual = risk_label(project.evaluate_residual_risk(highest).expect("residual"));
+    assert_eq!((initial, residual), ("Risk 5", "Risk 2"));
+    assert_ne!(initial, residual);
+    assert_eq!(
+        risk_label(project.evaluate_risk(last).expect("lower initial")),
+        "Risk 3"
+    );
+    assert_eq!(
+        risk_label(
+            project
+                .evaluate_residual_risk(last)
+                .expect("lower residual")
+        ),
+        "Risk 1"
+    );
+    assert_eq!(
+        risk_label(
+            project
+                .evaluate_residual_risk(other)
+                .expect("other residual")
+        ),
+        "Risk 5"
+    );
+
+    let legacy = tree_scene(&fx.ws, fx.tree, false).expect("legacy");
+    assert_eq!(*legacy.config(), LayoutConfig::default());
+    assert!(legacy.node_detail(0).is_none());
+    for (residual_mode, score) in [(false, "High"), (true, "Very low")] {
+        let (scene, _) = detailed_tree_scene_with_ghosts(&fx.ws, fx.tree, residual_mode, &catalog)
+            .expect("detailed scene");
+        assert_eq!(
+            *scene.config(),
+            detail_layout(m.feasibility_factors().len())
+        );
+        let root = scene.root().expect("root").index() as u32;
+        let step = (0..scene.len() as u32)
+            .find(|&v| scene.label(v) == "Open port")
+            .expect("step");
+        let gate = scene.node_detail(root).expect("gate detail");
+        let leaf = scene.node_detail(step).expect("step detail");
+        assert!(gate.factors.is_empty());
+        assert_eq!(leaf.factors.len(), m.feasibility_factors().len());
+        assert_eq!(leaf.factors[0], "Elapsed time: <= 1 week (1)");
+        for (row, factor) in leaf
+            .factors
+            .iter()
+            .skip(1)
+            .zip(m.feasibility_factors().skip(1))
+        {
+            let label = m.feasibility_factor_label(factor).expect("factor label");
+            assert_eq!(row, &format!("{label}: Unset"));
+        }
+        let expected_feasibility = Some([
+            "Initial feasibility: High".to_owned(),
+            "Residual feasibility: Very low".to_owned(),
+        ]);
+        assert_eq!(gate.feasibility, expected_feasibility);
+        assert_eq!(leaf.feasibility, expected_feasibility);
+        assert!(leaf.risks.is_none());
+        assert_eq!(
+            gate.risks,
+            Some([
+                format!("Worst initial risk: {initial}"),
+                format!("Worst residual risk: {residual}"),
+            ])
+        );
+        assert_eq!(
+            scene.style(root).and_then(|s| s.score.as_deref()),
+            Some(score)
+        );
+        assert!(scene.style(step).is_some_and(|s| s.critical));
+    }
+}
+
+#[test]
+fn detailed_scene_displays_unrated_rows_only_where_linked() {
+    let catalog = Catalog::load(Language::En);
+    for linked in [false, true] {
+        let fx = via_fixture(linked, false);
+        let (scene, _) =
+            detailed_tree_scene_with_ghosts(&fx.ws, fx.tree, false, &catalog).expect("scene");
+        let root = scene.root().expect("root").index() as u32;
+        let detail = scene.node_detail(root).expect("root detail");
+        assert_eq!(
+            detail.feasibility,
+            Some([
+                "Initial feasibility: Unrated".to_owned(),
+                "Residual feasibility: Unrated".to_owned(),
+            ])
+        );
+        assert_eq!(
+            detail.risks,
+            linked.then(|| [
+                "Worst initial risk: Unrated".to_owned(),
+                "Worst residual risk: Unrated".to_owned(),
+            ])
+        );
+    }
 }
 
 struct Sys {
