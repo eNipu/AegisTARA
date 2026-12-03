@@ -4,6 +4,7 @@
 //! this view only draws them and sends session commands. The Updates
 //! category (job 233) is in `app_settings_updates`.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ use aegis_client::commands::Command;
 use aegis_client::i18n::Catalog;
 use aegis_client::license_file::LocalLicense;
 use aegis_client::session::Session;
+use aegis_client::settings::{Appearance, Settings};
 use aegis_client::signin::{SignInView, Stage};
 use aegis_client::state::{Me, ViewModel};
 use gpui::{
@@ -44,6 +46,8 @@ pub struct SettingsSource {
 pub enum AppSettingsEvent {
     /// Sign out of the company server.
     SignOut,
+    /// Apply the saved theme in the main window.
+    AppearanceChanged(Appearance),
 }
 
 /// The App settings window's view.
@@ -70,6 +74,9 @@ pub struct AppSettingsView {
     pub(super) updates: Entity<Updates>,
     pub(super) update_address: Entity<InputState>,
     pub(super) update_error: Option<String>,
+    pub(super) settings_path: Option<PathBuf>,
+    pub(super) preferences: Settings,
+    pub(super) preference_error: Option<SharedString>,
     seen: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
@@ -82,6 +89,7 @@ impl AppSettingsView {
         catalog: Rc<Catalog>,
         source: SettingsSource,
         updates: Entity<Updates>,
+        settings_path: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -104,6 +112,15 @@ impl AppSettingsView {
         update_address.update(cx, |i, cx| i.set_value(address, window, cx));
         let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
         let observe = cx.observe(&updates, |_, _, cx| cx.notify());
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.reload_preferences(cx);
+            }
+        });
+        let preferences = settings_path
+            .as_deref()
+            .map(Settings::load)
+            .unwrap_or_default();
         Self {
             catalog,
             source,
@@ -127,8 +144,11 @@ impl AppSettingsView {
             updates,
             update_address,
             update_error: None,
+            settings_path,
+            preferences,
+            preference_error: None,
             seen: None,
-            _subscriptions: vec![sub, observe],
+            _subscriptions: vec![sub, observe, activation],
         }
     }
 
@@ -198,7 +218,11 @@ impl AppSettingsView {
                 }
             }
             Category::Project => self.send(Command::LoadMemberships),
-            Category::Accounts | Category::License | Category::Updates => {}
+            Category::Accounts
+            | Category::License
+            | Category::Updates
+            | Category::Appearance
+            | Category::Language => {}
         }
     }
 
@@ -408,6 +432,8 @@ impl Render for AppSettingsView {
             Category::Accounts => self.render_accounts(cx),
             Category::License => col().children(self.license_lines()),
             Category::Updates => self.render_updates(cx),
+            Category::Appearance => self.render_appearance(cx),
+            Category::Language => self.render_language(cx),
             Category::Administration => self.render_admin(cx),
             Category::Project => self.render_project(cx),
         };

@@ -184,6 +184,7 @@ pub struct Workbench {
     summary: Option<Entity<SummaryTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
+    pub(super) compact_density: bool,
     pub(super) picked: Option<(ExplorerKey, String)>,
     pub(super) last_tree_selection: Option<Selection>,
     pub(super) note: Option<String>,
@@ -232,6 +233,8 @@ pub enum WorkbenchEvent {
     OpenProjectManagement,
     /// Open App settings on Updates and check.
     CheckForUpdates,
+    /// The workbench applied a theme chosen by its theme command.
+    AppearanceChanged(Appearance),
 }
 
 impl EventEmitter<WorkbenchEvent> for Workbench {}
@@ -427,6 +430,7 @@ impl Workbench {
             summary: None,
             palette: None,
             appearance,
+            compact_density: settings.compact_density(),
             picked: None,
             last_tree_selection: None,
             note: None,
@@ -919,6 +923,7 @@ impl Workbench {
             let widths = self.column_widths_for(table_id);
             t.update(cx, |t, _| {
                 t.widths = widths;
+                t.compact_density = self.compact_density;
                 t.set_breadcrumb(segments, slot);
             });
             let handle = panel_handle(t.clone());
@@ -1782,19 +1787,31 @@ impl Workbench {
 
     /// Switches light and dark and remembers the choice.
     fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.appearance = if cx.theme().is_dark() {
+        let appearance = if cx.theme().is_dark() {
             Appearance::Light
         } else {
             Appearance::Dark
         };
-        apply_appearance(self.appearance, window, cx);
-        if let Some(path) = &self.settings_path {
-            let mut settings = Settings::load(path);
-            settings.appearance = self.appearance.code().to_owned();
-            if let Err(err) = settings.save(path) {
-                eprintln!("could not save the appearance: {err}");
-            }
+        if let Some(path) = &self.settings_path
+            && let Err(err) = super::app_settings_preferences::write_preference(path, |settings| {
+                settings.appearance = appearance.code().to_owned();
+            })
+        {
+            eprintln!("could not save the appearance: {err}");
+            return;
         }
+        self.set_appearance(appearance, window, cx);
+        cx.emit(WorkbenchEvent::AppearanceChanged(appearance));
+    }
+
+    pub(super) fn set_appearance(
+        &mut self,
+        appearance: Appearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.appearance = appearance;
+        apply_appearance(appearance, window, cx);
         cx.notify();
     }
 

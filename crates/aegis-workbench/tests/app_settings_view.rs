@@ -16,7 +16,7 @@ use aegis_client::audit::EventGroup;
 use aegis_client::connection::Public;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::provider::memory_secrets;
-use aegis_client::settings::Appearance;
+use aegis_client::settings::{Appearance, MAX_SETTINGS_BYTES, Settings};
 use aegis_client::signin::{LoginForm, SignInView, Stage};
 use aegis_client::state::{MembershipRow, ServerSettingsView, UserRow};
 use aegis_client::transport::TransportKind;
@@ -32,6 +32,7 @@ use aegis_workbench::app::{
     apply_appearance, bind_all,
 };
 use gpui::{AppContext as _, Context, Entity, TestAppContext, VisualTestContext};
+use gpui_component::ActiveTheme as _;
 use tokio::net::TcpListener;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
@@ -99,15 +100,28 @@ struct Window<'a> {
 }
 
 fn open<'a>(cx: &'a mut TestAppContext, rt: &Runtime, name: &str) -> Window<'a> {
+    open_with_preferences(cx, rt, name, None)
+}
+
+fn open_with_preferences<'a>(
+    cx: &'a mut TestAppContext,
+    rt: &Runtime,
+    name: &str,
+    preferences: Option<&Settings>,
+) -> Window<'a> {
     cx.update(|cx| {
         gpui_component::init(cx);
         bind_all(cx);
     });
     let dir = scratch(name);
+    let path = dir.join("settings.json");
+    if let Some(preferences) = preferences {
+        preferences.save(&path).expect("seed settings");
+    }
     let config = StartConfig {
         catalog: Rc::new(Catalog::load(Language::En)),
         appearance: Appearance::Light,
-        settings_path: Some(dir.join("settings.json")),
+        settings_path: Some(path),
         keys: TrustedKeys::vendor(),
         server: Some(ServerSetup {
             runtime: rt.handle().clone(),
@@ -275,7 +289,13 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
         w.with_settings(|v, _, _| (v.categories(), v.account_lines(), v.license_lines()));
     assert_eq!(
         categories,
-        vec![Category::Accounts, Category::License, Category::Updates]
+        vec![
+            Category::Accounts,
+            Category::License,
+            Category::Updates,
+            Category::Appearance,
+            Category::Language
+        ]
     );
     assert_eq!(accounts[0], "Not signed in to a company server.");
     assert_eq!(license, vec!["No license file is open.".to_owned()]);
@@ -289,6 +309,103 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
     w.open_settings();
     assert_ne!(w.settings().expect("settings reopened").entity_id(), second);
     assert_eq!(w.cx.windows().len(), 2);
+}
+
+#[gpui::test]
+fn preferences_preserve_other_changes_and_keep_launch_values(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let initial = Settings {
+        font_size: Some(18),
+        language: "pseudo".into(),
+        ..Settings::default()
+    };
+    let mut w = open_with_preferences(cx, &rt, "preferences", Some(&initial));
+    let path = w.dir.join("settings.json");
+    w.open_settings();
+    assert_eq!(w.with_settings(|v, _, _| v.category()), Category::Accounts);
+    assert_eq!(w.cx.update(|window, _| window.rem_size()), gpui::px(18.));
+
+    Settings {
+        update_url: "https://updates.example.com/manifest".into(),
+        ..initial
+    }
+    .save(&path)
+    .expect("independent update");
+    w.with_settings(|v, _, cx| {
+        v.select(Category::Appearance, cx);
+        v.set_theme(Some(Appearance::Dark), cx);
+        v.set_density(Some(true), cx);
+        v.set_font_size(Some(20), cx);
+    });
+    let saved = Settings::load(&path);
+    assert_eq!(saved.appearance, "dark");
+    assert_eq!(saved.compact_density, Some(true));
+    assert_eq!(saved.font_size, Some(20));
+    assert_eq!(saved.language, "pseudo");
+    assert_eq!(saved.update_url, "https://updates.example.com/manifest");
+    assert!(w.cx.update(|_, cx| cx.theme().is_dark()));
+
+    let shell = w.shell.clone();
+    let start = w.cx.update(|_, cx| shell.read(cx).start_screen().cloned());
+    start
+        .expect("start screen")
+        .update(w.cx, |s, cx| s.open_sample(cx));
+    w.cx.run_until_parked();
+    w.run("toggle-theme");
+    assert_eq!(Settings::load(&path).appearance, "light");
+    assert!(!w.cx.update(|_, cx| cx.theme().is_dark()));
+    w.with_settings(|v, _, cx| v.set_theme(Some(Appearance::Dark), cx));
+    assert!(w.cx.update(|_, cx| cx.theme().is_dark()));
+
+    let backup = w.dir.join("saved.json");
+    fs::rename(&path, &backup).expect("move settings aside");
+    fs::create_dir(&path).expect("block settings write");
+    w.with_settings(|v, _, cx| v.set_theme(Some(Appearance::Light), cx));
+    w.run("toggle-theme");
+    assert!(w.cx.update(|_, cx| cx.theme().is_dark()));
+    fs::remove_dir(&path).expect("remove blocker");
+    fs::rename(&backup, &path).expect("restore settings");
+    assert_eq!(Settings::load(&path).appearance, "dark");
+
+    // "light" is one byte longer than "dark" in the pretty JSON encoding.
+    let saved = Settings::load(&path);
+    let mut full = saved.clone();
+    let bytes = serde_json::to_string_pretty(&full)
+        .expect("serialize settings")
+        .len();
+    let limit = usize::try_from(MAX_SETTINGS_BYTES).expect("settings size limit");
+    full.username = "x".repeat(limit - bytes);
+    full.save(&path).expect("save at the size limit");
+    assert_eq!(
+        fs::metadata(&path).expect("settings metadata").len(),
+        MAX_SETTINGS_BYTES
+    );
+    w.with_settings(|v, _, cx| v.set_theme(Some(Appearance::Light), cx));
+    assert_eq!(Settings::load(&path), full);
+    assert!(w.cx.update(|_, cx| cx.theme().is_dark()));
+    saved.save(&path).expect("restore smaller settings");
+
+    w.with_settings(|v, _, cx| {
+        v.select(Category::Language, cx);
+        v.set_ui_language(Some(Language::Ja), cx);
+    });
+    assert_eq!(Settings::load(&path).language, "ja");
+    w.with_settings(|v, window, cx| {
+        assert_eq!(window.rem_size(), gpui::px(18.));
+        v.set_query("interface language", window, cx);
+        assert_eq!(v.shown(cx), vec![Category::Language]);
+        v.set_ui_language(None, cx);
+        v.select(Category::Appearance, cx);
+        v.set_theme(None, cx);
+        v.set_density(None, cx);
+        v.set_font_size(None, cx);
+    });
+    let reset = Settings::load(&path);
+    assert_eq!(reset.appearance, "");
+    assert_eq!(reset.language, "");
+    assert_eq!(reset.font_size, None);
+    assert_eq!(reset.compact_density, None);
+    assert_eq!(reset.update_url, "https://updates.example.com/manifest");
 }
 
 #[gpui::test]
@@ -310,6 +427,8 @@ fn changes_the_password_and_signs_out(cx: &mut TestAppContext) {
             Category::Accounts,
             Category::License,
             Category::Updates,
+            Category::Appearance,
+            Category::Language,
             Category::Administration
         ]
     );
@@ -559,7 +678,13 @@ fn a_user_without_admin_rights_sees_no_administration(cx: &mut TestAppContext) {
     let categories = w.with_settings(|v, _, _| v.categories());
     assert_eq!(
         categories,
-        vec![Category::Accounts, Category::License, Category::Updates]
+        vec![
+            Category::Accounts,
+            Category::License,
+            Category::Updates,
+            Category::Appearance,
+            Category::Language
+        ]
     );
     let _ = stop.send(());
 }

@@ -154,6 +154,12 @@ pub struct Settings {
     /// The appearance: `system`, `light` or `dark`; empty follows the OS
     /// (UI-07.5).
     pub appearance: String,
+    /// UI font size in logical pixels; absent uses the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<u16>,
+    /// Whether tables use compact vertical spacing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compact_density: Option<bool>,
     /// Width of the left panel (the TARA steps) in logical pixels; `0` is
     /// the default (UI-02).
     pub left_panel: u32,
@@ -294,6 +300,25 @@ impl Settings {
         serde_json::from_str(&text).unwrap_or_default()
     }
 
+    /// Reads the latest settings for an edit, with defaults for a missing file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for unreadable, malformed or oversized settings.
+    pub fn load_for_edit(path: &Path) -> std::io::Result<Self> {
+        let file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(err) => return Err(err),
+        };
+        let mut bytes = Vec::new();
+        file.take(MAX_SETTINGS_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+            return Err(std::io::Error::other("settings exceed the size limit"));
+        }
+        serde_json::from_slice(&bytes).map_err(std::io::Error::other)
+    }
+
     /// Writes the settings to `path`, creating the folder.
     ///
     /// # Errors
@@ -328,6 +353,21 @@ impl Settings {
     #[must_use]
     pub fn appearance(&self) -> Appearance {
         Appearance::from_code(&self.appearance)
+    }
+
+    /// The chosen UI font size in logical pixels.
+    #[must_use]
+    pub fn font_size(&self) -> u16 {
+        match self.font_size {
+            Some(size @ (14 | 16 | 18 | 20)) => size,
+            _ => 16,
+        }
+    }
+
+    /// Whether tables use compact vertical spacing.
+    #[must_use]
+    pub fn compact_density(&self) -> bool {
+        self.compact_density.unwrap_or_default()
     }
 
     /// The key of a user's view in a project. `project` is the server
@@ -579,6 +619,8 @@ mod tests {
             report_profile_name: "Submission".into(),
             language: "ja".into(),
             appearance: "dark".into(),
+            font_size: Some(18),
+            compact_density: Some(true),
             left_panel: 240,
             right_panel: 420,
             bottom_panel: 0,
@@ -592,6 +634,23 @@ mod tests {
         s.save(&path).expect("save");
         assert_eq!(Settings::load(&path), s);
         assert_eq!(s.appearance(), Appearance::Dark);
+        assert_eq!(s.font_size(), 18);
+        assert!(s.compact_density());
+        let legacy: Settings =
+            serde_json::from_str(r#"{"language":"pseudo","appearance":"light"}"#)
+                .expect("legacy settings");
+        assert_eq!(legacy.language(), Language::Pseudo);
+        assert_eq!(legacy.appearance(), Appearance::Light);
+        assert_eq!(legacy.font_size(), 16);
+        assert!(!legacy.compact_density());
+        assert_eq!(
+            Settings {
+                font_size: Some(17),
+                ..legacy
+            }
+            .font_size(),
+            16
+        );
         assert_eq!(Settings::default().appearance(), Appearance::System);
         for a in [Appearance::System, Appearance::Light, Appearance::Dark] {
             assert_eq!(Appearance::from_code(a.code()), a);
