@@ -3,11 +3,14 @@
 //! A renderer asks [`TableId::columns`] what a table shows and
 //! [`table_rows`] for the cells, so no table has its own column code.
 
+use std::collections::HashMap;
+
 pub use aegis_canvas::Tone;
 
 use aegis_model::{
-    Applicability, AttackTree, ElementRef, FeasibilityLevel, MAX_FRAGMENT_DEPTH, Methodology,
-    NodeIdx, Project, SystemSet, SystemUse, TreeId, TreeIdx, TreeRole,
+    Applicability, AttackTree, AttrValue, Element, ElementKind, ElementRef, FeasibilityLevel,
+    LinkTarget, MAX_FRAGMENT_DEPTH, Methodology, NodeIdx, Project, SystemSet, SystemUse, TreeId,
+    TreeIdx, TreeRole,
 };
 
 use crate::explorer::{Folder, Owner};
@@ -62,6 +65,7 @@ pub fn table_key(table: TableId) -> &'static str {
         TableId::Assets => "assets",
         TableId::Damage => "damage",
         TableId::Threats => "threats",
+        TableId::MisuseCases => "misuse-cases",
         TableId::Risks => "risks",
         TableId::Controls => "controls",
         TableId::Goals => "goals",
@@ -79,6 +83,7 @@ pub fn table_for_folder(folder: Folder) -> Option<TableId> {
         Folder::Assets => Some(TableId::Assets),
         Folder::Damage => Some(TableId::Damage),
         Folder::Threats => Some(TableId::Threats),
+        Folder::MisuseCases => Some(TableId::MisuseCases),
         Folder::Risks => Some(TableId::Risks),
         Folder::Controls => Some(TableId::Controls),
         Folder::Goals => Some(TableId::Goals),
@@ -97,6 +102,7 @@ pub fn table_source_json(project: &Project, table: TableId) -> String {
         TableId::Assets => ("systems/main/assets.json", "assets"),
         TableId::Damage => ("shared/damage.json", "damage"),
         TableId::Threats | TableId::Risks => ("systems/main/threats.json", "threats"),
+        TableId::MisuseCases => ("systems/main/misuse.json", "misuse-case"),
         TableId::Controls => ("shared/controls.json", "controls"),
         TableId::Goals => ("shared/goals.json", "goals"),
         TableId::Claims => ("shared/claims.json", "claims"),
@@ -129,10 +135,10 @@ pub fn table_source_json(project: &Project, table: TableId) -> String {
     {
         return String::from_utf8_lossy(&file.bytes).into_owned();
     }
-    let field = if kind == "shared-steps" {
-        "shared_steps"
-    } else {
-        "items"
+    let field = match table {
+        TableId::SharedSteps => "shared_steps",
+        TableId::MisuseCases => "elements",
+        _ => "items",
     };
     format!(
         "{{\n  \"format\": \"aegis-workspace\",\n  \"version\": 1,\n  \"kind\": \"{kind}\",\n  \"{field}\": []\n}}\n"
@@ -310,12 +316,23 @@ fn matches_owner(
 fn link_chips(project: &Project, relation: RelationKey, from: Selection) -> Vec<LinkChip> {
     relations::related(project, relation, from)
         .into_iter()
-        .map(|target| LinkChip {
-            target,
-            visual_id: pages::selection_visual_id(project, target),
-            label: selection_label(project, target),
-        })
+        .map(|target| link_chip(project, target))
         .collect()
+}
+
+fn link_chip(project: &Project, target: Selection) -> LinkChip {
+    LinkChip {
+        target,
+        visual_id: pages::selection_visual_id(project, target),
+        label: selection_label(project, target),
+    }
+}
+
+pub(crate) fn misuse_description(element: &Element) -> &str {
+    match element.attribute("description") {
+        Some(AttrValue::Text(text)) => text,
+        _ => "",
+    }
 }
 
 /// Resolves the attack-tree table columns using the pack's vocabulary and factor order.
@@ -403,6 +420,16 @@ pub fn tree_table_rows(
         Owner::System(id) => Some(usage.set_of([id])),
         Owner::Project | Owner::Unassigned => None,
     };
+    let mut misuse_by_threat: HashMap<_, Vec<_>> = HashMap::new();
+    if table == TableId::Threats {
+        for (id, element) in project.elements(ElementKind::MisuseCase) {
+            for target in element.links() {
+                if let LinkTarget::Threat(threat) = target {
+                    misuse_by_threat.entry(*threat).or_default().push(id);
+                }
+            }
+        }
+    }
     let app = project.applicability();
     project
         .attack_trees()
@@ -593,10 +620,28 @@ pub fn table_rows_for_owner(
                 }),
                 "before" => risk(r.inherent.as_ref(), unrated()),
                 "after" => risk(r.residual.as_ref(), unrated()),
-                "conditions" => text(String::new()),
+                "conditions" | "misuse-cases" => text(String::new()),
                 _ => None,
             },
         ),
+        TableId::MisuseCases => {
+            if owner != Owner::Project {
+                return Vec::new();
+            }
+            let project = ws.project();
+            let cases: Vec<_> = project.elements(ElementKind::MisuseCase).collect();
+            build(
+                table,
+                &cases,
+                |(id, _)| Some(Selection::MisuseCase(*id)),
+                |(id, element), key| match key {
+                    "id" => text(project.element_visual_id(*id).unwrap_or_default()),
+                    "name" => text(element.name()),
+                    "description" => text(misuse_description(element)),
+                    _ => None,
+                },
+            )
+        }
         TableId::Risks => build(
             table,
             &pages::risk_rows(ws),
@@ -754,7 +799,17 @@ pub fn table_rows_for_owner(
         if let Some(from) = row.target {
             for (col, cell) in columns.iter().zip(&mut row.cells) {
                 if let ColumnKind::Links(rel) = col.kind {
-                    cell.chips = link_chips(project, rel, from);
+                    cell.chips = match (rel, from) {
+                        (RelationKey::THREAT_MISUSE_CASES, Selection::Threat(threat)) => {
+                            misuse_by_threat
+                                .remove(&threat)
+                                .into_iter()
+                                .flatten()
+                                .map(|id| link_chip(project, Selection::MisuseCase(id)))
+                                .collect()
+                        }
+                        _ => link_chips(project, rel, from),
+                    };
                 }
             }
         }

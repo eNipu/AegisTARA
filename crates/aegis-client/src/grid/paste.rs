@@ -153,6 +153,13 @@ impl PasteCtx<'_> {
                         self.edits.push(edit);
                     }
                 }
+                ColumnKind::EditableText => {
+                    let input = CellInput::Text(raw.clone());
+                    let edit = edit_cell(self.project, self.table, target, col, &input)
+                        .map_err(|e| with_row(e, row))?;
+                    self.edits.push(edit);
+                    touched = true;
+                }
                 ColumnKind::Rating => {
                     self.check_target(target)?;
                     let input = self.parse_rating(col.key, raw, row)?;
@@ -161,6 +168,7 @@ impl PasteCtx<'_> {
                     self.edits.push(edit);
                     touched = true;
                 }
+                ColumnKind::Links(RelationKey::THREAT_MISUSE_CASES) => {}
                 ColumnKind::Links(rel_key) => {
                     if relations::relation(rel_key).and_then(|r| r.link).is_none() {
                         continue;
@@ -233,6 +241,22 @@ impl PasteCtx<'_> {
                 id: TreeId::new_v7(),
                 root: name,
             }),
+            TableId::MisuseCases => {
+                let (add, Selection::MisuseCase(id)) =
+                    super::add_row_edit(self.project, self.table, self.owner, name)
+                        .map_err(|e| with_row(e, row))?
+                else {
+                    return Err(GridError::NotEditable);
+                };
+                self.edits.push(add);
+                if let Some(text) = cell_val(&cells, "description").filter(|s| !s.trim().is_empty())
+                {
+                    self.edits.push(Edit::SetMisuseCaseDescription {
+                        id,
+                        text: text.to_owned(),
+                    });
+                }
+            }
             TableId::Problems => return Err(GridError::NotEditable),
         }
         Ok(true)
