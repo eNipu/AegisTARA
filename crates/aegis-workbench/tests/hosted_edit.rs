@@ -351,6 +351,20 @@ fn an_edit_reaches_the_server_and_undo_and_reopen_agree(cx: &mut TestAppContext)
     let mut w = open(cx, &rt, "edit");
     w.admin(&url);
     let id = w.create("Gateway");
+    let shell = w.shell.clone();
+    w.cx.update(|_, cx| assert!(shell.read(cx).app_settings().is_none()));
+    w.run("project-management");
+    w.cx.update(|_, cx| {
+        let settings = shell
+            .read(cx)
+            .app_settings()
+            .expect("project management window");
+        assert_eq!(
+            settings.read(cx).category(),
+            aegis_client::app_settings::Category::Project
+        );
+        assert!(!settings.read(cx).can_rename());
+    });
     w.begin_edit();
 
     assert!(w.apply(&add_asset("Hosted Asset")));

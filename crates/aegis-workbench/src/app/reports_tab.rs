@@ -61,11 +61,11 @@ pub struct ReportsTab {
 dock_panel!(ReportsTab, "ReportsTab");
 
 impl ReportsTab {
-    /// Builds the tab with the default profile and `preview` of it.
+    /// Builds the tab with the initial profile and its preview.
     pub fn new(
         title: SharedString,
         project_name: SharedString,
-        preview: ReportPreview,
+        (profile, preview): (ReportProfile, ReportPreview),
         systems: Vec<String>,
         source_status: Option<String>,
         workbench: WeakEntity<Workbench>,
@@ -75,7 +75,7 @@ impl ReportsTab {
             focus_handle: cx.focus_handle(),
             title,
             project_name,
-            profile: ReportProfile::default(),
+            profile,
             preview,
             systems,
             source_status,

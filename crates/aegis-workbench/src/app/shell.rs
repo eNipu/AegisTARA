@@ -355,6 +355,18 @@ impl Shell {
                 cx.notify();
             }
             WorkbenchEvent::OpenAppSettings => this.open_app_settings(cx),
+            WorkbenchEvent::OpenProjectManagement => {
+                this.open_app_settings(cx);
+                let source = this.settings_source(cx);
+                if let Some((_, view)) = &this.app_settings {
+                    view.update(cx, |v, cx| {
+                        v.set_source(source, cx);
+                        if v.categories().contains(&Category::Project) {
+                            v.select(Category::Project, cx);
+                        }
+                    });
+                }
+            }
             WorkbenchEvent::CheckForUpdates => this.check_for_updates(cx),
         });
         self.screen = Screen::Workbench(wb);

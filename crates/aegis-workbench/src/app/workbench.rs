@@ -228,6 +228,8 @@ pub enum WorkbenchEvent {
     BackToStart,
     /// Open the App settings window.
     OpenAppSettings,
+    /// Open App settings on the current hosted project.
+    OpenProjectManagement,
     /// Open App settings on Updates and check.
     CheckForUpdates,
 }
@@ -999,7 +1001,7 @@ impl Workbench {
                 let wb = cx.weak_entity();
                 let name = self.name.clone().into();
                 let catalog = &self.catalog;
-                let e = cx.new(|cx| ProjectSettingsTab::new(name, catalog, wb, cx));
+                let e = cx.new(|cx| ProjectSettingsTab::new(name, catalog.clone(), wb, cx));
                 Tab {
                     handle: panel_handle(e.clone()),
                     body: Body::ProjectSettings(e),
@@ -1496,6 +1498,9 @@ impl Workbench {
             "back-to-start" => self.leave(Leave::Start, window, cx),
             "quit" => self.leave(Leave::Quit, window, cx),
             "app-settings" => cx.emit(WorkbenchEvent::OpenAppSettings),
+            "project-management" if self.hosted.is_some() => {
+                cx.emit(WorkbenchEvent::OpenProjectManagement);
+            }
             "check-for-updates" => cx.emit(WorkbenchEvent::CheckForUpdates),
             "add-sample" if self.hosted.is_none() => {
                 self.set_note(Some(self.catalog.tr("workbench-sample-server-only")), cx);
@@ -2286,19 +2291,39 @@ impl Workbench {
         self.reports.as_ref()
     }
 
+    /// The workstation default for a fresh report in the current project.
+    #[must_use]
+    pub fn default_report_profile(&self) -> ReportProfile {
+        let mut profile = self.settings.report_profile();
+        profile.filters.systems.clear();
+        profile
+    }
+
     /// Opens (or shows) the Reports tab.
     fn show_reports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entity = match &self.reports {
             Some(e) => e.clone(),
             None => {
-                let preview = self.report_preview(&ReportOptions::default());
+                let profile = self.default_report_profile();
+                let preview = self.report_preview(&ReportOptions {
+                    profile: profile.clone(),
+                    ..ReportOptions::default()
+                });
                 let title = self.catalog.tr("cmd-show-reports").into();
                 let project_name = SharedString::from(self.name.clone());
                 let systems = self.system_names();
                 let wb = cx.weak_entity();
                 let status = self.report_source_error();
                 let e = cx.new(|cx| {
-                    ReportsTab::new(title, project_name, preview, systems, status, wb, cx)
+                    ReportsTab::new(
+                        title,
+                        project_name,
+                        (profile, preview),
+                        systems,
+                        status,
+                        wb,
+                        cx,
+                    )
                 });
                 self.reports = Some(e.clone());
                 e
