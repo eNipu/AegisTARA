@@ -5,13 +5,18 @@
 
 pub use aegis_canvas::Tone;
 
-use aegis_model::{Applicability, ElementRef, Project, SystemSet, SystemUse, TreeRole};
+use aegis_model::{
+    Applicability, AttackTree, ElementRef, FeasibilityLevel, MAX_FRAGMENT_DEPTH, Methodology,
+    NodeIdx, Project, SystemSet, SystemUse, TreeId, TreeIdx, TreeRole,
+};
 
 use crate::explorer::{Folder, Owner};
 use crate::i18n::Catalog;
 use crate::pages::{self, Vocabulary};
-use crate::relations;
-use crate::view::{ColumnKind, RiskView, Selection, TableId, threat_rows};
+use crate::relations::{self, RelationKey};
+use crate::view::{
+    ColumnKind, ExpandedColumnSpec, RiskView, Selection, TREE_TABLE_COLUMNS, TableId, threat_rows,
+};
 use crate::workspace::Workspace;
 
 /// One clickable link chip in a `ColumnKind::Links` cell (UI-14.2).
@@ -297,6 +302,184 @@ fn matches_owner(
     }
 }
 
+fn link_chips(project: &Project, relation: RelationKey, from: Selection) -> Vec<LinkChip> {
+    relations::related(project, relation, from)
+        .into_iter()
+        .map(|target| LinkChip {
+            target,
+            visual_id: pages::selection_visual_id(project, target),
+            label: selection_label(project, target),
+        })
+        .collect()
+}
+
+/// Resolves the attack-tree table columns using the pack's vocabulary and factor order.
+#[must_use]
+pub fn tree_table_columns(methodology: &Methodology, catalog: &Catalog) -> Vec<ExpandedColumnSpec> {
+    let scale = methodology.feasibility_label_for_lang(catalog.language().code());
+    TREE_TABLE_COLUMNS
+        .iter()
+        .flat_map(|column| column.expand_for_pack(methodology, catalog))
+        .map(|mut column| {
+            if matches!(
+                column.key.as_str(),
+                "initial-feasibility" | "residual-feasibility"
+            ) {
+                column.heading = format!("{} · {scale}", column.heading);
+                column.tooltip.clone_from(&column.heading);
+            }
+            column
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct TreeStage {
+    root: Option<FeasibilityLevel>,
+    deciding_step: Option<(TreeIdx, NodeIdx)>,
+}
+
+fn tree_stage(
+    ws: &Workspace,
+    mut idx: TreeIdx,
+    id: TreeId,
+    tree: &AttackTree,
+    residual: bool,
+) -> TreeStage {
+    let project = ws.project();
+    let evaluate = |id| {
+        if residual {
+            ws.cache().evaluate_residual_tree(project, id)
+        } else {
+            ws.cache().evaluate_tree(project, id)
+        }
+        .ok()
+    };
+    let Some(eval) = evaluate(id) else {
+        return TreeStage::default();
+    };
+    let deciding_step = (|| {
+        let mut step = eval.why_path(tree.root()).last()?;
+        for _ in 0..MAX_FRAGMENT_DEPTH {
+            let Some(fragment) = project.step_fragment(idx, step) else {
+                return Some((idx, step));
+            };
+            let fragment_tree = project.attack_tree(fragment)?;
+            step = evaluate(project.attack_tree_id(fragment)?)?
+                .why_path(fragment_tree.root())
+                .last()?;
+            idx = fragment;
+        }
+        project
+            .step_fragment(idx, step)
+            .is_none()
+            .then_some((idx, step))
+    })();
+    TreeStage {
+        root: Some(*eval.root_value()),
+        deciding_step,
+    }
+}
+
+/// Projects the threat trees in owner scope, with cells in the supplied column order.
+#[must_use]
+pub fn tree_table_rows(
+    ws: &Workspace,
+    owner: Owner,
+    columns: &[ExpandedColumnSpec],
+    catalog: &Catalog,
+) -> Vec<TableRow> {
+    let project = ws.project();
+    let methodology = project.methodology();
+    let lang = catalog.language().code();
+    let unrated = catalog.tr("not-rated");
+    let usage = project.system_use();
+    let sys_set = match owner {
+        Owner::System(id) => Some(usage.set_of([id])),
+        Owner::Project | Owner::Unassigned => None,
+    };
+    let app = project.applicability();
+    project
+        .attack_trees()
+        .filter_map(|(idx, id, tree)| {
+            let selection = Selection::Tree(id);
+            let target = Some(selection);
+            if project.attack_tree_role(idx) != Some(TreeRole::Threat)
+                || (owner != Owner::Project && !matches_owner(project, &usage, sys_set, target))
+            {
+                return None;
+            }
+            let (excluded, excluded_reason) = exclusion_state(project, &app, target);
+            let initial = tree_stage(ws, idx, id, tree, false);
+            let residual = tree_stage(ws, idx, id, tree, true);
+            let element = ElementRef::Tree(id);
+            let cells = columns
+                .iter()
+                .map(|column| {
+                    let key = column.key.as_str();
+                    let value = match key {
+                        "id" => project.attack_tree_visual_id(idx).unwrap_or_default(),
+                        "name" => selection_label(project, selection),
+                        "conditions" => {
+                            return Cell {
+                                chips: link_chips(project, RelationKey::TREE_CONDITIONS, selection),
+                                ..Cell::default()
+                            };
+                        }
+                        "comment" => project
+                            .description_translation(element, lang)
+                            .or_else(|| project.description(element))
+                            .unwrap_or_default()
+                            .to_owned(),
+                        "initial-feasibility" | "residual-feasibility" => {
+                            let stage = if key == "initial-feasibility" {
+                                &initial
+                            } else {
+                                &residual
+                            };
+                            stage
+                                .root
+                                .and_then(|level| {
+                                    methodology.feasibility_level_label_for_lang(level, lang)
+                                })
+                                .unwrap_or(&unrated)
+                                .to_owned()
+                        }
+                        _ => {
+                            let stage = if key.starts_with("initial-factor-") {
+                                &initial
+                            } else if key.starts_with("residual-factor-") {
+                                &residual
+                            } else {
+                                return Cell::from_key(key);
+                            };
+                            stage
+                                .deciding_step
+                                .zip(column.factor)
+                                .and_then(|((tree, node), factor)| {
+                                    let level = project.step_factor(tree, node, factor)?;
+                                    methodology.factor_level_label_for_lang(factor, level, lang)
+                                })
+                                .unwrap_or(&unrated)
+                                .to_owned()
+                        }
+                    };
+                    Cell {
+                        text: value,
+                        ..Cell::default()
+                    }
+                })
+                .collect();
+            Some(TableRow {
+                target,
+                cells,
+                excluded,
+                excluded_reason,
+            })
+        })
+        .collect()
+}
+
 /// Builds the rows of `table` from `items`. A column `cell` does not know
 /// shows as `[key]`, like a missing catalog id, so a gap is visible.
 fn build<R>(
@@ -566,14 +749,7 @@ pub fn table_rows_for_owner(
         if let Some(from) = row.target {
             for (col, cell) in columns.iter().zip(&mut row.cells) {
                 if let ColumnKind::Links(rel) = col.kind {
-                    cell.chips = relations::related(project, rel, from)
-                        .into_iter()
-                        .map(|target| LinkChip {
-                            target,
-                            visual_id: pages::selection_visual_id(project, target),
-                            label: selection_label(project, target),
-                        })
-                        .collect();
+                    cell.chips = link_chips(project, rel, from);
                 }
             }
         }

@@ -31,8 +31,8 @@ use aegis_client::suggest::TreeSuggestionAction;
 use aegis_client::systems::{
     Scope, SystemView, missing_system_names, selection_systems, system_choices, system_rows,
 };
-use aegis_client::table::table_for_folder;
-use aegis_client::view::{ColumnSpec, Selection, TableId};
+use aegis_client::table::{table_for_folder, tree_table_columns, tree_table_rows};
+use aegis_client::view::{ColumnKind, ColumnSpec, ExpandedColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
 use aegis_model::library::{LibraryError, LibraryPack};
 use aegis_model::{ElementId, ElementKind, ElementNamesDef, Methodology};
@@ -72,6 +72,7 @@ use super::status_bar::{
 use super::summary_tab::SummaryTab;
 use super::table_tab::TableTab;
 use super::trace_tab::{TraceGraphView, TraceTab};
+use super::tree_folder_tab::{TreeFolderTab, TreeFolderView};
 use super::tree_tab::TreeTab;
 use super::versions_tab::VersionsTab;
 use super::what_if_tab::{WhatIfTab, WhatIfView};
@@ -104,6 +105,7 @@ pub(super) enum Body {
     Overview(Entity<OverviewTab>),
     List(Entity<ListTab>),
     Table(Entity<TableTab>),
+    TreeFolder(Entity<TreeFolderTab>),
     Tree(Entity<TreeTab>),
     Item(Entity<super::item_tab::ItemTab>),
     Analysis(Entity<SettingsTab>),
@@ -653,6 +655,161 @@ impl Workbench {
         self.settings.visible_columns(table)
     }
 
+    /// The open Attack Trees folder tab for this scope.
+    #[must_use]
+    pub fn tree_folder_tab(&self, key: ExplorerKey) -> Option<Entity<TreeFolderTab>> {
+        match &self.tabs.get(&key)?.body {
+            Body::TreeFolder(tab) => Some(tab.clone()),
+            _ => None,
+        }
+    }
+
+    /// Sets the display mode for all Attack Trees folders.
+    pub fn set_tree_table_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.edit_tree_table_preferences(|settings| settings.tree_table_mode = enabled, cx);
+    }
+
+    /// Sets visibility for one column of the active methodology's tree table.
+    pub fn set_tree_table_column_visible(
+        &mut self,
+        key: &str,
+        visible: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let columns = tree_table_columns(self.workspace.project().methodology(), &self.catalog);
+        if !columns
+            .iter()
+            .any(|c| c.key == key && c.kind != ColumnKind::Id)
+        {
+            return;
+        }
+        let setting = self.tree_table_setting_key();
+        self.edit_tree_table_preferences(
+            |settings| {
+                let shown = settings.table_columns.get(&setting).map(Vec::as_slice);
+                let keys = columns
+                    .iter()
+                    .filter(|c| {
+                        if c.key == key {
+                            visible
+                        } else {
+                            tree_column_visible(c, shown)
+                        }
+                    })
+                    .map(|c| c.key.clone())
+                    .collect();
+                settings.table_columns.insert(setting.clone(), keys);
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn reset_tree_table_columns(&mut self, cx: &mut Context<Self>) {
+        let setting = self.tree_table_setting_key();
+        self.edit_tree_table_preferences(
+            |s| {
+                s.table_columns.remove(&setting);
+            },
+            cx,
+        );
+    }
+
+    fn tree_table_setting_key(&self) -> String {
+        format!(
+            "tree-table:{}",
+            self.workspace.project().methodology().key()
+        )
+    }
+
+    fn edit_tree_table_preferences(
+        &mut self,
+        edit: impl Fn(&mut Settings),
+        cx: &mut Context<Self>,
+    ) {
+        edit(&mut self.settings);
+        if let Some(path) = &self.settings_path {
+            let result = Settings::load_for_edit(path).and_then(|mut disk| {
+                edit(&mut disk);
+                disk.save(path)
+            });
+            if let Err(err) = result {
+                self.set_note(Some(err.to_string()), cx);
+            }
+        }
+        for (&key, tab) in &self.tabs {
+            if let (Body::TreeFolder(tab), ExplorerKey::Folder(owner, Folder::Trees)) =
+                (&tab.body, key)
+                && let Some((title, lines)) = self.tree_folder_content(key, owner)
+            {
+                let view = self.tree_folder_view(owner, lines);
+                tab.update(cx, |tab, cx| tab.set(title, view, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    fn tree_folder_content(
+        &self,
+        key: ExplorerKey,
+        owner: Owner,
+    ) -> Option<(SharedString, Vec<SharedString>)> {
+        if let Some(content) = self.content(key) {
+            return Some(content);
+        }
+        if owner != Owner::Project {
+            return None;
+        }
+        let project = self.workspace.project();
+        let mut lines: Vec<SharedString> = project
+            .attack_trees()
+            .filter(|(idx, _, _)| {
+                project.attack_tree_role(*idx) == Some(aegis_model::TreeRole::Threat)
+            })
+            .map(|(idx, _, tree)| {
+                let vid = project.attack_tree_visual_id(idx).unwrap_or_default();
+                let name = tree
+                    .get(tree.root())
+                    .map(aegis_model::Node::label)
+                    .unwrap_or_default();
+                match (vid.is_empty(), name.is_empty()) {
+                    (true, _) => name.to_owned(),
+                    (false, true) => vid,
+                    (false, false) => format!("{vid} {name}"),
+                }
+                .into()
+            })
+            .collect();
+        if lines.is_empty() {
+            lines.push(self.catalog.tr("workbench-list-empty").into());
+        }
+        Some((self.names.attack_tree.plural.to_string().into(), lines))
+    }
+
+    fn tree_folder_view(&self, owner: Owner, lines: Vec<SharedString>) -> TreeFolderView {
+        let mode = self.settings.tree_table_mode;
+        let mut columns = tree_table_columns(self.workspace.project().methodology(), &self.catalog);
+        let shown = self
+            .settings
+            .table_columns
+            .get(&self.tree_table_setting_key())
+            .map(Vec::as_slice);
+        for column in &mut columns {
+            column.visible = tree_column_visible(column, shown);
+        }
+        let rows = if mode {
+            let visible: Vec<_> = columns.iter().filter(|c| c.visible).cloned().collect();
+            tree_table_rows(&self.workspace, owner, &visible, &self.catalog)
+        } else {
+            Vec::new()
+        };
+        TreeFolderView {
+            lines,
+            mode,
+            columns,
+            rows,
+        }
+    }
+
     fn refresh_tables(
         &self,
         only: Option<TableId>,
@@ -1056,6 +1213,18 @@ impl Workbench {
                     handle: panel_handle(e.clone()),
                     body: Body::Analysis(e),
                 }
+            } else if let ExplorerKey::Folder(owner, Folder::Trees) = key {
+                let Some((title, lines)) = self.tree_folder_content(key, owner) else {
+                    return;
+                };
+                let view = self.tree_folder_view(owner, lines);
+                let wb = cx.weak_entity();
+                let catalog = Rc::clone(&self.catalog);
+                let e = cx.new(|cx| TreeFolderTab::new(title, view, catalog, wb, cx));
+                Tab {
+                    handle: panel_handle(e.clone()),
+                    body: Body::TreeFolder(e),
+                }
             } else if let Some((title, lines)) = self.content(key) {
                 if matches!(key, ExplorerKey::Element(..)) {
                     let e = cx.new(|cx| ElementTab::new(title, None, lines, cx));
@@ -1155,19 +1324,33 @@ impl Workbench {
         let updates: Vec<_> = self
             .tabs
             .iter()
-            .filter_map(|(k, t)| Some((self.content(*k)?, &t.body)))
+            .filter_map(|(&k, t)| {
+                let content = match (&t.body, k) {
+                    (Body::TreeFolder(_), ExplorerKey::Folder(owner, Folder::Trees)) => {
+                        self.tree_folder_content(k, owner)?
+                    }
+                    _ => self.content(k)?,
+                };
+                Some((k, content, &t.body))
+            })
             .collect();
-        for ((title, lines), body) in updates {
+        for (key, (title, lines), body) in updates {
             match body {
                 Body::Overview(_) | Body::Table(_) | Body::Tree(_) => {}
                 Body::Item(_) | Body::Analysis(_) | Body::ProjectSettings(_) => {}
                 Body::List(e) if skip != Some(e.entity_id()) => {
                     e.update(cx, |t, cx| t.set(title, None, lines, cx));
                 }
+                Body::TreeFolder(e) if skip != Some(e.entity_id()) => {
+                    if let ExplorerKey::Folder(owner, Folder::Trees) = key {
+                        let view = self.tree_folder_view(owner, lines);
+                        e.update(cx, |t, cx| t.set(title, view, cx));
+                    }
+                }
                 Body::Element(e) if skip != Some(e.entity_id()) => {
                     e.update(cx, |t, cx| t.set(title, None, lines, cx));
                 }
-                Body::List(_) | Body::Element(_) => {}
+                Body::List(_) | Body::Element(_) | Body::TreeFolder(_) => {}
             }
         }
         let items: Vec<_> = self
@@ -1842,6 +2025,7 @@ impl Workbench {
         match tab.map(|t| &t.body) {
             Some(Body::Overview(e)) => remove(area, e, window, cx),
             Some(Body::List(e)) => remove(area, e, window, cx),
+            Some(Body::TreeFolder(e)) => remove(area, e, window, cx),
             Some(Body::Table(e)) => remove(area, e, window, cx),
             Some(Body::Tree(e)) => remove(area, e, window, cx),
             Some(Body::Item(e)) => remove(area, e, window, cx),
@@ -3138,6 +3322,11 @@ fn shared(key: ExplorerKey) -> ExplorerKey {
         ExplorerKey::Folder(_, Folder::Problems) => PROBLEMS,
         k => k,
     }
+}
+
+fn tree_column_visible(column: &ExpandedColumnSpec, stored: Option<&[String]>) -> bool {
+    column.kind == ColumnKind::Id
+        || stored.map_or(column.visible, |keys| keys.contains(&column.key))
 }
 
 impl Render for Workbench {

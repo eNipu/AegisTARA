@@ -254,6 +254,8 @@ pub enum ElementType {
 pub enum ColumnLabel {
     /// A message id in the client catalog (`locales/*/main.ftl`).
     Catalog(&'static str),
+    /// A catalog message id naming the stage of a factor group.
+    FactorGroup(&'static str),
     /// The singular name the methodology pack gives an element type, so a
     /// pack that renames "Damage scenario" also renames the heading.
     Element(ElementType),
@@ -275,6 +277,25 @@ pub struct ColumnSpec {
     pub visible: bool,
 }
 
+/// One resolved column of a pack-aware table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpandedColumnSpec {
+    /// Stable key, unique in the table.
+    pub key: String,
+    /// The column's kind.
+    pub kind: ColumnKind,
+    /// Localized heading.
+    pub heading: String,
+    /// Localized full heading.
+    pub tooltip: String,
+    /// Default width in logical pixels.
+    pub width: u16,
+    /// Whether the column is shown by default.
+    pub visible: bool,
+    /// Pack factor represented by this column, if any.
+    pub factor: Option<aegis_model::FeasibilityFactor>,
+}
+
 impl ColumnSpec {
     /// The heading text. `names` are the pack's element names in the wanted
     /// language (`Vocabulary::element_names`). A missing catalog id shows
@@ -282,7 +303,7 @@ impl ColumnSpec {
     #[must_use]
     pub fn heading(&self, names: &aegis_model::ElementNamesDef, catalog: &Catalog) -> String {
         let name = match self.label {
-            ColumnLabel::Catalog(id) => return catalog.tr(id),
+            ColumnLabel::Catalog(id) | ColumnLabel::FactorGroup(id) => return catalog.tr(id),
             ColumnLabel::Element(ElementType::Asset) => &names.asset,
             ColumnLabel::Element(ElementType::DamageScenario) => &names.damage_scenario,
             ColumnLabel::Element(ElementType::ThreatScenario) => &names.threat_scenario,
@@ -291,6 +312,54 @@ impl ColumnSpec {
             ColumnLabel::Element(ElementType::CybersecurityClaim) => &names.cybersecurity_claim,
         };
         name.singular.to_string()
+    }
+
+    /// Resolves an ordinary column or expands a group in pack factor order.
+    #[must_use]
+    pub fn expand_for_pack(
+        &self,
+        methodology: &Methodology,
+        catalog: &Catalog,
+    ) -> Vec<ExpandedColumnSpec> {
+        let lang = catalog.language().code();
+        let heading = self.heading(methodology.element_names_for_lang(lang), catalog);
+        let ColumnLabel::FactorGroup(_) = self.label else {
+            return vec![ExpandedColumnSpec {
+                key: self.key.to_owned(),
+                kind: self.kind,
+                tooltip: heading.clone(),
+                heading,
+                width: self.width,
+                visible: self.visible,
+                factor: None,
+            }];
+        };
+        methodology
+            .feasibility_factors()
+            .filter_map(|factor| {
+                let key = methodology.feasibility_factor_key(factor)?;
+                let label = methodology.feasibility_factor_label_for_lang(factor, lang)?;
+                let mut words = label.split_whitespace();
+                let first = words.next().unwrap_or_default();
+                let abbreviation: String = if words.clone().next().is_some() {
+                    std::iter::once(first)
+                        .chain(words.by_ref())
+                        .filter_map(|word| word.chars().next())
+                        .collect()
+                } else {
+                    first.chars().take(3).collect()
+                };
+                Some(ExpandedColumnSpec {
+                    key: format!("{}-factor-{key}", self.key),
+                    kind: ColumnKind::Computed,
+                    heading: format!("{heading} · {}", abbreviation.to_uppercase()),
+                    tooltip: format!("{heading} · {label}"),
+                    width: self.width,
+                    visible: self.visible,
+                    factor: Some(factor),
+                })
+            })
+            .collect()
     }
 }
 
@@ -325,6 +394,41 @@ const fn element(e: ElementType) -> ColumnLabel {
 }
 
 const ID: ColumnSpec = col("id", ColumnKind::Id, msg("id"), 76);
+pub(crate) const TREE_TABLE_COLUMNS: [ColumnSpec; 8] = [
+    ID,
+    col("name", ColumnKind::Text, msg("tree-table-name"), 280),
+    col(
+        "initial",
+        ColumnKind::Computed,
+        ColumnLabel::FactorGroup("tree-table-initial"),
+        116,
+    ),
+    col(
+        "initial-feasibility",
+        ColumnKind::Computed,
+        msg("tree-table-initial"),
+        180,
+    ),
+    col(
+        "residual",
+        ColumnKind::Computed,
+        ColumnLabel::FactorGroup("tree-table-residual"),
+        116,
+    ),
+    col(
+        "residual-feasibility",
+        ColumnKind::Computed,
+        msg("tree-table-residual"),
+        180,
+    ),
+    col(
+        "conditions",
+        ColumnKind::Links(RelationKey::TREE_CONDITIONS),
+        msg("conditions"),
+        200,
+    ),
+    col("comment", ColumnKind::Text, msg("tree-table-comment"), 260),
+];
 const THREATS: ColumnSpec = col("threats", ColumnKind::Computed, msg("threats"), 90);
 const RESPONSIBLE_G: ColumnSpec = col(
     "responsible",
