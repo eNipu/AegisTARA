@@ -205,6 +205,28 @@ impl VersionStore {
         now_ms: u64,
         identity: &VersionIdentity,
     ) -> Result<Option<VersionInfo>, VersionError> {
+        self.save_with_identity(files, name, author, now_ms, Some(identity))
+    }
+
+    /// Saves `files` as a new version named `name`, recording `identity`
+    /// when given (`None`: the message is the name line only, so the listed
+    /// identity is `None`). Returns `None` when the files equal the newest
+    /// version's.
+    ///
+    /// # Errors
+    ///
+    /// [`VersionError::BadName`], [`VersionError::TooLarge`], or
+    /// [`VersionError::Git`] when the history cannot be written.
+    ///
+    /// O(files + bytes).
+    pub fn save_with_identity(
+        &self,
+        files: &[WorkspaceFile],
+        name: &str,
+        author: &str,
+        now_ms: u64,
+        identity: Option<&VersionIdentity>,
+    ) -> Result<Option<VersionInfo>, VersionError> {
         let name = checked_name(name)?;
         if files.len() > MAX_WORKSPACE_FILES {
             return Err(VersionError::TooLarge {
@@ -232,16 +254,17 @@ impl VersionStore {
             }
             parents.push(head);
         }
-        let values = [
-            identity.methodology_key.clone(),
-            identity.methodology_version.clone(),
-            identity.methodology_digest.clone(),
-            identity.engine_version.clone(),
-            identity.engine_semantics.to_string(),
-        ];
         let mut message = format!("{name}\n");
-        for (key, value) in KEYS.iter().zip(values) {
-            message.push_str(&format!("\n{key}: {value}"));
+        if let Some(i) = identity {
+            for (key, value) in KEYS.iter().zip([
+                i.methodology_key.clone(),
+                i.methodology_version.clone(),
+                i.methodology_digest.clone(),
+                i.engine_version.clone(),
+                i.engine_semantics.to_string(),
+            ]) {
+                message.push_str(&format!("\n{key}: {value}"));
+            }
         }
         let author = signer(author);
         let time = format!("{} +0000", now_ms / 1000);
@@ -260,7 +283,7 @@ impl VersionStore {
             author,
             saved_ms: now_ms / 1000 * 1000,
             baselines: Vec::new(),
-            identity: Some(identity.clone()),
+            identity: identity.cloned(),
         }))
     }
 
