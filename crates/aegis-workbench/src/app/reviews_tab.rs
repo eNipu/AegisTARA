@@ -385,7 +385,7 @@ impl Render for ReviewsTab {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(section_heading(&tr("review-open"), muted))
+                    .child(section_heading(tr("review-open"), muted))
                     .child(
                         Button::new("reviews-refresh")
                             .xsmall()
@@ -419,7 +419,7 @@ impl Render for ReviewsTab {
                 )
                 .when(self.show_resolved, |d| d.children(resolved_rows))
             })
-            .child(section_heading(&tr("review-new-target"), muted))
+            .child(section_heading(tr("review-new-target"), muted))
             .child(h_flex().flex_wrap().gap_1().children(picker_chips));
 
         let detail = v_flex()
