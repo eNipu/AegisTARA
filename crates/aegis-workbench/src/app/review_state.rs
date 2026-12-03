@@ -14,8 +14,7 @@ type WriteResult = Option<(u64, Result<(), String>)>;
 
 #[derive(Default)]
 pub(super) struct HostedReviews {
-    epoch: u64,
-    seq: u64,
+    revision: (u64, u64),
     snapshot: Option<Result<Arc<ReviewSnapshot>, String>>,
     changes: HashMap<String, ReviewChange>,
     can_append: bool,
@@ -31,26 +30,24 @@ impl HostedReviews {
             (None, None) => true,
             _ => false,
         };
-        let update_record =
-            !same_record || self.epoch != view.review_epoch || self.seq != view.confirmed_seq;
-        if self.epoch != view.review_epoch
-            || view
-                .review_write_result
-                .as_ref()
-                .is_some_and(|(id, _)| Some(*id) == self.pending)
-        {
+        let revision = (view.review_epoch, view.confirmed_seq);
+        let update_record = !same_record || self.revision != revision;
+        let completed = view.review_write_result.as_ref().map(|(id, _)| *id);
+        if self.revision.0 != view.review_epoch || self.pending == completed {
             self.pending = None;
         }
         if update_record {
-            self.epoch = view.review_epoch;
-            self.seq = view.confirmed_seq;
+            self.revision = revision;
             self.snapshot.clone_from(&view.reviews);
             self.changes.clear();
             if let Some(Ok(snapshot)) = &self.snapshot {
                 let notes = snapshot.threads.iter().flat_map(|thread| &thread.notes);
-                self.changes.extend(
-                    notes.map(|note| (note.entry_id.clone(), snapshot.change_at(note, self.seq))),
-                );
+                self.changes.extend(notes.map(|note| {
+                    (
+                        note.entry_id.clone(),
+                        snapshot.change_at(note, view.confirmed_seq),
+                    )
+                }));
             }
         }
         let changed = update_record
@@ -76,23 +73,17 @@ impl Workbench {
             .folder
             .as_ref()
             .map(|folder| folder.load_reviews().map_err(|error| error.to_string()));
-        self.update_local_review_threads();
+        self.update_local_review_cache();
     }
 
-    fn update_local_review_threads(&mut self) {
-        self.local_reviews.threads = match &self.local_reviews.record {
-            Some(Ok(record)) => record.threads(),
-            _ => Vec::new(),
-        };
-        self.update_local_review_changes();
-    }
-
-    pub(super) fn update_local_review_changes(&mut self) {
-        self.local_reviews.changes = match &self.local_reviews.record {
-            Some(Ok(record)) if self.workspace.confirmed_seq() == self.saved_seq => {
-                record.changes(self.workspace.project()).unwrap_or_default()
-            }
-            _ => HashMap::new(),
+    pub(super) fn update_local_review_cache(&mut self) {
+        let local = &mut self.local_reviews;
+        (local.threads, local.changes) = match &local.record {
+            Some(Ok(record)) => (
+                record.threads(),
+                record.changes(self.workspace.project()).unwrap_or_default(),
+            ),
+            _ => Default::default(),
         };
     }
 
@@ -116,10 +107,9 @@ impl Workbench {
         if self.has_unsaved_changes() {
             return ReviewChange::Unknown;
         }
-        let changes = if self.hosted.is_some() {
-            &self.hosted_reviews.changes
-        } else {
-            &self.local_reviews.changes
+        let changes = match self.hosted {
+            Some(_) => &self.hosted_reviews.changes,
+            None => &self.local_reviews.changes,
         };
         changes.get(note).copied().unwrap_or(ReviewChange::Unknown)
     }
@@ -132,14 +122,16 @@ impl Workbench {
                 && link.leaving.is_none()
                 && !self.editor_dirty;
         }
-        self.folder.is_some()
-            && matches!(self.local_reviews.record, Some(Ok(_)))
+        matches!(self.local_reviews.record, Some(Ok(_)))
             && self.read_only.is_none()
             && self.license.as_ref().is_some_and(|license| license.editing)
             && !self.has_unsaved_changes()
     }
 
     /// Submits an action and returns its request ID; a local success is already saved.
+    ///
+    /// # Errors
+    /// Returns the reason the action could not be queued or saved.
     pub fn append_review(
         &mut self,
         action: ReviewAction,
@@ -151,21 +143,14 @@ impl Workbench {
         self.review_request_id += 1;
         let id = self.review_request_id;
         if let Some(link) = &self.hosted {
-            let view = link.session.view();
-            let ready = view.project.as_ref().is_some_and(|project| {
-                project.entry.id == link.project_id
-                    && project.review_epoch == self.hosted_reviews.epoch
-            });
-            if !ready {
-                return Err(
-                    "The open project changed. Refresh its reviews and try again.".to_owned(),
-                );
-            }
             link.session
-                .send(Command::AppendReview {
-                    request_id: id,
-                    action,
-                })
+                .send_review_at(
+                    Command::AppendReview {
+                        request_id: id,
+                        action,
+                    },
+                    self.hosted_reviews.revision,
+                )
                 .map_err(|_| "Could not queue the review submission.".to_owned())?;
             self.hosted_reviews.pending = Some(id);
         } else {
@@ -184,7 +169,7 @@ impl Workbench {
                 )
                 .map_err(|error| error.to_string())?;
             self.local_reviews.write = Some((id, Ok(())));
-            self.update_local_review_threads();
+            self.update_local_review_cache();
         }
         cx.notify();
         Ok(id)
@@ -197,24 +182,19 @@ impl Workbench {
         } else {
             &self.local_reviews.write
         };
-        write
-            .as_ref()
-            .filter(|(request_id, _)| *request_id == id)
-            .map(|(_, result)| result)
+        let (request_id, result) = write.as_ref()?;
+        (*request_id == id).then_some(result)
     }
 
     /// Reloads the displayed project's review record.
     pub fn refresh_reviews(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = &self.hosted {
-            let _ = link.session.send(Command::LoadReviews);
+            let _ = link
+                .session
+                .send_review_at(Command::LoadReviews, self.hosted_reviews.revision);
         } else {
             self.load_local_reviews();
             cx.notify();
         }
-    }
-
-    pub(super) fn note_review_error(&mut self, error: String, cx: &mut Context<Self>) -> String {
-        self.set_note(Some(error.clone()), cx);
-        error
     }
 }

@@ -427,7 +427,7 @@ impl Workbench {
             .save(self.workspace.project())
             .map_err(|e| e.to_string())?;
         self.saved_seq = self.workspace.confirmed_seq();
-        self.update_local_review_changes();
+        self.update_local_review_cache();
         self.refresh_bottom(cx);
         cx.notify();
         Ok(())
@@ -455,23 +455,24 @@ impl Workbench {
         if self.folder.as_ref().is_some_and(|f| f.holds(path)) {
             return self.save(cx);
         }
-        let reviews = match self
+        self.commit_active_editors(cx)?;
+        let folder = self
             .folder
             .as_ref()
             .map(WorkspaceFolder::load_reviews)
             .transpose()
-        {
-            Ok(reviews) => reviews,
-            Err(error) => return Err(self.note_review_error(error.to_string(), cx)),
-        };
-        self.commit_active_editors(cx)?;
-        let folder =
-            WorkspaceFolder::create(path, self.workspace.project()).map_err(|e| e.to_string())?;
-        if let Some(reviews) = reviews
-            && let Err(error) = folder.save_reviews(&reviews)
-        {
-            return Err(self.note_review_error(error.to_string(), cx));
-        }
+            .and_then(|reviews| {
+                let folder = WorkspaceFolder::create(path, self.workspace.project())?;
+                if let Some(reviews) = reviews {
+                    folder.save_reviews(&reviews)?;
+                }
+                Ok(folder)
+            })
+            .map_err(|error| {
+                let error = error.to_string();
+                self.set_note(Some(error.clone()), cx);
+                error
+            })?;
         self.name = folder.name();
         self.folder = Some(folder);
         self.saved_seq = self.workspace.confirmed_seq();

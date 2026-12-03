@@ -94,6 +94,21 @@ fn saved_reviews_are_copied_and_corruption_stays_visible(cx: &mut TestAppContext
             fs::read(&side_record).expect("source notes"),
             fs::read(copy.0.join("reviews/notes.json")).expect("copy notes")
         );
+        let copy_record = copy.0.join("reviews/notes.json");
+        fs::remove_file(&copy_record).expect("remove copy record");
+        fs::create_dir(&copy_record).expect("obstruct review file");
+        assert!(
+            w.append_review(
+                ReviewAction::Start {
+                    target: ReviewTarget::Element(target),
+                    text: "Cannot write".into(),
+                },
+                cx,
+            )
+            .is_err()
+        );
+        assert_eq!(w.review_threads().expect("prior record").len(), 1);
+        assert_eq!(w.folder(), Some(copy.0.as_path()));
         fs::write(side_record, "corrupt").expect("corrupt source record");
         w.open_folder(&source.0, window, cx)
             .expect("open project with corrupt reviews");
