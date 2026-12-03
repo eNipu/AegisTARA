@@ -1,9 +1,12 @@
 //! `Project::save` and `Project::load`: the `aegis-project` v1 snapshot.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::MAX_PROJECT_FILE_BYTES;
 use super::op_log::{AttrView, LinkView};
@@ -26,7 +29,155 @@ use crate::id::{
 use crate::methodology::Methodology;
 use crate::op::{Op, StepTarget};
 use crate::project::Project;
+use crate::review::ReviewTarget;
 use crate::store::Limit;
+
+const REVIEW_ARRAYS: &[(&str, &str)] = &[
+    ("assets", "asset"),
+    ("damage_scenarios", "damage"),
+    ("threat_scenarios", "threat"),
+    ("attack_trees", "tree"),
+    ("security_controls", "control"),
+    ("cybersecurity_goals", "goal"),
+    ("cybersecurity_claims", "claim"),
+    ("components", "component"),
+    ("interfaces", "interface"),
+    ("data_flows", "data_flow"),
+    ("trust_boundaries", "trust_boundary"),
+    ("shared_steps", "shared_step"),
+    ("parties", "party"),
+    ("conditions", "condition"),
+    ("assumptions", "assumption"),
+];
+
+#[derive(Default)]
+struct ReviewFingerprint {
+    primary: bool,
+    hash: Sha256,
+}
+
+impl ReviewFingerprint {
+    fn add(&mut self, section: &str, mut record: Value) -> Result<(), StoreError> {
+        if let Some(fields) = record.as_object_mut() {
+            fields.remove("provenance");
+            // The snapshot can omit a visual ID based on the row's position.
+            fields.remove("visual_id");
+        }
+        let bytes = serde_json::to_vec(&(section, record)).map_err(wire::encode_error)?;
+        self.hash.update((bytes.len() as u64).to_le_bytes());
+        self.hash.update(bytes);
+        Ok(())
+    }
+
+    fn primary(&mut self, record: Value) -> Result<(), StoreError> {
+        self.primary = true;
+        self.add("primary", record)
+    }
+}
+
+fn review_rows(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+fn review_key(target: &Value) -> Option<String> {
+    let kind = target["kind"].as_str()?;
+    Some(match target["id"].as_str() {
+        Some(id) => format!("{kind}:{id}"),
+        None => kind.to_owned(),
+    })
+}
+
+fn review_primary_rows(
+    requested: &mut HashMap<String, (ReviewTarget, ReviewFingerprint)>,
+    kind: &str,
+    list: &Value,
+) -> Result<(), StoreError> {
+    for row in review_rows(list) {
+        let Some(id) = row["id"].as_str() else {
+            continue;
+        };
+        if let Some((_, fingerprint)) = requested.get_mut(&format!("{kind}:{id}")) {
+            fingerprint.primary(row.clone())?;
+        }
+        if kind != "tree" {
+            continue;
+        }
+        for node in review_rows(&row["nodes"]) {
+            let Some(node_id) = node["id"].as_str() else {
+                continue;
+            };
+            if let Some((_, fingerprint)) = requested.get_mut(&format!("tree_node:{id}:{node_id}"))
+            {
+                fingerprint.primary(node.clone())?;
+                for (field, properties) in row.as_object().into_iter().flatten() {
+                    if field.starts_with("step_")
+                        && let Some(value) = properties.get(node_id)
+                    {
+                        fingerprint.add(field, value.clone())?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn review_fingerprint_rows(
+    snapshot: &Value,
+    mut requested: HashMap<String, (ReviewTarget, ReviewFingerprint)>,
+) -> Result<HashMap<ReviewTarget, [u8; 32]>, StoreError> {
+    for (array, kind) in REVIEW_ARRAYS {
+        review_primary_rows(&mut requested, kind, &snapshot[*array])?;
+    }
+    for list in snapshot["elements"]
+        .as_object()
+        .into_iter()
+        .flat_map(serde_json::Map::values)
+    {
+        review_primary_rows(&mut requested, "element", list)?;
+    }
+    for key in ["project", "item_description", "item_scope"] {
+        if let Some((_, fingerprint)) = requested.get_mut(key) {
+            fingerprint.primary(Value::Null)?;
+        }
+    }
+    if let Some((_, fingerprint)) = requested.get_mut("project") {
+        for field in ["methodology", "languages", "attack_filter"] {
+            fingerprint.add(field, snapshot[field].clone())?;
+        }
+    }
+    for (section, field) in [
+        ("descriptions", "target"),
+        ("external_refs", "target"),
+        ("trace_links", "from"),
+        ("condition_links", "target"),
+    ] {
+        for row in review_rows(&snapshot[section]) {
+            if let Some(key) = review_key(&row[field])
+                && let Some((_, fingerprint)) = requested.get_mut(&key)
+            {
+                fingerprint.add(section, row.clone())?;
+            }
+        }
+    }
+    for section in ["review_marks", "step_conditions"] {
+        for row in review_rows(&snapshot[section]) {
+            let (Some(tree), Some(node)) = (row["tree"].as_str(), row["node"].as_str()) else {
+                continue;
+            };
+            for key in [format!("tree:{tree}"), format!("tree_node:{tree}:{node}")] {
+                if let Some((_, fingerprint)) = requested.get_mut(&key) {
+                    fingerprint.add(section, row.clone())?;
+                }
+            }
+        }
+    }
+    Ok(requested
+        .into_values()
+        .filter(|(_, fingerprint)| fingerprint.primary)
+        .map(|(target, fingerprint)| (target, fingerprint.hash.finalize().into()))
+        .collect())
+}
 
 /// The whole snapshot, borrowed from the project.
 #[derive(Serialize)]
@@ -1225,6 +1376,26 @@ impl Project {
             out.flush()?;
             Ok(())
         })
+    }
+
+    /// Hashes the canonical saved content of the requested targets in one
+    /// traversal. Missing targets are omitted.
+    ///
+    /// # Errors
+    /// Returns a store error if the project cannot be encoded.
+    pub fn review_fingerprints(
+        &self,
+        targets: &HashSet<ReviewTarget>,
+    ) -> Result<HashMap<ReviewTarget, [u8; 32]>, StoreError> {
+        if targets.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let (snapshot, _) = self.snapshot_value()?;
+        let requested = targets
+            .iter()
+            .map(|&target| (target.to_string(), (target, ReviewFingerprint::default())))
+            .collect();
+        review_fingerprint_rows(&snapshot, requested)
     }
 
     /// The snapshot as a JSON value, plus the visual ID of each entry of

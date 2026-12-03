@@ -38,6 +38,7 @@ pub mod relations;
 pub mod report;
 pub mod reqif;
 pub mod review;
+pub mod review_folder;
 pub mod sample;
 pub mod session;
 pub mod settings;
