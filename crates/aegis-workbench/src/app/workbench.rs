@@ -696,7 +696,7 @@ impl Workbench {
                             tree_column_visible(c, shown)
                         }
                     })
-                    .map(|column| column.key.clone())
+                    .map(|c| c.key.clone())
                     .collect();
                 settings.table_columns.insert(setting.clone(), keys);
             },
@@ -707,8 +707,8 @@ impl Workbench {
     pub(super) fn reset_tree_table_columns(&mut self, cx: &mut Context<Self>) {
         let setting = self.tree_table_setting_key();
         self.edit_tree_table_preferences(
-            |settings| {
-                settings.table_columns.remove(&setting);
+            |s| {
+                s.table_columns.remove(&setting);
             },
             cx,
         );
@@ -760,8 +760,7 @@ impl Workbench {
             return None;
         }
         let project = self.workspace.project();
-        let title = SharedString::from(self.names.attack_tree.plural.to_string());
-        let lines: Vec<SharedString> = project
+        let mut lines: Vec<SharedString> = project
             .attack_trees()
             .filter(|(idx, _, _)| {
                 project.attack_tree_role(*idx) == Some(aegis_model::TreeRole::Threat)
@@ -772,21 +771,18 @@ impl Workbench {
                     .get(tree.root())
                     .map(aegis_model::Node::label)
                     .unwrap_or_default();
-                if vid.is_empty() {
-                    SharedString::from(name.to_owned())
-                } else if name.is_empty() {
-                    SharedString::from(vid)
-                } else {
-                    SharedString::from(format!("{vid} {name}"))
+                match (vid.is_empty(), name.is_empty()) {
+                    (true, _) => name.to_owned(),
+                    (false, true) => vid,
+                    (false, false) => format!("{vid} {name}"),
                 }
+                .into()
             })
             .collect();
-        let lines = if lines.is_empty() {
-            vec![SharedString::from(self.catalog.tr("workbench-list-empty"))]
-        } else {
-            lines
-        };
-        Some((title, lines))
+        if lines.is_empty() {
+            lines.push(self.catalog.tr("workbench-list-empty").into());
+        }
+        Some((self.names.attack_tree.plural.to_string().into(), lines))
     }
 
     fn tree_folder_view(&self, owner: Owner, lines: Vec<SharedString>) -> TreeFolderView {

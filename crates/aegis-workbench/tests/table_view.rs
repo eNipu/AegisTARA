@@ -407,7 +407,7 @@ fn tree_folder_preferences_restore_and_protect_id(cx: &mut TestAppContext) {
     });
     let hidden: Vec<_> = TREE_KEYS
         .into_iter()
-        .filter(|&key| key != TREE_FACTOR)
+        .filter(|&k| k != TREE_FACTOR)
         .collect();
     vcx.read_entity(&tab, |t, _| {
         assert_eq!(t.visible_keys().collect::<Vec<_>>(), hidden);
@@ -439,7 +439,7 @@ fn tree_folder_preferences_restore_and_protect_id(cx: &mut TestAppContext) {
     vcx.read_entity(&tab, |t, _| assert!(!t.table_mode()));
     assert!(
         !Settings::load_for_edit(&path)
-            .expect("saved settings")
+            .expect("saved")
             .tree_table_mode
     );
 
@@ -478,15 +478,15 @@ fn tree_folder_refreshes_comment_and_opens_canvas(cx: &mut TestAppContext) {
     vcx.read_entity(&tab, |t, _| {
         let comment = t
             .visible_keys()
-            .position(|key| key == "comment")
-            .expect("comment column");
+            .position(|k| k == "comment")
+            .expect("comment");
         assert_eq!(
             t.rows()[0].cells[comment].text,
             "Recheck the residual rating"
         );
     });
-    tab.update_in(vcx, |t, window, cx| {
-        t.open_row_target(Selection::Tree(tree), window, cx)
+    tab.update_in(vcx, |t, w, cx| {
+        t.open_row_target(Selection::Tree(tree), w, cx)
     });
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(vcx.read_entity(&wb, |w, cx| w.active_tree_tab(cx).is_some()));
