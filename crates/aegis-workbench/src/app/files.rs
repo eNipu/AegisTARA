@@ -36,6 +36,7 @@ impl Workbench {
     /// bar, or changeable again with `None`.
     pub fn set_read_only(&mut self, reason: Option<String>, cx: &mut Context<Self>) {
         self.read_only = reason;
+        self.refresh_glossary_documents_permission(None, cx);
         self.refresh_bottom(cx);
         cx.notify();
     }
@@ -346,6 +347,9 @@ impl Workbench {
         }
         if let Some(reviews) = self.reviews.take() {
             remove(&self.area, &reviews, window, cx);
+        }
+        if let Some(glossary_documents) = self.glossary_documents.take() {
+            remove(&self.area, &glossary_documents, window, cx);
         }
         let project = ws.project();
         self.methodology = Arc::clone(project.methodology());

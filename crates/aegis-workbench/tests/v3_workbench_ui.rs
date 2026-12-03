@@ -2478,3 +2478,513 @@ fn traceability_graph_filters_systems_and_refreshes_counts(cx: &mut TestAppConte
     assert!(vcx.read_entity(&tab, |t, _| t.system_view().is_all()));
     check(vcx, &all, &all);
 }
+
+#[gpui::test]
+fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only(
+    cx: &mut TestAppContext,
+) {
+    use std::sync::Arc;
+
+    use aegis_client::commands::ProjectListField;
+    use aegis_client::pages::ProjectListKind;
+    use aegis_client::workspace::Workspace;
+    use aegis_model::{AttrValue, ElementKind};
+    use gpui::Modifiers;
+
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let click = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let bounds = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("missing {selector}"));
+        vcx.simulate_click(bounds.center(), Modifiers::default());
+        draw(vcx);
+    };
+    draw(vcx);
+
+    let action = vcx
+        .debug_bounds("overview-glossary-documents")
+        .expect("Outputs glossary action");
+    vcx.simulate_click(action.center(), Modifiers::default());
+    draw(vcx);
+
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.glossary_documents_tab().cloned())
+        .expect("glossary and documents tab opened from Outputs");
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.active()),
+        ProjectListKind::Glossary
+    );
+    assert!(
+        vcx.debug_bounds("glossary-documents-tab-glossary")
+            .is_some(),
+        "Outputs glossary action should render the glossary panel immediately"
+    );
+    assert!(
+        !vcx.read_entity(&wb, |w, cx| {
+            w.has_tab(ExplorerKey::Folder(Owner::Project, Folder::Goals), cx)
+        }),
+        "nested glossary click must not propagate to open Goals"
+    );
+
+    // Clicking the rest of the Outputs card still opens Goals.
+    wb.update_in(vcx, |w, window, cx| {
+        w.open(
+            ExplorerKey::Folder(Owner::Project, Folder::Overview),
+            window,
+            cx,
+        );
+    });
+    draw(vcx);
+    let card = vcx
+        .debug_bounds("overview-outputs-card")
+        .expect("Outputs card");
+    let nested = vcx
+        .debug_bounds("overview-glossary-documents")
+        .expect("Outputs glossary action");
+    let card_body = gpui::point(card.origin.x + gpui::px(8.), card.origin.y + gpui::px(8.));
+    assert!(!nested.contains(&card_body));
+    vcx.simulate_click(card_body, Modifiers::default());
+    draw(vcx);
+    assert!(
+        vcx.read_entity(&wb, |w, cx| {
+            w.has_tab(ExplorerKey::Folder(Owner::Project, Folder::Goals), cx)
+        }),
+        "clicking the Outputs card outside the nested action should still open Goals"
+    );
+    assert!(
+        vcx.debug_bounds("glossary-documents-tab-glossary")
+            .is_none(),
+        "Goals tab should hide the glossary panel until re-selected"
+    );
+
+    // Switch away to Assets while leaving the glossary panel open, then select it
+    // through the command palette and assert the original panel becomes active again.
+    wb.update_in(vcx, |w, window, cx| {
+        w.open(
+            ExplorerKey::Folder(Owner::Project, Folder::Assets),
+            window,
+            cx,
+        );
+    });
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("glossary-documents-tab-glossary")
+            .is_none(),
+        "Assets tab should hide the glossary panel until re-selected"
+    );
+    wb.update_in(vcx, |w, window, cx| {
+        w.run("focus-explorer", window, cx);
+        w.run("palette", window, cx);
+    });
+    draw(vcx);
+    assert!(vcx.read_entity(&wb, |w, _| w.palette_open()));
+    vcx.simulate_input(">Glossary and documents");
+    vcx.run_until_parked();
+    draw(vcx);
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    draw(vcx);
+    assert!(!vcx.read_entity(&wb, |w, _| w.palette_open()));
+    let same = vcx
+        .read_entity(&wb, |w, _| w.glossary_documents_tab().cloned())
+        .expect("same tab");
+    assert_eq!(same.entity_id(), tab.entity_id());
+    assert!(
+        vcx.debug_bounds("glossary-documents-tab-glossary")
+            .is_some(),
+        "palette command should re-activate the existing glossary panel"
+    );
+
+    // Rendered tab buttons switch between Glossary and Related documents.
+    let docs_btn = vcx
+        .debug_bounds("glossary-documents-tab-documents")
+        .expect("Documents tab button");
+    vcx.simulate_click(docs_btn.center(), Modifiers::default());
+    draw(vcx);
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.active()),
+        ProjectListKind::Documents
+    );
+    let glossary_btn = vcx
+        .debug_bounds("glossary-documents-tab-glossary")
+        .expect("Glossary tab button");
+    vcx.simulate_click(glossary_btn.center(), Modifiers::default());
+    draw(vcx);
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.active()),
+        ProjectListKind::Glossary
+    );
+
+    // Glossary: refused blank add keeps draft open; cancel discards it.
+    click(vcx, "glossary-documents-add");
+    assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
+    assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
+    assert!(vcx.read_entity(&wb, |w, _| w.note().is_some()));
+    vcx.simulate_input("Discarded");
+    click(vcx, "glossary-documents-cancel");
+    assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
+    vcx.read_entity(&wb, |w, _| {
+        assert_eq!(
+            w.workspace().project().elements(ElementKind::Term).count(),
+            0
+        );
+    });
+
+    // Glossary: add, edit name/description/Japanese, clear optional field, undo/redo, remove.
+    click(vcx, "glossary-documents-add");
+    vcx.simulate_input("ECU");
+    click(vcx, "glossary-documents-add");
+    assert!(
+        vcx.read_entity(&tab, |t, _| t.active_rows().is_empty()),
+        "typing is transient until submitted"
+    );
+    click(vcx, "glossary-documents-apply");
+    let term_id = vcx.read_entity(&tab, |t, _| {
+        assert!(!t.has_draft());
+        assert_eq!(t.active_rows().len(), 1);
+        assert_eq!(t.active_rows()[0].1[0], "ECU");
+        t.active_rows()[0].0
+    });
+
+    click(vcx, "glossary-documents-cell-0-ECU");
+    assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
+    vcx.simulate_input("Discarded");
+    vcx.simulate_keystrokes("escape");
+    draw(vcx);
+    assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
+    assert!(vcx.update(|window, cx| tab.focus_handle(cx).is_focused(window)));
+    vcx.read_entity(&wb, |w, _| {
+        let term = w.workspace().project().element(term_id).expect("term");
+        assert_eq!(term.name(), "ECU");
+    });
+
+    click(vcx, "glossary-documents-cell-0-ECU");
+    assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
+    vcx.simulate_input("Gateway ECU");
+    draw(vcx);
+    click(vcx, "glossary-documents-cell-1-—");
+    click(vcx, "glossary-documents-apply");
+    assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
+
+    click(vcx, "glossary-documents-cell-0-Gateway ECU");
+    vcx.simulate_input("Unapplied name");
+    click(vcx, "glossary-documents-tab-documents");
+    assert!(vcx.debug_bounds("glossary-documents-apply").is_none());
+    click(vcx, "glossary-documents-tab-glossary");
+    assert!(
+        vcx.debug_bounds("glossary-documents-cell-0-Gateway ECU")
+            .is_some()
+    );
+    assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
+
+    for (field, val) in [
+        (ProjectListField::Description, "Central vehicle router"),
+        (ProjectListField::Japanese, "ゲートウェイ"),
+    ] {
+        assert!(tab.update_in(vcx, |t, window, cx| {
+            t.begin_edit(term_id, field, window, cx)
+        }));
+        tab.update_in(vcx, |t, window, cx| t.set_draft_text(val, window, cx));
+        assert!(tab.update(vcx, |t, cx| t.apply_draft(cx)));
+    }
+    let visual_id = vcx.read_entity(&wb, |w, _| {
+        let p = w.workspace().project();
+        let (_, elem) = p
+            .elements(ElementKind::Term)
+            .find(|(id, _)| *id == term_id)
+            .expect("term in model");
+        assert_eq!(elem.name(), "Gateway ECU");
+        assert_eq!(
+            elem.attribute("description"),
+            Some(&AttrValue::Text("Central vehicle router".into()))
+        );
+        assert_eq!(
+            elem.attribute("ja"),
+            Some(&AttrValue::Text("ゲートウェイ".into()))
+        );
+        p.element_visual_id(term_id).unwrap_or_default()
+    });
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(
+            t.active_rows(),
+            &[(
+                term_id,
+                vec![
+                    "Gateway ECU".into(),
+                    "Central vehicle router".into(),
+                    "ゲートウェイ".into(),
+                    visual_id.clone(),
+                ]
+            )]
+        );
+    });
+
+    // Clear optional field (Japanese).
+    assert!(tab.update_in(vcx, |t, window, cx| {
+        t.begin_edit(term_id, ProjectListField::Japanese, window, cx)
+    }));
+    tab.update_in(vcx, |t, window, cx| t.set_draft_text("", window, cx));
+    assert!(tab.update(vcx, |t, cx| t.apply_draft(cx)));
+    vcx.read_entity(&wb, |w, _| {
+        let (_, elem) = w
+            .workspace()
+            .project()
+            .elements(ElementKind::Term)
+            .find(|(id, _)| *id == term_id)
+            .expect("term");
+        assert_eq!(elem.attribute("ja"), None);
+    });
+    vcx.read_entity(&tab, |t, _| assert_eq!(t.active_rows()[0].1[2], ""));
+
+    // External revision (undo) invalidates an open draft and restores the cleared value.
+    assert!(tab.update_in(vcx, |t, window, cx| {
+        t.begin_edit(term_id, ProjectListField::Description, window, cx)
+    }));
+    tab.update_in(vcx, |t, window, cx| t.set_draft_text("Stale", window, cx));
+    draw(vcx);
+    wb.update_in(vcx, |w, window, cx| w.run("focus-explorer", window, cx));
+    let explorer_focus = vcx.update(|window, cx| window.focused(cx).expect("explorer focus"));
+    wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    draw(vcx);
+    assert!(vcx.update(|window, _| explorer_focus.is_focused(window)));
+    vcx.read_entity(&tab, |t, _| {
+        assert!(!t.has_draft(), "external revision clears open draft");
+        assert_eq!(t.active_rows()[0].1[2], "ゲートウェイ");
+    });
+    wb.update_in(vcx, |w, window, cx| w.run("redo", window, cx));
+    vcx.read_entity(&tab, |t, _| assert_eq!(t.active_rows()[0].1[2], ""));
+
+    // Remove the glossary row through the rendered control, then restore it with undo.
+    draw(vcx);
+    click(vcx, "glossary-documents-remove-0");
+    assert!(vcx.read_entity(&tab, |t, _| t.active_rows().is_empty()));
+    wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.active_rows().len()), 1);
+
+    // Switch to Related documents via rendered button and edit all fields including inert link text.
+    draw(vcx);
+    let docs_btn = vcx
+        .debug_bounds("glossary-documents-tab-documents")
+        .expect("Documents tab button");
+    vcx.simulate_click(docs_btn.center(), Modifiers::default());
+    draw(vcx);
+    assert_eq!(
+        vcx.read_entity(&tab, |t, _| t.active()),
+        ProjectListKind::Documents
+    );
+
+    assert!(tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
+    tab.update_in(vcx, |t, window, cx| {
+        t.set_draft_text("ISO 21434", window, cx)
+    });
+    assert!(tab.update(vcx, |t, cx| t.apply_draft(cx)));
+    let doc_id = vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active_rows().len(), 1);
+        t.active_rows()[0].0
+    });
+    let inert_link = "https://example.invalid/<script>alert(1)</script>";
+    for (field, val) in [
+        (ProjectListField::Name, "ISO/SAE 21434"),
+        (ProjectListField::DocumentId, "ISO-21434"),
+        (ProjectListField::Version, "2021"),
+        (ProjectListField::Link, inert_link),
+    ] {
+        assert!(tab.update_in(vcx, |t, window, cx| {
+            t.begin_edit(doc_id, field, window, cx)
+        }));
+        tab.update_in(vcx, |t, window, cx| t.set_draft_text(val, window, cx));
+        assert!(tab.update(vcx, |t, cx| t.apply_draft(cx)));
+    }
+    vcx.read_entity(&wb, |w, _| {
+        let (_, elem) = w
+            .workspace()
+            .project()
+            .elements(ElementKind::Document)
+            .find(|(id, _)| *id == doc_id)
+            .expect("document in model");
+        assert_eq!(elem.name(), "ISO/SAE 21434");
+        assert_eq!(
+            elem.attribute("document-id"),
+            Some(&AttrValue::Text("ISO-21434".into()))
+        );
+        assert_eq!(
+            elem.attribute("version"),
+            Some(&AttrValue::Text("2021".into()))
+        );
+        assert_eq!(
+            elem.attribute("link"),
+            Some(&AttrValue::Text(inert_link.into()))
+        );
+    });
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(
+            t.active_rows(),
+            &[(
+                doc_id,
+                vec![
+                    "ISO/SAE 21434".into(),
+                    "ISO-21434".into(),
+                    "2021".into(),
+                    inert_link.into(),
+                ]
+            )]
+        );
+    });
+
+    // Clear optional field (Version) and verify undo/redo preserves active Documents tab.
+    assert!(tab.update_in(vcx, |t, window, cx| {
+        t.begin_edit(doc_id, ProjectListField::Version, window, cx)
+    }));
+    tab.update_in(vcx, |t, window, cx| t.set_draft_text("", window, cx));
+    assert!(tab.update(vcx, |t, cx| t.apply_draft(cx)));
+    vcx.read_entity(&tab, |t, _| assert_eq!(t.active_rows()[0].1[2], ""));
+    wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active(), ProjectListKind::Documents);
+        assert_eq!(t.active_rows()[0].1[2], "2021");
+    });
+    wb.update_in(vcx, |w, window, cx| w.run("redo", window, cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active(), ProjectListKind::Documents);
+        assert_eq!(t.active_rows()[0].1[2], "");
+    });
+    vcx.read_entity(&wb, |w, _| {
+        let elem = w
+            .workspace()
+            .project()
+            .element(doc_id)
+            .expect("document row present after version clear redo");
+        assert_eq!(elem.attribute("version"), None);
+    });
+
+    // Read-only mode shows both lists and refuses all mutations on both kinds.
+    assert!(tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
+    draw(vcx);
+    wb.update_in(vcx, |w, window, cx| w.run("focus-explorer", window, cx));
+    wb.update(vcx, |w, cx| {
+        w.set_read_only(Some("Read-only fixture".into()), cx)
+    });
+    draw(vcx);
+    assert!(vcx.update(|window, _| explorer_focus.is_focused(window)));
+    vcx.read_entity(&tab, |t, _| {
+        assert!(t.read_only());
+        assert!(!t.has_draft());
+    });
+    let note_before_clicks = vcx.read_entity(&wb, |w, _| w.note().map(str::to_owned));
+    assert_ne!(note_before_clicks.as_deref(), Some("Read-only fixture"));
+    for (selector, list, cells) in [
+        (
+            "glossary-documents-tab-glossary",
+            ProjectListKind::Glossary,
+            &[
+                "glossary-documents-cell-0-Gateway ECU",
+                "glossary-documents-cell-1-Central vehicle router",
+                "glossary-documents-cell-2-—",
+            ][..],
+        ),
+        (
+            "glossary-documents-tab-documents",
+            ProjectListKind::Documents,
+            &[
+                "glossary-documents-cell-0-ISO/SAE 21434",
+                "glossary-documents-cell-1-ISO-21434",
+                "glossary-documents-cell-2-—",
+                "glossary-documents-cell-3-https://example.invalid/<script>alert(1)</script>",
+            ][..],
+        ),
+    ] {
+        click(vcx, selector);
+        assert_eq!(vcx.read_entity(&tab, |t, _| t.active()), list);
+        click(vcx, "glossary-documents-add");
+        for &cell in cells {
+            click(vcx, cell);
+        }
+        click(vcx, "glossary-documents-remove-0");
+        assert!(vcx.debug_bounds("glossary-documents-apply").is_none());
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.note().map(str::to_owned)),
+            note_before_clicks,
+            "disabled controls should not invoke mutation handlers"
+        );
+    }
+    assert!(!tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
+    assert!(!tab.update_in(vcx, |t, window, cx| {
+        t.begin_edit(doc_id, ProjectListField::Link, window, cx)
+    }));
+    assert!(!tab.update(vcx, |t, cx| t.remove_row(doc_id, cx)));
+    assert_eq!(
+        vcx.read_entity(&wb, |w, _| w.note().map(str::to_owned)),
+        Some("Read-only fixture".into())
+    );
+    tab.update(vcx, |t, cx| t.set_active(ProjectListKind::Glossary, cx));
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.active_rows().len()), 1);
+    assert!(!tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
+    assert!(!tab.update_in(vcx, |t, window, cx| {
+        t.begin_edit(term_id, ProjectListField::Name, window, cx)
+    }));
+    assert!(!tab.update(vcx, |t, cx| t.remove_row(term_id, cx)));
+    wb.update(vcx, |w, cx| w.set_read_only(None, cx));
+    assert!(!vcx.read_entity(&tab, |t, _| t.read_only()));
+
+    // Remove document row after switching back, and verify undo/redo on the open tab.
+    tab.update(vcx, |t, cx| t.set_active(ProjectListKind::Documents, cx));
+    assert!(tab.update(vcx, |t, cx| t.remove_row(doc_id, cx)));
+    assert!(vcx.read_entity(&tab, |t, _| t.active_rows().is_empty()));
+    wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active(), ProjectListKind::Documents);
+        assert_eq!(t.active_rows().len(), 1);
+        assert_eq!(t.active_rows()[0].0, doc_id);
+    });
+    wb.update_in(vcx, |w, window, cx| w.run("redo", window, cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active(), ProjectListKind::Documents);
+        assert!(t.active_rows().is_empty());
+    });
+    vcx.read_entity(&wb, |w, _| {
+        assert!(w.workspace().project().element(doc_id).is_none());
+    });
+
+    // Closing discards unapplied drafts and reopening starts fresh on Glossary.
+    assert!(tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
+    wb.update_in(vcx, |w, window, cx| w.run("close-tab", window, cx));
+    assert!(vcx.read_entity(&wb, |w, _| w.glossary_documents_tab().is_none()));
+    wb.update_in(vcx, |w, window, cx| {
+        w.run("show-glossary-documents", window, cx);
+    });
+    let reopened = vcx
+        .read_entity(&wb, |w, _| w.glossary_documents_tab().cloned())
+        .expect("reopened tab");
+    vcx.read_entity(&reopened, |t, _| {
+        assert!(!t.has_draft());
+        assert_eq!(t.active(), ProjectListKind::Glossary);
+        assert_eq!(t.active_rows().len(), 1);
+    });
+
+    // Project replacement removes the panel and discards old project data.
+    let fresh = vcx.read_entity(&wb, |w, _| {
+        Workspace::empty(Arc::clone(w.workspace().project().methodology()))
+            .project()
+            .clone()
+    });
+    wb.update_in(vcx, |w, window, cx| {
+        w.show_project(fresh, "Fresh project", None, window, cx);
+    });
+    assert!(vcx.read_entity(&wb, |w, _| w.glossary_documents_tab().is_none()));
+    wb.update_in(vcx, |w, window, cx| {
+        w.run("show-glossary-documents", window, cx);
+    });
+    let replaced = vcx
+        .read_entity(&wb, |w, _| w.glossary_documents_tab().cloned())
+        .expect("tab on fresh project");
+    vcx.read_entity(&replaced, |t, _| {
+        assert!(t.rows(ProjectListKind::Glossary).is_empty());
+        assert!(t.rows(ProjectListKind::Documents).is_empty());
+    });
+}

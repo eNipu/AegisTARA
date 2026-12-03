@@ -347,6 +347,9 @@ impl Workbench {
             changed = true;
         } else if branch_changed || lock_changed {
             self.refresh_trees(skip, cx);
+            if lock_changed {
+                self.refresh_glossary_documents_permission(skip, cx);
+            }
             changed = true;
         }
         // While leaving, the "Closing" note stays: a delay warning would

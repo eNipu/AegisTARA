@@ -56,6 +56,7 @@ use super::commands::{dispatch_id, on_every_command};
 use super::excel_import::ExcelImportTab;
 use super::figures_tab::FiguresTab;
 use super::files::Leave;
+use super::glossary_documents_tab::GlossaryDocumentsTab;
 use super::hosted::HostedLink;
 use super::icons::icon;
 use super::inspector::InspectorPanel;
@@ -195,6 +196,7 @@ pub struct Workbench {
     trace: Option<Entity<TraceTab>>,
     what_if: Option<Entity<WhatIfTab>>,
     summary: Option<Entity<SummaryTab>>,
+    pub(super) glossary_documents: Option<Entity<GlossaryDocumentsTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
     pub(super) compact_density: bool,
@@ -447,6 +449,7 @@ impl Workbench {
             trace: None,
             what_if: None,
             summary: None,
+            glossary_documents: None,
             palette: None,
             appearance,
             compact_density: settings.compact_density(),
@@ -1416,6 +1419,7 @@ impl Workbench {
             tab.update(cx, |t, cx| t.set_matrix(name, matrix, graph, cx));
         }
         self.refresh_summary(cx);
+        self.refresh_glossary_documents(skip, cx);
         if let Some(tab) = self.what_if.clone()
             && skip != Some(tab.entity_id())
         {
@@ -1737,6 +1741,7 @@ impl Workbench {
             "show-traceability" => self.show_traceability(window, cx),
             "show-what-if" => self.show_what_if(window, cx),
             "show-summary" => self.show_summary(window, cx),
+            "show-glossary-documents" => self.show_glossary_documents(window, cx),
             "begin-edit" | "end-edit" | "reload-project" if self.hosted.is_none() => {
                 let note = self.catalog.tr("workbench-edit-lock-local");
                 self.set_note(Some(note), cx);
@@ -2035,6 +2040,12 @@ impl Workbench {
             && panel_handle(e.clone()).panel_id(cx) == id
         {
             self.summary = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.glossary_documents.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.glossary_documents = None;
             return remove(&self.area, &e, window, cx);
         }
         let area = &self.area;
@@ -3091,6 +3102,61 @@ impl Workbench {
                 let project_name = SharedString::from(self.name.clone());
                 let e = cx.new(|cx| SummaryTab::new(title, project_name, blocks, cx));
                 self.summary = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
+    pub(super) fn refresh_glossary_documents(
+        &self,
+        skip: Option<gpui::EntityId>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(tab) = &self.glossary_documents
+            && skip != Some(tab.entity_id())
+        {
+            let (name, ro) = (
+                SharedString::from(self.name.clone()),
+                self.read_only.is_some(),
+            );
+            tab.update(cx, |t, cx| t.refresh(name, &self.workspace, ro, cx));
+        }
+    }
+
+    pub(super) fn refresh_glossary_documents_permission(
+        &self,
+        skip: Option<gpui::EntityId>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(tab) = &self.glossary_documents
+            && skip != Some(tab.entity_id())
+        {
+            let ro = self.read_only.is_some();
+            tab.update(cx, |t, cx| t.set_read_only(ro, cx));
+        }
+    }
+
+    /// The glossary and related documents tab, when it is open.
+    #[must_use]
+    pub fn glossary_documents_tab(&self) -> Option<&Entity<GlossaryDocumentsTab>> {
+        self.glossary_documents.as_ref()
+    }
+
+    /// Opens (or shows) the glossary and related documents tab.
+    fn show_glossary_documents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entity = match &self.glossary_documents {
+            Some(e) => e.clone(),
+            None => {
+                let (name, ro, cat, me) = (
+                    SharedString::from(self.name.clone()),
+                    self.read_only.is_some(),
+                    Rc::clone(&self.catalog),
+                    cx.weak_entity(),
+                );
+                let e =
+                    cx.new(|cx| GlossaryDocumentsTab::new(name, &self.workspace, ro, cat, me, cx));
+                self.glossary_documents = Some(e.clone());
                 e
             }
         };

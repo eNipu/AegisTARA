@@ -1026,3 +1026,6 @@ review-loading = レビューノートを読み込み中…
 review-empty = 未解決のレビュースレッドはありません。
 review-resolved-fallback = インスペクターのない解決済みスレッド
 review-new-target = プロジェクト対象でスレッドを開始
+cmd-show-glossary-documents = 用語集と関連文書
+cmd-show-glossary-documents-tip = プロジェクトの用語集と関連文書を表示・編集します。
+glossary-documents-related = 関連文書

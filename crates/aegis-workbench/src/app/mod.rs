@@ -13,6 +13,7 @@ mod commands;
 mod excel_import;
 mod figures_tab;
 mod files;
+mod glossary_documents_tab;
 mod hosted;
 mod icons;
 mod inspector;
@@ -74,6 +75,7 @@ pub use commands::{
 pub use excel_import::ExcelImportTab;
 pub use figures_tab::FiguresTab;
 pub use files::Leave;
+pub use glossary_documents_tab::GlossaryDocumentsTab;
 pub use icons::icon;
 pub use inspector::{InspectorPanel, InspectorRelationRow};
 pub use item_tab::{ItemPage, ItemTab};
