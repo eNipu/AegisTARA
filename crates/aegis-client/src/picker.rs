@@ -387,6 +387,18 @@ impl MultiLinkPicker {
                 |i| project.shared_step(i),
                 |e| e.name().to_owned()
             ),
+            Selection::MisuseCase(id) => {
+                let Some(e) = project
+                    .element(id)
+                    .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
+                else {
+                    return (String::new(), String::new());
+                };
+                (
+                    project.element_visual_id(id).unwrap_or_default(),
+                    e.name().to_owned(),
+                )
+            }
             Selection::Component(id) => named!(
                 project.component_idx(&id),
                 |i| project.component_visual_id(i),

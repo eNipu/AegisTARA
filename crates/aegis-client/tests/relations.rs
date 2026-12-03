@@ -15,9 +15,9 @@ use aegis_client::relations::{
 use aegis_client::view::Selection;
 use aegis_model::{
     AssetId, AssumptionId, AttackTree, ClaimId, ComponentId, ConditionId, ControlId, DamageId,
-    DataFlowId, GateKind, GoalId, InterfaceId, ItemRef, Methodology, Node, NodeId, Op, PartyId,
-    PartyIdx, PartyKind, Project, Provenance, SharedStepId, StepRef, StepTarget, ThreatId, TreeId,
-    TreeRole, TrustBoundaryId,
+    DataFlowId, ElementId, GateKind, GoalId, InterfaceId, ItemRef, LinkTarget, Methodology, Node,
+    NodeId, Op, PartyId, PartyIdx, PartyKind, Project, Provenance, SharedStepId, StepRef,
+    StepTarget, ThreatId, TreeId, TreeRole, TrustBoundaryId,
 };
 
 /// `Selection` has no `Ord`, and the orphan rule forbids adding one here. This
@@ -45,6 +45,7 @@ impl Sel {
             Selection::Condition(_) => 13,
             Selection::Assumption(_) => 14,
             Selection::SharedStep(_) => 15,
+            Selection::MisuseCase(_) => 16,
         };
         let s = self.0;
         (rank, format!("{s:?}"))
@@ -407,6 +408,19 @@ fn project() -> Project {
             provenance: provenance.clone(),
         });
     }
+    for (mu, mu_name) in [(ElementId::new_v7(), "MU00"), (ElementId::new_v7(), "MU01")] {
+        ops.push(Op::AddElement {
+            id: mu,
+            kind: aegis_model::ElementKind::MisuseCase,
+            name: mu_name.into(),
+            provenance: provenance.clone(),
+        });
+        ops.push(Op::LinkElement {
+            id: mu,
+            target: LinkTarget::Threat(threat),
+            provenance: provenance.clone(),
+        });
+    }
     ops.push(Op::SetAssumptionExcludes {
         id: as00,
         trees: vec![tree_id],
@@ -444,6 +458,7 @@ fn sources_of(project: &Project, kind: ElementKind) -> Vec<Selection> {
             .collect(),
         ElementKind::Assumption => project.assumptions().map(|(_, id, _)| Selection::Assumption(id)).collect(),
         ElementKind::SharedStep => project.shared_steps().map(|(_, id, _)| Selection::SharedStep(id)).collect(),
+        ElementKind::MisuseCase => project.elements(aegis_model::ElementKind::MisuseCase).map(|(id, _)| Selection::MisuseCase(id)).collect(),
         _ => Vec::new(),
     }
 }
@@ -681,6 +696,14 @@ fn model_links(project: &Project) -> BTreeSet<(Sel, Sel)> {
         }
     }
 
+    for (id, e) in project.elements(aegis_model::ElementKind::MisuseCase) {
+        for &target in e.links() {
+            if let LinkTarget::Threat(t) = target {
+                out.insert((Sel(Selection::Threat(t)), Sel(Selection::MisuseCase(id))));
+            }
+        }
+    }
+
     out
 }
 
@@ -754,6 +777,111 @@ fn every_link_is_reachable_both_ways() {
 }
 
 #[test]
+fn threat_misuse_cases_forward_reverse_stale_and_callbacks() {
+    let m = Arc::new(Methodology::iso21434_r155().expect("builtin"));
+    let p_prov = Provenance::human("mira", 10);
+    let asset = AssetId::new_v7();
+    let threat = ThreatId::new_v7();
+    let mu0 = ElementId::new_v7();
+    let mu1 = ElementId::new_v7();
+    let props = m.all_properties();
+    let cat = m.threat_categories().next().expect("category");
+
+    let mut project = Project::new(m);
+    for op in [
+        Op::AddAsset {
+            id: asset,
+            name: "Gateway".into(),
+            properties: props,
+            provenance: p_prov.clone(),
+        },
+        Op::AddThreatScenario {
+            id: threat,
+            name: "Spoof CAN frame".into(),
+            asset,
+            category: cat,
+            catalog_refs: vec![],
+            damages: vec![],
+            provenance: p_prov.clone(),
+        },
+        Op::AddElement {
+            id: mu0,
+            kind: aegis_model::ElementKind::MisuseCase,
+            name: "Inject brake command".into(),
+            provenance: p_prov.clone(),
+        },
+        Op::AddElement {
+            id: mu1,
+            kind: aegis_model::ElementKind::MisuseCase,
+            name: "Unlinked case".into(),
+            provenance: p_prov.clone(),
+        },
+        Op::LinkElement {
+            id: mu0,
+            target: LinkTarget::Threat(threat),
+            provenance: p_prov,
+        },
+    ] {
+        project.apply(op).expect("op applies");
+    }
+
+    assert_eq!(
+        related(
+            &project,
+            RelationKey::THREAT_MISUSE_CASES,
+            Selection::Threat(threat)
+        ),
+        vec![Selection::MisuseCase(mu0)]
+    );
+    assert_eq!(
+        reverse_related(
+            &project,
+            RelationKey::THREAT_MISUSE_CASES,
+            Selection::MisuseCase(mu0)
+        ),
+        vec![Selection::Threat(threat)]
+    );
+    assert!(
+        reverse_related(
+            &project,
+            RelationKey::THREAT_MISUSE_CASES,
+            Selection::MisuseCase(mu1)
+        )
+        .is_empty()
+    );
+    assert!(
+        related(
+            &project,
+            RelationKey::THREAT_MISUSE_CASES,
+            Selection::Threat(ThreatId::new_v7())
+        )
+        .is_empty()
+    );
+
+    let row = relation(RelationKey::THREAT_MISUSE_CASES).expect("registered");
+    assert_eq!(row.label, "misuse-cases");
+    assert!(row.many);
+    let link_fn = row.link.expect("link callback");
+    let unlink_fn = row.unlink.expect("unlink callback");
+    assert_eq!(
+        link_fn(Selection::Threat(threat), Selection::MisuseCase(mu1)),
+        Some(aegis_client::commands::Edit::SetMisuseCaseThreatLink {
+            id: mu1,
+            threat,
+            linked: true,
+        })
+    );
+    assert_eq!(
+        unlink_fn(Selection::Threat(threat), Selection::MisuseCase(mu0)),
+        Some(aegis_client::commands::Edit::SetMisuseCaseThreatLink {
+            id: mu0,
+            threat,
+            linked: false,
+        })
+    );
+}
+
+#[test]
 fn keys_and_labels_are_valid() {
     let expected = [
         (RelationKey::ASSET_COMPONENT, "asset-component"),
@@ -788,6 +916,7 @@ fn keys_and_labels_are_valid() {
         (RelationKey::CLAIM_ASSUMPTIONS, "claim-assumptions"),
         (RelationKey::ASSUMPTION_CONDITIONS, "assumption-conditions"),
         (RelationKey::ASSUMPTION_EXCLUDES, "assumption-excludes"),
+        (RelationKey::THREAT_MISUSE_CASES, "threat-misuse-cases"),
     ];
     let keys: HashSet<RelationKey> = RELATIONS.iter().map(|row| row.key).collect();
     assert_eq!(keys.len(), RELATIONS.len(), "a relation key repeats");

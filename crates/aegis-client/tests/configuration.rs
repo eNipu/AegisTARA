@@ -298,9 +298,18 @@ fn condition_edits_apply_undo_and_validate() {
 #[test]
 fn configuration_page_metadata_and_selection() {
     let fx = fixture();
-    assert_eq!(Page::ALL.len(), 19);
-    assert_eq!(Page::ALL[9], Page::SharedBlocks);
-    assert_eq!(Page::ALL[10], Page::AttackerProfile);
+    assert_eq!(Page::ALL.len(), 20);
+    assert_eq!(Page::ALL[8], Page::MisuseCases);
+    assert_eq!(Page::MisuseCases.group(), Some(PageGroup::AssetsThreats));
+    assert_eq!(Page::MisuseCases.key(), "misuse-cases");
+    assert_eq!(Page::MisuseCases.label(), "Misuse cases");
+    assert_eq!(Page::MisuseCases.tables(), [TableId::MisuseCases]);
+    assert_eq!(
+        Page::MisuseCases.layout(),
+        PageLayout::Table(TableId::MisuseCases.columns())
+    );
+    assert_eq!(Page::ALL[10], Page::SharedBlocks);
+    assert_eq!(Page::ALL[11], Page::AttackerProfile);
     assert_eq!(Page::SharedBlocks.group(), Some(PageGroup::Feasibility));
     assert_eq!(Page::SharedBlocks.key(), "shared-blocks");
     assert_eq!(Page::SharedBlocks.label(), "Shared building blocks");

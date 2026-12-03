@@ -7,6 +7,7 @@ use crate::grid::GridError;
 use crate::i18n::Catalog;
 use crate::pages::Vocabulary;
 use crate::relations::{self, RelationKey};
+use crate::table::misuse_description;
 use crate::view::{ColumnKind, ColumnSpec, Selection, TableId};
 
 /// Truncates untrusted text to at most 64 Unicode scalar values before
@@ -45,7 +46,8 @@ pub(crate) fn target_matches_table(project: &Project, table: TableId, target: Se
         | (TableId::Controls, Selection::Control(_))
         | (TableId::Goals, Selection::Goal(_))
         | (TableId::Claims, Selection::Claim(_))
-        | (TableId::SharedSteps, Selection::SharedStep(_)) => true,
+        | (TableId::SharedSteps, Selection::SharedStep(_))
+        | (TableId::MisuseCases, Selection::MisuseCase(_)) => true,
         (TableId::Fragments, Selection::Tree(id)) => {
             project
                 .attack_tree_idx(&id)
@@ -105,6 +107,9 @@ pub(crate) fn target_exists(project: &Project, target: Selection) -> bool {
             .and_then(|i| p.assumption(i))
             .is_some(),
         Selection::SharedStep(id) => p.shared_step_idx(&id).is_some(),
+        Selection::MisuseCase(id) => p
+            .element(id)
+            .is_some_and(|e| e.kind() == aegis_model::ElementKind::MisuseCase),
     }
 }
 
@@ -194,6 +199,13 @@ pub fn cell_editor(
         ColumnKind::Name => element_name(project, t).map_or(CellEditorKind::ReadOnly, |current| {
             CellEditorKind::Text { current }
         }),
+        ColumnKind::EditableText => {
+            description_value(project, table, t, col).map_or(CellEditorKind::ReadOnly, |current| {
+                CellEditorKind::Text {
+                    current: current.to_owned(),
+                }
+            })
+        }
         ColumnKind::Links(key) => {
             if relations::relation(key).and_then(|r| r.link).is_some() {
                 CellEditorKind::LinkPicker { relation: key }
@@ -202,6 +214,26 @@ pub fn cell_editor(
             }
         }
         ColumnKind::Rating => rating_editor(project, table, t, col.key, vocab, catalog),
+    }
+}
+
+pub(crate) fn description_value<'a>(
+    project: &'a Project,
+    table: TableId,
+    target: Selection,
+    col: &ColumnSpec,
+) -> Option<&'a str> {
+    match (table, target, col.kind, col.key) {
+        (
+            TableId::MisuseCases,
+            Selection::MisuseCase(id),
+            ColumnKind::EditableText,
+            "description",
+        ) => project
+            .element(id)
+            .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
+            .map(misuse_description),
+        _ => None,
     }
 }
 
@@ -216,6 +248,7 @@ pub(crate) fn element_name(p: &Project, target: Selection) -> Option<String> {
             .cybersecurity_claim(p.cybersecurity_claim_idx(&id)?)?
             .name(),
         Selection::SharedStep(id) => p.shared_step(p.shared_step_idx(&id)?)?.name(),
+        Selection::MisuseCase(id) => p.element(id)?.name(),
         Selection::Tree(id) => {
             let tree = p.attack_tree(p.attack_tree_idx(&id)?)?;
             tree.get(tree.root())?.label()
@@ -374,6 +407,18 @@ pub fn edit_cell(
             Err(GridError::ReadOnlyColumn)
         }
         ColumnKind::Name => edit_name_cell(target, col.key, input),
+        ColumnKind::EditableText => {
+            if description_value(project, table, target, col).is_none() {
+                return Err(GridError::ReadOnlyColumn);
+            }
+            let (Selection::MisuseCase(id), CellInput::Text(text)) = (target, input) else {
+                return Err(unknown_rating(col.key, ""));
+            };
+            Ok(Edit::SetMisuseCaseDescription {
+                id,
+                text: text.clone(),
+            })
+        }
         ColumnKind::Rating => edit_rating_cell(project, table, target, col.key, input),
     }
 }
@@ -396,6 +441,7 @@ fn edit_name_cell(target: Selection, col_key: &str, input: &CellInput) -> Result
         Selection::Claim(claim) => Ok(Edit::RenameClaim { claim, name }),
         Selection::SharedStep(shared_step) => Ok(Edit::RenameSharedStep { shared_step, name }),
         Selection::Tree(tree) => Ok(Edit::RenameFragment { tree, name }),
+        Selection::MisuseCase(id) => Ok(Edit::RenameMisuseCase { id, name }),
         _ => Err(GridError::NotEditable),
     }
 }

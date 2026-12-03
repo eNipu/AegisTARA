@@ -78,6 +78,9 @@ impl Label {
             Selection::Interface(id) => project.interface_idx(&id).is_some(),
             Selection::DataFlow(id) => project.data_flow_idx(&id).is_some(),
             Selection::TrustBoundary(id) => project.trust_boundary_idx(&id).is_some(),
+            Selection::MisuseCase(id) => project
+                .element(id)
+                .is_some_and(|e| e.kind() == aegis_model::ElementKind::MisuseCase),
         };
         exists.then_some(sel)
     }
@@ -295,6 +298,11 @@ pub fn describe(ops: &[Op], project: &Project) -> Label {
 /// The element an op is about.
 fn target_of(op: &Op) -> Option<Selection> {
     Some(match op {
+        Op::AddElement {
+            id,
+            kind: aegis_model::ElementKind::MisuseCase,
+            ..
+        } => Selection::MisuseCase(*id),
         Op::AddAsset { id, .. }
         | Op::RenameAsset { id, .. }
         | Op::SetAssetProperties { id, .. }
@@ -461,12 +469,31 @@ fn parts(op: &Op, p: &Project) -> Parts {
             name,
             ..
         } => ("add", "system", some(name)),
-        Op::RenameElement { id, .. } => match system_name(p, *id) {
-            Some(n) => ("rename", "system", Some(n)),
+        Op::AddElement {
+            kind: aegis_model::ElementKind::MisuseCase,
+            name,
+            ..
+        } => ("add", "misuse case", some(name)),
+        Op::RenameElement { id, .. } => match element_kind_name(p, *id) {
+            Some((kind, n)) => ("rename", kind, Some(n)),
             None => ("change", "project", None),
         },
-        Op::RemoveElement { id } => match system_name(p, *id) {
-            Some(n) => ("remove", "system", Some(n)),
+        Op::SetElementAttribute { id, key, .. } if key.as_ref() == "description" => {
+            match misuse_case_name(p, *id) {
+                Some(n) => ("change", "description of misuse case", Some(n)),
+                None => ("change", "project", None),
+            }
+        }
+        Op::LinkElement { id, .. } => match misuse_case_name(p, *id) {
+            Some(n) => ("link", "threat to misuse case", Some(n)),
+            None => ("change", "project", None),
+        },
+        Op::UnlinkElement { id, .. } => match misuse_case_name(p, *id) {
+            Some(n) => ("unlink", "threat from misuse case", Some(n)),
+            None => ("change", "project", None),
+        },
+        Op::RemoveElement { id } => match element_kind_name(p, *id) {
+            Some((kind, n)) => ("remove", kind, Some(n)),
             None => ("change", "project", None),
         },
         Op::SetComponentSystem { id, .. } => ("move", "component", component(id)),
@@ -715,9 +742,20 @@ fn name_of(p: &Project, e: &ElementRef) -> Option<String> {
     Some(name.to_owned())
 }
 
-/// The name of the system `id`, if it is one.
-fn system_name(p: &Project, id: aegis_model::ElementId) -> Option<String> {
+/// The kind label and name of a system or misuse case `id`.
+fn element_kind_name(p: &Project, id: aegis_model::ElementId) -> Option<(&'static str, String)> {
+    let e = p.element(id)?;
+    let kind = match e.kind() {
+        aegis_model::ElementKind::System => "system",
+        aegis_model::ElementKind::MisuseCase => "misuse case",
+        _ => return None,
+    };
+    Some((kind, e.name().to_owned()))
+}
+
+/// The name of the misuse case `id`, if it is one.
+fn misuse_case_name(p: &Project, id: aegis_model::ElementId) -> Option<String> {
     p.element(id)
-        .filter(|e| e.kind() == aegis_model::ElementKind::System)
+        .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
         .map(|e| e.name().to_owned())
 }
