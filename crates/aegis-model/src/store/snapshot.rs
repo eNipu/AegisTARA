@@ -2187,7 +2187,8 @@ mod tests {
     fn snapshot_digest_hashes_the_canonical_saved_bytes() {
         use sha2::{Digest, Sha256};
 
-        let mut project = Project::new(testkit::second());
+        let m = testkit::second();
+        let mut project = Project::new(Arc::clone(&m));
         let mut bytes = Vec::new();
         project.save(&mut bytes).expect("save empty project");
         let before = project.snapshot_digest().expect("digest empty project");
@@ -2197,8 +2198,8 @@ mod tests {
             .apply(Op::AddAsset {
                 id: AssetId::new_v7(),
                 name: "Brake ECU".into(),
-                properties: [0].into_iter().collect(),
-                provenance: Provenance::default(),
+                properties: m.all_properties(),
+                provenance: crate::Provenance::default(),
             })
             .expect("add asset");
         bytes.clear();
