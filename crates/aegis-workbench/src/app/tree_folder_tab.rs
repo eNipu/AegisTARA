@@ -181,7 +181,7 @@ impl TreeFolderTab {
         let raised = color(&tokens.raised);
         let muted = color(&tokens.ink_muted);
         let accent = color(&tokens.accent);
-        let width = 4.
+        let width: f32 = 4.
             + self
                 .visible_columns()
                 .map(|c| f32::from(c.width))
@@ -207,25 +207,22 @@ impl TreeFolderTab {
                 } else {
                     column.tooltip.clone()
                 };
-                with_tip(
-                    cell_box(column.width, line)
-                        .id(("tree-table-header", index))
-                        .py_1p5()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .truncate()
-                                .child(column.heading.clone()),
-                        )
-                        .when(computed, |cell| {
-                            cell.child(Icon::new(IconName::Asterisk).xsmall())
-                        }),
-                    &tip,
-                )
+                let title = div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .child(column.heading.clone());
+                let cell = cell_box(column.width, line)
+                    .id(("tree-table-header", index))
+                    .py_1p5()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(title)
+                    .when(computed, |c| {
+                        c.child(Icon::new(IconName::Asterisk).xsmall())
+                    });
+                with_tip(cell, &tip)
             }));
 
         v_flex()
@@ -239,8 +236,8 @@ impl TreeFolderTab {
                     .min_w_full()
                     .flex_shrink_0()
                     .child(header)
-                    .when(self.view.rows.is_empty(), |table| {
-                        table.child(
+                    .when(self.view.rows.is_empty(), |t| {
+                        t.child(
                             div()
                                 .p_4()
                                 .text_color(muted)
@@ -248,6 +245,7 @@ impl TreeFolderTab {
                         )
                     })
                     .children(self.view.rows.iter().enumerate().map(|(row_index, row)| {
+                        let link = if row.excluded { muted } else { accent };
                         h_flex()
                             .id(("tree-table-row", row_index))
                             .flex_shrink_0()
@@ -266,12 +264,11 @@ impl TreeFolderTab {
                                     if matches!(column.key.as_str(), "id" | "name")
                                         && let Some(target) = row.target
                                     {
-                                        el = el
-                                            .text_color(if row.excluded { muted } else { accent })
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |tab, _, window, cx| {
+                                        el = el.text_color(link).cursor_pointer().on_click(
+                                            cx.listener(move |tab, _, window, cx| {
                                                 tab.open_row_target(target, window, cx);
-                                            }));
+                                            }),
+                                        );
                                     }
                                     if column.kind == ColumnKind::Id {
                                         el = with_tip(
@@ -280,38 +277,28 @@ impl TreeFolderTab {
                                         );
                                     }
                                     if cell.chips.is_empty() {
-                                        el = el.child(cell.text.clone());
-                                    } else {
-                                        el = el.child(h_flex().flex_wrap().gap_1().children(
-                                            cell.chips.iter().enumerate().map(|(index, chip)| {
-                                                let target = chip.target;
-                                                let text = if chip.visual_id.is_empty() {
-                                                    chip.label.clone()
-                                                } else {
-                                                    chip.visual_id.clone()
-                                                };
-                                                with_tip(
-                                                    pill_box(
-                                                        raised,
-                                                        if row.excluded { muted } else { accent },
-                                                    )
-                                                    .id(("tree-table-condition", index))
-                                                    .border_1()
-                                                    .border_color(line)
-                                                    .cursor_pointer()
-                                                    .child(text)
-                                                    .on_click(cx.listener(
-                                                        move |tab, _, window, cx| {
-                                                            cx.stop_propagation();
-                                                            tab.open_row_target(target, window, cx);
-                                                        },
-                                                    )),
-                                                    &chip.label,
-                                                )
-                                            }),
-                                        ));
+                                        return el.child(cell.text.clone());
                                     }
-                                    el
+                                    let chips = cell.chips.iter().enumerate().map(|(i, chip)| {
+                                        let target = chip.target;
+                                        let text = if chip.visual_id.is_empty() {
+                                            &chip.label
+                                        } else {
+                                            &chip.visual_id
+                                        };
+                                        let pill = pill_box(raised, link)
+                                            .id(("tree-table-condition", i))
+                                            .border_1()
+                                            .border_color(line)
+                                            .cursor_pointer()
+                                            .child(text.clone())
+                                            .on_click(cx.listener(move |tab, _, window, cx| {
+                                                cx.stop_propagation();
+                                                tab.open_row_target(target, window, cx);
+                                            }));
+                                        with_tip(pill, &chip.label)
+                                    });
+                                    el.child(h_flex().flex_wrap().gap_1().children(chips))
                                 },
                             ))
                     })),
