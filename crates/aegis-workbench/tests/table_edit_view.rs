@@ -11,7 +11,9 @@ use aegis_client::grid::{CellInput, GridSelection};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
 use aegis_client::view::Selection;
-use aegis_model::{AssetId, GoalId, Op, PartyId, PartyKind, Project, Provenance, RiskTreatment};
+use aegis_model::{
+    AssetId, ElementId, GoalId, Op, PartyId, PartyKind, Project, Provenance, RiskTreatment,
+};
 use aegis_workbench::app::{TableTab, Workbench, apply_appearance, bind_all};
 use aegis_workbench::sample::workbench_sample;
 use gpui::{
@@ -338,6 +340,60 @@ fn inline_link_picker_links_refreshes_live_escapes_and_undoes(cx: &mut TestAppCo
     });
     assert!(vcx.update(|window, _| tab_focus.is_focused(window)));
 
+    vcx.simulate_keystrokes(&undo_keys());
+    vcx.run_until_parked();
+    assert_eq!(project_bytes(&wb, vcx), before);
+}
+
+#[gpui::test]
+fn threats_misuse_case_picker_links_unlinks_and_undoes_live(cx: &mut TestAppContext) {
+    let mut proj = workbench_sample().project().clone();
+    let misuse = ElementId::new_v7();
+    let ops = (Edit::AddMisuseCase {
+        id: misuse,
+        name: "Relay key fob".into(),
+    })
+    .to_ops(&proj, "tester", 1)
+    .expect("misuse ops");
+    for op in ops {
+        proj.apply(op).expect("seed op applies");
+    }
+
+    let (wb, tab, vcx) = open_table(Folder::Threats, Some(proj), cx);
+    let before = project_bytes(&wb, vcx);
+    let mc_col = col_index(&tab, "misuse-cases", vcx);
+    select_cell(&tab, 0, mc_col, vcx);
+    assert!(tab.update_in(vcx, |t, window, cx| t.start_edit(window, cx)));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let picker = vcx
+        .read_entity(&tab, |t, _| t.active_link_picker().cloned())
+        .expect("LinkPicker active");
+    let has_chip = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&tab, |t, _| {
+            t.displayed_row(0).expect("row").cells[mc_col]
+                .chips
+                .iter()
+                .any(|c| c.target == Selection::MisuseCase(misuse))
+        })
+    };
+
+    for expected_linked in [true, false] {
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.read_entity(&picker, |p, _| {
+            assert!(p.picker().is_open());
+            assert_eq!(p.picker().active().expect("option").linked, expected_linked);
+        });
+        assert_eq!(has_chip(vcx), expected_linked);
+    }
+
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    vcx.read_entity(&tab, |t, _| assert!(!t.is_editing()));
+
+    vcx.simulate_keystrokes(&undo_keys());
+    vcx.run_until_parked();
+    assert!(has_chip(vcx));
     vcx.simulate_keystrokes(&undo_keys());
     vcx.run_until_parked();
     assert_eq!(project_bytes(&wb, vcx), before);

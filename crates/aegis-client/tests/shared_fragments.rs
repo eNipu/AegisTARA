@@ -6881,7 +6881,7 @@ fn fragments_table_rows_source_json_and_explorer() {
     let catalog = Catalog::load(Language::En);
 
     // Conventions, keys, mutability.
-    assert_eq!(TableId::ALL.len(), 10);
+    assert_eq!(TableId::ALL.len(), 11);
     assert_eq!(
         Page::SharedBlocks.tables(),
         [TableId::SharedSteps, TableId::Fragments]
