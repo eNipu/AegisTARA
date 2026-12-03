@@ -686,6 +686,10 @@ cmd-show-summary-tip = ⟦Réâd thé éxécûtîvé sûmmârý thé répôrt pr
 workbench-trace-matrix = ⟦Mâtrîx␣⟧
 workbench-trace-graph = ⟦Grâph␣⟧
 workbench-trace-system-filter = ⟦Fîltér bý sýstém␣⟧
+workbench-trace-export-svg = ⟦Éxpôrt SVG␣⟧
+workbench-trace-export-hosted = ⟦SVG éxpôrt îs âvâîlâblé fôr lôcâl prôjécts ônlý.␣⟧
+workbench-trace-export-saved = ⟦Trâcéâbîlîtý SVG éxpôrtéd.␣⟧
+workbench-trace-export-error = ⟦Côûld nôt éxpôrt trâcéâbîlîtý SVG: { $error }␣⟧
 
 # App settings (job 213)
 app-settings-title = ⟦App séttîngs␣⟧
