@@ -1231,6 +1231,179 @@ fn focused_tree_tab(
     (wb, tab, vcx)
 }
 
+#[gpui::test]
+fn tree_detail_pins_keep_card_bounds_and_auto_follows_zoom(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+
+    let (wb, tab, vcx) = focused_tree_tab(cx);
+    let (tree_id, root, rated_index, rated, factor_count) = vcx.read_entity(&wb, |w, _| {
+        let project = w.workspace().project();
+        let (_, tree_id, tree) = project.attack_trees().next().expect("sample tree");
+        let (index, rated, _) = tree
+            .iter()
+            .find(|(_, _, n)| n.label() == "Downgrade the connection to 2G")
+            .expect("rated sample step");
+        (
+            tree_id,
+            tree.id_of(tree.root()).expect("root"),
+            index.index() as u32,
+            rated,
+            project.methodology().feasibility_factors().len(),
+        )
+    });
+    assert!(factor_count > 0);
+    let card: &'static str = format!("tree-committed-node-{rated}").leak();
+    let factors: Vec<&'static str> = (0..factor_count)
+        .map(|index| &*format!("tree-detail-factor-{rated}-{index}").leak())
+        .collect();
+    let feasibility: &'static str = format!("tree-detail-feasibility-{rated}-0").leak();
+    let root_details: Vec<&'static str> = ["feasibility", "risk"]
+        .into_iter()
+        .flat_map(|group| {
+            (0..2).map(move |index| &*format!("tree-detail-{group}-{root}-{index}").leak())
+        })
+        .collect();
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let cycle = |vcx: &mut VisualTestContext| {
+        let button = vcx
+            .debug_bounds("tree-detail-mode")
+            .expect("detail control");
+        vcx.simulate_click(button.center(), Modifiers::default());
+        draw(vcx);
+    };
+    let rect = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&tab, |t, _| {
+            t.display_list()
+                .items
+                .into_iter()
+                .find_map(|item| match item {
+                    Item::Rect {
+                        rect,
+                        node: Some(v),
+                        ..
+                    } if v == rated_index => Some(rect),
+                    _ => None,
+                })
+                .expect("rated step in the display list")
+        })
+    };
+    let zoom = |vcx: &mut VisualTestContext| vcx.read_entity(&tab, |t, _| t.zoom_percent());
+
+    tab.update(vcx, |t, cx| t.fit(cx));
+    while zoom(vcx) >= 80 {
+        tab.update(vcx, |t, cx| t.zoom_out(cx));
+    }
+    draw(vcx);
+    let canvas = vcx.debug_bounds("tree-canvas").expect("canvas");
+    let actual = vcx.debug_bounds(card).expect("rated card");
+    let projected = rect(vcx);
+    for (actual, expected) in [
+        (f32::from(actual.left() - canvas.left()), projected.origin.x),
+        (f32::from(actual.top() - canvas.top()), projected.origin.y),
+        (f32::from(actual.size.width), projected.size.w),
+        (f32::from(actual.size.height), projected.size.h),
+    ] {
+        assert!((actual - expected).abs() <= 1.0, "{actual} vs {expected}");
+    }
+    assert!(vcx.debug_bounds(factors[0]).is_none());
+    cycle(vcx); // Pinned Compact
+    assert_eq!(vcx.debug_bounds(card), Some(actual));
+    assert!(vcx.debug_bounds(factors[0]).is_none());
+    cycle(vcx); // Pinned Factors
+    assert_eq!(vcx.debug_bounds(card), Some(actual));
+    assert!(
+        factors
+            .iter()
+            .all(|selector| vcx.debug_bounds(selector).is_some())
+    );
+    assert!(vcx.debug_bounds(feasibility).is_none());
+    cycle(vcx); // Pinned Full
+    assert_eq!(vcx.debug_bounds(card), Some(actual));
+    assert!(
+        factors
+            .iter()
+            .all(|selector| vcx.debug_bounds(selector).is_some())
+    );
+    assert!(
+        root_details
+            .iter()
+            .all(|selector| vcx.debug_bounds(selector).is_some())
+    );
+
+    let pinned_zoom = zoom(vcx);
+    tab.update(vcx, |t, cx| t.pan(5.0, 5.0, cx));
+    draw(vcx);
+    assert_ne!(rect(vcx).origin, projected.origin);
+    assert_eq!(zoom(vcx), pinned_zoom);
+    assert!(vcx.debug_bounds(feasibility).is_some());
+
+    vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            assert!(w.apply_edit(
+                &Edit::RenameTreeNode {
+                    tree: tree_id,
+                    node: rated,
+                    label: "Downgrade to 2G".into(),
+                },
+                cx,
+            ));
+        });
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds(feasibility).is_some());
+
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.set_read_only(Some("Locked for review".into()), cx);
+            tab.update(cx, |t, cx| {
+                t.refresh(
+                    Vec::new(),
+                    None,
+                    w.workspace(),
+                    &Default::default(),
+                    true,
+                    cx,
+                );
+                t.open_menu(rated, window, cx);
+                assert!(t.menu_actions().is_empty());
+            });
+        });
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds(feasibility).is_some());
+    cycle(vcx); // Auto, still below the first threshold
+    assert!(vcx.debug_bounds(factors[0]).is_none());
+
+    let center = vcx.debug_bounds(card).expect("rated card").center();
+    tab.update(vcx, |t, cx| {
+        t.pan(
+            f32::from(canvas.center().x - center.x),
+            f32::from(canvas.center().y - center.y),
+            cx,
+        );
+    });
+    while zoom(vcx) < 82 {
+        tab.update(vcx, |t, cx| t.zoom_in(cx));
+    }
+    draw(vcx);
+    assert!(vcx.debug_bounds(factors[0]).is_some());
+    assert!(vcx.debug_bounds(feasibility).is_none());
+    while zoom(vcx) < 122 {
+        tab.update(vcx, |t, cx| t.zoom_in(cx));
+    }
+    draw(vcx);
+    assert!(vcx.debug_bounds(feasibility).is_some());
+    cycle(vcx); // Pinned Compact
+    assert!(vcx.debug_bounds(factors[0]).is_none());
+    tab.update(vcx, |t, cx| t.zoom_in(cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds(card).is_some());
+    assert!(vcx.debug_bounds(factors[0]).is_none());
+}
+
 /// The text of every node of the sample's first tree.
 fn tree_labels(wb: &Entity<Workbench>, vcx: &mut VisualTestContext) -> Vec<String> {
     vcx.read_entity(wb, |w, _| {
@@ -1621,8 +1794,8 @@ fn a_schematic_component_lists_its_threats_and_opens_one(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn the_minimap_shows_only_when_needed_and_a_click_pans(cx: &mut TestAppContext) {
-    use gpui::{Modifiers, point, px};
+fn the_minimap_shows_only_when_needed_and_can_pan(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px};
     let (_wb, tab, vcx) = focused_tree_tab(cx);
     tab.update(vcx, |t, cx| t.fit(cx));
     vcx.run_until_parked();
@@ -1655,6 +1828,22 @@ fn the_minimap_shows_only_when_needed_and_a_click_pans(cx: &mut TestAppContext) 
     );
     vcx.run_until_parked();
     assert_ne!(first(vcx), after_corner);
+
+    let zoom = vcx.read_entity(&tab, |t, _| t.zoom_percent());
+    let from = map.center();
+    let to = point(map.left() + px(25.), map.top() + px(30.));
+    vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    vcx.run_until_parked();
+    let after_down = first(vcx);
+    vcx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+    vcx.run_until_parked();
+    let after_drag = first(vcx);
+    assert_ne!(after_drag, after_down);
+    vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    vcx.simulate_mouse_move(from, None, Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(first(vcx), after_drag);
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.zoom_percent()), zoom);
 }
 
 #[gpui::test]
