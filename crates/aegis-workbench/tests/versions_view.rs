@@ -383,7 +383,7 @@ fn traceability_graph_follows_baseline_comparison(cx: &mut TestAppContext) {
             Edit::AddAssetBound {
                 id: asset,
                 name: "Brake commands".into(),
-                properties: vec![0],
+                properties: (0..6).collect(),
                 component,
             },
             threat(edited, "Commands modified"),
