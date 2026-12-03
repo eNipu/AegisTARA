@@ -209,6 +209,19 @@ impl Shell {
                     });
                 }
             }
+            AppSettingsEvent::DeveloperSourceChanged(enabled) => {
+                if let Screen::Workbench(wb) = &this.screen {
+                    wb.update(cx, |w, cx| w.set_developer_source_view(*enabled, cx));
+                }
+            }
+            AppSettingsEvent::OpenProblems => {
+                if let Screen::Workbench(wb) = &this.screen {
+                    let _ = this.main_window.update(cx, |_, window, cx| {
+                        window.activate_window();
+                        wb.update(cx, |w, cx| w.open_bottom_problems(window, cx));
+                    });
+                }
+            }
             AppSettingsEvent::SignOut => {
                 if let Some(pane) = &this.server {
                     pane.update(cx, |p, cx| p.sign_out(cx));
@@ -228,6 +241,7 @@ impl Shell {
             session: pane.and_then(|p| p.session().cloned()),
             signin: pane.map(ServerPane::view),
             server_project: self.server_project,
+            workbench_open: self.workbench().is_some(),
             local_license: license,
         }
     }
@@ -271,6 +285,10 @@ impl Shell {
         {
             wb.update(cx, |w, cx| w.pump_hosted(window, cx));
         }
+        self.update_settings_source(cx);
+    }
+
+    fn update_settings_source(&self, cx: &mut Context<Self>) {
         if let Some((_, view)) = &self.app_settings {
             let source = self.settings_source(cx);
             view.update(cx, |v, cx| v.set_source(source, cx));
@@ -413,6 +431,7 @@ impl Shell {
                 let (screen, subscription) = start(&this.config, this.server.clone(), window, cx);
                 this.screen = screen;
                 this._subscription = subscription;
+                this.update_settings_source(cx);
                 window.set_window_title("AegisTARA");
                 cx.notify();
             }
@@ -439,8 +458,17 @@ impl Shell {
                     });
                 }
             }
+            WorkbenchEvent::DeveloperSourceChanged(enabled) => {
+                if let Some((_, view)) = &this.app_settings {
+                    view.update(cx, |v, cx| {
+                        v.preferences.developer_source_view = *enabled;
+                        cx.notify();
+                    });
+                }
+            }
         });
         self.screen = Screen::Workbench(wb);
+        self.update_settings_source(cx);
         cx.notify();
     }
 }
