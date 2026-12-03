@@ -160,6 +160,12 @@ pub struct Settings {
     /// Whether tables use compact vertical spacing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compact_density: Option<bool>,
+    /// Start a new Markdown draft in source mode. Absent is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor_source_default: Option<bool>,
+    /// Save the open standalone folder after applying Markdown. Absent is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor_autosave: Option<bool>,
     /// Custom macOS workbench shortcuts by command ID.
     pub mac_keymap: BTreeMap<String, String>,
     /// Custom workbench shortcuts on other platforms by command ID.
@@ -624,6 +630,8 @@ mod tests {
             appearance: "dark".into(),
             font_size: Some(18),
             compact_density: Some(true),
+            editor_source_default: Some(true),
+            editor_autosave: Some(false),
             mac_keymap: BTreeMap::new(),
             other_keymap: BTreeMap::new(),
             left_panel: 240,

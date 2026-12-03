@@ -924,3 +924,8 @@ app-settings-keymap-grid = ⟦Grîd␣⟧
 app-settings-keymap-global = ⟦Whôlé wîndôw␣⟧
 app-settings-keymap-next = ⟦Âftér réstârt: { $keys }␣⟧
 app-settings-keymap-unassigned = ⟦Ûnâssîgnéd␣⟧
+
+app-settings-editor = ⟦Édîtôr␣⟧
+app-settings-editor-source = ⟦Stârt édîtîng în Mârkdôwn sôûrcé môdé␣⟧
+app-settings-editor-autosave = ⟦Sâvé prôjéct âftér âpplyîng Mârkdôwn chângés␣⟧
+app-settings-editor-autosave-help = ⟦Sâvés âll cômmîttéd chângés în thé éxîstîng stândâlôné prôjéct fôldér.␣⟧

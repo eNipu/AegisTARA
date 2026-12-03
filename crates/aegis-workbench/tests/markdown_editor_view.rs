@@ -185,3 +185,33 @@ fn render_smoke(cx: &mut TestAppContext) {
     assert!(!commit(&view, cx));
     redraw(cx);
 }
+
+#[gpui::test]
+fn source_default_applies_to_the_next_draft_and_allows_manual_override(cx: &mut TestAppContext) {
+    let (view, log, cx) = open(cx);
+    assert!(begin(&view, cx));
+    draft(&view, cx, "rendered draft");
+    cx.update(|_, cx| view.update(cx, |e, _| e.set_source_default(true)));
+    assert!(!begin(&view, cx));
+    assert!(commit(&view, cx));
+    assert!(!editing(&view, cx));
+
+    assert!(begin(&view, cx));
+    assert_eq!(
+        cx.read_entity(&view, |e, cx| e.draft(cx)).as_deref(),
+        Some("rendered draft")
+    );
+    draft(&view, cx, "source draft");
+    assert!(commit(&view, cx));
+    assert!(editing(&view, cx));
+    draft(&view, cx, "manual exit");
+    cx.update(|w, cx| view.update(cx, |e, cx| e.set_source(false, w, cx)));
+    redraw(cx);
+    assert!(!editing(&view, cx));
+    assert_eq!(
+        commits(&log),
+        ["rendered draft", "source draft", "manual exit"]
+    );
+    assert!(begin(&view, cx));
+    assert!(cx.read_entity(&view, |e, _| e.is_source()));
+}

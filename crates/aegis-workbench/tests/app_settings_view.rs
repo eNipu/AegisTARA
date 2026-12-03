@@ -296,6 +296,7 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
             Category::Appearance,
             Category::Language,
             Category::Keymap,
+            Category::Editor,
         ]
     );
     assert_eq!(accounts[0], "Not signed in to a company server.");
@@ -431,6 +432,7 @@ fn changes_the_password_and_signs_out(cx: &mut TestAppContext) {
             Category::Appearance,
             Category::Language,
             Category::Keymap,
+            Category::Editor,
             Category::Administration
         ]
     );
@@ -687,6 +689,7 @@ fn a_user_without_admin_rights_sees_no_administration(cx: &mut TestAppContext) {
             Category::Appearance,
             Category::Language,
             Category::Keymap,
+            Category::Editor,
         ]
     );
     let _ = stop.send(());
@@ -916,4 +919,166 @@ fn shortcuts_save_reject_and_reset_through_settings(cx: &mut TestAppContext) {
         assert_eq!(v.next_keymap().keys_for("palette"), Some(original));
     });
     assert_eq!(Settings::load(&path), initial);
+}
+
+#[gpui::test]
+fn editor_preferences_apply_to_existing_tabs_and_save_only_accepted_commits(
+    cx: &mut TestAppContext,
+) {
+    use aegis_client::commands::Edit;
+    use aegis_client::explorer::{ExplorerKey, Folder, Owner};
+    use aegis_client::folder::WorkspaceFolder;
+    use aegis_model::{AssetId, ElementRef, Methodology};
+    use aegis_workbench::app::{EntryView, ItemPage};
+
+    fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+        fs::create_dir(to).expect("create snapshot folder");
+        for entry in fs::read_dir(from).expect("read project folder") {
+            let entry = entry.expect("folder entry");
+            let dest = to.join(entry.file_name());
+            if entry.file_type().expect("file type").is_dir() {
+                copy_folder(&entry.path(), &dest);
+            } else if entry.file_name() != ".aegis.lock" {
+                fs::copy(entry.path(), dest).expect("copy saved project file");
+            }
+        }
+    }
+
+    let rt = runtime();
+    let initial = Settings {
+        compact_density: Some(true),
+        ..Settings::default()
+    };
+    let mut w = open_with_preferences(cx, &rt, "editor", Some(&initial));
+    let path = w.dir.join("settings.json");
+    let folder = w.dir.join("project");
+    let snapshot = w.dir.join("snapshot");
+    let target = ElementRef::ItemDescription;
+    let key = ExplorerKey::Folder(Owner::Project, Folder::ItemDefinition);
+
+    w.open_settings();
+    let start = w.cx.read_entity(&w.shell, |s, _| s.start_screen().cloned());
+    start
+        .expect("start screen")
+        .update(w.cx, |s, cx| s.open_sample(cx));
+    w.cx.run_until_parked();
+    let wb = w.workbench().expect("workbench");
+    wb.update_in(w.cx, |w, window, cx| {
+        w.save_as(&folder, window, cx).expect("create folder");
+        w.open(key, window, cx);
+    });
+    let tab =
+        w.cx.read_entity(&wb, |w, _| w.item_tab(key).cloned())
+            .expect("item tab");
+    tab.update(w.cx, |t, cx| t.set_page(ItemPage::Text, cx));
+    let editor =
+        w.cx.read_entity(&tab, |t, _| t.text_editors())
+            .into_iter()
+            .find(|(at, _)| *at == target)
+            .expect("description editor")
+            .1;
+    let disk_text = || {
+        // Reopen a copy while the workbench still owns the original folder lock.
+        copy_folder(&folder, &snapshot);
+        let methodology = Arc::new(Methodology::iso21434_r155().expect("builtin methodology"));
+        let (handle, project) = WorkspaceFolder::open(&snapshot, methodology).expect("reopen");
+        let text = project.description(target).map(str::to_owned);
+        drop(handle);
+        fs::remove_dir_all(&snapshot).expect("remove copy");
+        text
+    };
+    let begin = |cx: &mut VisualTestContext, text: &str| {
+        editor.update_in(cx, |e, window, cx| {
+            assert!(e.begin_edit(window, cx));
+            e.set_draft(text, window, cx);
+        });
+    };
+    let commit = |cx: &mut VisualTestContext| {
+        assert!(editor.update(cx, |e, cx| e.commit(cx)));
+        cx.run_until_parked();
+    };
+
+    let original = disk_text();
+    begin(w.cx, "Manual Markdown");
+    commit(w.cx);
+    assert_eq!(disk_text(), original);
+    assert!(w.cx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
+    w.run("save");
+    assert_eq!(disk_text().as_deref(), Some("Manual Markdown"));
+
+    w.with_settings(|v, _, cx| {
+        v.select(Category::Editor, cx);
+        v.set_editor_source_default(Some(true), cx);
+        v.set_editor_autosave(Some(true), cx);
+    });
+    begin(w.cx, "**Autosaved Markdown**");
+    assert!(w.cx.read_entity(&editor, |e, _| e.is_source()));
+    w.with_settings(|v, _, cx| v.set_editor_source_default(None, cx));
+    assert_eq!(
+        w.cx.read_entity(&editor, |e, cx| e.draft(cx)).as_deref(),
+        Some("**Autosaved Markdown**")
+    );
+    let saved = Settings::load(&path);
+    assert_eq!(saved.editor_source_default, None);
+    assert_eq!(saved.editor_autosave, Some(true));
+    assert_eq!(saved.compact_density, Some(true));
+    commit(w.cx);
+    assert!(w.cx.read_entity(&editor, |e, _| e.is_editing()));
+    assert_eq!(disk_text().as_deref(), Some("**Autosaved Markdown**"));
+    assert!(!w.cx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
+    editor.update(w.cx, |e, cx| e.cancel(cx));
+
+    // Make a separate accepted edit dirty before the rejected Markdown commit.
+    wb.update(w.cx, |w, cx| {
+        assert!(w.apply_edit(
+            &Edit::SetDescription {
+                target,
+                text: "Dirty workspace".into()
+            },
+            cx,
+        ));
+    });
+    let missing = AssetId::new_v7();
+    tab.update(w.cx, |t, cx| {
+        t.set_entries(
+            vec![EntryView {
+                target: ElementRef::Asset(missing),
+                label: "Missing entry".into(),
+                name: "Missing entry".into(),
+                text: String::new(),
+                display: String::new(),
+            }],
+            Vec::new(),
+            false,
+            cx,
+        );
+    });
+    let missing_editor = w.cx.read_entity(&tab, |t, _| t.entry_editors()).remove(0).1;
+    missing_editor.update_in(w.cx, |e, window, cx| {
+        assert!(e.begin_edit(window, cx));
+        e.set_draft("Rejected Markdown", window, cx);
+        assert!(e.commit(cx));
+    });
+    w.cx.run_until_parked();
+    assert_eq!(disk_text().as_deref(), Some("**Autosaved Markdown**"));
+    assert!(w.cx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
+    assert!(w.cx.read_entity(&wb, |w, _| {
+        w.note()
+            .is_some_and(|note| note.contains(&format!("asset {missing} is not in the project")))
+    }));
+    w.with_settings(|v, _, cx| {
+        v.set_editor_source_default(Some(true), cx);
+        v.set_editor_autosave(None, cx);
+    });
+    let saved = Settings::load(&path);
+    assert_eq!(saved.editor_source_default, Some(true));
+    assert_eq!(saved.editor_autosave, None);
+    assert_eq!(saved.compact_density, Some(true));
+    begin(w.cx, "After reset");
+    assert!(w.cx.read_entity(&editor, |e, _| e.is_source()));
+    commit(w.cx);
+    assert_eq!(disk_text().as_deref(), Some("**Autosaved Markdown**"));
+    assert!(w.cx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
+    w.run("save");
+    assert_eq!(disk_text().as_deref(), Some("After reset"));
 }

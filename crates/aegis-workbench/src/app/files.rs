@@ -401,6 +401,21 @@ impl Workbench {
             return Err(reason.clone());
         }
         self.commit_active_editors(cx)?;
+        self.save_committed_folder(cx)
+    }
+
+    pub(super) fn autosave_markdown(&mut self, cx: &mut Context<Self>) {
+        if self.settings.editor_autosave.unwrap_or_default()
+            && self.folder.is_some()
+            && self.read_only.is_none()
+            && self.hosted.is_none()
+            && let Err(error) = self.save_committed_folder(cx)
+        {
+            self.set_note(Some(error), cx);
+        }
+    }
+
+    fn save_committed_folder(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(folder) = &mut self.folder else {
             return Err("no project folder is open".to_owned());
         };
