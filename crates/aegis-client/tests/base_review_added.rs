@@ -131,7 +131,7 @@ fn added_base() -> Arc<LibraryPack> {
         t.assets.push(TemplateAsset {
             name: "Diagnostic keys".into(),
             component: "Gateway MCU".into(),
-            properties: vec!["confidentiality".into()],
+            properties: vec!["confidentiality".into(), "availability".into()],
         });
         t.properties.push(IntegrationProperty {
             key: "wifi".into(),
@@ -308,6 +308,12 @@ fn apply_adds_ticked_parts() {
         .find(|(_, _, a)| a.name() == "Diagnostic keys")
         .expect("asset");
     assert_eq!(a.component().and_then(|i| p.component_id(i)), Some(mcu));
+    let props: Vec<&str> = a
+        .properties()
+        .iter()
+        .filter_map(|q| p.methodology().property_key(q))
+        .collect();
+    assert_eq!(props.join(","), "confidentiality,availability");
 
     let (_, threat, scenario) = p
         .threat_scenarios()
