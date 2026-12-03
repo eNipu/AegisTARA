@@ -661,6 +661,14 @@ workbench-tree-suggestion-accept = ⟦Âccépt␣⟧
 workbench-tree-suggestion-reject = ⟦Réjéct␣⟧
 workbench-tree-suggestion-accept-all = ⟦Âccépt âll␣⟧
 workbench-tree-suggestion-reject-all = ⟦Réjéct âll␣⟧
+workbench-tree-detail-unset = ⟦Ûnsét␣⟧
+workbench-tree-detail-unrated = ⟦Ûnrâtéd␣⟧
+workbench-tree-detail-factor = ⟦{ $factor }: { $value }␣⟧
+workbench-tree-detail-factor-level = ⟦{ $level } ({ $points })␣⟧
+workbench-tree-detail-initial-feasibility = ⟦Înîtîâl féâsîbîlîtý: { $value }␣⟧
+workbench-tree-detail-residual-feasibility = ⟦Résîdûâl féâsîbîlîtý: { $value }␣⟧
+workbench-tree-detail-initial-risk = ⟦Wôrst înîtîâl rîsk: { $value }␣⟧
+workbench-tree-detail-residual-risk = ⟦Wôrst résîdûâl rîsk: { $value }␣⟧
 
 cmd-show-traceability = ⟦Trâcéâbîlîtý mâtrîx␣⟧
 cmd-show-traceability-tip = ⟦Séé whât éâch thréât trâcés tô ând whât îs nôt lînkéd ýét.␣⟧

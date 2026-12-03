@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use aegis_canvas::access::{describe, sentence};
 use aegis_canvas::{Item, Paint, Point, Rect, RenderOptions, Scene, Size, Viewport, render};
-use aegis_client::view::tree_scene;
+use aegis_client::i18n::{Catalog, Language};
+use aegis_client::view::{detailed_tree_scene_with_ghosts, tree_scene};
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
     AssetId, AttackTree, ConditionId, DamageId, GateKind, Methodology, Node, NodeId, Op,
@@ -190,6 +191,13 @@ fn excluded_steps_and_fully_excluded_trees_hatch_and_speak_reasons() {
 
     let pos_a = node_pos_by_label(&scene1, "Attack over Ethernet");
     let pos_b = node_pos_by_label(&scene1, "Attack over CAN");
+    let catalog = Catalog::load(Language::En);
+    let (detail1, _) =
+        detailed_tree_scene_with_ghosts(&ws, tree1_id, false, &catalog).expect("detailed tree1");
+    assert!(detail1.node_detail(pos_a).is_none());
+    let included = detail1.node_detail(pos_b).expect("included step detail");
+    assert!(!included.factors.is_empty());
+    assert!(included.feasibility.is_some());
     let rect_a = screen_rect(&scene1, &view, pos_a);
     let rect_b = screen_rect(&scene1, &view, pos_b);
 
@@ -243,6 +251,9 @@ fn excluded_steps_and_fully_excluded_trees_hatch_and_speak_reasons() {
     let list2 = render(&scene2, &view, &RenderOptions::default());
 
     let pos_root2 = node_pos_by_label(&scene2, "Ethernet-only attack");
+    let (detail2, _) =
+        detailed_tree_scene_with_ghosts(&ws, tree2_id, false, &catalog).expect("detailed tree2");
+    assert!(detail2.node_detail(pos_root2).is_none());
     let rect_root2 = screen_rect(&scene2, &view, pos_root2);
     assert!(
         hatch_count(&list2.items, rect_root2) >= 2,

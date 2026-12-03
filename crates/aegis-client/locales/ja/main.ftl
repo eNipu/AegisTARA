@@ -660,6 +660,14 @@ workbench-tree-suggestion-accept = 承認
 workbench-tree-suggestion-reject = 却下
 workbench-tree-suggestion-accept-all = すべて承認
 workbench-tree-suggestion-reject-all = すべて却下
+workbench-tree-detail-unset = 未設定
+workbench-tree-detail-unrated = 未評価
+workbench-tree-detail-factor = { $factor }：{ $value }
+workbench-tree-detail-factor-level = { $level }（{ $points } 点）
+workbench-tree-detail-initial-feasibility = 初期実現可能性：{ $value }
+workbench-tree-detail-residual-feasibility = 残留実現可能性：{ $value }
+workbench-tree-detail-initial-risk = 最大初期リスク：{ $value }
+workbench-tree-detail-residual-risk = 最大残留リスク：{ $value }
 
 cmd-show-traceability = トレーサビリティマトリクス
 cmd-show-traceability-tip = 各脅威のトレース先と未リンクの項目を確認します。

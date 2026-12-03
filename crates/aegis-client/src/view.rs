@@ -14,7 +14,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use aegis_canvas::{LayoutConfig, NodeKind, NodeStyle, Scene, Tone};
+use aegis_canvas::{LayoutConfig, NodeDetail, NodeKind, NodeStyle, Scene, Tone, detail_layout};
 use aegis_model::{
     AssetId, AssumptionId, AttackTree, ClaimId, ComponentId, ControlId, DamageId, DataFlowId,
     ElementRef, FeasibilityLevel, GateKind, GoalId, InterfaceId, ItemRef, Methodology, NodeId,
@@ -1768,15 +1768,144 @@ pub fn tree_scene_with_ghosts(
     residual: bool,
 ) -> Option<(Scene, Vec<(NodeIdx, aegis_model::GhostTreeNode)>)> {
     let project = ws.project();
-    let m = project.methodology();
-    let tree_idx = project.attack_tree_idx(&tree_id)?;
-    let tree = project.attack_tree(tree_idx)?;
     let evaluation = if residual {
         ws.cache().evaluate_residual_tree(project, tree_id)
     } else {
         ws.cache().evaluate_tree(project, tree_id)
     }
     .ok();
+    build_tree_scene(ws, tree_id, LayoutConfig::default(), evaluation)
+}
+
+/// Lays out the tree and its proposals with display-ready detail for committed nodes.
+#[must_use]
+pub fn detailed_tree_scene_with_ghosts(
+    ws: &Workspace,
+    tree_id: TreeId,
+    residual: bool,
+    catalog: &Catalog,
+) -> Option<(Scene, Vec<(NodeIdx, aegis_model::GhostTreeNode)>)> {
+    let project = ws.project();
+    let m = project.methodology();
+    let tree_idx = project.attack_tree_idx(&tree_id)?;
+    let tree = project.attack_tree(tree_idx)?;
+    let initial = ws.cache().evaluate_tree(project, tree_id).ok();
+    let remaining = ws.cache().evaluate_residual_tree(project, tree_id).ok();
+    let layout = detail_layout(m.feasibility_factors().len());
+    let (mut scene, ghosts) = build_tree_scene(
+        ws,
+        tree_id,
+        layout,
+        if residual { remaining } else { initial },
+    )?;
+    let unset = catalog.tr("workbench-tree-detail-unset");
+    let unrated = catalog.tr("workbench-tree-detail-unrated");
+    for (idx, _, node) in tree.iter() {
+        if !scene
+            .style(idx.index() as u32)
+            .is_some_and(|style| !style.ghost && style.excluded.is_none())
+        {
+            continue;
+        }
+        let factors = if node.gate_kind().is_none() {
+            m.feasibility_factors()
+                .map(|factor| {
+                    let label = m.feasibility_factor_label(factor).unwrap_or("?");
+                    let value = project.step_factor(tree_idx, idx, factor).map_or_else(
+                        || unset.clone(),
+                        |level| {
+                            let name = m.factor_level_label(factor, level).unwrap_or("?");
+                            let points = m.factor_level_points(factor, level).unwrap_or(0);
+                            catalog.tr_with(
+                                "workbench-tree-detail-factor-level",
+                                &[("level", name), ("points", &points.to_string())],
+                            )
+                        },
+                    );
+                    catalog.tr_with(
+                        "workbench-tree-detail-factor",
+                        &[("factor", label), ("value", &value)],
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let feasibility = [
+            ("workbench-tree-detail-initial-feasibility", initial),
+            ("workbench-tree-detail-residual-feasibility", remaining),
+        ]
+        .map(|(key, evaluation)| {
+            let value = evaluation
+                .and_then(|e| e.get(idx))
+                .and_then(|&level| m.feasibility_level_label(level))
+                .unwrap_or(&unrated);
+            catalog.tr_with(key, &[("value", value)])
+        });
+        let risks = if idx == tree.root() {
+            linked_tree_risk_detail(ws, tree_idx, catalog, &unrated)
+        } else {
+            None
+        };
+        scene.set_node_detail(
+            idx,
+            NodeDetail {
+                factors,
+                feasibility: Some(feasibility),
+                risks,
+            },
+        );
+    }
+    Some((scene, ghosts))
+}
+
+fn linked_tree_risk_detail(
+    ws: &Workspace,
+    tree_idx: TreeIdx,
+    catalog: &Catalog,
+    unrated: &str,
+) -> Option<[String; 2]> {
+    let project = ws.project();
+    let m = project.methodology();
+    let mut linked = false;
+    let mut worst = [None; 2];
+    for (_, id, threat) in project.threat_scenarios() {
+        if threat.attack_tree() != Some(tree_idx) {
+            continue;
+        }
+        linked = true;
+        let risks = [
+            ws.cache().evaluate_risk(project, id),
+            ws.cache().evaluate_residual_risk(project, id),
+        ];
+        for (worst, risk) in worst.iter_mut().zip(risks) {
+            // RiskLevel orders values by the methodology's scale.
+            *worst = (*worst).max(risk.ok().and_then(aegis_model::ThreatRisk::max_risk));
+        }
+    }
+    linked.then(|| {
+        [
+            ("workbench-tree-detail-initial-risk", worst[0]),
+            ("workbench-tree-detail-residual-risk", worst[1]),
+        ]
+        .map(|(key, risk)| {
+            let risk = risk.and_then(|level| risk_view(m, level));
+            let value = risk.as_ref().map_or(unrated, |risk| risk.label.as_str());
+            catalog.tr_with(key, &[("value", value)])
+        })
+    })
+}
+
+fn build_tree_scene(
+    ws: &Workspace,
+    tree_id: TreeId,
+    layout: LayoutConfig,
+    evaluation: Option<&aegis_model::Evaluation<FeasibilityLevel>>,
+) -> Option<(Scene, Vec<(NodeIdx, aegis_model::GhostTreeNode)>)> {
+    let project = ws.project();
+    let m = project.methodology();
+    let tree_idx = project.attack_tree_idx(&tree_id)?;
+    let tree = project.attack_tree(tree_idx)?;
     let (preview, ghosts) = ws
         .suggestions()
         .and_then(|branch| branch.preview_tree(project, tree_id))
@@ -1904,7 +2033,7 @@ pub fn tree_scene_with_ghosts(
         }
     };
     let layout_tree = preview.as_ref().unwrap_or(tree);
-    let mut scene = Scene::from_tree(layout_tree, LayoutConfig::default(), style);
+    let mut scene = Scene::from_tree(layout_tree, layout, style);
     if let Some(e) = evaluation {
         let path: Vec<NodeIdx> = e.why_path(tree.root()).collect();
         scene.set_critical_path(&path);
