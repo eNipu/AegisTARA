@@ -1101,7 +1101,8 @@ impl Workbench {
                 )
             });
             let widths = self.column_widths_for(table_id);
-            t.update(cx, |t, _| {
+            t.update(cx, |t, cx| {
+                t.set_open_review_targets(self.open_review_targets().clone(), cx);
                 t.widths = widths;
                 t.compact_density = self.compact_density;
                 t.set_breadcrumb(segments, slot);
@@ -1227,6 +1228,9 @@ impl Workbench {
                 let wb = cx.weak_entity();
                 let catalog = Rc::clone(&self.catalog);
                 let e = cx.new(|cx| TreeFolderTab::new(title, view, catalog, wb, cx));
+                e.update(cx, |tab, cx| {
+                    tab.set_open_review_targets(self.open_review_targets().clone(), cx);
+                });
                 Tab {
                     handle: panel_handle(e.clone()),
                     body: Body::TreeFolder(e),
