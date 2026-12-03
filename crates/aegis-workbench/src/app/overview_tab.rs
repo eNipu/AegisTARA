@@ -9,9 +9,9 @@ use aegis_client::view::{PageGroup, Selection};
 use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, Div, FocusHandle, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, px,
+    Context, Div, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    px,
 };
 use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
@@ -293,6 +293,7 @@ impl OverviewTab {
                     d.child(
                         div()
                             .id("overview-glossary-documents")
+                            .debug_selector(|| "overview-glossary-documents".to_owned())
                             .mt_1()
                             .px_1p5()
                             .py_0p5()
@@ -302,10 +303,6 @@ impl OverviewTab {
                             .border_color(line)
                             .text_xs()
                             .text_color(ink)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|_, _, _, cx| cx.stop_propagation()),
-                            )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
                                 let _ = this.workbench.update(cx, |w, cx| {

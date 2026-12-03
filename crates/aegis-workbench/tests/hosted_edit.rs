@@ -37,7 +37,7 @@ use aegis_workbench::app::{
     ServerPane, ServerSetup, Shell, StartConfig, StatusSnapshot, Workbench, apply_appearance,
     bind_all,
 };
-use gpui::{App, Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{App, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use tokio::net::TcpListener;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;

@@ -388,7 +388,9 @@ impl Render for GlossaryDocumentsTab {
             } else {
                 b.ghost()
             };
-            b.on_click(cx.listener(move |this, _, _, cx| this.set_active(kind, cx)))
+            div()
+                .debug_selector(move || id.to_owned())
+                .child(b.on_click(cx.listener(move |this, _, _, cx| this.set_active(kind, cx))))
         };
         let add_btn = Button::new("glossary-documents-add")
             .small()
