@@ -71,7 +71,7 @@ impl TreeTab {
 
     /// Opens the inline editor on the selected node. Returns whether it opened.
     pub fn begin_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.read_only {
+        if !self.can_edit_nodes() {
             return false;
         }
         let Some((node, v)) = self.selected.and_then(|n| Some((n, self.position(n)?))) else {
@@ -194,7 +194,10 @@ impl TreeTab {
 
     /// Selects `node` and opens its menu. A read-only tree has none.
     pub fn open_menu(&mut self, node: NodeId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.read_only || !self.commit_rename(window, cx) {
+        if !self.can_edit_nodes()
+            || self.position(node).is_none()
+            || !self.commit_rename(window, cx)
+        {
             return;
         }
         self.select_node(node, cx);

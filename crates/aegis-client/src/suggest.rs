@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use aegis_model::{
     Citation, ElementRef, FeasibilityLevel, GateKind, GhostPreview, Methodology, Node, NodeId,
     NodeIdx, Op, Provenance, StepTarget, SuggestionBranch, SuggestionError, SuggestionId,
-    SuggestionItem, ThreatId,
+    SuggestionItem, ThreatId, TreeId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -768,6 +768,79 @@ pub fn suggestion_rows(ws: &Workspace) -> Vec<SuggestionRow> {
         .collect()
 }
 
+/// A review action for the suggestions shown in a specific tree tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeSuggestionAction {
+    /// Generates proposals in the context of the selected node.
+    Generate {
+        /// The node selected in the target tree, if any.
+        selected_node: Option<NodeId>,
+    },
+    /// Accepts the suggestion item with this ID.
+    Accept(SuggestionId),
+    /// Rejects the suggestion item with this ID.
+    Reject(SuggestionId),
+    /// Accepts all items in the branch with this ID.
+    AcceptAll(SuggestionId),
+    /// Rejects all items in the branch with this ID.
+    RejectAll(SuggestionId),
+}
+
+/// Reviews suggestions for `tree`, returning whether project ops were queued.
+/// Stale or wrong-tree IDs are refused before any mutation.
+pub fn review_tree(
+    ws: &mut Workspace,
+    tree: TreeId,
+    action: TreeSuggestionAction,
+    actor: &str,
+    timestamp_ms: u64,
+) -> Result<bool, String> {
+    use TreeSuggestionAction::{Accept, AcceptAll, Generate, Reject, RejectAll};
+    let belongs_to_tree = |item: &SuggestionItem| matches!(item.preview(), GhostPreview::TreeNode { tree: target, .. } if *target == tree);
+    match action {
+        Generate { selected_node } => {
+            let ui = UiState {
+                selected_tree: Some(tree),
+                selected_node,
+                ..UiState::default()
+            };
+            let branch = suggest_tree_nodes(ws, &ui).map_err(|e| e.to_string())?;
+            ws.set_suggestions(Some(branch))
+                .map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        Accept(id) | Reject(id) => {
+            let stale = "That suggestion is no longer pending";
+            let branch = ws.suggestions().ok_or(stale)?;
+            let item = branch.get(id).ok_or(stale)?;
+            if !belongs_to_tree(item) {
+                return Err("That suggestion belongs to a different context".into());
+            }
+            if matches!(action, Reject(_)) {
+                ws.reject_suggestion(id).map_err(|e| e.to_string())?;
+                return Ok(false);
+            }
+            ws.accept_suggestion(id, actor, timestamp_ms)
+                .map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+        AcceptAll(id) | RejectAll(id) => {
+            let stale = "That suggestion branch is no longer pending";
+            let branch = ws.suggestions().filter(|b| b.id() == id).ok_or(stale)?;
+            if !branch.items().iter().all(belongs_to_tree) {
+                return Err("That suggestion branch contains items outside this tree".into());
+            }
+            if matches!(action, RejectAll(_)) {
+                ws.reject_all_suggestions();
+                return Ok(false);
+            }
+            ws.accept_all_suggestions(actor, timestamp_ms)
+                .map(|count| count > 0)
+                .map_err(|e| e.to_string())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -779,8 +852,7 @@ mod tests {
     use crate::view::Page;
     use crate::workspace::Origin;
 
-    #[test]
-    fn suggest_tree_nodes_produces_validated_ghost_steps_for_sample_project() {
+    fn sample_workspace() -> (Workspace, UiState) {
         let m = Arc::new(Methodology::iso21434_r155().expect("builtin methodology"));
         let mut ws = Workspace::empty(Arc::clone(&m));
         let ops = sample_ops(&m, "alice", 1_000).expect("sample ops");
@@ -797,6 +869,12 @@ mod tests {
             selected_threat: Some(first_threat),
             ..UiState::default()
         };
+        (ws, ui)
+    }
+
+    #[test]
+    fn suggest_tree_nodes_produces_validated_ghost_steps_for_sample_project() {
+        let (mut ws, ui) = sample_workspace();
 
         let branch = suggest_tree_nodes(&ws, &ui).expect("suggest tree nodes");
         assert!(!branch.is_empty());
@@ -832,5 +910,93 @@ mod tests {
                 .map(Provenance::actor),
             Some("bob")
         );
+    }
+
+    #[test]
+    fn tree_review_stages_and_rejects_without_edits() {
+        use TreeSuggestionAction::{Accept, AcceptAll, Generate, Reject, RejectAll};
+        let (mut ws, ui) = sample_workspace();
+        let tree = shown_tree(&ws, &ui).expect("sample tree");
+        let before = ws.project().snapshot_digest().expect("snapshot");
+        let pending = ws.pending_batches();
+        let undo = ws.edits().count();
+        let review = |ws: &mut Workspace, tree, action| review_tree(ws, tree, action, "bob", 2_000);
+        let generate = Generate {
+            selected_node: None,
+        };
+        assert_eq!(review(&mut ws, tree, generate), Ok(false));
+        assert_eq!(ws.project().snapshot_digest().expect("staged"), before);
+        assert_eq!((ws.pending_batches(), ws.edits().count()), (pending, undo));
+        let branch = ws.suggestions().expect("staged suggestions").clone();
+        let item = branch.items()[0].id();
+        let other = TreeId::new_v7();
+        assert!(review(&mut ws, other, generate).is_err());
+        assert_eq!(
+            review(&mut ws, other, Accept(item)).err().as_deref(),
+            Some("That suggestion belongs to a different context")
+        );
+        assert_eq!(
+            review(&mut ws, other, RejectAll(branch.id()))
+                .err()
+                .as_deref(),
+            Some("That suggestion branch contains items outside this tree")
+        );
+        assert_eq!(ws.suggestions(), Some(&branch));
+        assert_eq!(review(&mut ws, tree, Reject(item)), Ok(false));
+        assert_eq!(
+            review(&mut ws, tree, Accept(item)).err().as_deref(),
+            Some("That suggestion is no longer pending")
+        );
+        assert_eq!(review(&mut ws, tree, generate), Ok(false));
+        let next = ws.suggestions().expect("replacement suggestions").clone();
+        assert_eq!(
+            review(&mut ws, tree, AcceptAll(branch.id()))
+                .err()
+                .as_deref(),
+            Some("That suggestion branch is no longer pending")
+        );
+        assert_eq!(ws.suggestions(), Some(&next));
+        assert_eq!(review(&mut ws, tree, RejectAll(next.id())), Ok(false));
+        assert!(ws.suggestions().is_none());
+        assert_eq!(ws.project().snapshot_digest().expect("rejected"), before);
+        assert_eq!((ws.pending_batches(), ws.edits().count()), (pending, undo));
+        assert!(!ws.can_redo());
+    }
+
+    #[test]
+    fn tree_review_accepts_previewed_nodes_with_ai_provenance_and_one_undo() {
+        use TreeSuggestionAction::{Accept, AcceptAll, Generate};
+        let generate = Generate {
+            selected_node: None,
+        };
+        for bulk in [false, true] {
+            let (mut ws, ui) = sample_workspace();
+            let tree = shown_tree(&ws, &ui).expect("sample tree");
+            let tree_idx = ws.project().attack_tree_idx(&tree).expect("tree index");
+            let pending = ws.pending_batches();
+            let undo = ws.edits().count();
+            let review = |ws: &mut Workspace, action| review_tree(ws, tree, action, "bob", 2_000);
+            assert_eq!(review(&mut ws, generate), Ok(false));
+            let branch = ws.suggestions().expect("staged suggestions");
+            let (_, mut ghosts) = branch.preview_tree(ws.project(), tree).expect("ghosts");
+            let action = if bulk {
+                assert!(ghosts.len() > 1);
+                AcceptAll(branch.id())
+            } else {
+                ghosts.truncate(1);
+                Accept(ghosts[0].suggestion_id)
+            };
+            assert_eq!(review(&mut ws, action), Ok(true));
+            let after = ws.project().attack_tree(tree_idx).expect("tree");
+            assert!(ghosts.iter().all(|g| after.idx_of(&g.node_id).is_some()));
+            let ai = Provenance::new("bob", 2_000, ProvenanceSource::Ai);
+            assert_eq!(ws.project().attack_tree_provenance(tree_idx), Some(&ai));
+            let state = (ws.pending_batches(), ws.edits().count());
+            assert_eq!(state, (pending + 1, undo + 1));
+            ws.undo().expect("undo acceptance");
+            let undone = ws.project().attack_tree(tree_idx).expect("tree");
+            assert!(ghosts.iter().all(|g| undone.idx_of(&g.node_id).is_none()));
+            assert_eq!(ws.edits().count(), undo);
+        }
     }
 }

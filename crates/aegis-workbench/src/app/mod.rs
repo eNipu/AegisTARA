@@ -38,6 +38,7 @@ mod table_popovers;
 mod table_tab;
 mod trace_tab;
 mod tree_edit;
+mod tree_suggestions;
 mod tree_tab;
 mod updates;
 mod versions_tab;

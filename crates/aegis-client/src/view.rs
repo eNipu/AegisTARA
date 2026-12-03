@@ -1653,6 +1653,16 @@ fn level_label(m: &Methodology, level: FeasibilityLevel) -> String {
 /// can see and fix it. Time O(n log n) in the tree size.
 #[must_use]
 pub fn tree_scene(ws: &Workspace, tree_id: TreeId, residual: bool) -> Option<Scene> {
+    tree_scene_with_ghosts(ws, tree_id, residual).map(|(scene, _)| scene)
+}
+
+/// Lays out the tree and returns each proposal with its index in the scene.
+#[must_use]
+pub fn tree_scene_with_ghosts(
+    ws: &Workspace,
+    tree_id: TreeId,
+    residual: bool,
+) -> Option<(Scene, Vec<(NodeIdx, aegis_model::GhostTreeNode)>)> {
     let project = ws.project();
     let m = project.methodology();
     let tree_idx = project.attack_tree_idx(&tree_id)?;
@@ -1663,9 +1673,19 @@ pub fn tree_scene(ws: &Workspace, tree_id: TreeId, residual: bool) -> Option<Sce
         ws.cache().evaluate_tree(project, tree_id)
     }
     .ok();
-    let ghost_overlay = ws
+    let (preview, ghosts) = ws
         .suggestions()
-        .and_then(|branch| branch.preview_tree(project, tree_id));
+        .and_then(|branch| branch.preview_tree(project, tree_id))
+        .map_or_else(
+            || (None, Vec::new()),
+            |(preview, ghosts)| {
+                let ghosts = ghosts
+                    .into_iter()
+                    .filter_map(|ghost| Some((preview.idx_of(&ghost.node_id)?, ghost)))
+                    .collect::<Vec<_>>();
+                (Some(preview), ghosts)
+            },
+        );
     let usage =
         (project.element_count(aegis_model::ElementKind::System) > 0).then(|| project.system_use());
     let app = project.applicability();
@@ -1679,10 +1699,7 @@ pub fn tree_scene(ws: &Workspace, tree_id: TreeId, residual: bool) -> Option<Sce
             .all(|(_, _, c)| c.status() == aegis_model::ControlStatus::Off)
         && project.fragment_users(tree_idx).is_empty();
     let style = |idx: NodeIdx| -> NodeStyle {
-        if let Some((ref preview_tree, ref ghosts)) = ghost_overlay
-            && let Some(nid) = preview_tree.id_of(idx)
-            && let Some(g) = ghosts.iter().find(|g| g.node_id == nid)
-        {
+        if let Some((_, g)) = ghosts.iter().find(|(pos, _)| *pos == idx) {
             return NodeStyle {
                 score: Some(
                     g.feasibility
@@ -1782,13 +1799,13 @@ pub fn tree_scene(ws: &Workspace, tree_id: TreeId, residual: bool) -> Option<Sce
             excluded_label,
         }
     };
-    let layout_tree = ghost_overlay.as_ref().map_or(tree, |(pt, _)| pt);
+    let layout_tree = preview.as_ref().unwrap_or(tree);
     let mut scene = Scene::from_tree(layout_tree, LayoutConfig::default(), style);
     if let Some(e) = evaluation {
         let path: Vec<NodeIdx> = e.why_path(tree.root()).collect();
         scene.set_critical_path(&path);
     }
-    Some(scene)
+    Some((scene, ghosts))
 }
 
 /// The tree of the selected threat, laid out and annotated with the

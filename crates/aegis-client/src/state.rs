@@ -529,6 +529,8 @@ pub struct ProjectView {
     pub find: Option<FindView>,
     /// Pending AI or catalog suggestion items for the open project (job 089).
     pub suggestions: Vec<SuggestionRow>,
+    /// Active transient suggestion branch for tree-scoped review.
+    pub suggestion_branch: Option<aegis_model::SuggestionBranch>,
     /// Position of the selected suggestion in `suggestions` when a ghost node
     /// is selected on the canvas.
     pub selected_suggestion: Option<usize>,

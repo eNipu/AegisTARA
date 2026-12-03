@@ -411,6 +411,7 @@ impl Workspace {
             .suggestions
             .take()
             .ok_or(SuggestionError::UnknownSuggestion(id))?;
+        let original = branch.clone();
         let ops = match branch.accept_one(id, &self.project, actor, timestamp_ms) {
             Ok(ops) => ops,
             Err(e) => {
@@ -422,6 +423,7 @@ impl Workspace {
             self.suggestions = Some(branch);
         }
         self.apply(ops, Origin::Edit)
+            .inspect_err(|_| self.suggestions = Some(original))
     }
 
     /// Accepts all remaining items in the active [`SuggestionBranch`] in one
@@ -444,6 +446,7 @@ impl Workspace {
         if count == 0 {
             return Ok(0);
         }
+        let original = branch.clone();
         let ops = match branch.accept_all(&self.project, actor, timestamp_ms) {
             Ok(ops) => ops,
             Err(e) => {
@@ -451,7 +454,8 @@ impl Workspace {
                 return Err(e.into());
             }
         };
-        self.apply(ops, Origin::Edit)?;
+        self.apply(ops, Origin::Edit)
+            .inspect_err(|_| self.suggestions = Some(original))?;
         Ok(count)
     }
 
@@ -871,6 +875,43 @@ mod tests {
             ws.apply(vec![rename(1, "one too many")], Origin::Edit),
             Err(WorkspaceError::TooManyPending)
         );
+    }
+
+    #[test]
+    fn tree_review_refused_apply_retains_suggestions() {
+        let m = methodology();
+        let mut ws = Workspace::empty(Arc::clone(&m));
+        let ops = crate::sample::sample_ops(&m, "alice", 1_000).expect("sample ops");
+        ws.apply(ops, Origin::Edit).expect("apply sample");
+        ws.apply(vec![add(1, "Queue test asset")], Origin::Edit)
+            .expect("add queue test asset");
+        for i in ws.pending_batches()..MAX_PENDING_BATCHES {
+            ws.apply(vec![rename(1, &format!("n{i}"))], Origin::Edit)
+                .expect("fill pending queue");
+        }
+        let tree = ws.project().attack_trees().next().expect("sample tree").1;
+        let ui = crate::view::UiState {
+            selected_tree: Some(tree),
+            ..crate::view::UiState::default()
+        };
+        let original = crate::suggest::suggest_tree_nodes(&ws, &ui).expect("suggestions");
+        ws.set_suggestions(Some(original.clone())).expect("stage");
+        let before = ws.project().snapshot_digest().expect("snapshot");
+        let undo = ws.edits().count();
+        let id = original.items()[0].id();
+        assert_eq!(
+            ws.accept_suggestion(id, "bob", 2_000),
+            Err(WorkspaceError::TooManyPending)
+        );
+        assert_eq!(ws.suggestions(), Some(&original));
+        assert_eq!(
+            ws.accept_all_suggestions("bob", 2_000),
+            Err(WorkspaceError::TooManyPending)
+        );
+        assert_eq!(ws.suggestions(), Some(&original));
+        assert_eq!(ws.project().snapshot_digest().expect("refused"), before);
+        let state = (ws.pending_batches(), ws.edits().count());
+        assert_eq!(state, (MAX_PENDING_BATCHES, undo));
     }
 
     #[test]
