@@ -203,6 +203,25 @@ fn workbench_hooks_toggle_developer_source_apply_edit_and_open_target(cx: &mut T
 }
 
 #[gpui::test]
+fn developer_source_command_toggles_without_a_settings_path(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let catalog = Rc::new(Catalog::load(Language::En));
+    let (wb, vcx) = cx
+        .add_window_view(|window, cx| Workbench::new(catalog, Appearance::Light, None, window, cx));
+
+    assert!(!vcx.read_entity(&wb, |w, _| w.developer_source_view()));
+    for enabled in [true, false] {
+        wb.update_in(vcx, |w, window, cx| {
+            w.run("toggle-developer-source", window, cx);
+        });
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.developer_source_view()),
+            enabled
+        );
+    }
+}
+
+#[gpui::test]
 fn invalid_launch_map_restores_every_default_binding(cx: &mut TestAppContext) {
     let mut settings = Settings::default();
     let (active, custom, default) = if cfg!(target_os = "macos") {

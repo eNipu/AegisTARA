@@ -297,6 +297,8 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
             Category::Language,
             Category::Keymap,
             Category::Editor,
+            Category::AiProviders,
+            Category::Developer,
         ]
     );
     assert_eq!(accounts[0], "Not signed in to a company server.");
@@ -433,6 +435,8 @@ fn changes_the_password_and_signs_out(cx: &mut TestAppContext) {
             Category::Language,
             Category::Keymap,
             Category::Editor,
+            Category::AiProviders,
+            Category::Developer,
             Category::Administration
         ]
     );
@@ -690,6 +694,8 @@ fn a_user_without_admin_rights_sees_no_administration(cx: &mut TestAppContext) {
             Category::Language,
             Category::Keymap,
             Category::Editor,
+            Category::AiProviders,
+            Category::Developer,
         ]
     );
     let _ = stop.send(());
@@ -1096,4 +1102,84 @@ fn editor_preferences_apply_to_existing_tabs_and_save_only_accepted_commits(
     assert!(w.cx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
     w.run("save");
     assert_eq!(disk_text().as_deref(), Some("After reset"));
+}
+
+#[gpui::test]
+fn developer_settings_follow_the_open_workbench(cx: &mut TestAppContext) {
+    use aegis_client::explorer::{ExplorerKey, Folder, Owner};
+    use aegis_workbench::app::BottomTab;
+
+    let rt = runtime();
+    let mut w = open(cx, &rt, "developer");
+    let path = w.dir.join("settings.json");
+    w.open_settings();
+    w.with_settings(|v, _, cx| {
+        v.select(Category::Developer, cx);
+        assert!(!v.developer_source_view());
+        assert!(!v.can_open_problems());
+        v.open_problems(cx);
+    });
+
+    let start = w.cx.read_entity(&w.shell, |s, _| s.start_screen().cloned());
+    start
+        .expect("start screen")
+        .update(w.cx, |s, cx| s.open_sample(cx));
+    w.cx.run_until_parked();
+    let wb = w.workbench().expect("workbench");
+    let key = ExplorerKey::Folder(Owner::Project, Folder::Assets);
+    wb.update_in(w.cx, |w, window, cx| w.open(key, window, cx));
+    let table =
+        w.cx.read_entity(&wb, |w, _| w.table_tab(key))
+            .expect("assets table");
+    assert!(!w.cx.read_entity(&wb, |w, _| w.developer_source_view()));
+    table.update(w.cx, |t, cx| {
+        t.set_source_mode(true, || panic!("source is opt-in"), cx);
+    });
+
+    let bottom = w.cx.read_entity(&wb, |w, _| w.bottom_panel());
+    bottom.update(w.cx, |b, cx| b.set_tab(BottomTab::Changes, cx));
+    w.with_settings(|v, _, cx| {
+        assert!(v.can_open_problems());
+        assert!(!v.categories().contains(&Category::Project));
+        v.open_problems(cx);
+        v.set_developer_source_view(Some(true), cx);
+    });
+    assert_eq!(
+        w.cx.read_entity(&bottom, |b, _| b.active_tab()),
+        BottomTab::Problems
+    );
+    assert!(Settings::load(&path).developer_source_view);
+    table.update(w.cx, |t, cx| {
+        t.set_source_mode(true, || "{}".to_owned(), cx);
+    });
+    assert!(w.cx.read_entity(&table, |t, _| t.is_source_mode()));
+
+    w.with_settings(|v, _, cx| v.set_developer_source_view(None, cx));
+    assert!(!Settings::load(&path).developer_source_view);
+    assert!(!w.cx.read_entity(&wb, |w, _| w.developer_source_view()));
+    assert!(!w.cx.read_entity(&table, |t, _| t.is_source_mode()));
+    table.update(w.cx, |t, cx| {
+        t.set_source_mode(true, || panic!("reset disabled source controls"), cx);
+    });
+
+    w.run("toggle-developer-source");
+    assert!(w.with_settings(|v, _, _| v.developer_source_view()));
+    assert!(Settings::load(&path).developer_source_view);
+
+    fs::write(&path, "invalid settings").expect("make the settings unreadable");
+    w.with_settings(|v, _, cx| v.set_developer_source_view(None, cx));
+    w.run("toggle-developer-source");
+    assert!(w.with_settings(|v, _, _| v.developer_source_view()));
+    assert!(w.cx.read_entity(&wb, |w, _| w.developer_source_view()));
+    assert_eq!(
+        fs::read_to_string(&path).expect("settings file"),
+        "invalid settings"
+    );
+
+    w.run("back-to-start");
+    assert!(w.workbench().is_none());
+    w.with_settings(|v, _, cx| {
+        assert!(!v.can_open_problems());
+        v.open_problems(cx);
+    });
 }

@@ -237,6 +237,8 @@ pub enum WorkbenchEvent {
     CheckForUpdates,
     /// The workbench applied a theme chosen by its theme command.
     AppearanceChanged(Appearance),
+    /// The workbench applied its developer source view command.
+    DeveloperSourceChanged(bool),
 }
 
 impl EventEmitter<WorkbenchEvent> for Workbench {}
@@ -1820,14 +1822,21 @@ impl Workbench {
     /// Toggles the opt-in read-only developer JSON source view and persists
     /// the preference when a settings file is configured.
     fn toggle_developer_source(&mut self, cx: &mut Context<Self>) {
-        self.settings.developer_source_view = !self.settings.developer_source_view;
-        if let Some(path) = &self.settings_path {
-            let mut settings = Settings::load(path);
-            settings.developer_source_view = self.settings.developer_source_view;
-            if let Err(err) = settings.save(path) {
-                eprintln!("could not save the developer source view setting: {err}");
-            }
+        let enabled = !self.developer_source_view();
+        if let Some(path) = &self.settings_path
+            && let Err(err) = super::app_settings_preferences::write_preference(path, |settings| {
+                settings.developer_source_view = enabled;
+            })
+        {
+            eprintln!("could not save the developer source view setting: {err}");
+            return;
         }
+        self.set_developer_source_view(enabled, cx);
+        cx.emit(WorkbenchEvent::DeveloperSourceChanged(enabled));
+    }
+
+    pub(super) fn set_developer_source_view(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.settings.developer_source_view = enabled;
         self.refresh_tables(None, None, cx);
         cx.notify();
     }

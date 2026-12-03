@@ -37,6 +37,8 @@ pub struct SettingsSource {
     pub signin: Option<SignInView>,
     /// Whether a server project is open in the workbench.
     pub server_project: bool,
+    /// Whether a local or hosted project is open in the workbench.
+    pub workbench_open: bool,
     /// The license file checked on this computer, if any.
     pub local_license: Option<LocalLicense>,
 }
@@ -48,6 +50,10 @@ pub enum AppSettingsEvent {
     SignOut,
     /// Apply the saved theme in the main window.
     AppearanceChanged(Appearance),
+    /// Apply the saved developer source view preference.
+    DeveloperSourceChanged(bool),
+    /// Show Problems in the main window.
+    OpenProblems,
     /// Apply the saved Markdown preferences in the workbench.
     EditorChanged {
         /// Start a new Markdown draft in source mode.
@@ -174,6 +180,7 @@ impl AppSettingsView {
         let changed = seen != self.seen
             || source.signin != self.source.signin
             || source.server_project != self.source.server_project
+            || source.workbench_open != self.source.workbench_open
             || source.local_license != self.source.local_license;
         self.source = source;
         self.seen = seen;
@@ -240,7 +247,9 @@ impl AppSettingsView {
             | Category::Appearance
             | Category::Language
             | Category::Keymap
-            | Category::Editor => {}
+            | Category::Editor
+            | Category::AiProviders
+            | Category::Developer => {}
         }
     }
 
@@ -454,6 +463,8 @@ impl Render for AppSettingsView {
             Category::Language => self.render_language(cx),
             Category::Keymap => self.render_keymap(cx),
             Category::Editor => self.render_editor(cx),
+            Category::AiProviders => self.render_ai_providers(cx),
+            Category::Developer => self.render_developer(cx),
             Category::Administration => self.render_admin(cx),
             Category::Project => self.render_project(cx),
         };
