@@ -46,7 +46,7 @@ fn build_rows_and_headings(
     (rows, all_headings, headings)
 }
 
-fn cell_box(width: u16, border: Hsla) -> Div {
+pub(super) fn cell_box(width: u16, border: Hsla) -> Div {
     div()
         .w(px(f32::from(width)))
         .flex_shrink_0()
@@ -56,7 +56,7 @@ fn cell_box(width: u16, border: Hsla) -> Div {
         .overflow_hidden()
 }
 
-fn with_tip(el: Stateful<Div>, tip: &str) -> Stateful<Div> {
+pub(super) fn with_tip(el: Stateful<Div>, tip: &str) -> Stateful<Div> {
     if tip.is_empty() {
         return el;
     }
@@ -64,7 +64,7 @@ fn with_tip(el: Stateful<Div>, tip: &str) -> Stateful<Div> {
     el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
 }
 
-fn excluded_stripe(excluded: bool, tokens: &Tokens) -> Div {
+pub(super) fn excluded_stripe(excluded: bool, tokens: &Tokens) -> Div {
     let slot = div().relative().w(px(4.)).flex_shrink_0();
     if !excluded {
         return slot;
