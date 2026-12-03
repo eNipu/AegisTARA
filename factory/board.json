@@ -4373,6 +4373,54 @@
       ],
       "decision": "",
       "updated": "2026-12-03T11:29:05Z"
+    },
+    {
+      "id": "153-canvas-detail",
+      "title": "Canvas detail levels and minimap (UI-19), remaining part",
+      "branch": "factory/153-canvas-detail",
+      "stage": "merged",
+      "slice": "153c",
+      "base": "a17b968fb80215ebc8c5b885edfce7116b2fc474",
+      "reviews": {
+        "slice": "153c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "153a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 198
+        },
+        {
+          "slice": "153b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 163
+        },
+        {
+          "slice": "153c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gemini-4-neon-medium",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 202
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-03T12:00:50Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

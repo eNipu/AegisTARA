@@ -1,0 +1,72 @@
+{
+  "job": "153-canvas-detail",
+  "slices": [
+    {
+      "id": "153a",
+      "title": "Render three canvas detail levels",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-canvas/src/detail.rs",
+        "crates/aegis-canvas/src/lib.rs",
+        "crates/aegis-canvas/src/render.rs",
+        "crates/aegis-canvas/src/scene.rs",
+        "crates/aegis-canvas/tests/detail.rs",
+        "crates/aegis-canvas/tests/snapshots/detail__compact.snap",
+        "crates/aegis-canvas/tests/snapshots/detail__factors.snap",
+        "crates/aegis-canvas/tests/snapshots/detail__full.snap"
+      ],
+      "max_lines": 400,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-canvas"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-canvas --test detail",
+        "cargo test --locked -p aegis-canvas --test scene --test minimap"
+      ]
+    },
+    {
+      "id": "153b",
+      "title": "Project factors and before-and-after ratings into the canvas",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/view.rs",
+        "crates/aegis-client/tests/combined.rs",
+        "crates/aegis-client/tests/excluded_canvas.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 260,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test combined --test excluded_canvas --test bypass_trees"
+      ]
+    },
+    {
+      "id": "153c",
+      "title": "Show and pin detail in the workbench tree tab",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/tree_tab.rs",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs",
+        "crates/aegis-workbench/tests/suggestions_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 440,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test v3_workbench_ui --test suggestions_view"
+      ]
+    }
+  ]
+}
