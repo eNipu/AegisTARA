@@ -516,19 +516,47 @@ fn old_folder(dir: &Path, m: &Arc<Methodology>) -> Project {
 fn an_old_folder_converts_when_opened(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     let dir = scratch("old");
+    let old = dir.file_name().expect("name").display().to_string();
+    let name = format!("{old} (converted)");
+    let dest = dir.with_file_name(&name);
+    let _ = fs::remove_dir_all(&dest);
     let m = methodology();
     old_folder(&dir, &m);
     open_folder(&view, cx, &dir).expect("converts");
-    let text = Catalog::load(Language::En).tr("workbench-converted");
-    assert_eq!(
-        cx.update(|_, cx| view.read(cx).note().map(str::to_owned)),
-        Some(text)
-    );
-    assert!(is_workspace(&dir));
+    let catalog = Catalog::load(Language::En);
+    let note = |view: &Entity<Workbench>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| view.read(cx).note().map(str::to_owned))
+    };
+    let first = catalog.tr_with("workbench-converted", &[("folder", name.as_str())]);
+    assert_eq!(note(&view, cx), Some(first));
+    assert!(!is_workspace(&dir));
+    assert!(is_workspace(&dest));
     let release = other_folder("old-release");
     open_folder(&view, cx, &release).expect("open other");
+    open_folder(&view, cx, &dir).expect("opens the copy");
+    let again = catalog.tr_with("workbench-converted-again", &[("folder", name.as_str())]);
+    assert_eq!(note(&view, cx), Some(again));
+    open_folder(&view, cx, &release).expect("open other");
     let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dest);
     let _ = fs::remove_dir_all(&release);
+}
+
+#[test]
+fn conversion_messages_are_translated() {
+    let args = [("folder", "A (converted 2)"), ("earlier", "A (converted)")];
+    for language in Language::all() {
+        let catalog = Catalog::load(language);
+        for id in [
+            "workbench-converted",
+            "workbench-converted-again",
+            "workbench-converted-stale",
+        ] {
+            let text = catalog.tr_with(id, &args);
+            assert!(!text.starts_with('['), "{language:?} {id}: {text}");
+            assert!(text.contains("A (converted"), "{language:?} {id}: {text}");
+        }
+    }
 }
 
 #[gpui::test]

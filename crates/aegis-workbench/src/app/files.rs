@@ -14,7 +14,7 @@ use gpui::{Context, PathPromptOptions, PromptButton, PromptLevel, Window};
 
 use super::status_bar::StatusSnapshot;
 use super::workbench::{Body, OVERVIEW, Workbench, WorkbenchEvent, remove};
-use crate::convert::{convert_legacy, is_legacy};
+use crate::convert::{Conversion, convert_legacy, converted_copy, is_legacy};
 
 /// What happens once the project may be left.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,15 +218,23 @@ impl Workbench {
         if self.folder.as_ref().is_some_and(|f| f.holds(path)) {
             return Ok(());
         }
+        let legacy = is_legacy(path);
+        let held = |p: PathBuf| self.folder.as_ref().is_some_and(|f| f.holds(&p));
+        if legacy && converted_copy(path).is_some_and(held) {
+            return Ok(());
+        }
         if save_first && self.folder.is_some() && self.has_unsaved_changes() {
             self.save(cx)?;
         }
-        let converted = is_legacy(path);
         let methodology = Arc::clone(&self.methodology);
-        let (folder, project) = if converted {
-            convert_legacy(path, methodology)?
+        let (folder, project, note) = if legacy {
+            let c = convert_legacy(path, methodology).map_err(|e| e.to_string())?;
+            let note = self.converted_note(&c);
+            (c.folder, c.project, Some(note))
         } else {
-            WorkspaceFolder::open(path, methodology).map_err(|e| e.to_string())?
+            let (folder, project) =
+                WorkspaceFolder::open(path, methodology).map_err(|e| e.to_string())?;
+            (folder, project, None)
         };
         let name = folder.name();
         self.replace(project, name, Some(folder), window, cx);
@@ -237,10 +245,29 @@ impl Workbench {
             )
         });
         self.refresh_bottom(cx);
-        if converted {
-            self.note = Some(self.catalog.tr("workbench-converted"));
+        if note.is_some() {
+            self.note = note;
         }
         Ok(())
+    }
+
+    /// The note after opening an old folder: converted, converted again, or
+    /// an earlier copy opened.
+    fn converted_note(&self, c: &Conversion) -> String {
+        let name = |p: &Path| p.file_name().unwrap_or_default().display().to_string();
+        let folder = name(&c.destination);
+        let catalog = &self.catalog;
+        if c.reopened {
+            return catalog.tr_with("workbench-converted-again", &[("folder", folder.as_str())]);
+        }
+        let Some(earlier) = &c.earlier else {
+            return catalog.tr_with("workbench-converted", &[("folder", folder.as_str())]);
+        };
+        let earlier = name(earlier);
+        catalog.tr_with(
+            "workbench-converted-stale",
+            &[("folder", folder.as_str()), ("earlier", earlier.as_str())],
+        )
     }
 
     /// Shows `project` named `name` from `folder` (`None`: not a folder),
