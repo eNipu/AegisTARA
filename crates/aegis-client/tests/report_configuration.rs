@@ -830,3 +830,149 @@ fn assert_misuse_outputs(mut f: Fixture) {
         "linked threat"
     );
 }
+
+#[test]
+fn glossary_and_documents_reach_the_report_and_workbook_and_survive_a_save() {
+    use aegis_model::{AttrValue, ElementId, ElementKind, Op, Provenance};
+    let mut ws = workspace();
+    let (term, document) = (ElementId::new_v7(), ElementId::new_v7());
+    let provenance = Provenance::human("mira", 1);
+    let add = |id, kind, name: &str| Op::AddElement {
+        id,
+        kind,
+        name: name.into(),
+        provenance: provenance.clone(),
+    };
+    let set = |id, key: &str, value: &str| Op::SetElementAttribute {
+        id,
+        key: key.into(),
+        value: Some(AttrValue::Text(value.into())),
+        provenance: provenance.clone(),
+    };
+    ws.apply(
+        vec![
+            add(term, ElementKind::Term, "ECU"),
+            set(term, "description", "Electronic control unit"),
+            set(term, "ja", "電子制御装置"),
+            add(document, ElementKind::Document, "Item definition"),
+            set(document, "document-id", "ID-001"),
+            set(document, "version", "2.0"),
+        ],
+        Origin::Edit,
+    )
+    .expect("terms and documents");
+
+    let glossary = vec![
+        "ECU".to_owned(),
+        "Electronic control unit".to_owned(),
+        "電子制御装置".to_owned(),
+        "GL00".to_owned(),
+    ];
+    let documents = vec![
+        "Item definition".to_owned(),
+        "ID-001".to_owned(),
+        "2.0".to_owned(),
+        String::new(),
+    ];
+    let doc = report_doc(&ws, &context());
+    let rows: Vec<&Vec<String>> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Table { rows, .. } => Some(rows),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(rows.contains(&&glossary) && rows.contains(&&documents));
+
+    let book = read_workbook(&report_workbook_xlsx(&ws)).expect("reads");
+    assert_eq!(find_row(sheet(&book, "Glossary"), 0, "ECU"), glossary);
+    assert_eq!(
+        find_row(sheet(&book, "Referenced documents"), 0, "Item definition")[..3],
+        documents[..3]
+    );
+
+    let files = ws.project().to_workspace_files().expect("serializes");
+    let loaded = aegis_model::Project::from_workspace_files(
+        files.iter().map(|f| (f.path.as_str(), f.bytes.as_slice())),
+        Arc::new(Methodology::iso21434_r155().expect("builtin")),
+    )
+    .expect("loads");
+    assert_eq!(&loaded, ws.project());
+}
+
+#[test]
+fn traceability_counts_what_each_threat_links_to() {
+    let f = build_fixture();
+    let trace = aegis_client::traceability::traceability(&f.ws, &|_| true);
+    let project = f.ws.project();
+    assert_eq!(trace.rows.len(), project.threat_scenario_count());
+    let [damage, tree, answered, reached, _] = trace.coverage;
+    assert_eq!(damage.total, project.threat_scenario_count());
+    assert_eq!(
+        tree.covered,
+        project
+            .threat_scenarios()
+            .filter(|(_, _, t)| t.attack_tree().is_some())
+            .count()
+    );
+    assert_eq!(
+        answered.covered,
+        trace
+            .rows
+            .iter()
+            .filter(|r| !r.goals.is_empty() || !r.claim.is_empty())
+            .count()
+    );
+    assert!(reached.covered <= reached.total);
+    let doc = report_doc(&f.ws, &context());
+    assert!(
+        doc.blocks
+            .iter()
+            .any(|b| matches!(b, Block::Heading(2, t) if t == "Traceability"))
+    );
+    let graph = doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Figure(figure) => Some(figure),
+            _ => None,
+        })
+        .find(|f| f.panels[0].caption == "Traceability graph (1 of 1)")
+        .expect("graph figure");
+    let svg = aegis_client::report::report_html(&f.ws, &context());
+    for row in &trace.rows {
+        let id = row.threat.split(' ').next().expect("visual id");
+        assert!(
+            graph.panels[0].list.items.iter().any(
+                |i| matches!(i, aegis_canvas::Item::Text { text, .. } if text.starts_with(id))
+            ),
+            "no box for {id}"
+        );
+    }
+    assert!(svg.contains("Traceability graph (1 of 1)"));
+    let book = read_workbook(&report_workbook_xlsx(&f.ws)).expect("reads");
+    assert_eq!(sheet(&book, "Traceability").rows.len(), trace.rows.len());
+}
+
+#[test]
+fn a_what_if_shows_risk_changes_without_making_them() {
+    let mut f = build_fixture();
+    let before = f.ws.project().clone();
+    let edit = Edit::SetConditionPresent {
+        condition: f.cond_eth,
+        present: true,
+    };
+    let preview = aegis_client::what_if::preview(&f.ws, &[edit], "mira", 1).expect("previews");
+    assert_eq!(f.ws.project(), &before, "discarding changes nothing");
+    assert!(!preview.changes.is_empty());
+    for c in &preview.changes {
+        assert!(c.inherent.0 != c.inherent.1 || c.residual.0 != c.residual.1);
+    }
+
+    f.ws.apply(preview.ops, Origin::Edit).expect("applies");
+    assert_ne!(f.ws.project(), &before);
+    f.ws.undo().expect("one step");
+    assert_eq!(f.ws.project(), &before);
+}
