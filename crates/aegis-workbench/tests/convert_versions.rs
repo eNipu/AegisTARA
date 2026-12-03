@@ -286,7 +286,7 @@ fn old_baselines_become_versions_oldest_first() {
     assert_eq!(list[0].identity, Some(VersionIdentity::of(&m)));
     assert!(list[0].baselines.is_empty());
     assert_eq!(list[1].name, b3);
-    assert_eq!(list[1].baselines, [b3.clone()]);
+    assert_eq!(list[1].baselines, [b3.as_str()]);
     assert_eq!(list[2].name, "Delivery 1 (2)");
     assert_eq!(list[2].baselines, ["Delivery 1 (2)"]);
     assert_eq!(list[3].name, "Delivery 1");

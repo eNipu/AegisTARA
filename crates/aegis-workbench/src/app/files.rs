@@ -228,11 +228,11 @@ impl Workbench {
         }
         let methodology = Arc::clone(&self.methodology);
         let (folder, project, note) = if legacy {
-            let version_name = self.catalog.tr("convert-version-name");
+            let name = self.catalog.tr("convert-version-name");
             let by = ConvertBy {
                 actor: &self.actor,
                 now_ms: now_ms(),
-                version_name: &version_name,
+                version_name: &name,
             };
             let c = convert_legacy(path, methodology, &by).map_err(|e| e.to_string())?;
             let note = self.converted_note(&c);

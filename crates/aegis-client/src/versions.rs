@@ -209,15 +209,14 @@ impl VersionStore {
     }
 
     /// Saves `files` as a new version named `name`, recording `identity`
-    /// when given; with `None` the commit message is the name line only (no
-    /// blank line, no trailers) and the listed version's identity is `None`.
-    /// Returns `None` when the files equal the newest version's.
+    /// when given (`None`: the message is the name line only, so the listed
+    /// identity is `None`). Returns `None` when the files equal the newest
+    /// version's.
     ///
     /// # Errors
     ///
-    /// [`VersionError::BadName`] for a bad name, [`VersionError::TooLarge`]
-    /// for more than [`MAX_WORKSPACE_FILES`] files, [`VersionError::Git`]
-    /// when the history cannot be written.
+    /// [`VersionError::BadName`], [`VersionError::TooLarge`], or
+    /// [`VersionError::Git`] when the history cannot be written.
     ///
     /// O(files + bytes).
     pub fn save_with_identity(
@@ -256,15 +255,14 @@ impl VersionStore {
             parents.push(head);
         }
         let mut message = format!("{name}\n");
-        if let Some(identity) = identity {
-            let values = [
-                identity.methodology_key.clone(),
-                identity.methodology_version.clone(),
-                identity.methodology_digest.clone(),
-                identity.engine_version.clone(),
-                identity.engine_semantics.to_string(),
-            ];
-            for (key, value) in KEYS.iter().zip(values) {
+        if let Some(i) = identity {
+            for (key, value) in KEYS.iter().zip([
+                i.methodology_key.clone(),
+                i.methodology_version.clone(),
+                i.methodology_digest.clone(),
+                i.engine_version.clone(),
+                i.engine_semantics.to_string(),
+            ]) {
                 message.push_str(&format!("\n{key}: {value}"));
             }
         }
