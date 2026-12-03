@@ -1415,11 +1415,7 @@ impl Workbench {
             let name = project_name.clone();
             tab.update(cx, |t, cx| t.set_matrix(name, matrix, graph, cx));
         }
-        if let Some(tab) = self.summary.clone() {
-            let blocks = self.summary_blocks();
-            let name = project_name.clone();
-            tab.update(cx, |t, cx| t.set_blocks(name, blocks, cx));
-        }
+        self.refresh_summary(cx);
         if let Some(tab) = self.what_if.clone()
             && skip != Some(tab.entity_id())
         {
@@ -3044,7 +3040,20 @@ impl Workbench {
         self.show_tab(panel_handle(entity), window, cx);
     }
 
-    /// The executive summary in the application's language.
+    fn summary_reviews(&self) -> aegis_client::report::preview::SummaryReviews<'_> {
+        use aegis_client::report::preview::SummaryReviews;
+
+        if self.hosted.is_none() && self.folder.is_none() {
+            return SummaryReviews::None;
+        }
+        match self.review_report_state() {
+            ReviewReportState::Ready(threads) => SummaryReviews::Ready(threads),
+            ReviewReportState::Loading => SummaryReviews::Loading,
+            ReviewReportState::Unavailable(err) => SummaryReviews::Unavailable(err),
+        }
+    }
+
+    /// The management summary in the application's language.
     fn summary_blocks(&self) -> Vec<aegis_client::report::doc::Block> {
         let language = match self.catalog.language() {
             aegis_client::i18n::Language::Ja => aegis_client::report::ReportLanguage::Japanese,
@@ -3054,7 +3063,16 @@ impl Workbench {
             &self.workspace,
             &self.report_context(),
             language,
+            self.summary_reviews(),
         )
+    }
+
+    pub(super) fn refresh_summary(&self, cx: &mut Context<Self>) {
+        if let Some(tab) = &self.summary {
+            let blocks = self.summary_blocks();
+            let name = SharedString::from(self.name.clone());
+            tab.update(cx, |t, cx| t.set_blocks(name, blocks, cx));
+        }
     }
 
     /// The summary tab, when it is open.

@@ -246,6 +246,7 @@ impl Workbench {
                 .map_err(|e| e.to_string())?;
             self.local_reviews.write = Some((id, Ok(())));
             self.update_local_review_cache();
+            self.refresh_summary(cx);
         }
         cx.notify();
         Ok(id)
@@ -268,6 +269,7 @@ impl Workbench {
                 .send_review_at(Command::LoadReviews, self.hosted_reviews.revision);
         } else {
             self.load_local_reviews();
+            self.refresh_summary(cx);
         }
         cx.notify();
     }
