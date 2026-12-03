@@ -137,22 +137,12 @@ impl fmt::Display for ConvertError {
                 write!(f, "the folder uses {found}, but this app opens {expected}")
             }
             Self::Locked => write!(f, "the old project folder is open in another app"),
-            Self::Symlink { path } => {
-                write!(f, "the old project folder holds a symbolic link: {path}")
-            }
-            Self::TooManyFiles { max } => {
-                write!(f, "the old project folder holds more than {max} files")
-            }
-            Self::FileTooLarge { path, max } => {
-                write!(f, "the old file {path} is larger than {max} bytes")
-            }
-            Self::TooLarge { max } => {
-                write!(f, "the old project folder holds more than {max} bytes")
-            }
+            Self::Symlink { path } => write!(f, "the old folder holds a symbolic link: {path}"),
+            Self::TooManyFiles { max } => write!(f, "the old folder holds more than {max} files"),
+            Self::FileTooLarge { path, max } => write!(f, "the file {path} is over {max} bytes"),
+            Self::TooLarge { max } => write!(f, "the old folder holds more than {max} bytes"),
             Self::NoFreeName => write!(f, "no free name for the converted folder"),
-            Self::StagingInUse { path } => {
-                write!(f, "the folder {path} is in the way; move or remove it")
-            }
+            Self::StagingInUse { path } => write!(f, "{path} is in the way; move or remove it"),
             Self::Write(e) => write!(f, "cannot write the converted folder: {e}"),
             Self::Stopped => write!(f, "the conversion was stopped"),
         }
@@ -208,10 +198,8 @@ pub fn convert_with(
             return reopen(candidate, methodology);
         }
         match fs::symlink_metadata(&candidate) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                if destination.is_none() {
-                    destination = Some(candidate);
-                }
+            Err(e) if e.kind() == io::ErrorKind::NotFound && destination.is_none() => {
+                destination = Some(candidate);
             }
             _ if earlier.is_none() && is_file(&candidate.join(ARCHIVE).join(MANIFEST)) => {
                 earlier = Some(candidate);
@@ -226,28 +214,37 @@ pub fn convert_with(
     let staging = parent.join(&staging_name);
     clear_staging(&staging, &staging_name)?;
     fs::create_dir(&staging).map_err(write)?;
-    let work = Work {
-        source: &source,
-        staging: &staging,
-        destination: &destination,
-        parent: &parent,
-        limits,
-        stop,
-    };
-    match work.run(lock, methodology) {
-        Ok((folder, project)) => Ok(Conversion {
-            folder,
-            project,
-            destination,
-            reopened: false,
-            earlier,
-        }),
-        Err(ConvertError::Stopped) => Err(ConvertError::Stopped),
-        Err(e) => {
-            let _ = fs::remove_dir_all(&staging);
-            Err(e)
+    let mut cleanup = Cleanup(Some(staging.as_path()));
+    let mut halt = |at| {
+        if stop == Some(at) {
+            cleanup.0 = None;
+            return Err(ConvertError::Stopped);
         }
-    }
+        Ok(())
+    };
+    fs::write(staging.join(MARKER), b"").map_err(write)?;
+    let archive = staging.join(ARCHIVE);
+    copy_archive(&source, &archive, limits)?;
+    drop(lock);
+    halt(ConvertStop::AfterArchive)?;
+    let project = read_copy(&archive, &methodology)?;
+    drop(WorkspaceFolder::create(&staging, &project).map_err(write)?);
+    halt(ConvertStop::BeforeRename)?;
+    fs::rename(&staging, &destination).map_err(write)?;
+    // Makes the rename durable, as `aegis-client` does.
+    #[cfg(unix)]
+    File::open(&parent).and_then(|d| d.sync_all()).map_err(write)?;
+    halt(ConvertStop::AfterRename)?;
+    fs::remove_file(destination.join(MARKER)).map_err(write)?;
+    let (folder, project) = WorkspaceFolder::open(&destination, methodology).map_err(write)?;
+    cleanup.0 = None;
+    Ok(Conversion {
+        folder,
+        project,
+        destination,
+        reopened: false,
+        earlier,
+    })
 }
 
 /// The earlier copy of the unchanged old folder `source`, if there is one;
@@ -260,42 +257,14 @@ pub fn converted_copy(source: &Path) -> Option<PathBuf> {
     candidates(source.parent()?, name).find(|c| copy_of(c, &manifest))
 }
 
-struct Work<'a> {
-    source: &'a Path,
-    staging: &'a Path,
-    destination: &'a Path,
-    parent: &'a Path,
-    limits: &'a ConvertLimits,
-    stop: Option<ConvertStop>,
-}
+/// Removes the staging folder when dropped, unless disarmed (`None`).
+struct Cleanup<'a>(Option<&'a Path>);
 
-impl Work<'_> {
-    fn run(
-        &self,
-        lock: Option<File>,
-        methodology: Arc<Methodology>,
-    ) -> Result<(WorkspaceFolder, Project), ConvertError> {
-        let stopped = |at| self.stop == Some(at);
-        fs::write(self.staging.join(MARKER), b"").map_err(write)?;
-        let archive = self.staging.join(ARCHIVE);
-        copy_archive(self.source, &archive, self.limits)?;
-        drop(lock);
-        if stopped(ConvertStop::AfterArchive) {
-            return Err(ConvertError::Stopped);
+impl Drop for Cleanup<'_> {
+    fn drop(&mut self) {
+        if let Some(staging) = self.0 {
+            let _ = fs::remove_dir_all(staging);
         }
-        let project = read_copy(&archive, &methodology)?;
-        let created = WorkspaceFolder::create(self.staging, &project).map_err(write)?;
-        drop(created);
-        if stopped(ConvertStop::BeforeRename) {
-            return Err(ConvertError::Stopped);
-        }
-        fs::rename(self.staging, self.destination).map_err(write)?;
-        sync_dir(self.parent).map_err(write)?;
-        if stopped(ConvertStop::AfterRename) {
-            return Err(ConvertError::Stopped);
-        }
-        fs::remove_file(self.destination.join(MARKER)).map_err(write)?;
-        WorkspaceFolder::open(self.destination, methodology).map_err(write)
     }
 }
 
@@ -322,10 +291,7 @@ fn copy_of(candidate: &Path, manifest: &[u8]) -> bool {
 }
 
 fn reopen(copy: PathBuf, methodology: Arc<Methodology>) -> Result<Conversion, ConvertError> {
-    match fs::remove_file(copy.join(MARKER)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(write(e)),
-        _ => {}
-    }
+    let _ = fs::remove_file(copy.join(MARKER)); // best effort; usually absent
     let (folder, project) = WorkspaceFolder::open(&copy, methodology).map_err(write)?;
     Ok(Conversion {
         folder,
@@ -496,21 +462,15 @@ async fn read_old(root: &Path, m: &Methodology) -> Result<LoadedProject, Convert
         .ok_or(ConvertError::NoProject)?;
     if meta.methodology_key != m.key() || meta.methodology_version != m.version() {
         return Err(ConvertError::OtherMethodology {
-            found: format!(
-                "{} {}",
-                shown(&meta.methodology_key),
-                shown(&meta.methodology_version)
-            ),
+            found: shown(&format!("{} {}", meta.methodology_key, meta.methodology_version)),
             expected: shown(&format!("{} {}", m.key(), m.version())),
         });
     }
-    let loaded = store
+    store
         .load(meta.id)
         .await
         .map_err(read)?
-        .ok_or(ConvertError::NoProject)?;
-    drop(store);
-    Ok(loaded)
+        .ok_or(ConvertError::NoProject)
 }
 
 /// At most `MAX_MANIFEST_BYTES` of the file at `path`.
@@ -520,17 +480,6 @@ fn read_capped(path: &Path) -> io::Result<Vec<u8>> {
         .take(MAX_MANIFEST_BYTES)
         .read_to_end(&mut bytes)?;
     Ok(bytes)
-}
-
-/// Makes a rename inside `dir` durable (as `aegis-client` does).
-#[cfg(unix)]
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
-}
-
-#[cfg(not(unix))]
-fn sync_dir(_: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 fn is_file(path: &Path) -> bool {
