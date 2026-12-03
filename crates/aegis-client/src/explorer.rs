@@ -432,12 +432,6 @@ impl ExplorerIndex {
         for &(f, up) in tree {
             let key = ExplorerKey::Folder(o, f);
             self.add(key, up.map_or(at, |u| ExplorerKey::Folder(o, u)), label(f));
-            if matches!(
-                f,
-                F::Configurations | F::AttackerProfile | F::ProjectSettings
-            ) {
-                continue;
-            }
             let linked = o != Owner::Project
                 && matches!(
                     f,
@@ -449,6 +443,7 @@ impl ExplorerIndex {
                 member
             };
             let kinds: &[Folder] = match f {
+                F::Configurations | F::AttackerProfile | F::ProjectSettings => &[],
                 F::Risks => &[F::Threats],
                 F::GoalsAndClaims => &[F::Goals, F::Claims],
                 _ => std::slice::from_ref(&f),
