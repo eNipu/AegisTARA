@@ -8,6 +8,11 @@ draft-warning = Draft: this report includes changes that are not saved on the se
 project-notes = Project notes
 descriptions = Descriptions
 
+tree-table-name = Name
+tree-table-initial = Initial
+tree-table-residual = Residual
+tree-table-comment = Comment
+
 # Section headings (sections 2-5 and 7-8 use pack-defined element names).
 section-executive-summary = 1. Executive summary
 section-item-definition = Item definition
