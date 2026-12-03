@@ -2,6 +2,7 @@
 
 mod app_settings;
 mod app_settings_admin;
+mod app_settings_editor;
 mod app_settings_keymap;
 mod app_settings_preferences;
 mod app_settings_project;

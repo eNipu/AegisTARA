@@ -48,6 +48,13 @@ pub enum AppSettingsEvent {
     SignOut,
     /// Apply the saved theme in the main window.
     AppearanceChanged(Appearance),
+    /// Apply the saved Markdown preferences in the workbench.
+    EditorChanged {
+        /// Start a new Markdown draft in source mode.
+        source_default: Option<bool>,
+        /// Save after applying Markdown changes.
+        autosave: Option<bool>,
+    },
 }
 
 /// The App settings window's view.
@@ -230,7 +237,8 @@ impl AppSettingsView {
             | Category::Updates
             | Category::Appearance
             | Category::Language
-            | Category::Keymap => {}
+            | Category::Keymap
+            | Category::Editor => {}
         }
     }
 
@@ -443,6 +451,7 @@ impl Render for AppSettingsView {
             Category::Appearance => self.render_appearance(cx),
             Category::Language => self.render_language(cx),
             Category::Keymap => self.render_keymap(cx),
+            Category::Editor => self.render_editor(cx),
             Category::Administration => self.render_admin(cx),
             Category::Project => self.render_project(cx),
         };

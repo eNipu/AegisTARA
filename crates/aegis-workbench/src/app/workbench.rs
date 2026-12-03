@@ -130,6 +130,7 @@ pub(super) struct ItemView {
     pub functions: Vec<EntryView>,
     pub assumptions: Vec<EntryView>,
     pub read_only: bool,
+    pub source_default: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -2276,6 +2277,23 @@ impl Workbench {
         )
     }
 
+    pub(super) fn set_editor_preferences(
+        &mut self,
+        source_default: Option<bool>,
+        autosave: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.editor_source_default = source_default;
+        self.settings.editor_autosave = autosave;
+        for tab in self.tabs.values() {
+            if let Body::Item(item) = &tab.body {
+                item.update(cx, |t, cx| {
+                    t.set_editor_source_default(source_default.unwrap_or_default(), cx);
+                });
+            }
+        }
+    }
+
     /// Everything the Item definition tab of `owner` shows.
     pub(super) fn item_view(&self, owner: Owner) -> ItemView {
         let (functions, assumptions) = self.item_entries(owner);
@@ -2292,6 +2310,7 @@ impl Workbench {
             functions,
             assumptions,
             read_only: self.read_only().is_some(),
+            source_default: self.settings.editor_source_default.unwrap_or_default(),
         }
     }
 

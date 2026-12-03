@@ -923,3 +923,8 @@ app-settings-keymap-grid = グリッド
 app-settings-keymap-global = ウィンドウ全体
 app-settings-keymap-next = 再起動後: { $keys }
 app-settings-keymap-unassigned = 未割り当て
+
+app-settings-editor = エディター
+app-settings-editor-source = Markdown ソースモードで編集を開始する
+app-settings-editor-autosave = Markdown の変更を適用した後にプロジェクトを保存する
+app-settings-editor-autosave-help = 既存のスタンドアロンプロジェクトフォルダーに、確定済みの変更をすべて保存します。

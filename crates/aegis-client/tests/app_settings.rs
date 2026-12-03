@@ -16,8 +16,8 @@ use aegis_proto::LicenseInfo;
 use aegis_proto::license_info::State;
 
 use Category::{
-    Accounts, Administration, Appearance, Keymap, Language as LanguageCategory, License, Project,
-    Updates,
+    Accounts, Administration, Appearance, Editor, Keymap, Language as LanguageCategory, License,
+    Project, Updates,
 };
 
 fn en() -> Catalog {
@@ -34,7 +34,8 @@ fn categories_follow_admin_and_server_project() {
             Updates,
             Appearance,
             LanguageCategory,
-            Keymap
+            Keymap,
+            Editor,
         ]
     );
     assert_eq!(
@@ -46,6 +47,7 @@ fn categories_follow_admin_and_server_project() {
             Appearance,
             LanguageCategory,
             Keymap,
+            Editor,
             Administration
         ]
     );
@@ -58,6 +60,7 @@ fn categories_follow_admin_and_server_project() {
             Appearance,
             LanguageCategory,
             Keymap,
+            Editor,
             Project
         ]
     );
@@ -70,6 +73,7 @@ fn categories_follow_admin_and_server_project() {
             Appearance,
             LanguageCategory,
             Keymap,
+            Editor,
             Administration,
             Project
         ]
@@ -87,6 +91,8 @@ fn search_matches_labels_and_items_ignoring_case() {
     assert_eq!(search(&all, "lock", &c), vec![Project]);
     assert_eq!(search(&all, "admin", &c), vec![Administration]);
     assert_eq!(search(&all, "download", &c), vec![Updates]);
+    assert_eq!(search(&all, "markdown source mode", &c), vec![Editor]);
+    assert_eq!(search(&all, "applying Markdown", &c), vec![Editor]);
     assert_eq!(search(&all, "zzz", &c), Vec::<Category>::new());
     assert_eq!(search(&all, "rename", &c), Vec::<Category>::new());
     assert_eq!(search(&all, "project name", &c), vec![Project]);

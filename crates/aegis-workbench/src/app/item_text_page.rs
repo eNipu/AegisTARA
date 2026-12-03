@@ -243,6 +243,12 @@ impl ItemTab {
             .collect()
     }
 
+    pub(super) fn set_editor_source_default(&self, source_default: bool, cx: &mut Context<Self>) {
+        for editor in self.all_editors() {
+            editor.update(cx, |e, _| e.set_source_default(source_default));
+        }
+    }
+
     /// Whether a function can be added: a system tab needs a picked component.
     fn can_add_function(&self) -> bool {
         !self.read_only && (!matches!(self.owner, Owner::System(_)) || self.picked().is_some())
@@ -420,7 +426,11 @@ impl ItemTab {
                     text: text.clone(),
                 };
                 let me = cx.entity_id();
-                wb.update(cx, |w, cx| w.apply_edit_skipping(&edit, Some(me), cx));
+                wb.update(cx, |w, cx| {
+                    if w.apply_edit_skipping(&edit, Some(me), cx) {
+                        w.autosave_markdown(cx);
+                    }
+                });
                 self.reload(cx);
             }
             MarkdownEditorEvent::Began => {
@@ -465,6 +475,7 @@ impl ItemTab {
         self.set_review(view.review, cx);
         self.set_texts(view.texts, view.read_only, cx);
         self.set_entries(view.functions, view.assumptions, view.read_only, cx);
+        self.set_editor_source_default(view.source_default, cx);
     }
 
     /// The Text page: the Markdown switch, then each text under its heading.

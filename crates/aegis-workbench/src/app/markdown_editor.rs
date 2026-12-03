@@ -102,6 +102,7 @@ pub struct MarkdownEditor {
     display: String,
     editing: bool,
     source: bool,
+    source_default: bool,
     read_only: bool,
     input: Option<(Entity<TextareaState>, Subscription)>,
     mentions: Option<MentionSource>,
@@ -130,6 +131,7 @@ impl MarkdownEditor {
             display: String::new(),
             editing: false,
             source: false,
+            source_default: false,
             read_only: false,
             input: None,
             mentions: None,
@@ -248,12 +250,22 @@ impl MarkdownEditor {
         cx.notify();
     }
 
+    /// Sets the mode for the next ordinary draft.
+    pub fn set_source_default(&mut self, source_default: bool) {
+        self.source_default = source_default;
+    }
+
     /// Opens the text box with the current text. `false` when read-only or
     /// already editing.
     pub fn begin_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.open_draft(self.source_default, window, cx)
+    }
+
+    fn open_draft(&mut self, source: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.read_only || self.editing {
             return false;
         }
+        self.source = source;
         let (text, end) = (SharedString::from(self.text.clone()), self.text.len());
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 20));
         // Caret at the end, so typing adds to the text.
@@ -377,7 +389,7 @@ impl MarkdownEditor {
                 return;
             }
             self.source = true;
-            self.begin_edit(window, cx);
+            self.open_draft(true, window, cx);
         } else {
             self.source = false;
             if !self.commit(cx) {

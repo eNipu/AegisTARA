@@ -198,6 +198,16 @@ impl Shell {
                         }
                     });
             }
+            AppSettingsEvent::EditorChanged {
+                source_default,
+                autosave,
+            } => {
+                if let Screen::Workbench(wb) = &this.screen {
+                    wb.update(cx, |w, cx| {
+                        w.set_editor_preferences(*source_default, *autosave, cx)
+                    });
+                }
+            }
             AppSettingsEvent::SignOut => {
                 if let Some(pane) = &this.server {
                     pane.update(cx, |p, cx| p.sign_out(cx));

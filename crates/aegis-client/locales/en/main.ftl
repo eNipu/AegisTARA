@@ -932,3 +932,8 @@ app-settings-keymap-grid = Grid
 app-settings-keymap-global = Whole window
 app-settings-keymap-next = After restart: { $keys }
 app-settings-keymap-unassigned = Unassigned
+
+app-settings-editor = Editor
+app-settings-editor-source = Start editing in Markdown source mode
+app-settings-editor-autosave = Save project after applying Markdown changes
+app-settings-editor-autosave-help = Saves all committed changes in the existing standalone project folder.
