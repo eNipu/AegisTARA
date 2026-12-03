@@ -6,6 +6,7 @@
 
 use aegis_client::attacker_profile::attacker_profile_view;
 use aegis_client::command_table::{command, shortcut_label};
+use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::overview;
 use aegis_client::table::Tone;
@@ -256,10 +257,14 @@ pub(super) fn render_top_bar(
                 div()
                     .id("top-bar-attacker-filter")
                     .cursor_pointer()
-                    .tooltip(|window, cx| {
-                        Tooltip::new("Open Project settings (Attacker profile)").build(window, cx)
-                    })
-                    .on_click(cx.listener(|w, _, window, cx| w.run("show-settings", window, cx)))
+                    .tooltip(|window, cx| Tooltip::new("Open Attacker profile").build(window, cx))
+                    .on_click(cx.listener(|w, _, window, cx| {
+                        w.open(
+                            ExplorerKey::Folder(Owner::Project, Folder::AttackerProfile),
+                            window,
+                            cx,
+                        );
+                    }))
                     .child(hazard_pill(text, false, dark_mode)),
             )
         })
@@ -427,10 +432,14 @@ pub(super) fn render_status_bar(
                 div()
                     .id("status-attacker-filter")
                     .cursor_pointer()
-                    .tooltip(|window, cx| {
-                        Tooltip::new("Open Project settings (Attacker profile)").build(window, cx)
-                    })
-                    .on_click(cx.listener(|w, _, window, cx| w.run("show-settings", window, cx)))
+                    .tooltip(|window, cx| Tooltip::new("Open Attacker profile").build(window, cx))
+                    .on_click(cx.listener(|w, _, window, cx| {
+                        w.open(
+                            ExplorerKey::Folder(Owner::Project, Folder::AttackerProfile),
+                            window,
+                            cx,
+                        );
+                    }))
                     .child(hazard_pill(text, false, dark_mode)),
             )
         })

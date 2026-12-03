@@ -58,8 +58,9 @@ use super::item_text_page::EntryView;
 use super::layout::{apply_layout, default_layout, read_layout};
 use super::overview_tab::OverviewTab;
 use super::panels::{ElementTab, ExplorerPanel, ListTab, ShortcutGroup, ShortcutsTab};
+use super::project_settings_tab::ProjectSettingsTab;
 use super::reports_tab::ReportsTab;
-use super::settings_tab::{SettingsTab, SettingsViews};
+use super::settings_tab::{AnalysisPage, SettingsTab, SettingsViews};
 use super::status_bar::{
     RiskPill, StatusSnapshot, render_notice_bar, render_status_bar, render_top_bar,
 };
@@ -77,6 +78,7 @@ use crate::theme::{Tokens, dark, light};
 pub(super) const OVERVIEW: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::Overview);
 /// The one problems tab every Problems folder opens.
 const PROBLEMS: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::Problems);
+const PROJECT_SETTINGS: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::ProjectSettings);
 
 /// The most results the palette shows.
 const PALETTE_LIMIT: usize = 12;
@@ -97,6 +99,8 @@ pub(super) enum Body {
     Table(Entity<TableTab>),
     Tree(Entity<TreeTab>),
     Item(Entity<super::item_tab::ItemTab>),
+    Analysis(Entity<SettingsTab>),
+    ProjectSettings(Entity<ProjectSettingsTab>),
     Element(Entity<ElementTab>),
 }
 
@@ -176,7 +180,6 @@ pub struct Workbench {
     trace: Option<Entity<TraceTab>>,
     what_if: Option<Entity<WhatIfTab>>,
     summary: Option<Entity<SummaryTab>>,
-    project_settings: Option<Entity<SettingsTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
     pub(super) picked: Option<(ExplorerKey, String)>,
@@ -360,6 +363,11 @@ impl Workbench {
         });
         let changed = cx.subscribe(&area, |this, _, ev: &DockEvent, cx| {
             if let DockEvent::LayoutChanged = ev {
+                let area = this.area.read(cx);
+                this.tabs.retain(|_, tab| {
+                    !matches!(&tab.body, Body::Analysis(_) | Body::ProjectSettings(_))
+                        || area.panel(tab.handle.panel_id(cx)).is_some()
+                });
                 this.save_layout(cx);
             }
         });
@@ -413,7 +421,6 @@ impl Workbench {
             trace: None,
             what_if: None,
             summary: None,
-            project_settings: None,
             palette: None,
             appearance,
             picked: None,
@@ -986,23 +993,52 @@ impl Workbench {
             );
         }
         if !self.tabs.contains_key(&key) {
-            let Some((title, lines)) = self.content(key) else {
-                return;
-            };
-            let tab = if let ExplorerKey::Element(..) = key {
-                let e = cx.new(|cx| ElementTab::new(title, None, lines, cx));
-                let handle = panel_handle(e.clone());
+            let tab = if key == PROJECT_SETTINGS {
+                let wb = cx.weak_entity();
+                let name = self.name.clone().into();
+                let catalog = &self.catalog;
+                let e = cx.new(|cx| ProjectSettingsTab::new(name, catalog, wb, cx));
                 Tab {
-                    handle,
-                    body: Body::Element(e),
+                    handle: panel_handle(e.clone()),
+                    body: Body::ProjectSettings(e),
+                }
+            } else if let ExplorerKey::Folder(
+                Owner::Project,
+                folder @ (Folder::Configurations | Folder::AttackerProfile),
+            ) = key
+            {
+                let (page, label) = if folder == Folder::Configurations {
+                    (AnalysisPage::Configurations, "explorer-configurations")
+                } else {
+                    (AnalysisPage::AttackerProfile, "explorer-attacker-profile")
+                };
+                let title = self.catalog.tr(label).into();
+                let name = self.name.clone().into();
+                let views = self.settings_views();
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| SettingsTab::new(title, name, page, views, wb, cx));
+                Tab {
+                    handle: panel_handle(e.clone()),
+                    body: Body::Analysis(e),
+                }
+            } else if let Some((title, lines)) = self.content(key) {
+                if matches!(key, ExplorerKey::Element(..)) {
+                    let e = cx.new(|cx| ElementTab::new(title, None, lines, cx));
+                    let handle = panel_handle(e.clone());
+                    Tab {
+                        handle,
+                        body: Body::Element(e),
+                    }
+                } else {
+                    let l = cx.new(|cx| ListTab::new(title, None, lines, cx));
+                    let handle = panel_handle(l.clone());
+                    Tab {
+                        handle,
+                        body: Body::List(l),
+                    }
                 }
             } else {
-                let l = cx.new(|cx| ListTab::new(title, None, lines, cx));
-                let handle = panel_handle(l.clone());
-                Tab {
-                    handle,
-                    body: Body::List(l),
-                }
+                return;
             };
             self.tabs.insert(key, tab);
         }
@@ -1091,7 +1127,7 @@ impl Workbench {
         for ((title, lines), body) in updates {
             match body {
                 Body::Overview(_) | Body::Table(_) | Body::Tree(_) => {}
-                Body::Item(_) => {}
+                Body::Item(_) | Body::Analysis(_) | Body::ProjectSettings(_) => {}
                 Body::List(e) if skip != Some(e.entity_id()) => {
                     e.update(cx, |t, cx| t.set(title, None, lines, cx));
                 }
@@ -1119,12 +1155,20 @@ impl Workbench {
         }
         self.refresh_tables(None, skip, cx);
         self.refresh_trees(skip, cx);
-        if let Some(tab) = self.project_settings.clone()
-            && skip != Some(tab.entity_id())
-        {
-            let views = self.settings_views();
-            let pname = project_name.clone();
-            tab.update(cx, |t, cx| t.set_views(pname, views, cx));
+        let mut views = None;
+        for tab in self.tabs.values() {
+            match &tab.body {
+                Body::Analysis(e) if skip != Some(e.entity_id()) => {
+                    let views = views.get_or_insert_with(|| self.settings_views()).clone();
+                    let name = project_name.clone();
+                    e.update(cx, |t, cx| t.set_views(name, views, cx));
+                }
+                Body::ProjectSettings(e) => {
+                    let name = project_name.clone();
+                    e.update(cx, |t, cx| t.set_project_name(name, cx));
+                }
+                _ => {}
+            }
         }
         if let Some(tab) = self.reports.clone() {
             let opts = ReportOptions {
@@ -1423,7 +1467,7 @@ impl Workbench {
             }
             "show-shortcuts" => self.show_shortcuts(window, cx),
             "show-reports" => self.show_reports(window, cx),
-            "show-settings" => self.show_settings(window, cx),
+            "show-settings" => self.open(PROJECT_SETTINGS, window, cx),
             "show-traceability" => self.show_traceability(window, cx),
             "show-what-if" => self.show_what_if(window, cx),
             "show-summary" => self.show_summary(window, cx),
@@ -1677,12 +1721,6 @@ impl Workbench {
         {
             return remove(&self.area, e, window, cx);
         }
-        if let Some(e) = self.project_settings.clone()
-            && panel_handle(e.clone()).panel_id(cx) == id
-        {
-            self.project_settings = None;
-            return remove(&self.area, &e, window, cx);
-        }
         if let Some(e) = self.reports.clone()
             && panel_handle(e.clone()).panel_id(cx) == id
         {
@@ -1732,6 +1770,8 @@ impl Workbench {
             Some(Body::Table(e)) => remove(area, e, window, cx),
             Some(Body::Tree(e)) => remove(area, e, window, cx),
             Some(Body::Item(e)) => remove(area, e, window, cx),
+            Some(Body::Analysis(e)) => remove(area, e, window, cx),
+            Some(Body::ProjectSettings(e)) => remove(area, e, window, cx),
             Some(Body::Element(e)) => remove(area, e, window, cx),
             None => {}
         }
@@ -1981,33 +2021,36 @@ impl Workbench {
         .detach();
     }
 
-    /// The attacker profile and conditions, for the settings tab.
+    /// The attacker profile and conditions for the analysis tabs.
     #[must_use]
     pub fn settings_views(&self) -> SettingsViews {
         SettingsViews::build(&self.workspace, &self.catalog)
     }
 
-    /// The settings tab, when it is open.
+    /// The requested analysis tab, when open.
     #[must_use]
-    pub fn settings_tab(&self) -> Option<&Entity<SettingsTab>> {
-        self.project_settings.as_ref()
+    pub fn analysis_tab(&self, page: AnalysisPage) -> Option<&Entity<SettingsTab>> {
+        let folder = match page {
+            AnalysisPage::Configurations => Folder::Configurations,
+            AnalysisPage::AttackerProfile => Folder::AttackerProfile,
+        };
+        match &self
+            .tabs
+            .get(&ExplorerKey::Folder(Owner::Project, folder))?
+            .body
+        {
+            Body::Analysis(e) => Some(e),
+            _ => None,
+        }
     }
 
-    /// Opens (or shows) the project settings tab.
-    fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let entity = match &self.project_settings {
-            Some(e) => e.clone(),
-            None => {
-                let views = self.settings_views();
-                let title = self.catalog.tr("cmd-show-settings").into();
-                let project_name = SharedString::from(self.name.clone());
-                let wb = cx.weak_entity();
-                let e = cx.new(|cx| SettingsTab::new(title, project_name, views, wb, cx));
-                self.project_settings = Some(e.clone());
-                e
-            }
-        };
-        self.show_tab(panel_handle(entity), window, cx);
+    /// The project settings tab, when open.
+    #[must_use]
+    pub fn project_settings_tab(&self) -> Option<&Entity<ProjectSettingsTab>> {
+        match &self.tabs.get(&PROJECT_SETTINGS)?.body {
+            Body::ProjectSettings(e) => Some(e),
+            _ => None,
+        }
     }
 
     /// Makes a system from system template `item` of the base library and

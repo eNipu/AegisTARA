@@ -1,6 +1,4 @@
-//! Project settings tab (`ProjectSettings.dc.html`): the attacker profile and
-//! the configuration conditions. The views and every edit come from
-//! `aegis_client`; this tab draws them and forwards clicks.
+//! Analysis tabs for the attacker profile and configuration conditions.
 
 use aegis_client::attacker_profile::{
     AttackerProfileView, reset_edit, scalability_edit, select_all_attacker_types_edit,
@@ -23,7 +21,7 @@ use super::widgets::{breadcrumb_bar, section_heading, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
-/// Both views the tab shows, built from the project.
+/// Analysis views built from the project.
 #[derive(Clone)]
 pub struct SettingsViews {
     /// The attacker profile (APL-01 to APL-07).
@@ -43,11 +41,21 @@ impl SettingsViews {
     }
 }
 
-/// The project settings tab.
+/// The analysis view displayed by a tab.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AnalysisPage {
+    /// Configuration conditions.
+    Configurations,
+    /// Attacker profile.
+    AttackerProfile,
+}
+
+/// A tab for editing project analysis inputs.
 pub struct SettingsTab {
     focus_handle: FocusHandle,
     title: SharedString,
     project_name: SharedString,
+    page: AnalysisPage,
     views: SettingsViews,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
@@ -61,6 +69,7 @@ impl SettingsTab {
     pub fn new(
         title: SharedString,
         project_name: SharedString,
+        page: AnalysisPage,
         views: SettingsViews,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
@@ -69,6 +78,7 @@ impl SettingsTab {
             focus_handle: cx.focus_handle(),
             title,
             project_name,
+            page,
             views,
             workbench,
             light: light(),
@@ -206,7 +216,7 @@ impl Render for SettingsTab {
 
         let attacker = v_flex()
             .gap_2()
-            .child(div().text_base().font_semibold().child("Attacker profile"))
+            .child(div().text_base().font_semibold().child(self.title.clone()))
             .child(div().text_color(muted).child(a.explainer.clone()))
             .children(factors)
             .child(section_heading(
@@ -259,9 +269,13 @@ impl Render for SettingsTab {
         });
         let conditions = v_flex()
             .gap_2()
-            .child(div().text_base().font_semibold().child("Configuration"))
+            .child(div().text_base().font_semibold().child(self.title.clone()))
             .child(div().text_color(muted).child(cv.explainer.clone()))
             .children(rows);
+        let body = match self.page {
+            AnalysisPage::AttackerProfile => attacker,
+            AnalysisPage::Configurations => conditions,
+        };
 
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
@@ -281,8 +295,7 @@ impl Render for SettingsTab {
                             .max_w(px(760.))
                             .text_sm()
                             .text_color(ink)
-                            .child(attacker)
-                            .child(conditions),
+                            .child(body),
                     ),
             )
     }
