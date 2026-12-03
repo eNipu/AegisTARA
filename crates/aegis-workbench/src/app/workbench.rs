@@ -26,7 +26,7 @@ use aegis_client::sample::can_add_sample;
 use aegis_client::settings::{
     Appearance, Settings, WorkbenchLayout, default_export_dir, write_private_file,
 };
-use aegis_client::systems::system_rows;
+use aegis_client::systems::{missing_system_names, system_rows};
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
@@ -127,16 +127,17 @@ pub(super) struct ItemView {
 }
 
 #[derive(PartialEq, Eq)]
-enum ReportSource {
-    Local(PathBuf),
-    Hosted(String),
+enum ReportStamp {
+    Local(u64, PathBuf, u64),
+    Hosted(u64, String, u64),
 }
 
-#[derive(PartialEq, Eq)]
-struct ReportStamp {
-    generation: u64,
-    source: ReportSource,
-    seq: u64,
+impl ReportStamp {
+    fn generation(&self) -> u64 {
+        match self {
+            Self::Local(g, ..) | Self::Hosted(g, ..) => *g,
+        }
+    }
 }
 
 fn write_local_evidence(
@@ -146,13 +147,8 @@ fn write_local_evidence(
     options: &ReportOptions,
     path: &Path,
 ) -> Result<usize, String> {
-    let bytes = export_evidence_bytes(
-        workspace,
-        kind,
-        context,
-        options,
-        EvidenceRevision::LocalSaved,
-    )?;
+    let rev = EvidenceRevision::LocalSaved;
+    let bytes = export_evidence_bytes(workspace, kind, context, options, rev)?;
     write_private_file(path, &bytes).map_err(|e| e.to_string())?;
     Ok(bytes.len())
 }
@@ -1852,17 +1848,7 @@ impl Workbench {
     }
 
     pub(super) fn report_scope_error(&self, profile: &ReportProfile) -> Option<String> {
-        let project = self.workspace.project();
-        let missing: Vec<_> = profile
-            .filters
-            .systems
-            .iter()
-            .filter(|name| {
-                !project
-                    .elements(ElementKind::System)
-                    .any(|(_, e)| e.name() == name.as_str())
-            })
-            .collect();
+        let missing = missing_system_names(self.workspace.project(), &profile.filters.systems);
         if missing.is_empty() {
             return None;
         }
@@ -1879,22 +1865,19 @@ impl Workbench {
     }
 
     fn report_stamp(&self) -> Option<ReportStamp> {
-        let (source, seq) = if let Some(link) = &self.hosted {
-            (
-                ReportSource::Hosted(link.project_id.clone()),
+        let g = self.workspace_generation;
+        match &self.hosted {
+            Some(link) => Some(ReportStamp::Hosted(
+                g,
+                link.project_id.clone(),
                 link.confirmed_seq,
-            )
-        } else {
-            (
-                ReportSource::Local(self.folder()?.to_path_buf()),
+            )),
+            None => Some(ReportStamp::Local(
+                g,
+                self.folder()?.to_path_buf(),
                 self.workspace.confirmed_seq(),
-            )
-        };
-        Some(ReportStamp {
-            generation: self.workspace_generation,
-            source,
-            seq,
-        })
+            )),
+        }
     }
 
     /// Exports `kind` using `opts` to `path`, returning the written byte count.
@@ -1959,9 +1942,7 @@ impl Workbench {
             };
             let Ok(Some(task)) = this.update_in(cx, |w, _, cx| {
                 if w.report_stamp().as_ref() != Some(&stamp) {
-                    if w.workspace_generation == stamp.generation {
-                        w.set_note(Some(w.catalog.tr("workbench-report-source-changed")), cx);
-                    }
+                    w.set_note(Some(w.catalog.tr("workbench-report-source-changed")), cx);
                     return None;
                 }
                 if let Some(problem) = w.report_export_error(&opts.profile) {
@@ -1992,7 +1973,7 @@ impl Workbench {
             };
             let note = task.await;
             let _ = this.update_in(cx, |w, _, cx| {
-                if w.workspace_generation == stamp.generation {
+                if w.workspace_generation == stamp.generation() {
                     w.set_note(Some(note), cx);
                 }
             });
