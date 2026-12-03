@@ -1,0 +1,123 @@
+{
+  "job": "148-misuse-cases",
+  "slices": [
+    {
+      "id": "148a",
+      "title": "Register misuse cases and expose undoable threat links",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-model/src/methodology/mod.rs",
+        "crates/aegis-model/src/methodology/pack.rs",
+        "crates/aegis-model/src/methodology/catalog.rs",
+        "crates/aegis-model/src/error.rs",
+        "crates/aegis-model/benches/store_memory.rs",
+        "crates/aegis-model/tests/builtin_pack.rs",
+        "crates/aegis-model/tests/pack_properties.rs",
+        "crates/aegis-model/tests/store_limits.rs",
+        "crates/aegis-model/tests/common/mod.rs",
+        "crates/aegis-model/tests/misuse_pack.rs",
+        "crates/aegis-client/src/view.rs",
+        "crates/aegis-client/src/pages.rs",
+        "crates/aegis-client/src/session.rs",
+        "crates/aegis-client/tests/configuration.rs",
+        "crates/aegis-client/tests/process_map.rs",
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/relations.rs",
+        "crates/aegis-client/src/picker.rs",
+        "crates/aegis-client/src/table.rs",
+        "crates/aegis-client/src/inspector.rs",
+        "crates/aegis-client/src/systems.rs",
+        "crates/aegis-client/src/undo_label.rs",
+        "crates/aegis-client/src/review.rs",
+        "crates/aegis-client/src/traceability.rs",
+        "crates/aegis-client/src/figures.rs",
+        "crates/aegis-client/src/item_text.rs",
+        "crates/aegis-client/src/grid/edit.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-client/tests/misuse_cases.rs",
+        "crates/aegis-client/tests/relations.rs",
+        "crates/aegis-client/tests/shared_steps.rs",
+        "crates/aegis-client/tests/table_features.rs"
+      ],
+      "max_lines": 540,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-model",
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-model --test misuse_pack --test builtin_pack",
+        "cargo test --locked -p aegis-client --test configuration --test process_map",
+        "cargo test --locked -p aegis-client --test misuse_cases --test relations --test report_configuration"
+      ]
+    },
+    {
+      "id": "148b",
+      "title": "Build the misuse cases grid and threat link column",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/view.rs",
+        "crates/aegis-client/src/table.rs",
+        "crates/aegis-client/src/explorer.rs",
+        "crates/aegis-client/src/grid/mod.rs",
+        "crates/aegis-client/src/grid/edit.rs",
+        "crates/aegis-client/src/grid/paste.rs",
+        "crates/aegis-client/src/grid/fill.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/table_edit.rs",
+        "crates/aegis-workbench/src/app/table_chrome.rs",
+        "crates/aegis-client/tests/configuration.rs",
+        "crates/aegis-client/tests/misuse_tables.rs",
+        "crates/aegis-client/tests/table_conventions.rs",
+        "crates/aegis-client/tests/table_features.rs",
+        "crates/aegis-client/tests/shared_fragments.rs",
+        "crates/aegis-client/tests/grid_edit.rs",
+        "crates/aegis-workbench/tests/table_edit_view.rs"
+      ],
+      "max_lines": 405,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test misuse_tables --test table_conventions --test table_features",
+        "cargo test --locked -p aegis-workbench --test table_edit_view"
+      ]
+    },
+    {
+      "id": "148c",
+      "title": "Open misuse cases from the workbench and honor pack visibility",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/explorer.rs",
+        "crates/aegis-client/src/pages.rs",
+        "crates/aegis-client/src/palette.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/tests/explorer.rs",
+        "crates/aegis-client/tests/palette.rs",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/tests/report_configuration.rs",
+        "crates/aegis-client/tests/misuse_navigation.rs",
+        "crates/aegis-workbench/tests/misuse_cases_view.rs"
+      ],
+      "max_lines": 230,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-client --test misuse_navigation --test explorer --test palette --test command_table --test report_configuration",
+        "cargo test --locked -p aegis-workbench --test misuse_cases_view"
+      ]
+    }
+  ]
+}
