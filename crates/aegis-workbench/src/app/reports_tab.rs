@@ -2,6 +2,9 @@
 //! summary of what the report prints on the right. The profile and the
 //! summary come from `aegis_client::report`; this view only draws them.
 
+use std::rc::Rc;
+
+use aegis_client::i18n::Catalog;
 use aegis_client::report::preview::{
     ReportPreview, SECTION_SWITCHES, section_enabled, set_section,
 };
@@ -11,7 +14,8 @@ use aegis_client::report::{
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
+    div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{
@@ -49,11 +53,13 @@ pub struct ReportsTab {
     focus_handle: FocusHandle,
     title: SharedString,
     project_name: SharedString,
+    catalog: Rc<Catalog>,
     profile: ReportProfile,
     preview: ReportPreview,
     systems: Vec<String>,
     source_status: Option<String>,
     workbench: WeakEntity<Workbench>,
+    _subscription: Option<Subscription>,
     light: Tokens,
     dark: Tokens,
 }
@@ -62,24 +68,35 @@ dock_panel!(ReportsTab, "ReportsTab");
 
 impl ReportsTab {
     /// Builds the tab with the initial profile and its preview.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         title: SharedString,
         project_name: SharedString,
+        catalog: Rc<Catalog>,
         (profile, preview): (ReportProfile, ReportPreview),
         systems: Vec<String>,
         source_status: Option<String>,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let subscription = workbench.upgrade().map(|wb| {
+            cx.observe(&wb, |tab: &mut Self, _, cx| {
+                if tab.profile.review_notes {
+                    tab.refresh(cx);
+                }
+            })
+        });
         Self {
             focus_handle: cx.focus_handle(),
             title,
             project_name,
+            catalog,
             profile,
             preview,
             systems,
             source_status,
             workbench,
+            _subscription: subscription,
             light: light(),
             dark: dark(),
         }
@@ -141,6 +158,14 @@ impl ReportsTab {
     /// Turns a section of the report on or off.
     pub fn set_section(&mut self, key: &str, on: bool, cx: &mut Context<Self>) {
         if set_section(&mut self.profile.sections, key, on) {
+            self.refresh(cx);
+        }
+    }
+
+    /// Includes or omits open review notes in the report profile and preview.
+    pub fn set_review_notes(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.profile.review_notes != on {
+            self.profile.review_notes = on;
             self.refresh(cx);
         }
     }
@@ -232,6 +257,15 @@ impl Render for ReportsTab {
             )
             .on_click(cx.listener(move |this, _, _, cx| this.set_language(l, cx)))
         });
+        let review_notes_label = self.catalog.tr("section-review-notes");
+        let review_notes = chip(
+            "report-review-notes".into(),
+            &review_notes_label,
+            self.profile.review_notes,
+        )
+        .on_click(
+            cx.listener(|this, _, _, cx| this.set_review_notes(!this.profile.review_notes, cx)),
+        );
         let marks = CLASSIFICATIONS.iter().map(|(label, c)| {
             let c = *c;
             chip(
@@ -295,7 +329,13 @@ impl Render for ReportsTab {
                 )
             })
             .child(section_heading("SECTIONS", muted))
-            .child(h_flex().flex_wrap().gap_1().children(sections))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(sections)
+                    .child(review_notes),
+            )
             .child(section_heading("CLASSIFICATION", muted))
             .child(h_flex().flex_wrap().gap_1().children(marks))
             .child(section_heading("EXPORT", muted))

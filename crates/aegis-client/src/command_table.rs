@@ -164,6 +164,7 @@ static COMMANDS: [CommandSpec; 49] = command_table! {
     "import-excel"            File "inbox"           -          -                -             true;
     "show-figures"            View "file"            -          -                -             true;
     "show-versions"           View "book-open"       -          -                -             true;
+    "show-reviews"            View "inbox"           -          -                -             true;
 };
 
 /// Every workbench command, in menu order.

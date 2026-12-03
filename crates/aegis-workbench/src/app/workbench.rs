@@ -65,6 +65,8 @@ use super::overview_tab::OverviewTab;
 use super::panels::{ElementTab, ExplorerPanel, ListTab, ShortcutGroup, ShortcutsTab};
 use super::project_settings_tab::ProjectSettingsTab;
 use super::reports_tab::ReportsTab;
+use super::review_state::ReviewReportState;
+use super::reviews_tab::ReviewsTab;
 use super::settings_tab::{AnalysisPage, SettingsTab, SettingsViews};
 use super::status_bar::{
     RiskPill, StatusSnapshot, render_notice_bar, render_status_bar, render_top_bar,
@@ -185,6 +187,7 @@ pub struct Workbench {
     pub(super) tabs: HashMap<ExplorerKey, Tab>,
     shortcuts: Option<Entity<ShortcutsTab>>,
     pub(super) reports: Option<Entity<ReportsTab>>,
+    pub(super) reviews: Option<Entity<ReviewsTab>>,
     pub(super) workspace_generation: u64,
     pub(super) excel_import: Option<Entity<ExcelImportTab>>,
     pub(super) figures: Option<Entity<FiguresTab>>,
@@ -436,6 +439,7 @@ impl Workbench {
             tabs: HashMap::from([(OVERVIEW, overview)]),
             shortcuts: None,
             reports: None,
+            reviews: None,
             workspace_generation: 0,
             excel_import: None,
             figures: None,
@@ -1732,6 +1736,7 @@ impl Workbench {
             }
             "show-shortcuts" => self.show_shortcuts(window, cx),
             "show-reports" => self.show_reports(window, cx),
+            "show-reviews" => self.show_reviews(window, cx),
             "show-settings" => self.open(PROJECT_SETTINGS, window, cx),
             "show-traceability" => self.show_traceability(window, cx),
             "show-what-if" => self.show_what_if(window, cx),
@@ -1995,6 +2000,12 @@ impl Workbench {
             self.reports = None;
             return remove(&self.area, &e, window, cx);
         }
+        if let Some(e) = self.reviews.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.reviews = None;
+            return remove(&self.area, &e, window, cx);
+        }
         if let Some(e) = self.excel_import.clone()
             && panel_handle(e.clone()).panel_id(cx) == id
         {
@@ -2154,8 +2165,44 @@ impl Workbench {
                 sections: Vec::new(),
             };
         }
+        let mut effective = opts.clone();
+        effective.profile.review.clear();
+        if effective.profile.review_notes {
+            match self.review_report_state() {
+                ReviewReportState::Ready(threads) => {
+                    effective.profile.review = threads.to_vec();
+                }
+                ReviewReportState::Loading => {
+                    return ReportPreview {
+                        title: self.catalog.tr("review-loading"),
+                        watermark: String::new(),
+                        sections: Vec::new(),
+                    };
+                }
+                ReviewReportState::Unavailable(err) => {
+                    return ReportPreview {
+                        title: format!("{}: {err}", self.catalog.tr("review-read-error")),
+                        watermark: String::new(),
+                        sections: Vec::new(),
+                    };
+                }
+            }
+        }
         let ctx = self.report_context();
-        aegis_client::report::preview::report_preview(&self.workspace, &ctx, opts)
+        aegis_client::report::preview::report_preview(&self.workspace, &ctx, &effective)
+    }
+
+    fn local_report_options(&self, opts: &ReportOptions) -> Result<ReportOptions, String> {
+        let mut effective = opts.clone();
+        effective.profile.review.clear();
+        if effective.profile.review_notes {
+            let Some(folder) = &self.folder else {
+                return Err(self.catalog.tr("workbench-report-save"));
+            };
+            let reviews = folder.load_reviews().map_err(|e| e.to_string())?;
+            effective.profile.review = reviews.threads();
+        }
+        Ok(effective)
     }
 
     /// System names in the open project, in explorer order.
@@ -2228,7 +2275,14 @@ impl Workbench {
         if let Some(problem) = self.report_export_error(&opts.profile) {
             return Err(problem);
         }
-        write_local_evidence(&self.workspace, kind, &self.report_context(), opts, path)
+        let effective = self.local_report_options(opts)?;
+        write_local_evidence(
+            &self.workspace,
+            kind,
+            &self.report_context(),
+            &effective,
+            path,
+        )
     }
 
     pub(super) fn export_trace_svg(
@@ -2335,6 +2389,13 @@ impl Workbench {
                     w.export_hosted(kind, opts, path, cx);
                     return None;
                 }
+                let opts = match w.local_report_options(&opts) {
+                    Ok(effective) => effective,
+                    Err(error) => {
+                        w.set_note(Some(error), cx);
+                        return None;
+                    }
+                };
                 let project = w.workspace.project().clone();
                 let context = w.report_context();
                 Some(executor.spawn(async move {
@@ -2789,6 +2850,29 @@ impl Workbench {
         self.reports.as_ref()
     }
 
+    /// The Reviews tab, when it is open.
+    #[must_use]
+    pub fn reviews_tab(&self) -> Option<&Entity<ReviewsTab>> {
+        self.reviews.as_ref()
+    }
+
+    /// Opens (or shows) the Reviews queue tab and refreshes review notes.
+    fn show_reviews(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_reviews(cx);
+        let entity = match &self.reviews {
+            Some(e) => e.clone(),
+            None => {
+                let title = self.catalog.tr("cmd-show-reviews").into();
+                let catalog = Rc::clone(&self.catalog);
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| ReviewsTab::new(title, catalog, wb, self, cx));
+                self.reviews = Some(e.clone());
+                e
+            }
+        };
+        self.show_tab(panel_handle(entity), window, cx);
+    }
+
     /// The workstation default for a fresh report in the current project.
     #[must_use]
     pub fn default_report_profile(&self) -> ReportProfile {
@@ -2809,12 +2893,22 @@ impl Workbench {
                 });
                 let title = self.catalog.tr("cmd-show-reports").into();
                 let project_name = SharedString::from(self.name.clone());
+                let catalog = Rc::clone(&self.catalog);
                 let systems = self.system_names();
                 let wb = cx.weak_entity();
                 let status = self.report_source_error();
                 let initial = (profile, preview);
                 let e = cx.new(|cx| {
-                    ReportsTab::new(title, project_name, initial, systems, status, wb, cx)
+                    ReportsTab::new(
+                        title,
+                        project_name,
+                        catalog,
+                        initial,
+                        systems,
+                        status,
+                        wb,
+                        cx,
+                    )
                 });
                 self.reports = Some(e.clone());
                 e

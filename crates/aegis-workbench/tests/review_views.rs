@@ -11,12 +11,13 @@ use aegis_client::folder::WorkspaceFolder;
 use aegis_client::grid::GridSelection;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::license_file::LocalLicense;
+use aegis_client::report::{ExportKind, ReportOptions};
 use aegis_client::review::{ReviewAction, ReviewChange};
 use aegis_client::settings::Appearance;
 use aegis_client::view::Selection;
 use aegis_model::{
-    AssetId, ClaimId, ControlId, DamageId, ElementRef, GoalId, Methodology, NodeId, Project,
-    ReviewTarget, SharedStepId, ThreatId, TreeId,
+    AssetId, ClaimId, ComponentId, ControlId, DamageId, ElementId, ElementRef, GoalId, Methodology,
+    NodeId, Project, ReviewTarget, SharedStepId, ThreatId, TreeId,
 };
 use aegis_workbench::app::{Workbench, apply_appearance, bind_all};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -172,6 +173,284 @@ fn project_with(edits: impl IntoIterator<Item = Edit>) -> Project {
     project
 }
 
+fn review_fixture(source: &Scratch) -> (ComponentId, ElementId) {
+    let included = ElementId::new_v7();
+    let excluded = ElementId::new_v7();
+    let live = ComponentId::new_v7();
+    let elsewhere = ComponentId::new_v7();
+    let orphan = ComponentId::new_v7();
+    let project = project_with([
+        Edit::AddSystem {
+            id: included,
+            name: "Included system".into(),
+        },
+        Edit::AddSystem {
+            id: excluded,
+            name: "Other system".into(),
+        },
+        Edit::AddSystemComponent {
+            id: live,
+            name: "Live controller".into(),
+            system: Some(included),
+        },
+        Edit::AddSystemComponent {
+            id: elsewhere,
+            name: "Other controller".into(),
+            system: Some(excluded),
+        },
+        Edit::AddSystemComponent {
+            id: orphan,
+            name: "Removed controller".into(),
+            system: None,
+        },
+    ]);
+    let mut saved = project.clone();
+    for op in (Edit::RemoveComponent { component: orphan })
+        .to_ops(&saved, "Analyst", 2)
+        .expect("remove fixture component")
+    {
+        saved.apply(op).expect("apply removal");
+    }
+    let folder = WorkspaceFolder::create(&source.0, &saved).expect("write fixture project");
+    let mut record = folder.load_reviews().expect("empty record");
+    for (target, author, text) in [
+        (
+            ElementRef::Component(live),
+            "Alice",
+            "Check split power feed",
+        ),
+        (
+            ElementRef::Component(live),
+            "Brenda",
+            "Obsolete firmware question",
+        ),
+        (
+            ElementRef::Component(elsewhere),
+            "Carol",
+            "Check external harness",
+        ),
+        (
+            ElementRef::Component(orphan),
+            "Deb",
+            "Check retired controller",
+        ),
+        (
+            ElementRef::ItemDescription,
+            "Emma",
+            "Earlier item description question",
+        ),
+    ] {
+        folder
+            .append_review(
+                &project,
+                &mut record,
+                ReviewAction::Start {
+                    target: ReviewTarget::Element(target),
+                    text: text.into(),
+                },
+                author,
+                1,
+                0,
+            )
+            .expect("author fixture note");
+        if matches!(author, "Brenda" | "Emma") {
+            let thread_id = record.threads().last().expect("new thread").notes[0]
+                .thread_id
+                .clone();
+            folder
+                .append_review(
+                    &project,
+                    &mut record,
+                    ReviewAction::Resolve { thread_id },
+                    author,
+                    2,
+                    0,
+                )
+                .expect("resolve fixture note");
+        }
+    }
+    (live, included)
+}
+
+#[gpui::test]
+fn reviews_tab_dispatches_navigates_and_resets(cx: &mut TestAppContext) {
+    let source = Scratch::new();
+    let (live, system) = review_fixture(&source);
+    let (wb, cx) = opened(cx, &source);
+    wb.update_in(cx, |w, window, cx| w.run("focus-explorer", window, cx));
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.dispatch_action(
+            aegis_workbench::app::dispatch_id("show-reviews").expect("registered Reviews action"),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let tab = cx.read_entity(&wb, |w, _| w.reviews_tab().expect("Reviews open").clone());
+    wb.update_in(cx, |w, window, cx| {
+        enable_reviews(w);
+        w.run("show-reviews", window, cx);
+        assert_eq!(
+            w.reviews_tab().map(Entity::entity_id),
+            Some(tab.entity_id())
+        );
+    });
+    let (live_row, orphan_row, resolved_row, target) = cx.read_entity(&tab, |t, _| {
+        let rows = t.open_items();
+        assert_eq!(
+            rows.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
+            [
+                "Check split power feed",
+                "Check external harness",
+                "Check retired controller"
+            ]
+        );
+        assert!(rows[0].label.contains("Live controller"));
+        assert_eq!(rows[0].navigate, Some(Selection::Component(live)));
+        assert_eq!(rows[2].navigate, None);
+        assert_eq!(rows[2].label, "Element no longer in the project");
+        assert!(!t.show_resolved());
+        assert_eq!(t.resolved_fallback().len(), 1);
+        let resolved = &t.resolved_fallback()[0];
+        assert_eq!(resolved.text, "Earlier item description question");
+        let choice = t
+            .picker_targets()
+            .iter()
+            .find(|c| c.target == ReviewTarget::Element(ElementRef::Element(system)))
+            .expect("generic system target");
+        (
+            rows[0].clone(),
+            rows[2].clone(),
+            resolved.clone(),
+            choice.target,
+        )
+    });
+    tab.update_in(cx, |t, window, cx| t.activate_item(&live_row, window, cx));
+    cx.read_entity(&wb, |w, cx| {
+        assert_eq!(
+            w.inspector().read(cx).selection(),
+            Some(Selection::Component(live))
+        );
+    });
+    tab.update_in(cx, |t, window, cx| {
+        t.activate_item(&orphan_row, window, cx);
+        assert_eq!(
+            t.inline_thread()
+                .expect("orphan discussion")
+                .read(cx)
+                .thread_id(),
+            Some(orphan_row.thread_id.as_str())
+        );
+        t.set_show_resolved(true, cx);
+        t.activate_item(&resolved_row, window, cx);
+        assert_eq!(
+            t.inline_thread()
+                .expect("resolved discussion")
+                .read(cx)
+                .thread_id(),
+            Some(resolved_row.thread_id.as_str())
+        );
+        t.open_picker_target(target, cx);
+    });
+    let body = cx.read_entity(&tab, |t, _| {
+        t.inline_thread().expect("picker discussion").clone()
+    });
+    body.update_in(cx, |body, window, cx| {
+        body.compose(None, window, cx);
+        body.draft().expect("composer").update(cx, |input, cx| {
+            input.set_value(String::from("Check system boundaries"), window, cx);
+        });
+        body.submit(cx);
+    });
+    cx.run_until_parked();
+    cx.read_entity(&tab, |t, _| {
+        let last = t.open_items().last().expect("new thread in queue");
+        assert_eq!(last.text, "Check system boundaries");
+        assert_eq!(last.target, Some(target));
+    });
+    let other = Scratch::new();
+    WorkspaceFolder::create(&other.0, &project_with([])).expect("second project");
+    wb.update_in(cx, |w, window, cx| {
+        w.open_folder(&other.0, window, cx).expect("switch project");
+        assert!(w.reviews_tab().is_none());
+        w.run("show-reviews", window, cx);
+        let replacement = w.reviews_tab().expect("new Reviews tab");
+        assert_ne!(replacement.entity_id(), tab.entity_id());
+        assert!(replacement.read(cx).open_items().is_empty());
+        assert!(!replacement.read(cx).show_resolved());
+    });
+}
+
+#[gpui::test]
+fn reports_include_only_scoped_open_notes_and_refuse_invalid_records(cx: &mut TestAppContext) {
+    let source = Scratch::new();
+    review_fixture(&source);
+    let (wb, cx) = opened(cx, &source);
+    wb.update_in(cx, |w, window, cx| w.run("show-reports", window, cx));
+    let tab = cx.read_entity(&wb, |w, _| w.reports_tab().expect("Reports open").clone());
+    let heading = "Open review notes";
+    let section_rows = |cx: &mut VisualTestContext| {
+        cx.read_entity(&tab, |t, _| {
+            t.preview()
+                .sections
+                .iter()
+                .find(|s| s.title == heading)
+                .map(|s| s.rows)
+        })
+    };
+    assert!(!cx.read_entity(&tab, |t, _| t.profile().review_notes));
+    assert_eq!(section_rows(cx), None);
+    tab.update(cx, |t, cx| {
+        t.toggle_system("Included system", cx);
+        t.set_review_notes(true, cx);
+    });
+    assert_eq!(section_rows(cx), Some(1));
+    let options = |cx: &mut VisualTestContext| ReportOptions {
+        profile: cx.read_entity(&tab, |t, _| t.profile().clone()),
+        ..ReportOptions::default()
+    };
+    let path = source.0.join("report.html");
+    let export = |cx: &mut VisualTestContext, opts: &ReportOptions| {
+        cx.read_entity(&wb, |w, _| {
+            w.export_report_to_path(ExportKind::Report, opts, &path)
+        })
+    };
+    let scoped = options(cx);
+    assert!(scoped.profile.review.is_empty());
+    export(cx, &scoped).expect("export scoped notes");
+    let report = fs::read_to_string(&path).expect("read report");
+    assert!(report.contains("Check split power feed"));
+    for omitted in [
+        "Obsolete firmware question",
+        "Check external harness",
+        "Check retired controller",
+        "Earlier item description question",
+    ] {
+        assert!(!report.contains(omitted), "{omitted}");
+    }
+    fs::remove_file(&path).expect("remove successful export");
+    fs::write(source.0.join("reviews/notes.json"), "corrupt").expect("corrupt review record");
+    assert!(export(cx, &scoped).is_err());
+    assert!(!path.exists());
+    wb.update(cx, Workbench::refresh_reviews);
+    cx.run_until_parked();
+    cx.read_entity(&tab, |t, _| {
+        assert!(
+            t.preview()
+                .title
+                .contains(&Catalog::load(Language::En).tr("review-read-error"))
+        );
+        assert!(t.preview().sections.is_empty());
+    });
+    tab.update(cx, |t, cx| t.set_review_notes(false, cx));
+    assert_eq!(section_rows(cx), None);
+    let disabled = options(cx);
+    export(cx, &disabled).expect("export without review notes");
+    let report = fs::read_to_string(&path).expect("read report without notes");
+    assert!(!report.contains(heading));
+    assert!(!report.contains("Check split power feed"));
+}
+
 fn opened<'a>(
     cx: &'a mut TestAppContext,
     source: &Scratch,
@@ -228,7 +507,7 @@ fn inspector_retains_failed_draft_and_tracks_selected_target(cx: &mut TestAppCon
     body.update_in(cx, |body, window, cx| {
         assert_eq!(
             body.target(),
-            ReviewTarget::Element(ElementRef::Asset(asset))
+            Some(ReviewTarget::Element(ElementRef::Asset(asset)))
         );
         body.compose(None, window, cx);
         body.draft().expect("draft").update(cx, |input, cx| {
@@ -283,7 +562,7 @@ fn inspector_retains_failed_draft_and_tracks_selected_target(cx: &mut TestAppCon
         let next = i.review_thread().expect("other asset discussion");
         assert_eq!(
             next.read(cx).target(),
-            ReviewTarget::Element(ElementRef::Asset(other))
+            Some(ReviewTarget::Element(ElementRef::Asset(other)))
         );
         assert!(next.read(cx).draft().is_none());
     });
