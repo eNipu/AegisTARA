@@ -54,6 +54,9 @@ pub enum SaveStop {
 /// Why a workspace folder could not be opened, created or saved.
 #[derive(Debug, thiserror::Error)]
 pub enum FolderError {
+    /// The standalone review record or requested action is invalid.
+    #[error("reviews/notes.json: {0}")]
+    Reviews(&'static str),
     /// Reading or writing a file failed.
     #[error("{path}: {source}")]
     Io {
@@ -422,7 +425,7 @@ fn shown(path: &Path) -> String {
     cut(&path.display().to_string())
 }
 
-fn io_at(path: &str) -> impl FnOnce(io::Error) -> FolderError {
+pub(crate) fn io_at(path: &str) -> impl FnOnce(io::Error) -> FolderError {
     let path = cut(path);
     move |source| FolderError::Io { path, source }
 }
@@ -712,7 +715,7 @@ fn walk(dir: &Path, rel: &str, depth: usize, found: &mut Found) -> Result<(), Fo
 
 /// Reads at most `cap` bytes of `path`; a longer file (it may have grown
 /// since [`collect`]) is refused.
-fn read_capped(path: &Path, rel: &str, cap: u64) -> Result<Vec<u8>, FolderError> {
+pub(crate) fn read_capped(path: &Path, rel: &str, cap: u64) -> Result<Vec<u8>, FolderError> {
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|f| f.take(cap + 1).read_to_end(&mut bytes))

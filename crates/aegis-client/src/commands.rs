@@ -4933,6 +4933,15 @@ pub enum Command {
     RejectAllSuggestions,
     /// Loads figure attachments of the open project (job 073).
     LoadFigures,
+    /// Refreshes the open project's review record.
+    LoadReviews,
+    /// Appends a review action without a composer request ID.
+    AddReview(crate::review::ReviewAction),
+    /// Appends a review action and reports its completion to the composer.
+    AppendReview {
+        request_id: u64,
+        action: crate::review::ReviewAction,
+    },
     /// Uploads a figure attachment on the open project (job 073).
     PutFigure {
         /// Caption text.

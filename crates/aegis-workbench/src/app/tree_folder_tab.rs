@@ -1,14 +1,16 @@
 //! Read-only list and table views of an Attack Trees folder.
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use aegis_client::i18n::Catalog;
+use aegis_client::review::target_for_selection;
 use aegis_client::table::TableRow;
 use aegis_client::view::{ColumnKind, ExpandedColumnSpec, Selection};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, Div, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
@@ -21,6 +23,7 @@ use super::panels::dock_panel;
 use super::table_tab::{cell_box, excluded_stripe, with_tip};
 use super::widgets::pill_box;
 use super::workbench::Workbench;
+use super::{review_state::OpenTargets, table_chrome::notes_chip};
 use crate::theme::{Tokens, dark, light};
 
 pub(super) struct TreeFolderView {
@@ -36,6 +39,9 @@ pub struct TreeFolderTab {
     title: SharedString,
     view: TreeFolderView,
     chooser_open: bool,
+    notes_only: bool,
+    open_targets: OpenTargets,
+    _review_sub: Option<Subscription>,
     catalog: Rc<Catalog>,
     workbench: WeakEntity<Workbench>,
 }
@@ -50,11 +56,19 @@ impl TreeFolderTab {
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let review_sub = workbench.upgrade().map(|wb| {
+            cx.observe(&wb, |tab, wb, cx| {
+                tab.set_open_review_targets(wb.read(cx).open_review_targets().clone(), cx);
+            })
+        });
         Self {
             focus_handle: cx.focus_handle(),
             title,
             view,
             chooser_open: false,
+            notes_only: false,
+            open_targets: Default::default(),
+            _review_sub: review_sub,
             catalog,
             workbench,
         }
@@ -81,6 +95,31 @@ impl TreeFolderTab {
     #[must_use]
     pub fn rows(&self) -> &[TableRow] {
         &self.view.rows
+    }
+
+    /// Restricts the tree table to rows with unresolved review threads.
+    pub fn set_notes_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.notes_only = on;
+        cx.notify();
+    }
+
+    pub(super) fn set_open_review_targets(&mut self, targets: OpenTargets, cx: &mut Context<Self>) {
+        if !Arc::ptr_eq(&self.open_targets, &targets) {
+            self.open_targets = targets;
+            if self.notes_only && self.view.mode {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Rows displayed in tree table mode.
+    pub fn displayed_rows(&self) -> impl Iterator<Item = &TableRow> {
+        self.view.rows.iter().filter(|row| {
+            !self.notes_only
+                || row
+                    .target
+                    .is_some_and(|target| self.open_targets.contains(&target_for_selection(target)))
+        })
     }
 
     /// The visible column keys, in display order.
@@ -132,6 +171,11 @@ impl TreeFolderTab {
             }))
             .when(self.view.mode, |bar| {
                 bar.child(
+                    notes_chip(&self.catalog, self.notes_only).on_click(
+                        cx.listener(|tab, _, _, cx| tab.set_notes_only(!tab.notes_only, cx)),
+                    ),
+                )
+                .child(
                     Button::new("tree-table-columns")
                         .small()
                         .label(self.catalog.tr("grid-columns"))
@@ -236,7 +280,7 @@ impl TreeFolderTab {
                     .min_w_full()
                     .flex_shrink_0()
                     .child(header)
-                    .when(self.view.rows.is_empty(), |t| {
+                    .when(self.displayed_rows().next().is_none(), |t| {
                         t.child(
                             div()
                                 .p_4()
@@ -244,7 +288,7 @@ impl TreeFolderTab {
                                 .child(self.catalog.tr("workbench-list-empty")),
                         )
                     })
-                    .children(self.view.rows.iter().enumerate().map(|(row_index, row)| {
+                    .children(self.displayed_rows().enumerate().map(|(row_index, row)| {
                         let link = if row.excluded { muted } else { accent };
                         h_flex()
                             .id(("tree-table-row", row_index))

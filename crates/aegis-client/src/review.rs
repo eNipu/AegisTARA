@@ -1,8 +1,126 @@
 //! Review notes (REV-01) as the screens and reports read them: the server's
 //! append-only record grouped into threads.
 
-use aegis_model::ElementRef;
+use aegis_model::{ElementRef, ReviewTarget};
 use aegis_proto as pb;
+
+use crate::{table::selection_element_ref, view::Selection};
+
+/// Maps an inspector selection to its stable review identity.
+#[must_use]
+pub fn target_for_selection(selection: Selection) -> ReviewTarget {
+    match selection {
+        Selection::TreeNode(tree, node) => ReviewTarget::TreeNode(tree, node),
+        Selection::Party(id) => ReviewTarget::Party(id),
+        Selection::Condition(id) => ReviewTarget::Condition(id),
+        ordinary => match selection_element_ref(ordinary) {
+            Some(element) => ReviewTarget::Element(element),
+            None => unreachable!("ordinary selection has an element reference"),
+        },
+    }
+}
+
+/// Maps a selectable review target back to its inspector selection.
+#[must_use]
+pub fn selection_for_target(target: ReviewTarget) -> Option<Selection> {
+    use ElementRef as E;
+    use ReviewTarget as T;
+    Some(match target {
+        T::TreeNode(tree, node) => Selection::TreeNode(tree, node),
+        T::Party(id) => Selection::Party(id),
+        T::Condition(id) => Selection::Condition(id),
+        T::Element(E::Component(id)) => Selection::Component(id),
+        T::Element(E::Interface(id)) => Selection::Interface(id),
+        T::Element(E::DataFlow(id)) => Selection::DataFlow(id),
+        T::Element(E::TrustBoundary(id)) => Selection::TrustBoundary(id),
+        T::Element(E::Asset(id)) => Selection::Asset(id),
+        T::Element(E::Damage(id)) => Selection::Damage(id),
+        T::Element(E::Threat(id)) => Selection::Threat(id),
+        T::Element(E::Tree(id)) => Selection::Tree(id),
+        T::Element(E::SharedStep(id)) => Selection::SharedStep(id),
+        T::Element(E::Control(id)) => Selection::Control(id),
+        T::Element(E::Goal(id)) => Selection::Goal(id),
+        T::Element(E::Claim(id)) => Selection::Claim(id),
+        T::Element(E::Assumption(id)) => Selection::Assumption(id),
+        T::Element(E::Project | E::ItemDescription | E::ItemScope | E::Element(_)) => return None,
+    })
+}
+
+/// A checked hosted review record and its accepted change coverage.
+#[derive(Clone, Debug)]
+pub struct ReviewSnapshot {
+    pub threads: Vec<ReviewThread>,
+    pub change_through_seq: Option<u64>,
+    pub target_last_changed: std::collections::HashMap<String, u64>,
+    pub can_add: bool,
+}
+
+impl ReviewSnapshot {
+    /// Groups the answer after checking the server's integrity verdict.
+    ///
+    /// # Errors
+    /// Returns an error when the record failed its integrity check.
+    pub fn checked(answer: pb::ListReviewEntriesResponse) -> Result<Self, String> {
+        Ok(Self {
+            threads: checked_threads(&answer)?,
+            change_through_seq: answer.change_through_seq,
+            target_last_changed: answer.target_last_changed,
+            can_add: answer.can_add,
+        })
+    }
+
+    /// Compares the target at the displayed accepted sequence.
+    #[must_use]
+    pub fn change_at(&self, note: &pb::ReviewEntry, seq: u64) -> ReviewChange {
+        if self.change_through_seq != Some(seq) || note.op_seq > seq {
+            return ReviewChange::Unknown;
+        }
+        let Ok(target) = note.target.parse::<ReviewTarget>() else {
+            return ReviewChange::Unknown;
+        };
+        match self.target_last_changed.get(&target.to_string()) {
+            Some(&last) if last > note.op_seq => ReviewChange::Changed,
+            _ => ReviewChange::Unchanged,
+        }
+    }
+}
+
+impl ReviewAction {
+    pub(crate) fn request(self, project_id: String, op_seq: u64) -> pb::AddReviewEntryRequest {
+        use pb::ReviewKind as K;
+        let (kind, target, thread_id, text) = match self {
+            Self::Start { target, text } => (K::Note, target.to_string(), String::new(), text),
+            Self::Reply { thread_id, text } => (K::Note, String::new(), thread_id, text),
+            Self::Resolve { thread_id } => (K::Resolve, String::new(), thread_id, String::new()),
+            Self::Reopen { thread_id } => (K::Reopen, String::new(), thread_id, String::new()),
+        };
+        pb::AddReviewEntryRequest {
+            project_id,
+            op_seq,
+            kind: kind as i32,
+            target,
+            thread_id,
+            text,
+        }
+    }
+}
+
+/// How the target's current content compares to the note's capture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewChange {
+    Unchanged,
+    Changed,
+    Unknown,
+}
+
+/// An action to append to the standalone review record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewAction {
+    Start { target: ReviewTarget, text: String },
+    Reply { thread_id: String, text: String },
+    Resolve { thread_id: String },
+    Reopen { thread_id: String },
+}
 
 /// One thread: a note, its replies, and where it stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
