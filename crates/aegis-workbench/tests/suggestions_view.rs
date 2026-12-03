@@ -47,7 +47,7 @@ fn open_tree(
 fn click(cx: &mut VisualTestContext, selector: &str) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let bounds = cx
-        .debug_bounds(selector)
+        .debug_bounds(selector.to_owned().leak())
         .unwrap_or_else(|| panic!("missing {selector}"));
     cx.simulate_click(bounds.center(), Modifiers::default());
     cx.run_until_parked();
