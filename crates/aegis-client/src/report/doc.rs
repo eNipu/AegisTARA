@@ -1848,14 +1848,41 @@ fn logo_media_type(bytes: &[u8]) -> String {
 
 /// The report as blocks for the profile's language. Time O(project size).
 #[must_use]
-#[allow(clippy::too_many_lines)]
 pub fn report_doc_with_options(
     ws: &Workspace,
     ctx: &ReportContext,
     opts: &ReportOptions,
 ) -> ReportDoc {
+    build_document(ws, ctx, opts, Vec::new())
+}
+
+pub(super) fn evidence_doc(
+    ws: &Workspace,
+    ctx: &ReportContext,
+    opts: &ReportOptions,
+    rows: Vec<Vec<String>>,
+) -> ReportDoc {
+    build_document(
+        ws,
+        ctx,
+        opts,
+        vec![
+            Block::Heading(2, "Evidence identity".to_owned()),
+            Block::Table {
+                headers: vec!["Field".to_owned(), "Value".to_owned()],
+                rows,
+            },
+        ],
+    )
+}
+
+fn build_document(
+    ws: &Workspace,
+    ctx: &ReportContext,
+    opts: &ReportOptions,
+    mut blocks: Vec<Block>,
+) -> ReportDoc {
     let languages = opts.languages();
-    let mut blocks = Vec::new();
     for (i, lang) in languages.iter().enumerate() {
         if i > 0 && !opts.profile.sections.cover {
             // A bilingual report writes the second language after the first;

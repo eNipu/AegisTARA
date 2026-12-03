@@ -1145,7 +1145,32 @@ impl Serialize for LinkedBoundaryComponents<'_> {
 /// Size of the read buffer between the input and the parser.
 const READ_BUFFER_BYTES: usize = 64 * 1024;
 
+struct DigestWriter(sha2::Sha256);
+
+impl Write for DigestWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        use sha2::Digest;
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Project {
+    /// SHA-256 of the canonical snapshot written by [`Self::save`].
+    ///
+    /// # Errors
+    /// Forwards errors from [`Self::save`].
+    pub fn snapshot_digest(&self) -> Result<String, StoreError> {
+        use sha2::Digest;
+        let mut writer = DigestWriter(sha2::Sha256::new());
+        self.save(&mut writer)?;
+        Ok(format!("sha256:{:x}", writer.0.finalize()))
+    }
+
     /// Writes the project as an `aegis-project` v1 snapshot: one line of
     /// compact JSON ending in `\n` (format in
     /// `docs/adr/0009-save-load-format.md`).
@@ -2157,6 +2182,31 @@ fn apply_snapshot_threat(project: &mut Project, t: wire::ThreatWire) -> Result<(
 mod tests {
     use super::*;
     use crate::testkit;
+
+    #[test]
+    fn snapshot_digest_hashes_the_canonical_saved_bytes() {
+        use sha2::{Digest, Sha256};
+
+        let mut project = Project::new(testkit::second());
+        let mut bytes = Vec::new();
+        project.save(&mut bytes).expect("save empty project");
+        let before = project.snapshot_digest().expect("digest empty project");
+        assert_eq!(before, format!("sha256:{:x}", Sha256::digest(&bytes)));
+
+        project
+            .apply(Op::AddAsset {
+                id: AssetId::new_v7(),
+                name: "Brake ECU".into(),
+                properties: [0].into_iter().collect(),
+                provenance: Provenance::default(),
+            })
+            .expect("add asset");
+        bytes.clear();
+        project.save(&mut bytes).expect("save edited project");
+        let after = project.snapshot_digest().expect("digest edited project");
+        assert_eq!(after, format!("sha256:{:x}", Sha256::digest(&bytes)));
+        assert_ne!(before, after);
+    }
 
     #[test]
     fn capped_reader_allows_exactly_the_cap() {
