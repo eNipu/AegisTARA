@@ -701,6 +701,68 @@ impl ProjectStore for PostgresStore {
             .collect()
     }
 
+    async fn visit_review_ops<A: Send + 'static>(
+        &self,
+        id: ProjectId,
+        after: u64,
+        through: u64,
+        mut accumulator: A,
+        mut visit: impl FnMut(&mut A, &StoredOp) -> Result<(), StoreFault> + Send + 'static,
+    ) -> Result<A, StoreFault> {
+        let client = self.client().await?;
+        client
+            .query_opt(
+                "SELECT 1 FROM aegis_project WHERE project_id = $1 AND org_id = $2",
+                &[&id.as_uuid(), &self.org],
+            )
+            .await
+            .map_err(backend)?
+            .ok_or(StoreFault::Missing)?;
+        let mut cursor = after;
+        let mut head = (after == 0).then(|| genesis(id));
+        while cursor < through {
+            let rows = client
+                .query(
+                    "SELECT op.seq, op.actor, op.timestamp_ms, op.op, op.prev_hash, op.hash
+                     FROM aegis_project_op op JOIN aegis_project p USING (project_id)
+                     WHERE op.project_id = $1 AND op.seq > $2 AND op.seq <= $3 AND p.org_id = $4
+                     ORDER BY op.seq LIMIT 64",
+                    &[
+                        &id.as_uuid(),
+                        &to_i64(cursor)?,
+                        &to_i64(through)?,
+                        &self.org,
+                    ],
+                )
+                .await
+                .map_err(backend)?;
+            if rows.is_empty() {
+                return Err(StoreFault::Corrupt("review op history is truncated".into()));
+            }
+            for row in rows {
+                let op = stored_op(&row)?;
+                if op.seq != cursor + 1 {
+                    return Err(StoreFault::Corrupt(format!(
+                        "op history gap at {}",
+                        cursor + 1
+                    )));
+                }
+                let prev = hash_col(&row, 4)?;
+                let hash = hash_col(&row, 5)?;
+                if head.is_some_and(|head| head != prev) || link(&prev, &op) != hash {
+                    return Err(StoreFault::Corrupt(format!(
+                        "invalid op history link at {}",
+                        op.seq
+                    )));
+                }
+                head = Some(hash);
+                visit(&mut accumulator, &op)?;
+                cursor = op.seq;
+            }
+        }
+        Ok(accumulator)
+    }
+
     async fn active_editors(&self, since_ms: u64) -> Result<Vec<(String, u64)>, StoreFault> {
         let client = self.client().await?;
         let since = to_i64(since_ms)?;

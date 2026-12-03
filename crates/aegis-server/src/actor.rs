@@ -57,6 +57,10 @@ pub struct OpenData {
 /// A project's newest sequence number and who holds its lease.
 #[derive(Debug)]
 pub struct Status {
+    /// Key of the methodology used to encode the accepted operations.
+    pub methodology_key: String,
+    /// Immutable digest of the project's exact methodology pack.
+    pub methodology_digest: String,
     /// Sequence number of the last accepted op.
     pub last_seq: u64,
     /// Current lease holder, if any.
@@ -628,6 +632,8 @@ impl<S: ProjectStore> Actor<S> {
             Cmd::Status(reply) => {
                 let _ = reply.send(Ok(Status {
                     last_seq: self.seq,
+                    methodology_key: self.project.methodology().key().to_owned(),
+                    methodology_digest: self.project.methodology().pack_digest().to_owned(),
                     lock_holder: self.lease.holder(Instant::now()).cloned(),
                 }));
             }

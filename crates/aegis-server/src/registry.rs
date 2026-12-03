@@ -808,6 +808,19 @@ mod tests {
         ) -> Result<Vec<StoredOp>, StoreFault> {
             self.inner.recent_ops(id, limit).await
         }
+        async fn visit_review_ops<A: Send + 'static>(
+            &self,
+            id: ProjectId,
+            after: u64,
+            through: u64,
+            accumulator: A,
+            visit: impl FnMut(&mut A, &StoredOp) -> Result<(), StoreFault> + Send + 'static,
+        ) -> Result<A, StoreFault> {
+            self.inner
+                .visit_review_ops(id, after, through, accumulator, visit)
+                .await
+        }
+
         async fn active_editors(&self, since_ms: u64) -> Result<Vec<(String, u64)>, StoreFault> {
             self.inner.active_editors(since_ms).await
         }
