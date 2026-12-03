@@ -1876,7 +1876,13 @@ fn clear_descriptions_before_removal(
             Op::RemoveCybersecurityClaim { id } => Some(E::Claim(*id)),
             Op::RemoveAssumption { id } => Some(E::Assumption(*id)),
             Op::RemoveSharedStep { id } => Some(E::SharedStep(*id)),
-            Op::RemoveElement { id } => Some(E::Element(*id)),
+            Op::RemoveElement { id }
+                if !project.element(*id).is_some_and(|e| {
+                    matches!(e.kind(), ElementKind::Term | ElementKind::Document)
+                }) =>
+            {
+                Some(E::Element(*id))
+            }
             _ => None,
         };
         // Condition links block removal (the inverse cannot restore them), so

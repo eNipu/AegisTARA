@@ -8,7 +8,7 @@ use aegis_client::pages::{ProjectListKind, project_list, project_list_rows};
 use aegis_client::workspace::{Origin, Workspace, WorkspaceError};
 use aegis_model::{
     AttrValue, ElementId, ElementKind, ElementRef, EntityKind, MAX_ATTRIBUTE_TEXT_CHARS,
-    Methodology, ModelError, Op, OpCodec, Project, Provenance,
+    MAX_NAME_CHARS, Methodology, ModelError, Op, OpCodec, Project, Provenance,
 };
 
 fn methodology() -> Arc<Methodology> {
@@ -528,14 +528,17 @@ fn validation_rejects_wrong_targets_mismatched_fields_blank_names_and_invalid_te
         list: ProjectListKind::Glossary,
         id: term_id,
         field: ProjectListField::Name,
-        text: "Bad\nName".into(),
+        text: "n".repeat(MAX_NAME_CHARS + 1),
     }
     .to_ops(ws.project(), "mira", 17)
     .expect("builds");
-    assert!(matches!(
+    assert_eq!(
         ws.apply(invalid_name_ops, Origin::Edit),
-        Err(WorkspaceError::Model(_))
-    ));
+        Err(WorkspaceError::Model(ModelError::NameTooLong {
+            kind: EntityKind::Element,
+            max: MAX_NAME_CHARS,
+        }))
+    );
 }
 
 #[test]
