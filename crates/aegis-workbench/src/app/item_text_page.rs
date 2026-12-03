@@ -478,6 +478,7 @@ impl ItemTab {
 
     /// Shows `view`.
     pub(super) fn apply_view(&mut self, view: ItemView, cx: &mut Context<Self>) {
+        self.base_marks = view.base_marks;
         self.set_diagram(view.project_name, view.diagram, cx);
         self.set_integration(view.strip, cx);
         self.set_review(view.review, cx);

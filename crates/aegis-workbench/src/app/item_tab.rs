@@ -3,11 +3,12 @@
 //! display list `aegis_client::item_diagram` returns; this view paints it. A
 //! component box lists the threats against it, and each opens.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use aegis_canvas::{Align, Item, Paint, Point};
-use aegis_client::base::ReviewKind;
+use aegis_client::base::{BaseMark, ReviewKind};
 use aegis_client::commands::Edit;
 use aegis_client::explorer::Owner;
 use aegis_client::i18n::Catalog;
@@ -92,6 +93,7 @@ pub struct ItemTab {
     title: SharedString,
     project_name: SharedString,
     diagram: Option<ItemDiagram>,
+    pub(super) base_marks: HashMap<ComponentId, BaseMark>,
     pub(super) picked: Option<ComponentId>,
     integration: Option<IntegrationStrip>,
     review: Option<ReviewStrip>,
@@ -133,6 +135,7 @@ impl ItemTab {
             title,
             project_name,
             diagram,
+            base_marks: HashMap::new(),
             picked: None,
             integration: None,
             review: None,
@@ -275,6 +278,12 @@ impl ItemTab {
         cx.notify();
     }
 
+    /// Inheritance status displayed on the component box with this ID.
+    #[must_use]
+    pub fn base_mark(&self, component: ComponentId) -> Option<BaseMark> {
+        self.base_marks.get(&component).copied()
+    }
+
     /// The integration properties on show, for a system made from a template.
     #[must_use]
     pub fn integration(&self) -> Option<&IntegrationStrip> {
@@ -342,18 +351,19 @@ impl ItemTab {
         };
         let (system, take_base) = (s.system, s.choices.clone());
         let me = cx.entity_id();
-        let (ok, review, strip) = wb.update(cx, |w, cx| {
+        let (ok, view) = wb.update(cx, |w, cx| {
             let edit = Edit::ApplyBaseReview {
                 pack: Arc::clone(w.library()),
                 system,
                 take_base,
             };
             let ok = w.apply_edit_skipping(&edit, Some(me), cx);
-            (ok, w.review_strip(system), w.integration_strip(system))
+            (ok, w.item_view(self.owner))
         });
-        self.review = review;
-        self.integration = strip;
-        cx.notify();
+        self.base_marks = view.base_marks;
+        self.set_diagram(view.project_name, view.diagram, cx);
+        self.review = view.review;
+        self.integration = view.strip;
         ok
     }
 }
@@ -686,6 +696,7 @@ impl Render for ItemTab {
                 continue;
             };
             let at = *b as usize;
+            let mark = d.boxes.get(at).and_then(|b| self.base_mark(b.id));
             surface = surface.child(
                 div()
                     .id(("item-hit", n))
@@ -695,6 +706,18 @@ impl Render for ItemTab {
                     .w(px(rect.size.w))
                     .h(px(rect.size.h))
                     .cursor_pointer()
+                    .when_some(mark, |el, mark| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .bottom(px(2.))
+                                .right(px(4.))
+                                .text_xs()
+                                .bg(color(&t.surface))
+                                .text_color(color(&t.ink_muted))
+                                .child(self.catalog.tr(mark.text_key())),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.connecting.is_some() {
                             this.connect_to(at, cx);

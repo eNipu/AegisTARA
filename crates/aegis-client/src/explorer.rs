@@ -5,6 +5,7 @@
 //! GPUI crate only renders [`ExplorerRow`]s.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use aegis_model::{ElementId, ElementNameDef, ElementNamesDef, Project, SystemSet, SystemUse};
 
@@ -305,6 +306,8 @@ fn label(f: Folder, n: &ElementNamesDef, c: &Catalog) -> String {
 /// count and mark. Rebuild it after every change.
 pub struct ExplorerIndex {
     nodes: HashMap<ExplorerKey, Node>,
+    base_marks: Arc<HashMap<Selection, crate::base::BaseMark>>,
+    base_counts: HashMap<ExplorerKey, (usize, usize)>,
 }
 
 impl ExplorerIndex {
@@ -328,6 +331,8 @@ impl ExplorerIndex {
         };
         let mut ix = ExplorerIndex {
             nodes: HashMap::from([(K::Root, root)]),
+            base_marks: Arc::new(crate::base::base_marks(ws.project())),
+            base_counts: HashMap::new(),
         };
         let fill = |ix: &mut Self, o, at, tree: &[_], member: &Member<'_>| {
             ix.folders(o, at, tree, &items, member, &|f| label(f, names, catalog));
@@ -377,7 +382,53 @@ impl ExplorerIndex {
             );
         }
         ix.marks(ws, &usage, &items);
+        ix.count_base_members();
         ix
+    }
+
+    fn count_base_members(&mut self) {
+        use crate::base::BaseMark;
+        let mut seen = HashSet::new();
+        for (&key, node) in &self.nodes {
+            let ExplorerKey::Element(_, _, selection) = key else {
+                continue;
+            };
+            let Some(mark) = self.base_marks.get(&selection) else {
+                continue;
+            };
+            let mut parent = node.parent;
+            while let Some(folder @ ExplorerKey::Folder(owner, kind)) = parent {
+                let mut count = |key| {
+                    if seen.insert((key, selection)) {
+                        let (inherited, overridden) = self.base_counts.entry(key).or_default();
+                        match mark {
+                            BaseMark::Inherited => *inherited += 1,
+                            BaseMark::Overridden => *overridden += 1,
+                        }
+                    }
+                };
+                count(folder);
+                // TARA mode groups the same step across owners if there
+                // is no project-level folder of that kind.
+                let step = ExplorerKey::Folder(Owner::Project, kind);
+                if owner != Owner::Project && !self.nodes.contains_key(&step) {
+                    count(step);
+                }
+                parent = self.nodes.get(&folder).and_then(|n| n.parent);
+            }
+        }
+    }
+
+    /// Live inheritance marks for the project state represented by this index.
+    #[must_use]
+    pub fn base_marks(&self) -> &Arc<HashMap<Selection, crate::base::BaseMark>> {
+        &self.base_marks
+    }
+
+    /// Inherited and overridden member counts for a folder, in that order.
+    #[must_use]
+    pub fn base_counts(&self, key: ExplorerKey) -> (usize, usize) {
+        self.base_counts.get(&key).copied().unwrap_or_default()
     }
 
     /// Marks system `o` External: its own icon, and its empty top-level

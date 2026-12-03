@@ -10,6 +10,7 @@ use aegis_canvas::{
     Direction, DisplayList, Item, LayoutConfig, Minimap, NodeKind, NodeStyle, Paint, Point,
     RenderOptions, Scene, Size, Tone, Viewport, render as render_scene,
 };
+use aegis_client::base::BaseMark;
 use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
 use aegis_client::library::{InsertMode, InsertOptions, LibraryView};
@@ -28,6 +29,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::color;
@@ -54,6 +56,7 @@ pub struct TreeTab {
     system_slot: Option<u8>,
     pub(super) scene: Scene,
     node_ids: Vec<NodeId>,
+    base_marks: HashMap<NodeId, BaseMark>,
     pub(super) selected: Option<NodeId>,
     viewport: Viewport,
     pub(super) read_only: bool,
@@ -80,6 +83,7 @@ impl TreeTab {
         system_slot: Option<u8>,
         selected_node: Option<NodeId>,
         ws: &Workspace,
+        marks: &HashMap<Selection, BaseMark>,
         read_only: bool,
         workbench: WeakEntity<Workbench>,
         catalog: Rc<Catalog>,
@@ -98,6 +102,7 @@ impl TreeTab {
                 |_| NodeStyle::default(),
             ),
             node_ids: Vec::new(),
+            base_marks: HashMap::new(),
             selected: selected_node,
             viewport: Viewport::new(Size::new(DEFAULT_VIEW_W, DEFAULT_VIEW_H)),
             read_only,
@@ -113,7 +118,7 @@ impl TreeTab {
             light: light(),
             dark: dark(),
         };
-        tab.rebuild(ws);
+        tab.rebuild(ws, marks);
         tab.fit_to_view();
         tab
     }
@@ -124,13 +129,14 @@ impl TreeTab {
         breadcrumb: Vec<SharedString>,
         system_slot: Option<u8>,
         ws: &Workspace,
+        marks: &HashMap<Selection, BaseMark>,
         read_only: bool,
         cx: &mut Context<Self>,
     ) {
         self.breadcrumb = breadcrumb;
         self.system_slot = system_slot;
         self.read_only = read_only;
-        self.rebuild(ws);
+        self.rebuild(ws, marks);
         let gone = |n: NodeId| read_only || !self.node_ids.contains(&n);
         if self.menu.as_ref().is_some_and(|m| gone(m.node)) {
             self.menu = None;
@@ -430,7 +436,7 @@ impl TreeTab {
             .unwrap_or(false);
         if applied {
             let _ = wb.read_with(cx, |w, _| {
-                self.rebuild(w.workspace());
+                self.rebuild(w.workspace(), w.base_marks());
             });
             cx.notify();
         }
@@ -536,7 +542,14 @@ impl TreeTab {
         self.run_edit(edit, cx);
     }
 
-    fn rebuild(&mut self, ws: &Workspace) {
+    /// Inheritance status displayed on the node with this ID.
+    #[must_use]
+    pub fn base_mark(&self, node: NodeId) -> Option<BaseMark> {
+        self.base_marks.get(&node).copied()
+    }
+
+    fn rebuild(&mut self, ws: &Workspace, marks: &HashMap<Selection, BaseMark>) {
+        self.base_marks.clear();
         let project = ws.project();
         let Some(tree_idx) = project.attack_tree_idx(&self.tree_id) else {
             self.node_ids.clear();
@@ -555,6 +568,9 @@ impl TreeTab {
         let mut ids = vec![NodeId::new_v7(); tree.len()];
         for (idx, nid, _) in tree.iter() {
             ids[idx.index()] = nid;
+            if let Some(&mark) = marks.get(&Selection::TreeNode(self.tree_id, nid)) {
+                self.base_marks.insert(nid, mark);
+            }
         }
         self.node_ids = ids;
 
@@ -999,6 +1015,15 @@ impl Render for TreeTab {
                                         .text_color(color(&t.ink))
                                         .child(label),
                                 )
+                                .when_some(self.base_mark(node_id), |d, mark| {
+                                    d.child(
+                                        div()
+                                            .flex_none()
+                                            .text_xs()
+                                            .text_color(color(&t.ink_muted))
+                                            .child(self.catalog.tr(mark.text_key())),
+                                    )
+                                })
                                 .child(
                                     div()
                                         .px_1()

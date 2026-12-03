@@ -126,6 +126,7 @@ struct Palette {
 pub(super) struct ItemView {
     pub project_name: SharedString,
     pub diagram: Option<aegis_client::item_diagram::ItemDiagram>,
+    pub base_marks: HashMap<aegis_model::ComponentId, aegis_client::base::BaseMark>,
     pub strip: Option<super::item_tab::IntegrationStrip>,
     pub review: Option<super::item_tab::ReviewStrip>,
     pub texts: Vec<super::item_text_page::TextSectionView>,
@@ -860,10 +861,16 @@ impl Workbench {
         let rows = self.index.rows(&self.state);
         let selected = self.state.selected;
         let mode = self.state.mode;
-        let marks = aegis_client::base::base_marks(self.workspace.project());
+        let counts = rows
+            .iter()
+            .filter_map(|row| {
+                let counts = self.index.base_counts(row.key);
+                (counts != (0, 0)).then_some((row.key, counts))
+            })
+            .collect();
         self.explorer.update(cx, |p, cx| {
             p.set_rows(mode, rows, selected, cx);
-            p.set_base_marks(marks, cx);
+            p.set_base_marks(Arc::clone(self.index.base_marks()), counts, cx);
             p.set_base_pack(&self.library, cx);
         });
         cx.notify();
@@ -965,7 +972,16 @@ impl Workbench {
             let catalog = Rc::clone(&self.catalog);
             let tree_tab = cx.new(|cx| {
                 TreeTab::new(
-                    tree_id, segments, slot, sel_node, ws, read_only, wb, catalog, cx,
+                    tree_id,
+                    segments,
+                    slot,
+                    sel_node,
+                    ws,
+                    self.base_marks(),
+                    read_only,
+                    wb,
+                    catalog,
+                    cx,
                 )
             });
             let handle = panel_handle(tree_tab.clone());
@@ -2443,9 +2459,16 @@ impl Workbench {
             Owner::System(s) => (self.integration_strip(s), self.review_strip(s)),
             _ => (None, None),
         };
+        let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project(), owner);
+        let base_marks = diagram
+            .iter()
+            .flat_map(|d| &d.boxes)
+            .filter_map(|b| Some((b.id, *self.base_marks().get(&Selection::Component(b.id))?)))
+            .collect();
         ItemView {
             project_name: SharedString::from(self.name.clone()),
-            diagram: aegis_client::item_diagram::item_diagram(self.workspace.project(), owner),
+            diagram,
+            base_marks,
             strip,
             review,
             texts: self.item_texts(owner),
@@ -2455,6 +2478,10 @@ impl Workbench {
             source_default: self.settings.editor_source_default.unwrap_or_default(),
             spell_check: self.settings.editor_spell_check.unwrap_or_default(),
         }
+    }
+
+    pub(super) fn base_marks(&self) -> &HashMap<Selection, aegis_client::base::BaseMark> {
+        self.index.base_marks()
     }
 
     /// The item definition schematic tab opened for `key`, if any.
@@ -2945,7 +2972,14 @@ impl Workbench {
             .collect();
         for (e, (segments, slot)) in updates {
             e.update(cx, |t, cx| {
-                t.refresh(segments, slot, &self.workspace, read_only, cx);
+                t.refresh(
+                    segments,
+                    slot,
+                    &self.workspace,
+                    self.base_marks(),
+                    read_only,
+                    cx,
+                );
             });
         }
     }
