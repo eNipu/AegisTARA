@@ -14,6 +14,7 @@ pub use aegis_client::inspector::{
 };
 use aegis_client::picker::MultiLinkPicker;
 use aegis_client::relations::{self, ElementKind, RelationKey};
+use aegis_client::review::target_for_selection;
 use aegis_client::view::Selection;
 use aegis_client::what_if::{WhatIf, if_condition_off};
 use aegis_client::workspace::Workspace;
@@ -32,6 +33,7 @@ use gpui_component::{
 
 use super::panels::dock_panel;
 use super::picker_view::MultiLinkPickerView;
+use super::review_thread::ReviewThreadBody;
 use super::widgets::{chip_box, pill_box, section_heading, tone_pill_colors};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
@@ -46,6 +48,7 @@ pub struct InspectorPanel {
     view: Option<InspectorView>,
     base: Option<BaseInfo>,
     if_off: Option<WhatIf>,
+    review: Option<Entity<ReviewThreadBody>>,
     active_picker: Option<(RelationKey, Entity<MultiLinkPickerView>)>,
     light: Tokens,
     dark: Tokens,
@@ -70,6 +73,7 @@ impl InspectorPanel {
             view: None,
             base: None,
             if_off: None,
+            review: None,
             active_picker: None,
             light: light(),
             dark: dark(),
@@ -87,6 +91,7 @@ impl InspectorPanel {
             self.view = None;
             self.base = None;
             self.active_picker = None;
+            self.review = None;
             cx.notify();
             return false;
         };
@@ -94,6 +99,14 @@ impl InspectorPanel {
         let same = self.selection == Some(sel);
         if !same {
             self.selection = Some(sel);
+            self.review = Some(cx.new(|cx| {
+                ReviewThreadBody::new(
+                    target_for_selection(sel),
+                    Rc::clone(&self.catalog),
+                    self.workbench.clone(),
+                    cx,
+                )
+            }));
             self.active_picker = None;
         }
         cx.notify();
@@ -235,6 +248,11 @@ impl InspectorPanel {
     #[must_use]
     pub fn selection(&self) -> Option<Selection> {
         self.selection
+    }
+
+    /// Discussion for the selected element.
+    pub fn review_thread(&self) -> Option<&Entity<ReviewThreadBody>> {
+        self.review.as_ref()
     }
 
     /// The currently open inline multi-link picker view, if any.
@@ -830,6 +848,7 @@ impl Render for InspectorPanel {
             .children(base)
             .children(explain)
             .children(if_off)
+            .children(self.review.clone())
             .when(!fwd_rows.is_empty(), |d| {
                 let head = section_heading(self.catalog.tr("inspector-relations"), muted);
                 d.child(v_flex().gap_2().child(head).children(fwd_rows))

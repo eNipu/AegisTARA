@@ -4,6 +4,48 @@
 use aegis_model::{ElementRef, ReviewTarget};
 use aegis_proto as pb;
 
+use crate::{table::selection_element_ref, view::Selection};
+
+/// Maps an inspector selection to its stable review identity.
+#[must_use]
+pub fn target_for_selection(selection: Selection) -> ReviewTarget {
+    match selection {
+        Selection::TreeNode(tree, node) => ReviewTarget::TreeNode(tree, node),
+        Selection::Party(id) => ReviewTarget::Party(id),
+        Selection::Condition(id) => ReviewTarget::Condition(id),
+        ordinary => match selection_element_ref(ordinary) {
+            Some(element) => ReviewTarget::Element(element),
+            None => unreachable!("ordinary selection has an element reference"),
+        },
+    }
+}
+
+/// Maps a selectable review target back to its inspector selection.
+#[must_use]
+pub fn selection_for_target(target: ReviewTarget) -> Option<Selection> {
+    use ElementRef as E;
+    use ReviewTarget as T;
+    Some(match target {
+        T::TreeNode(tree, node) => Selection::TreeNode(tree, node),
+        T::Party(id) => Selection::Party(id),
+        T::Condition(id) => Selection::Condition(id),
+        T::Element(E::Component(id)) => Selection::Component(id),
+        T::Element(E::Interface(id)) => Selection::Interface(id),
+        T::Element(E::DataFlow(id)) => Selection::DataFlow(id),
+        T::Element(E::TrustBoundary(id)) => Selection::TrustBoundary(id),
+        T::Element(E::Asset(id)) => Selection::Asset(id),
+        T::Element(E::Damage(id)) => Selection::Damage(id),
+        T::Element(E::Threat(id)) => Selection::Threat(id),
+        T::Element(E::Tree(id)) => Selection::Tree(id),
+        T::Element(E::SharedStep(id)) => Selection::SharedStep(id),
+        T::Element(E::Control(id)) => Selection::Control(id),
+        T::Element(E::Goal(id)) => Selection::Goal(id),
+        T::Element(E::Claim(id)) => Selection::Claim(id),
+        T::Element(E::Assumption(id)) => Selection::Assumption(id),
+        T::Element(E::Project | E::ItemDescription | E::ItemScope | E::Element(_)) => return None,
+    })
+}
+
 /// A checked hosted review record and its accepted change coverage.
 #[derive(Clone, Debug)]
 pub struct ReviewSnapshot {

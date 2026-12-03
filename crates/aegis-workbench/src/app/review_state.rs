@@ -1,11 +1,45 @@
 //! Review records for the saved project currently displayed in the workbench.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use aegis_client::commands::Command;
 use aegis_client::review::{ReviewAction, ReviewChange, ReviewSnapshot, ReviewThread};
 use aegis_client::{review_folder::FolderReviews, state::ProjectView};
+use aegis_model::ReviewTarget;
 use gpui::Context;
+
+pub(super) type OpenTargets = Arc<HashSet<ReviewTarget>>;
+
+#[derive(Default)]
+struct ThreadIndex {
+    by_target: HashMap<ReviewTarget, Vec<usize>>,
+    open: OpenTargets,
+}
+
+impl ThreadIndex {
+    fn rebuild(&mut self, threads: &[ReviewThread]) {
+        self.by_target.clear();
+        let mut open = HashSet::new();
+        for (index, thread) in threads.iter().enumerate() {
+            if let Some(target) = thread
+                .notes
+                .first()
+                .and_then(|note| note.target.parse().ok())
+            {
+                self.by_target.entry(target).or_default().push(index);
+                if thread.open {
+                    open.insert(target);
+                }
+            }
+        }
+        if *self.open != open {
+            self.open = Arc::new(open);
+        }
+    }
+}
 
 use super::workbench::{Workbench, now_ms};
 
@@ -15,6 +49,7 @@ type WriteResult = Option<(u64, Result<(), String>)>;
 pub(super) struct HostedReviews {
     revision: (u64, u64),
     snapshot: Option<Result<Arc<ReviewSnapshot>, String>>,
+    index: ThreadIndex,
     changes: HashMap<String, ReviewChange>,
     can_append: bool,
     pending: Option<u64>,
@@ -38,6 +73,11 @@ impl HostedReviews {
         if refresh {
             self.revision = rev;
             self.snapshot.clone_from(&view.reviews);
+            if !same {
+                let threads = self.snapshot.as_ref().and_then(|s| s.as_ref().ok());
+                self.index
+                    .rebuild(threads.map_or(&[], |s| s.threads.as_slice()));
+            }
             self.changes.clear();
             if let Some(Ok(s)) = &self.snapshot {
                 let (seq, notes) = (view.confirmed_seq, s.threads.iter().flat_map(|t| &t.notes));
@@ -58,6 +98,7 @@ impl HostedReviews {
 pub(super) struct LocalReviews {
     record: Option<Result<FolderReviews, String>>,
     threads: Vec<ReviewThread>,
+    index: ThreadIndex,
     changes: HashMap<String, ReviewChange>,
     write: WriteResult,
 }
@@ -78,6 +119,36 @@ impl Workbench {
             Some(Ok(r)) => (r.threads(), r.changes(proj).unwrap_or_default()),
             _ => Default::default(),
         };
+        local.index.rebuild(&local.threads);
+    }
+
+    fn review_index(&self) -> &ThreadIndex {
+        self.hosted
+            .as_ref()
+            .map_or(&self.local_reviews.index, |_| &self.hosted_reviews.index)
+    }
+
+    pub(super) fn open_review_targets(&self) -> &OpenTargets {
+        &self.review_index().open
+    }
+
+    /// Checked threads for a stable target in record order.
+    pub fn review_threads_for(
+        &self,
+        target: ReviewTarget,
+    ) -> Result<impl Iterator<Item = &ReviewThread>, &str> {
+        let threads = self.review_threads()?;
+        Ok(self
+            .review_index()
+            .by_target
+            .get(&target)
+            .into_iter()
+            .flatten()
+            .map(|&i| &threads[i]))
+    }
+
+    pub(super) fn review_waiting(&self, id: u64) -> bool {
+        self.hosted.is_some() && self.hosted_reviews.pending == Some(id)
     }
 
     /// The displayed project's grouped review record, or the latest read error.
@@ -177,7 +248,7 @@ impl Workbench {
                 .send_review_at(Command::LoadReviews, self.hosted_reviews.revision);
         } else {
             self.load_local_reviews();
-            cx.notify();
         }
+        cx.notify();
     }
 }

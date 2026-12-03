@@ -1,12 +1,13 @@
 //! Column-spec-driven GPUI table tab state and UI-14 presentation.
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use aegis_client::explorer::Owner;
 use aegis_client::grid::GridSelection;
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::vocabulary_for_lang;
+use aegis_client::review::target_for_selection;
 use aegis_client::table::{Cell, LinkChip, TableRow, table_rows_for_owner, table_source_json};
 use aegis_client::table_filter::{ColumnFilter, TableFilters};
 use aegis_client::view::{ColumnKind, ColumnSpec, Selection, TableId};
@@ -25,6 +26,7 @@ use gpui_component::{
 
 use super::color;
 use super::panels::dock_panel;
+use super::review_state::OpenTargets;
 use super::status_bar::TableTelemetry;
 use super::table_edit::ActiveEditor;
 use super::widgets::{breadcrumb_bar, pill_box, tone_pill_colors};
@@ -98,6 +100,9 @@ pub struct TableTab {
     pub(super) all_headings: Vec<String>,
     pub(super) headings: Vec<String>,
     pub(super) filters: TableFilters,
+    pub(super) notes_only: bool,
+    open_targets: OpenTargets,
+    _review_sub: Option<Subscription>,
     pub(super) filtered_indices: Vec<usize>,
     pub(super) selection: Option<GridSelection>,
     pub(super) editor: Option<ActiveEditor>,
@@ -155,6 +160,12 @@ impl TableTab {
                 }
             }
         });
+        let review_sub = workbench.upgrade().map(|wb| {
+            cx.observe(&wb, |tab, wb, cx| {
+                let targets = wb.read(cx).open_review_targets().clone();
+                tab.set_open_review_targets(targets, cx);
+            })
+        });
         Self {
             focus_handle: cx.focus_handle(),
             title,
@@ -167,6 +178,9 @@ impl TableTab {
             all_headings,
             headings,
             filters,
+            notes_only: false,
+            open_targets: OpenTargets::default(),
+            _review_sub: review_sub,
             filtered_indices,
             selection: None,
             editor: None,
@@ -237,9 +251,9 @@ impl TableTab {
             &self.visible_cols,
             &self.catalog,
         );
+        let selected = self.selected_targets();
         (self.rows, self.all_headings, self.headings) = built;
-        self.filtered_indices = self.filters.matching_rows(&self.rows, self.table.columns());
-        self.clamp_selection();
+        self.match_filters(selected);
         if developer_source_enabled && self.source_mode {
             self.source_text = SharedString::from(table_source_json(ws.project(), self.table));
         }
@@ -258,6 +272,50 @@ impl TableTab {
         self.apply_refresh(title, ws, visible_cols, developer_source_enabled);
         self.sync_editor_on_refresh(Some(ws.project()), skip, cx);
         cx.notify();
+    }
+
+    pub(super) fn set_open_review_targets(&mut self, targets: OpenTargets, cx: &mut Context<Self>) {
+        if !Arc::ptr_eq(&self.open_targets, &targets) {
+            self.open_targets = targets;
+            if self.notes_only {
+                self.recompute_filtered(cx);
+            }
+        }
+    }
+
+    /// Restricts the grid to rows with unresolved review threads.
+    pub fn set_notes_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.notes_only = on;
+        self.recompute_filtered(cx);
+    }
+
+    pub(super) fn selected_targets(&self) -> [Option<Selection>; 2] {
+        self.selection.map_or([None; 2], |sel| {
+            [sel.anchor_row, sel.active_row]
+                .map(|i| self.displayed_row(i).and_then(|row| row.target))
+        })
+    }
+
+    pub(super) fn match_filters(&mut self, selected: [Option<Selection>; 2]) {
+        self.filtered_indices = self.filters.matching_rows(&self.rows, self.table.columns());
+        if self.notes_only {
+            self.filtered_indices.retain(|&i| {
+                self.rows[i]
+                    .target
+                    .is_some_and(|target| self.open_targets.contains(&target_for_selection(target)))
+            });
+        }
+        let [anchor, active] = selected.map(|target| {
+            let target = target?;
+            self.filtered_indices
+                .iter()
+                .position(|&i| self.rows[i].target == Some(target))
+        });
+        if let Some(sel) = &mut self.selection {
+            sel.anchor_row = anchor.unwrap_or(sel.anchor_row);
+            sel.active_row = active.unwrap_or(sel.active_row);
+        }
+        self.clamp_selection();
     }
 
     pub(super) fn clamp_selection(&mut self) {
