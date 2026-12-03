@@ -557,7 +557,6 @@ impl Workbench {
 
     /// Refreshes the bottom dock panel from the current workspace and state.
     pub(super) fn refresh_bottom(&self, cx: &mut Context<Self>) {
-        self.explorer.update(cx, |_, cx| cx.notify());
         let changes = self.changes_snapshot();
         self.bottom
             .update(cx, |b, cx| b.refresh(&self.workspace, changes, cx));
