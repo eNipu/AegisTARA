@@ -1,0 +1,125 @@
+{
+  "job": "236-base-inheritance-rest",
+  "slices": [
+    {
+      "id": "236a",
+      "title": "Apply new base properties threats and branches",
+      "tier": "hard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/library.rs",
+        "crates/aegis-client/src/templates.rs",
+        "crates/aegis-client/tests/base_review_added.rs",
+        "crates/aegis-client/tests/base_review.rs"
+      ],
+      "max_lines": 576,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test base_review_added --test base_review"
+      ]
+    },
+    {
+      "id": "236b",
+      "title": "Detach and derive into an existing system",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/templates.rs",
+        "crates/aegis-client/tests/base_links.rs"
+      ],
+      "max_lines": 288,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test base_links"
+      ]
+    },
+    {
+      "id": "236c",
+      "title": "Restore missing base parts and reset tree steps",
+      "tier": "hard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-workbench/src/app/inspector.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/tests/base_structure.rs",
+        "crates/aegis-workbench/tests/base_inheritance_view.rs"
+      ],
+      "max_lines": 552,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client",
+        "crates/aegis-workbench"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test base_structure",
+        "cargo test --locked -p aegis-workbench --test base_inheritance_view"
+      ]
+    },
+    {
+      "id": "236d",
+      "title": "Expose the Base library and pack loading",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/panels.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/tests/base_review_view.rs",
+        "crates/aegis-workbench/tests/base_inheritance_view.rs"
+      ],
+      "max_lines": 500,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-workbench",
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test base_review_view --test base_inheritance_view"
+      ]
+    },
+    {
+      "id": "236e",
+      "title": "Show base status in folders canvases and exports",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/base.rs",
+        "crates/aegis-client/src/explorer.rs",
+        "crates/aegis-client/src/report/doc.rs",
+        "crates/aegis-client/src/report/xlsx.rs",
+        "crates/aegis-client/tests/base_outputs.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/panels.rs",
+        "crates/aegis-workbench/src/app/tree_tab.rs",
+        "crates/aegis-workbench/src/app/item_tab.rs",
+        "crates/aegis-workbench/src/app/item_text_page.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/tests/base_inheritance_view.rs"
+      ],
+      "max_lines": 584,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-client --test base_outputs --test report_evidence",
+        "cargo test --locked -p aegis-workbench --test base_inheritance_view"
+      ]
+    }
+  ]
+}

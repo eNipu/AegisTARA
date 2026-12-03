@@ -4131,6 +4131,74 @@
       ],
       "decision": null,
       "updated": "2026-12-03T07:22:18Z"
+    },
+    {
+      "id": "236-base-inheritance-rest",
+      "title": "Base inheritance, the rest",
+      "branch": "factory/236-base-inheritance-rest",
+      "stage": "merged",
+      "slice": "236e",
+      "base": "31acbd43cace6ab4878666cde9da44aab38260bf",
+      "reviews": {
+        "slice": "236e",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "236a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 520
+        },
+        {
+          "slice": "236b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 111
+        },
+        {
+          "slice": "236c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 537
+        },
+        {
+          "slice": "236d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 374
+        },
+        {
+          "slice": "236e",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 383
+        }
+      ],
+      "decision": null,
+      "updated": "2026-12-03T08:25:23Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
