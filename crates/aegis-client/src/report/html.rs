@@ -96,7 +96,7 @@ fn image_html(media_type: &str, bytes: &[u8], alt: &str) -> String {
 }
 
 /// Renders a document to HTML. O(blocks).
-fn render_html(doc: &ReportDoc) -> String {
+pub(super) fn render_html(doc: &ReportDoc) -> String {
     // Pass 1: assign anchor ids in block order and collect the level-2
     // headings for the table of contents.
     let mut anchors: Vec<Option<String>> = Vec::with_capacity(doc.blocks.len());

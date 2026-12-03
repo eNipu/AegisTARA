@@ -87,14 +87,16 @@ fn sheet_name(raw: &str) -> String {
 
 /// Makes sheet names unique by appending ` (2)`, ` (3)`, ... when a name
 /// repeats.
-fn unique_names(sheets: &mut [Sheet]) {
+fn unique_names(sheets: &mut [Sheet], reserved: Option<&str>) {
     use std::collections::HashSet;
     let mut seen: HashSet<String> = HashSet::new();
     for sheet in sheets {
         let base = sheet.name.clone();
         let mut candidate = base.clone();
         let mut i = 2usize;
-        while !seen.insert(candidate.clone()) {
+        while reserved.is_some_and(|name| candidate.eq_ignore_ascii_case(name))
+            || !seen.insert(candidate.clone())
+        {
             candidate = format!("{base} ({i})");
             i += 1;
         }
@@ -453,11 +455,20 @@ pub fn report_workbook_xlsx_with_figures(
 /// rows of each sheet. A project with no systems gives the same bytes as
 /// `report_workbook_xlsx_with_figures`. Time O(project size).
 #[must_use]
-#[allow(clippy::too_many_lines)]
 pub fn report_workbook_xlsx_in(
     ws: &Workspace,
     figures: &[super::profile::FigureAttachment],
     view: &crate::systems::SystemView,
+) -> Vec<u8> {
+    workbook_xlsx(ws, figures, view, None)
+}
+
+#[allow(clippy::too_many_lines)]
+pub(super) fn workbook_xlsx(
+    ws: &Workspace,
+    figures: &[super::profile::FigureAttachment],
+    view: &crate::systems::SystemView,
+    evidence: Option<Vec<Vec<String>>>,
 ) -> Vec<u8> {
     let p = ws.project();
     let has_conditions = p.conditions().next().is_some();
@@ -1246,7 +1257,14 @@ pub fn report_workbook_xlsx_in(
             }
         }
     }
-    unique_names(&mut sheets);
+    unique_names(&mut sheets, evidence.as_ref().map(|_| "Evidence"));
+    if let Some(mut rows) = evidence {
+        rows.insert(0, vec!["Field".to_owned(), "Value".to_owned()]);
+        sheets.push(Sheet {
+            name: "Evidence".to_owned(),
+            rows,
+        });
+    }
     workbook_bytes(&sheets)
 }
 
