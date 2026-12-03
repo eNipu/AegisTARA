@@ -648,6 +648,7 @@ workbench-tree-delete = 削除
 workbench-tree-search = ライブラリを検索
 workbench-tree-suggest-steps = ステップを提案
 workbench-tree-suggestions = 提案を確認
+workbench-tree-proposed = 提案
 workbench-tree-suggestion-accept = 承認
 workbench-tree-suggestion-reject = 却下
 workbench-tree-suggestion-accept-all = すべて承認

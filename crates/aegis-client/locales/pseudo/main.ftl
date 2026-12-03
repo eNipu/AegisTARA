@@ -649,6 +649,7 @@ workbench-tree-delete = ⟦Délété␣⟧
 workbench-tree-search = ⟦Séârch thé lîbrârý␣⟧
 workbench-tree-suggest-steps = ⟦Sûggést stéps␣⟧
 workbench-tree-suggestions = ⟦Révîéw sûggéstîôns␣⟧
+workbench-tree-proposed = ⟦Prôpôséd␣⟧
 workbench-tree-suggestion-accept = ⟦Âccépt␣⟧
 workbench-tree-suggestion-reject = ⟦Réjéct␣⟧
 workbench-tree-suggestion-accept-all = ⟦Âccépt âll␣⟧
