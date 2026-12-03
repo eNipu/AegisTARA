@@ -31,6 +31,56 @@ fn refused(ws: &Workspace, edit: &Edit) -> EditError {
 }
 
 #[test]
+fn export_projects_document_columns_for_other_element_kinds() {
+    let mut ws = workspace();
+    let id = ElementId::new_v7();
+    let kind = ElementKind::MisuseCase;
+    let provenance = Provenance::human("mira", 10);
+    let mut ops = vec![Op::AddElement {
+        id,
+        kind,
+        name: "Spoofed key fob".into(),
+        provenance: provenance.clone(),
+    }];
+    for (key, text) in [
+        ("document-id", "MC-04"),
+        ("version", "2.1"),
+        ("link", "https://example.invalid/mc-04"),
+    ] {
+        ops.push(Op::SetElementAttribute {
+            id,
+            key: key.into(),
+            value: Some(AttrValue::Text(text.into())),
+            provenance: provenance.clone(),
+        });
+    }
+    ws.apply(ops, Origin::Edit)
+        .expect("misuse case with attributes");
+
+    assert_eq!(
+        project_list(&ws, kind),
+        (
+            [
+                "document-title",
+                "document-id",
+                "document-version",
+                "document-link",
+            ],
+            vec![
+                [
+                    "Spoofed key fob",
+                    "MC-04",
+                    "2.1",
+                    "https://example.invalid/mc-04",
+                ]
+                .map(str::to_owned)
+                .to_vec()
+            ],
+        )
+    );
+}
+
+#[test]
 fn glossary_and_documents_edits_projections_clears_and_noops() {
     assert_eq!(ProjectListKind::Glossary.element_kind(), ElementKind::Term);
     assert_eq!(
@@ -52,8 +102,12 @@ fn glossary_and_documents_edits_projections_clears_and_noops() {
     );
 
     let mut ws = workspace();
-    let term_id = ElementId::new_v7();
-    let doc_id = ElementId::new_v7();
+    let term_id = "00000000-0000-7000-8000-000000000003"
+        .parse()
+        .expect("term ID");
+    let doc_id = "00000000-0000-7000-8000-000000000004"
+        .parse()
+        .expect("document ID");
 
     run(
         &mut ws,
@@ -165,51 +219,21 @@ fn glossary_and_documents_edits_projections_clears_and_noops() {
         Some(&AttrValue::Text("https://example.invalid/21434".into()))
     );
 
-    // Both projections agree with literal expected values.
-    let expected_glossary_row = vec![
-        "CAN".to_owned(),
-        "Controller Area Network".to_owned(),
-        "車載ネットワーク".to_owned(),
-        "GL00".to_owned(),
-    ];
-    assert_eq!(
-        project_list_rows(&ws, ProjectListKind::Glossary),
-        vec![(term_id, expected_glossary_row.clone())]
+    // The later rows have lower IDs and sort after the first rows by name.
+    let choice_term = "00000000-0000-7000-8000-000000000001"
+        .parse()
+        .expect("legacy term ID");
+    let manual_id = "00000000-0000-7000-8000-000000000002"
+        .parse()
+        .expect("manual ID");
+    run(
+        &mut ws,
+        &Edit::AddProjectListRow {
+            list: ProjectListKind::Documents,
+            id: manual_id,
+            name: "Owner Manual".into(),
+        },
     );
-    assert_eq!(
-        project_list(&ws, ElementKind::Term),
-        (
-            ["term", "term-description", "term-japanese", "id"],
-            vec![expected_glossary_row]
-        )
-    );
-
-    let expected_doc_row = vec![
-        "ISO/SAE 21434".to_owned(),
-        "ISO-21434".to_owned(),
-        "2021".to_owned(),
-        "https://example.invalid/21434".to_owned(),
-    ];
-    assert_eq!(
-        project_list_rows(&ws, ProjectListKind::Documents),
-        vec![(doc_id, expected_doc_row.clone())]
-    );
-    assert_eq!(
-        project_list(&ws, ElementKind::Document),
-        (
-            [
-                "document-title",
-                "document-id",
-                "document-version",
-                "document-link",
-            ],
-            vec![expected_doc_row]
-        )
-    );
-
-    // Existing Choice/Level attributes continue to project as text, and
-    // non-term/document kinds keep the document-shaped fallback in `project_list`.
-    let choice_term = ElementId::new_v7();
     ws.apply(
         vec![
             Op::AddElement {
@@ -234,19 +258,57 @@ fn glossary_and_documents_edits_projections_clears_and_noops() {
         Origin::Edit,
     )
     .expect("legacy choice/level");
-    let rows = project_list_rows(&ws, ProjectListKind::Glossary);
-    assert!(rows.contains(&(
-        choice_term,
+
+    let expected_choice_row = ["ECU", "ecu_choice", "level_one", "GL01"]
+        .map(str::to_owned)
+        .to_vec();
+    let expected_glossary_row = vec![
+        "CAN".to_owned(),
+        "Controller Area Network".to_owned(),
+        "車載ネットワーク".to_owned(),
+        "GL00".to_owned(),
+    ];
+    assert_eq!(
+        project_list_rows(&ws, ProjectListKind::Glossary),
         vec![
-            "ECU".to_owned(),
-            "ecu_choice".to_owned(),
-            "level_one".to_owned(),
-            "GL01".to_owned(),
+            (choice_term, expected_choice_row.clone()),
+            (term_id, expected_glossary_row.clone()),
         ]
-    )));
-    let (fallback_headers, fallback_rows) = project_list(&ws, ElementKind::MisuseCase);
-    assert_eq!(fallback_headers, ProjectListKind::Documents.headers());
-    assert!(fallback_rows.is_empty());
+    );
+    assert_eq!(
+        project_list(&ws, ElementKind::Term),
+        (
+            ["term", "term-description", "term-japanese", "id"],
+            vec![expected_choice_row, expected_glossary_row]
+        )
+    );
+
+    let expected_doc_row = vec![
+        "ISO/SAE 21434".to_owned(),
+        "ISO-21434".to_owned(),
+        "2021".to_owned(),
+        "https://example.invalid/21434".to_owned(),
+    ];
+    let expected_manual_row = ["Owner Manual", "", "", ""].map(str::to_owned).to_vec();
+    assert_eq!(
+        project_list_rows(&ws, ProjectListKind::Documents),
+        vec![
+            (manual_id, expected_manual_row.clone()),
+            (doc_id, expected_doc_row.clone()),
+        ]
+    );
+    assert_eq!(
+        project_list(&ws, ElementKind::Document),
+        (
+            [
+                "document-title",
+                "document-id",
+                "document-version",
+                "document-link",
+            ],
+            vec![expected_manual_row, expected_doc_row]
+        )
+    );
 
     // Equal normalized names and identical stored text are no-ops.
     for noop in [
