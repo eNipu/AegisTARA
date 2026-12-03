@@ -943,3 +943,20 @@ app-settings-developer = ⟦Dévélôpér␣⟧
 app-settings-developer-source = ⟦Shôw réâd-ônly JSON sôûrcé côntrôls␣⟧
 app-settings-developer-logs = ⟦Lâûnch thé wôrkbénch frôm â térmînâl tô séé îts lôgs. Sét RUST_LOG tô côntrôl thé lôg lévél.␣⟧
 app-settings-developer-problems = ⟦Ôpén Prôbléms␣⟧
+
+## Base library in the explorer
+
+explorer-base-folder = ［Báśé líbrárý］
+explorer-base-version = ［Páćḱ vérśíóń { $version }］
+explorer-base-load = ［Ĺóád báśé páćḱ］
+explorer-base-target = ［Śéĺéćtéd śýśtém: { $name }］
+explorer-base-derive-new = ［Dérívé ńéŵ śýśtém］
+explorer-base-derive-into = ［Dérívé íńtó śýśtém］
+explorer-base-copies = ［Áddś ćópíéś óf thé témpláté pártś tó thé śéĺéćtéd śýśtém.］
+explorer-base-detach = ［Détáćh］
+explorer-base-readd = ［Ré-ádd { $name }］
+explorer-base-pack-loaded = ［Báśé páćḱ lóádéd.］
+explorer-base-pack-io = ［Ćóúĺd ńót réád thé Báśé páćḱ fíĺé.］
+explorer-base-pack-invalid = ［Thé Báśé páćḱ íś íńváĺíd.］
+explorer-base-pack-too-large = ［Thé Báśé páćḱ éxcéédś thé śízé ĺímít.］
+explorer-base-pack-conflict = ［Thíś Báśé páćḱ ÍD áńd vérśíóń áĺréádý hávé dífféréńt ćóńtéńtś.］
