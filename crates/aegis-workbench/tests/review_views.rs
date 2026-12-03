@@ -13,7 +13,7 @@ use aegis_client::review::{ReviewAction, ReviewChange};
 use aegis_client::settings::Appearance;
 use aegis_model::{ElementRef, Methodology, NodeId, Project, ReviewTarget};
 use aegis_workbench::app::{Workbench, apply_appearance, bind_all};
-use gpui::{TestAppContext, VisualContext as _};
+use gpui::TestAppContext;
 
 struct Scratch(PathBuf);
 
