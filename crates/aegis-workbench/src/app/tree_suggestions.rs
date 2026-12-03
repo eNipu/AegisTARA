@@ -3,7 +3,7 @@ use aegis_client::workspace::Workspace;
 use aegis_model::GhostPreview;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
+    Context, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::{StyledExt as _, h_flex};
@@ -81,7 +81,11 @@ impl TreeTab {
             })
     }
 
-    pub(super) fn suggestion_panel(&self, t: &Tokens, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn suggestion_panel(
+        &self,
+        t: &Tokens,
+        cx: &Context<Self>,
+    ) -> Option<Stateful<gpui::Div>> {
         use TreeSuggestionAction::{Accept, AcceptAll, Reject, RejectAll};
 
         let branch = self.suggestion_branch?;
@@ -127,6 +131,7 @@ impl TreeTab {
         });
         Some(
             div()
+                .id("tree-suggestion-drawer")
                 .w(px(300.))
                 .h_full()
                 .flex_shrink_0()

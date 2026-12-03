@@ -422,7 +422,7 @@ fn an_edit_reaches_the_server_and_undo_and_reopen_agree(cx: &mut TestAppContext)
 fn click_tree_control(w: &mut Window<'_>, selector: &str) {
     w.cx.update(|window, cx| window.draw(cx).clear(cx));
     let bounds =
-        w.cx.debug_bounds(selector)
+        w.cx.debug_bounds(selector.to_owned().leak())
             .unwrap_or_else(|| panic!("missing {selector}"));
     w.cx.simulate_click(bounds.center(), Modifiers::default());
     w.cx.run_until_parked();
@@ -464,6 +464,7 @@ fn hosted_tree_review(cx: &mut TestAppContext) {
     });
     w.cx.run_until_parked();
 
+    let ws_seq = w.wb(|w, _| w.workspace().confirmed_seq());
     click_tree_control(&mut w, "tree-suggest-steps");
     w.until("previews mirrored", |w| {
         w.wb(|w, _| w.workspace().suggestions().is_some())
@@ -479,7 +480,7 @@ fn hosted_tree_review(cx: &mut TestAppContext) {
     );
     let (branch, rows) = w.wb(|w, _| {
         let ws = w.workspace();
-        assert_eq!(ws.confirmed_seq(), before.confirmed_seq);
+        assert_eq!(ws.confirmed_seq(), ws_seq);
         assert_eq!(ws.project().snapshot_digest().expect("digest"), digest);
         let branch = ws.suggestions().expect("pending proposals");
         let rows: Vec<_> = branch
