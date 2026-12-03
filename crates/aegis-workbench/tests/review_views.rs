@@ -11,6 +11,7 @@ use aegis_client::folder::WorkspaceFolder;
 use aegis_client::grid::GridSelection;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::license_file::LocalLicense;
+use aegis_client::report::doc::{Block, Style};
 use aegis_client::report::{ExportKind, ReportOptions};
 use aegis_client::review::{ReviewAction, ReviewChange};
 use aegis_client::settings::Appearance;
@@ -449,6 +450,61 @@ fn reports_include_only_scoped_open_notes_and_refuse_invalid_records(cx: &mut Te
     let report = fs::read_to_string(&path).expect("read report without notes");
     assert!(!report.contains(heading));
     assert!(!report.contains("Check split power feed"));
+}
+
+#[gpui::test]
+fn summary_tab_shows_open_local_review_notes_and_read_errors(cx: &mut TestAppContext) {
+    let source = Scratch::new();
+    review_fixture(&source);
+    let (wb, cx) = opened(cx, &source);
+    wb.update_in(cx, |w, window, cx| w.run("show-summary", window, cx));
+    let tab = cx.read_entity(&wb, |w, _| w.summary_tab().expect("Summary open").clone());
+    let notes = |cx: &mut VisualTestContext| {
+        cx.read_entity(&tab, |t, _| {
+            let pair = t
+                .blocks()
+                .windows(2)
+                .find(|pair| matches!(&pair[0], Block::Heading(3, title) if title == "Open review notes"))
+                .expect("review heading");
+            let Block::Table { rows, .. } = &pair[1] else {
+                panic!("expected a review table");
+            };
+            rows.iter().flatten().cloned().collect::<Vec<_>>()
+        })
+    };
+    let open = "Check split power feed";
+    let cells = notes(cx);
+    assert!(cells.iter().any(|cell| cell == open));
+    assert!(
+        !cells
+            .iter()
+            .any(|cell| cell == "Obsolete firmware question")
+    );
+    wb.update(cx, |w, cx| {
+        enable_reviews(w);
+        let thread_id = w
+            .review_threads()
+            .expect("local review threads")
+            .iter()
+            .filter_map(|thread| thread.notes.first())
+            .find(|note| note.text == open)
+            .expect("open note")
+            .thread_id
+            .clone();
+        w.append_review(ReviewAction::Resolve { thread_id }, cx)
+            .expect("resolve note");
+    });
+    assert!(!notes(cx).iter().any(|cell| cell == open));
+
+    fs::write(source.0.join("reviews/notes.json"), "corrupt").expect("corrupt review record");
+    wb.update(cx, Workbench::refresh_reviews);
+    cx.read_entity(&tab, |t, _| {
+        let error = Catalog::load(Language::En).tr("review-read-error");
+        assert!(matches!(
+            t.blocks().last(),
+            Some(Block::Paragraph(text, Style::Muted)) if text.starts_with(&error)
+        ));
+    });
 }
 
 fn opened<'a>(

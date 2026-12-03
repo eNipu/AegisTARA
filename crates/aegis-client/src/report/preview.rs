@@ -3,7 +3,7 @@
 //! blocks and table rows it holds. GUI toolkits draw it; they add no logic.
 
 use super::ReportContext;
-use super::doc::{Block, report_doc_with_options};
+use super::doc::{Block, Style, report_doc_with_options};
 use super::profile::{ReportOptions, ReportSections};
 use crate::workspace::Workspace;
 
@@ -82,32 +82,72 @@ pub struct ReportPreview {
     pub sections: Vec<PreviewSection>,
 }
 
-/// The executive summary on its own (RPT-09): the blocks the report prints
-/// under that heading, for the whole project in one language. Time O(project
-/// size).
+/// Review notes available when building the management summary.
+#[derive(Clone, Copy, Debug)]
+pub enum SummaryReviews<'a> {
+    /// No review record applies (for example, an unsaved project): omit the section.
+    None,
+    /// Review notes are being fetched from the server.
+    Loading,
+    /// Review notes are loaded; may contain zero open threads.
+    Ready(&'a [crate::review::ReviewThread]),
+    /// Reading the review record failed with a message.
+    Unavailable(&'a str),
+}
+
+/// The report's executive summary and open review notes (RPT-09), for the
+/// whole project in one language.
 #[must_use]
 pub fn management_summary(
     ws: &Workspace,
     ctx: &ReportContext,
     language: super::ReportLanguage,
+    reviews: SummaryReviews<'_>,
 ) -> Vec<Block> {
     let mut opts = ReportOptions::default();
     opts.profile.language = language;
     for (key, _) in SECTION_SWITCHES {
         set_section(&mut opts.profile.sections, key, key == "executive_summary");
     }
+    if let SummaryReviews::Ready(threads) = reviews {
+        opts.profile.review_notes = true;
+        opts.profile.review = threads.to_vec();
+    }
     let doc = report_doc_with_options(ws, ctx, &opts);
-    let title = crate::i18n::Catalog::load(match language {
+    let catalog = crate::i18n::Catalog::load(match language {
         super::ReportLanguage::Japanese => crate::i18n::Language::Ja,
         _ => crate::i18n::Language::En,
-    })
-    .tr("section-executive-summary");
-    doc.blocks
-        .into_iter()
+    });
+    let title = catalog.tr("section-executive-summary");
+    let mut blocks: Vec<Block> = doc
+        .blocks
+        .iter()
         .skip_while(|b| !matches!(b, Block::Heading(2, t) if *t == title))
         .skip(1)
         .take_while(|b| !matches!(b, Block::Heading(2, _)))
-        .collect()
+        .cloned()
+        .collect();
+    let review_title = catalog.tr("section-review-notes");
+    let review_block = match reviews {
+        SummaryReviews::None => return blocks,
+        SummaryReviews::Loading => Block::Paragraph(catalog.tr("review-loading"), Style::Muted),
+        SummaryReviews::Unavailable(err) => Block::Paragraph(
+            format!("{}: {err}", catalog.tr("review-read-error")),
+            Style::Muted,
+        ),
+        SummaryReviews::Ready(_) => doc
+            .blocks
+            .into_iter()
+            .skip_while(|b| !matches!(b, Block::Heading(2, t) if *t == review_title))
+            .skip(1)
+            .take_while(|b| !matches!(b, Block::Heading(2, _)))
+            .find(|b| matches!(b, Block::Table { .. }))
+            .filter(|b| matches!(b, Block::Table { rows, .. } if !rows.is_empty()))
+            .unwrap_or_else(|| Block::Paragraph(catalog.tr("review-empty"), Style::Muted)),
+    };
+    blocks.push(Block::Heading(3, review_title));
+    blocks.push(review_block);
+    blocks
 }
 
 /// Builds the report and summarizes it. Time O(report size).

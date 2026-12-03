@@ -108,6 +108,7 @@ impl Workbench {
             leave_timeout: LEAVE_TIMEOUT,
         });
         self.hosted_reviews.mirror(p);
+        self.refresh_summary(cx);
         self.refresh_bottom(cx);
         cx.notify();
     }
@@ -365,6 +366,9 @@ impl Workbench {
             }
         }
         if changed {
+            if !new_rev {
+                self.refresh_summary(cx);
+            }
             self.refresh_bottom(cx);
             self.refresh_overview(cx);
             cx.notify();
