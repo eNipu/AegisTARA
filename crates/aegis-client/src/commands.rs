@@ -1913,7 +1913,10 @@ fn clear_descriptions_before_removal(
             Op::RemoveSharedStep { id } => Some(E::SharedStep(*id)),
             Op::RemoveElement { id }
                 if !project.element(*id).is_some_and(|e| {
-                    matches!(e.kind(), ElementKind::Term | ElementKind::Document)
+                    matches!(
+                        e.kind(),
+                        ElementKind::Term | ElementKind::Document | ElementKind::MisuseCase
+                    )
                 }) =>
             {
                 Some(E::Element(*id))
