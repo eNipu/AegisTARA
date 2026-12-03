@@ -233,7 +233,9 @@ pub fn convert_with(
     fs::rename(&staging, &destination).map_err(write)?;
     // Makes the rename durable, as `aegis-client` does.
     #[cfg(unix)]
-    File::open(&parent).and_then(|d| d.sync_all()).map_err(write)?;
+    File::open(&parent)
+        .and_then(|d| d.sync_all())
+        .map_err(write)?;
     halt(ConvertStop::AfterRename)?;
     fs::remove_file(destination.join(MARKER)).map_err(write)?;
     let (folder, project) = WorkspaceFolder::open(&destination, methodology).map_err(write)?;
@@ -462,7 +464,10 @@ async fn read_old(root: &Path, m: &Methodology) -> Result<LoadedProject, Convert
         .ok_or(ConvertError::NoProject)?;
     if meta.methodology_key != m.key() || meta.methodology_version != m.version() {
         return Err(ConvertError::OtherMethodology {
-            found: shown(&format!("{} {}", meta.methodology_key, meta.methodology_version)),
+            found: shown(&format!(
+                "{} {}",
+                meta.methodology_key, meta.methodology_version
+            )),
             expected: shown(&format!("{} {}", m.key(), m.version())),
         });
     }

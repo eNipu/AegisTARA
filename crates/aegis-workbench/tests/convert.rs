@@ -283,7 +283,13 @@ fn an_old_folder_open_elsewhere_is_refused() {
 
 /// Bytes of the files a conversion copies.
 fn copied_bytes(dir: &Path) -> u64 {
-    let copied = ["manifest.json", "ops.jsonl", "ops.meta", "snapshots", "figures"];
+    let copied = [
+        "manifest.json",
+        "ops.jsonl",
+        "ops.meta",
+        "snapshots",
+        "figures",
+    ];
     tree(dir)
         .into_iter()
         .filter(|(p, is_dir, _)| !is_dir && copied.iter().any(|c| p.starts_with(c)))
