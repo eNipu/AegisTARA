@@ -137,6 +137,27 @@ jobs:
           path: ${{ steps.crates.outputs.paths }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+  # The GPUI workbench and its tests only compile on macOS and Windows, so the
+  # Linux jobs cover no GUI. This job catches desktop regressions on macOS in
+  # CI; macOS runners are billed, so the owner sets the repository Actions
+  # variable AEGIS_GUI_CI_ENABLED to true only after accepting that cost
+  # (docs/decisions.md D44).
+  workbench-gui:
+    name: Workbench GUI tests (macOS)
+    if: github.event_name == 'push' && vars.AEGIS_GUI_CI_ENABLED == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # cargo test calls `cargo metadata`; pin cargo so its output is stable.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Workbench GUI tests
+        run: cargo test --locked -p aegis-workbench
+
   deny:
     name: cargo-deny
     runs-on: ubuntu-24.04
