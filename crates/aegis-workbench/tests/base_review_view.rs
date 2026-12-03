@@ -10,7 +10,8 @@ use aegis_client::commands::Edit;
 use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
-use aegis_model::library::{ItemNode, LibraryItem, LibraryPack, PackMeta};
+use aegis_client::templates::template_of;
+use aegis_model::library::{ItemNode, LibraryItem, LibraryPack, MAX_LIBRARY_PACK_BYTES, PackMeta};
 use aegis_model::{ElementId, NodeId, TreeId};
 use aegis_workbench::app::{ItemTab, Workbench, apply_appearance, bind_all};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -76,6 +77,10 @@ fn base_node<'a>(items: &'a mut [LibraryItem], key: &str) -> &'a mut ItemNode {
 
 /// The demo pack as 1.2.0 with two renamed steps and one new step.
 fn newer() -> Arc<LibraryPack> {
+    Arc::new(changed_pack("1.2.0"))
+}
+
+fn changed_pack(version: &str) -> LibraryPack {
     let demo = LibraryPack::builtin_demo();
     let mut items = demo.items().to_vec();
     base_node(&mut items, "obd-port").label = "Reach the OBD connector".into();
@@ -95,11 +100,11 @@ fn newer() -> Arc<LibraryPack> {
     let meta = PackMeta {
         id: "aegis-demo".into(),
         title: demo.title().into(),
-        pack_version: "1.2.0".into(),
+        pack_version: version.into(),
         license: demo.license().into(),
         sources: demo.sources().into(),
     };
-    Arc::new(LibraryPack::new(meta, items).expect("valid pack"))
+    LibraryPack::new(meta, items).expect("valid pack")
 }
 
 /// The tree node labelled `label` in the project, if any.
@@ -150,6 +155,71 @@ fn no_strip_without_a_newer_version(cx: &mut TestAppContext) {
     let system = derive(&view, cx);
     let tab = open_item_definition(&view, cx, system);
     assert_eq!(cx.read_entity(&tab, |t, _| t.review().cloned()), None);
+}
+
+#[gpui::test]
+fn checked_pack_load_refreshes_open_review_and_preserves_saved_project(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let system = derive(&view, cx);
+    let tab = open_item_definition(&view, cx, system);
+    let saved = |w: &Workbench| {
+        let project = w.workspace().project();
+        let mut bytes = Vec::new();
+        project.save(&mut bytes).unwrap();
+        (bytes, template_of(project, system).unwrap())
+    };
+    let before = cx.read_entity(&view, |w, _| saved(w));
+    assert!(cx.read_entity(&tab, |t, _| t.review().is_none()));
+
+    let dir = std::env::temp_dir().join(format!("aegis-base-{system}"));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("pack.json");
+    let second = changed_pack("2.0.0");
+    std::fs::write(&path, second.to_bytes()).unwrap();
+    assert!(cx.update(|_, cx| view.update(cx, |w, cx| w.load_base_library(&path, cx))));
+    redraw(cx);
+    let strip = cx.read_entity(&tab, |t, _| t.review().cloned()).unwrap();
+    assert!(strip.title.contains("2.0.0"));
+
+    let reject = |cx: &mut VisualTestContext, expected| {
+        assert!(!cx.update(|_, cx| view.update(cx, |w, cx| w.load_base_library(&path, cx))));
+        cx.read_entity(&view, |w, _| {
+            assert_eq!(w.note(), Some(expected));
+            assert_eq!(w.library().pack_version(), second.pack_version());
+            assert_eq!(w.library().hash(), second.hash());
+            assert_eq!(saved(w), before);
+        });
+    };
+
+    std::fs::write(&path, b"broken JSON").unwrap();
+    reject(cx, "The Base pack is invalid.");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(MAX_LIBRARY_PACK_BYTES as u64 + 1)
+        .unwrap();
+    reject(cx, "The Base pack exceeds the size limit.");
+
+    let mut conflicting = second.items().to_vec();
+    base_node(&mut conflicting, "obd-port").label = "Find the diagnostic port".into();
+    let conflict = LibraryPack::new(
+        PackMeta {
+            id: second.id().into(),
+            title: second.title().into(),
+            pack_version: second.pack_version().into(),
+            license: second.license().into(),
+            sources: second.sources().into(),
+        },
+        conflicting,
+    )
+    .unwrap();
+    std::fs::write(&path, conflict.to_bytes()).unwrap();
+    reject(
+        cx,
+        "This Base pack ID and version already have different contents.",
+    );
+    redraw(cx);
+    assert!(cx.read_entity(&tab, |t, _| t.review().is_some()));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[gpui::test]

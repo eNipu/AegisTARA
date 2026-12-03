@@ -942,3 +942,20 @@ app-settings-developer = 開発者
 app-settings-developer-source = 読み取り専用の JSON ソース表示を有効にする
 app-settings-developer-logs = ログを確認するには、ターミナルからワークベンチを起動してください。ログレベルは RUST_LOG で指定できます。
 app-settings-developer-problems = 問題パネルを開く
+
+## Base library in the explorer
+
+explorer-base-folder = ベースライブラリ
+explorer-base-version = パックのバージョン { $version }
+explorer-base-load = ベースパックを読み込む
+explorer-base-target = 選択中のシステム: { $name }
+explorer-base-derive-new = 新しいシステムを派生
+explorer-base-derive-into = 選択中のシステムに派生
+explorer-base-copies = テンプレートの各部分のコピーを選択中のシステムに追加します。
+explorer-base-detach = ベースから切り離す
+explorer-base-readd = { $name } を再追加
+explorer-base-pack-loaded = ベースパックを読み込みました。
+explorer-base-pack-io = ベースパックのファイルを読み込めませんでした。
+explorer-base-pack-invalid = ベースパックが無効です。
+explorer-base-pack-too-large = ベースパックがサイズ制限を超えています。
+explorer-base-pack-conflict = 同じ ID とバージョンのベースパックに異なる内容が含まれています。

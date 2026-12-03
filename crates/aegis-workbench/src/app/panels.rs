@@ -2,10 +2,13 @@
 //! the project already computed.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use aegis_client::base::BaseMark;
+use aegis_client::base::{BaseField, BaseMark, missing_system_parts};
 use aegis_client::explorer::{ExplorerKey, ExplorerMode, ExplorerRow, Folder, Mark};
+use aegis_client::templates::template_of;
 use aegis_client::view::Selection;
+use aegis_model::library::LibraryPack;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -58,6 +61,10 @@ pub struct ExplorerPanel {
     rows: Vec<ExplorerRow>,
     selected: Option<ExplorerKey>,
     base_marks: HashMap<Selection, BaseMark>,
+    base_pack: Option<Arc<LibraryPack>>,
+    base_entries: Vec<(usize, SharedString)>,
+    base_expanded: bool,
+    base_selected: Option<usize>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -78,6 +85,10 @@ impl ExplorerPanel {
             rows: Vec::new(),
             selected: None,
             base_marks: HashMap::new(),
+            base_pack: None,
+            base_entries: Vec::new(),
+            base_expanded: false,
+            base_selected: None,
             workbench,
             light: light(),
             dark: dark(),
@@ -114,9 +125,188 @@ impl ExplorerPanel {
     pub fn base_mark(&self, sel: Selection) -> Option<BaseMark> {
         self.base_marks.get(&sel).copied()
     }
+
+    pub(super) fn set_base_pack(&mut self, pack: &Arc<LibraryPack>, cx: &mut Context<Self>) {
+        if self
+            .base_pack
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, pack))
+        {
+            return;
+        }
+        self.base_entries = pack
+            .items()
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.system.is_some())
+            .map(|(index, item)| (index, item.name.clone().into()))
+            .collect();
+        self.base_pack = Some(Arc::clone(pack));
+        self.base_selected = None;
+        cx.notify();
+    }
+
+    /// System template entries in the active Base pack.
+    pub fn base_entries(&self) -> &[(usize, SharedString)] {
+        &self.base_entries
+    }
+
+    /// Selects a template from the displayed pack.
+    pub fn select_base_template(
+        &mut self,
+        pack: &Arc<LibraryPack>,
+        item: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .base_pack
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, pack))
+            && self.base_entries.iter().any(|(index, _)| *index == item)
+        {
+            self.base_selected = Some(item);
+            cx.notify();
+        }
+    }
+
+    /// Selected system template in the Base folder.
+    pub fn base_selection(&self) -> Option<usize> {
+        self.base_selected
+    }
+
+    fn base_folder(&self, cx: &Context<Self>) -> Option<Div> {
+        let wb = self.workbench.upgrade()?;
+        let workbench = wb.read(cx);
+        let pack = self.base_pack.as_ref()?;
+        let catalog = &workbench.catalog;
+        let tr = |key| catalog.tr(key);
+        let folder = div().child(
+            base_button("base-folder", tr("explorer-base-folder"))
+                .child(if self.base_expanded { " ▾" } else { " ▸" })
+                .on_click(cx.listener(|p, _, _, cx| {
+                    p.base_expanded = !p.base_expanded;
+                    cx.notify();
+                })),
+        );
+        if !self.base_expanded {
+            return Some(folder);
+        }
+        let weak = self.workbench.clone();
+        let mut contents = div()
+            .pl_4()
+            .child(div().px_2().text_xs().child(
+                catalog.tr_with("explorer-base-version", &[("version", pack.pack_version())]),
+            ))
+            .child(base_button("base-load", tr("explorer-base-load")).on_click(
+                move |_, window, cx| {
+                    on_workbench(&weak, window, cx, Workbench::prompt_base_library)
+                },
+            ))
+            .children(self.base_entries.iter().map(|(item, label)| {
+                let item = *item;
+                let pack = Arc::clone(pack);
+                base_button(("base-template", item), label.clone())
+                    .when(self.base_selected == Some(item), |d| d.font_semibold())
+                    .on_click(
+                        cx.listener(move |p, _, _, cx| p.select_base_template(&pack, item, cx)),
+                    )
+            }));
+        let target = workbench.base_target();
+        if let Some((_, name)) = target {
+            contents = contents.child(
+                div()
+                    .px_2()
+                    .text_xs()
+                    .child(catalog.tr_with("explorer-base-target", &[("name", name)])),
+            );
+        }
+        if workbench.read_only().is_none() {
+            if let Some(item) = self.base_selected {
+                contents = contents.child(self.base_action(
+                    "base-derive-new",
+                    tr("explorer-base-derive-new"),
+                    pack,
+                    move |w, cx| {
+                        w.derive_system(item, cx);
+                    },
+                ));
+            }
+            if let Some((system, _)) = target {
+                let project = workbench.workspace().project();
+                if template_of(project, system).is_some() {
+                    contents =
+                        contents
+                            .child(self.base_action(
+                                "base-detach",
+                                tr("explorer-base-detach"),
+                                pack,
+                                move |w, cx| {
+                                    w.detach_base(system, cx);
+                                },
+                            ))
+                            .children(missing_system_parts(project, system).into_iter().map(
+                                |part| {
+                                    let name =
+                                        part.base.get(&BaseField::Name).unwrap_or(&part.part);
+                                    let label =
+                                        catalog.tr_with("explorer-base-readd", &[("name", name)]);
+                                    let link = part.id;
+                                    self.base_action(
+                                        format!("base-readd-{link}"),
+                                        label,
+                                        pack,
+                                        move |w, cx| {
+                                            w.readd_base_part(system, link, cx);
+                                        },
+                                    )
+                                },
+                            ));
+                } else if let Some(item) = self.base_selected {
+                    contents = contents
+                        .child(self.base_action(
+                            "base-derive-into",
+                            tr("explorer-base-derive-into"),
+                            pack,
+                            move |w, cx| {
+                                w.derive_into_system(item, system, cx);
+                            },
+                        ))
+                        .child(div().px_2().text_xs().child(tr("explorer-base-copies")));
+                }
+            }
+        }
+        Some(folder.child(contents))
+    }
+
+    fn base_action(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        label: String,
+        pack: &Arc<LibraryPack>,
+        action: impl Fn(&mut Workbench, &mut Context<Workbench>) + 'static,
+    ) -> Stateful<Div> {
+        let wb = self.workbench.clone();
+        let pack = Arc::clone(pack);
+        base_button(id, label).on_click(move |_, window, cx| {
+            on_workbench(&wb, window, cx, |w, _, cx| {
+                if Arc::ptr_eq(w.library(), &pack) {
+                    action(w, cx);
+                }
+            });
+        })
+    }
 }
 
 dock_panel!(ExplorerPanel, "ExplorerPanel");
+
+fn base_button(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2()
+        .py_0p5()
+        .cursor_pointer()
+        .child(label.into())
+}
 
 /// What a dragged component looks like under the pointer.
 struct DragLabel(SharedString);
@@ -284,7 +474,8 @@ impl Render for ExplorerPanel {
                     on_workbench(&wb, window, cx, |w, _, cx| w.let_go(cx));
                 }
             })
-            .children(rows);
+            .children(rows)
+            .children(self.base_folder(cx));
         let mode_btn = |id: &'static str, label: &'static str, target: ExplorerMode| {
             let active = self.mode == target;
             let wb = self.workbench.clone();

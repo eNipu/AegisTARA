@@ -3,12 +3,14 @@
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
 use std::rc::Rc;
+use std::sync::Arc;
 
-use aegis_client::base::{BaseField, BaseMark, PartKind, base_links};
+use aegis_client::base::{BaseField, BaseMark, PartKind, base_links, missing_system_parts};
 use aegis_client::commands::Edit;
 use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
+use aegis_client::templates::template_of;
 use aegis_client::view::Selection;
 use aegis_model::{AssetId, ElementId, NodeId};
 use aegis_workbench::app::{Workbench, apply_appearance, bind_all};
@@ -80,6 +82,85 @@ fn derive(view: &Entity<Workbench>, cx: &mut VisualTestContext) -> (ElementId, A
             .map(|(_, id, _)| id)
     });
     (system, asset.expect("ECU firmware from the template"))
+}
+
+#[gpui::test]
+fn base_folder_targets_an_existing_system_and_restores_missing_parts(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let (explorer, pack, item) = cx.read_entity(&view, |w, _| {
+        let pack = Arc::clone(w.library());
+        let item = pack.item_by_id("ecu-template").unwrap().0;
+        (w.explorer().clone(), pack, item)
+    });
+    let row_count = cx.read_entity(&explorer, |p, _| {
+        assert!(p.base_entries().iter().any(|(index, _)| *index == item));
+        assert!(
+            p.base_entries()
+                .iter()
+                .all(|(index, _)| pack.items()[*index].system.is_some())
+        );
+        p.rows().len()
+    });
+    cx.update(|_, cx| explorer.update(cx, |p, cx| p.select_base_template(&pack, item, cx)));
+    assert_eq!(
+        cx.read_entity(&explorer, |p, _| p.base_selection()),
+        Some(item)
+    );
+    assert_eq!(cx.read_entity(&explorer, |p, _| p.rows().len()), row_count);
+
+    let system = ElementId::new_v7();
+    cx.update(|_, cx| {
+        view.update(cx, |w, cx| {
+            assert!(w.apply_edit(
+                &Edit::AddSystem {
+                    id: system,
+                    name: "Existing ECU".into()
+                },
+                cx
+            ));
+            assert!(!w.derive_into_system(item, system, cx));
+            w.select(ExplorerKey::System(system), cx);
+            assert!(w.derive_into_system(item, system, cx));
+            let project = w.workspace().project();
+            assert_eq!(project.element(system).unwrap().name(), "Existing ECU");
+            let asset = base_links(project)
+                .into_iter()
+                .find(|link| {
+                    link.system == system
+                        && link.kind == PartKind::Asset
+                        && link
+                            .base
+                            .get(&BaseField::Name)
+                            .is_some_and(|name| name == "ECU control functions")
+                })
+                .unwrap();
+            let Selection::Asset(id) = asset.target else {
+                panic!("expected an asset link")
+            };
+            assert!(w.apply_edit(&Edit::RemoveAsset { asset: id }, cx));
+            assert!(
+                missing_system_parts(w.workspace().project(), system)
+                    .iter()
+                    .any(|part| part.id == asset.id)
+            );
+            assert!(w.readd_base_part(system, asset.id, cx));
+            assert!(missing_system_parts(w.workspace().project(), system).is_empty());
+
+            let assets = w.workspace().project().assets().count();
+            w.set_read_only(Some("locked".into()), cx);
+            assert!(!w.detach_base(system, cx));
+            w.set_read_only(None, cx);
+            assert!(w.detach_base(system, cx));
+            assert_eq!(template_of(w.workspace().project(), system), None);
+            assert_eq!(w.workspace().project().assets().count(), assets);
+            assert!(w.derive_into_system(item, system, cx));
+            assert!(w.workspace().project().assets().count() > assets);
+            w.set_library(Arc::new((*pack).clone()), cx);
+        });
+        explorer.update(cx, |p, cx| p.select_base_template(&pack, item, cx));
+    });
+    redraw(cx);
+    assert_eq!(cx.read_entity(&explorer, |p, _| p.base_selection()), None);
 }
 
 #[gpui::test]
