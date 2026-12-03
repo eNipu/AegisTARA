@@ -28,7 +28,9 @@ use aegis_client::settings::{
     Appearance, Settings, WorkbenchLayout, default_export_dir, write_private_file,
 };
 use aegis_client::suggest::TreeSuggestionAction;
-use aegis_client::systems::{missing_system_names, system_rows};
+use aegis_client::systems::{
+    Scope, SystemView, missing_system_names, selection_systems, system_choices, system_rows,
+};
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
@@ -69,7 +71,7 @@ use super::status_bar::{
 };
 use super::summary_tab::SummaryTab;
 use super::table_tab::TableTab;
-use super::trace_tab::TraceTab;
+use super::trace_tab::{TraceGraphView, TraceTab};
 use super::tree_tab::TreeTab;
 use super::versions_tab::VersionsTab;
 use super::what_if_tab::{WhatIfTab, WhatIfView};
@@ -1211,7 +1213,8 @@ impl Workbench {
         }
         self.refresh_excel_import(cx);
         if let Some(tab) = self.trace.clone() {
-            let (matrix, graph) = (self.trace_matrix(), self.trace_graph());
+            let matrix = self.trace_matrix();
+            let graph = self.trace_graph_view(tab.read(cx).system_view());
             let name = project_name.clone();
             tab.update(cx, |t, cx| t.set_matrix(name, matrix, graph, cx));
         }
@@ -2034,6 +2037,58 @@ impl Workbench {
         write_local_evidence(&self.workspace, kind, &self.report_context(), opts, path)
     }
 
+    pub(super) fn export_trace_svg(
+        &mut self,
+        svg: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hosted.is_some() {
+            self.set_note(Some(self.catalog.tr("workbench-trace-export-hosted")), cx);
+            return;
+        }
+        let Some(source) = self.trace_tab().map(Entity::entity_id) else {
+            return;
+        };
+        let generation = self.workspace_generation;
+        let dir = self
+            .folder()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(default_export_dir);
+        let rx = cx.prompt_for_new_path(&dir, Some("traceability.svg"));
+        let executor = cx.background_executor().clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = rx.await else {
+                return;
+            };
+            let Ok(Some(task)) = this.update_in(cx, |w, _, _| {
+                if w.workspace_generation != generation
+                    || w.hosted.is_some()
+                    || w.trace_tab().map(Entity::entity_id) != Some(source)
+                {
+                    return None;
+                }
+                Some(executor.spawn(async move { write_private_file(&path, svg.as_bytes()) }))
+            }) else {
+                return;
+            };
+            let result = task.await;
+            let _ = this.update_in(cx, |w, _, cx| {
+                if w.workspace_generation == generation {
+                    let note = match result {
+                        Ok(()) => w.catalog.tr("workbench-trace-export-saved"),
+                        Err(error) => w.catalog.tr_with(
+                            "workbench-trace-export-error",
+                            &[("error", &error.to_string())],
+                        ),
+                    };
+                    w.set_note(Some(note), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Prompts for a save path and writes the selected report export format.
     pub fn export_report(
         &mut self,
@@ -2579,11 +2634,33 @@ impl Workbench {
         aegis_client::traceability::traceability(&self.workspace, &|_| true)
     }
 
-    /// The traceability graph of the whole project.
-    fn trace_graph(&self) -> aegis_client::report::ScreenGraph {
-        let methodology = self.workspace.project().methodology();
-        let names = methodology.element_names_for_lang(self.catalog.language().code());
-        aegis_client::report::screen_graph(&self.workspace, &|_| true, names, &self.catalog)
+    /// The traceability graph and project-wide counts for a system view.
+    pub(super) fn trace_graph_view(&self, view: &SystemView) -> TraceGraphView {
+        let project = self.workspace.project();
+        let view = view.normalized(project);
+        let names = project
+            .methodology()
+            .element_names_for_lang(self.catalog.language().code());
+        let build = |shows: &dyn Fn(Selection) -> bool| {
+            aegis_client::report::screen_graph(&self.workspace, shows, names, &self.catalog)
+        };
+        let all = build(&|_| true);
+        let mut totals = vec![0; all.titles.len()];
+        for (column, _, _) in &all.boxes {
+            totals[*column] += 1;
+        }
+        let graph = if view.is_all() {
+            all
+        } else {
+            let scope = Scope::new(project, &view);
+            build(&|s| scope.shows(|u| selection_systems(project, u, s)))
+        };
+        TraceGraphView {
+            graph,
+            view,
+            choices: system_choices(project),
+            totals,
+        }
     }
 
     /// The traceability tab, when it is open.
@@ -2592,12 +2669,26 @@ impl Workbench {
         self.trace.as_ref()
     }
 
+    pub(super) fn refresh_trace_comparison(&self, cx: &mut Context<Self>) {
+        let Some(trace) = &self.trace else {
+            return;
+        };
+        if let Some(versions) = &self.versions {
+            versions.update(cx, |versions, cx| {
+                trace.update(cx, |t, cx| t.set_comparison(versions.comparison(), cx));
+            });
+        } else {
+            trace.update(cx, |t, cx| t.set_comparison(None, cx));
+        }
+    }
+
     /// Opens (or shows) the traceability matrix.
     fn show_traceability(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entity = match &self.trace {
             Some(e) => e.clone(),
             None => {
-                let (matrix, graph) = (self.trace_matrix(), self.trace_graph());
+                let matrix = self.trace_matrix();
+                let graph = self.trace_graph_view(&SystemView::all());
                 let title = self.catalog.tr("cmd-show-traceability").into();
                 let project_name = SharedString::from(self.name.clone());
                 let catalog = Rc::clone(&self.catalog);
@@ -2605,6 +2696,7 @@ impl Workbench {
                 let e =
                     cx.new(|cx| TraceTab::new(title, project_name, matrix, graph, catalog, wb, cx));
                 self.trace = Some(e.clone());
+                self.refresh_trace_comparison(cx);
                 e
             }
         };

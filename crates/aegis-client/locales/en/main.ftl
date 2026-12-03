@@ -693,6 +693,11 @@ cmd-show-summary-tip = Read the executive summary the report prints.
 
 workbench-trace-matrix = Matrix
 workbench-trace-graph = Graph
+workbench-trace-system-filter = Filter by system
+workbench-trace-export-svg = Export SVG
+workbench-trace-export-hosted = SVG export is available for local projects only.
+workbench-trace-export-saved = Traceability SVG exported.
+workbench-trace-export-error = Could not export traceability SVG: { $error }
 
 # App settings (job 213)
 app-settings-title = App settings
@@ -918,6 +923,9 @@ versions-name-needed = Type a name for the baseline first.
 versions-baseline-saved = Marked "{ $name }" as a baseline.
 versions-compare = Compare with now
 versions-compared-with = Changes since "{ $name }"
+trace-baseline-added = Added
+trace-baseline-changed = Changed
+trace-baseline-risk = Risk changed
 versions-stop-compare = Stop comparing
 versions-restore = Restore…
 versions-restore-title = Restore "{ $name }"?

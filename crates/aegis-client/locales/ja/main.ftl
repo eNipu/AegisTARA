@@ -684,6 +684,11 @@ cmd-show-summary-tip = レポートに出力されるエグゼクティブサマ
 
 workbench-trace-matrix = マトリクス
 workbench-trace-graph = グラフ
+workbench-trace-system-filter = システムで絞り込み
+workbench-trace-export-svg = SVG をエクスポート
+workbench-trace-export-hosted = SVG のエクスポートはローカルプロジェクトでのみ利用できます。
+workbench-trace-export-saved = トレーサビリティの SVG をエクスポートしました。
+workbench-trace-export-error = トレーサビリティの SVG をエクスポートできませんでした: { $error }
 
 # App settings (job 213)
 app-settings-title = アプリ設定
@@ -909,6 +914,9 @@ versions-name-needed = 先にベースラインの名前を入力してくださ
 versions-baseline-saved = 「{ $name }」をベースラインにしました。
 versions-compare = 現在と比較
 versions-compared-with = 「{ $name }」からの変更
+trace-baseline-added = 追加
+trace-baseline-changed = 変更
+trace-baseline-risk = リスク変更
 versions-stop-compare = 比較をやめる
 versions-restore = 復元…
 versions-restore-title = 「{ $name }」を復元しますか?
