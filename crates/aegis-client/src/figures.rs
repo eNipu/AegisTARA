@@ -157,7 +157,9 @@ fn kind_name(r: ElementRef, names: &ElementNamesDef) -> Option<&str> {
         | ElementRef::ItemScope
         | ElementRef::Assumption(_)
         | ElementRef::SharedStep(_)
-        | ElementRef::Element(_) => return None,
+        | ElementRef::Element(_)
+        | ElementRef::Condition(_)
+        | ElementRef::Party(_) => return None,
     };
     Some(&def.singular)
 }

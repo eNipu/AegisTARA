@@ -64,6 +64,10 @@ pub enum EntityKind {
     SharedStep,
     /// An element of a generic kind ([`Element`](crate::Element)).
     Element,
+    /// An applicability condition.
+    Condition,
+    /// A responsible party.
+    Party,
 }
 
 impl EntityKind {
@@ -96,6 +100,8 @@ impl EntityKind {
             Self::Assumption => "assumption",
             Self::SharedStep => "shared step",
             Self::Element => "element",
+            Self::Condition => "condition",
+            Self::Party => "party",
         }
     }
 }
