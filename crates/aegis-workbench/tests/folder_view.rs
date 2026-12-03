@@ -603,7 +603,7 @@ fn conversion_messages_are_translated() {
             assert!(!text.starts_with('['), "{language:?} {id}: {text}");
             assert!(text.contains("A (converted"), "{language:?} {id}: {text}");
         }
-        let counted: [(&str, &[(&str, &str)])] = [
+        let counted: &[(&str, &[(&str, &str)])] = &[
             ("workbench-converted-kept", &[("versions", "2")]),
             (
                 "workbench-converted-archived",
@@ -617,7 +617,7 @@ fn conversion_messages_are_translated() {
             ),
             ("workbench-converted-left", &[("other", "8")]),
         ];
-        for (id, extra) in counted {
+        for &(id, extra) in counted {
             let text = catalog.tr_with(id, extra);
             assert!(!text.starts_with('['), "{language:?} {id}: {text}");
             assert!(text.contains(extra[0].1), "{language:?} {id}: {text}");
