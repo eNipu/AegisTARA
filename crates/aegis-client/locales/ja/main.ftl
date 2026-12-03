@@ -684,6 +684,7 @@ cmd-show-summary-tip = レポートに出力されるエグゼクティブサマ
 
 workbench-trace-matrix = マトリクス
 workbench-trace-graph = グラフ
+workbench-trace-system-filter = システムで絞り込み
 
 # App settings (job 213)
 app-settings-title = アプリ設定

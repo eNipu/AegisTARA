@@ -28,7 +28,9 @@ use aegis_client::settings::{
     Appearance, Settings, WorkbenchLayout, default_export_dir, write_private_file,
 };
 use aegis_client::suggest::TreeSuggestionAction;
-use aegis_client::systems::{missing_system_names, system_rows};
+use aegis_client::systems::{
+    Scope, SystemView, missing_system_names, selection_systems, system_choices, system_rows,
+};
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
@@ -69,7 +71,7 @@ use super::status_bar::{
 };
 use super::summary_tab::SummaryTab;
 use super::table_tab::TableTab;
-use super::trace_tab::TraceTab;
+use super::trace_tab::{TraceGraphView, TraceTab};
 use super::tree_tab::TreeTab;
 use super::versions_tab::VersionsTab;
 use super::what_if_tab::{WhatIfTab, WhatIfView};
@@ -1211,7 +1213,8 @@ impl Workbench {
         }
         self.refresh_excel_import(cx);
         if let Some(tab) = self.trace.clone() {
-            let (matrix, graph) = (self.trace_matrix(), self.trace_graph());
+            let matrix = self.trace_matrix();
+            let graph = self.trace_graph_view(tab.read(cx).system_view());
             let name = project_name.clone();
             tab.update(cx, |t, cx| t.set_matrix(name, matrix, graph, cx));
         }
@@ -2579,11 +2582,33 @@ impl Workbench {
         aegis_client::traceability::traceability(&self.workspace, &|_| true)
     }
 
-    /// The traceability graph of the whole project.
-    fn trace_graph(&self) -> aegis_client::report::ScreenGraph {
-        let methodology = self.workspace.project().methodology();
-        let names = methodology.element_names_for_lang(self.catalog.language().code());
-        aegis_client::report::screen_graph(&self.workspace, &|_| true, names, &self.catalog)
+    /// The traceability graph and project-wide counts for a system view.
+    pub(super) fn trace_graph_view(&self, view: &SystemView) -> TraceGraphView {
+        let project = self.workspace.project();
+        let view = view.normalized(project);
+        let names = project
+            .methodology()
+            .element_names_for_lang(self.catalog.language().code());
+        let build = |shows: &dyn Fn(Selection) -> bool| {
+            aegis_client::report::screen_graph(&self.workspace, shows, names, &self.catalog)
+        };
+        let all = build(&|_| true);
+        let mut totals = vec![0; all.titles.len()];
+        for (column, _, _) in &all.boxes {
+            totals[*column] += 1;
+        }
+        let graph = if view.is_all() {
+            all
+        } else {
+            let scope = Scope::new(project, &view);
+            build(&|s| scope.shows(|u| selection_systems(project, u, s)))
+        };
+        TraceGraphView {
+            graph,
+            view,
+            choices: system_choices(project),
+            totals,
+        }
     }
 
     /// The traceability tab, when it is open.
@@ -2597,7 +2622,8 @@ impl Workbench {
         let entity = match &self.trace {
             Some(e) => e.clone(),
             None => {
-                let (matrix, graph) = (self.trace_matrix(), self.trace_graph());
+                let matrix = self.trace_matrix();
+                let graph = self.trace_graph_view(&SystemView::all());
                 let title = self.catalog.tr("cmd-show-traceability").into();
                 let project_name = SharedString::from(self.name.clone());
                 let catalog = Rc::clone(&self.catalog);

@@ -685,6 +685,7 @@ cmd-show-summary-tip = ⟦Réâd thé éxécûtîvé sûmmârý thé répôrt pr
 
 workbench-trace-matrix = ⟦Mâtrîx␣⟧
 workbench-trace-graph = ⟦Grâph␣⟧
+workbench-trace-system-filter = ⟦Fîltér bý sýstém␣⟧
 
 # App settings (job 213)
 app-settings-title = ⟦App séttîngs␣⟧
