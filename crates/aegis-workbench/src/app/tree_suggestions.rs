@@ -103,9 +103,15 @@ impl TreeTab {
                 })
         };
         let rows = self.suggestion_rows.iter().map(|row| {
+            let id = row.id;
             div()
+                .id(SharedString::from(format!("tree-suggestion-row-{id}")))
                 .border_t_1()
                 .border_color(color(&t.line))
+                .when(self.focused_ghost == Some(id), |d| {
+                    d.bg(color(&t.accent_wash))
+                        .debug_selector(move || format!("tree-suggestion-selected-{id}"))
+                })
                 .py_2()
                 .child(div().text_sm().child(row.label.clone()))
                 .child(

@@ -657,6 +657,7 @@ workbench-tree-delete = Delete
 workbench-tree-search = Search the library
 workbench-tree-suggest-steps = Suggest steps
 workbench-tree-suggestions = Review suggestions
+workbench-tree-proposed = Proposed
 workbench-tree-suggestion-accept = Accept
 workbench-tree-suggestion-reject = Reject
 workbench-tree-suggestion-accept-all = Accept all

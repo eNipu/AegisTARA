@@ -15,10 +15,10 @@ use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
 use aegis_client::library::{InsertMode, InsertOptions, LibraryView};
 use aegis_client::table::Tone as ClientTone;
-use aegis_client::view::{Selection, SuggestionRow, tree_scene};
+use aegis_client::view::{Selection, SuggestionRow, tree_scene_with_ghosts};
 use aegis_client::workspace::Workspace;
 use aegis_model::library::LibraryPack;
-use aegis_model::{GateKind, NodeId, SuggestionId, TreeId};
+use aegis_model::{GateKind, GhostTreeNode, NodeId, NodeIdx, SuggestionId, TreeId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
@@ -56,6 +56,9 @@ pub struct TreeTab {
     system_slot: Option<u8>,
     pub(super) scene: Scene,
     node_ids: Vec<NodeId>,
+    ghosts: HashMap<usize, GhostTreeNode>,
+    pub(super) focused_ghost: Option<SuggestionId>,
+    fit_new_ghosts: bool,
     base_marks: HashMap<NodeId, BaseMark>,
     pub(super) selected: Option<NodeId>,
     viewport: Viewport,
@@ -104,6 +107,9 @@ impl TreeTab {
                 |_| NodeStyle::default(),
             ),
             node_ids: Vec::new(),
+            ghosts: HashMap::new(),
+            focused_ghost: None,
+            fit_new_ghosts: false,
             base_marks: HashMap::new(),
             selected: selected_node,
             viewport: Viewport::new(Size::new(DEFAULT_VIEW_W, DEFAULT_VIEW_H)),
@@ -158,6 +164,28 @@ impl TreeTab {
     pub(super) fn position(&self, node: NodeId) -> Option<u32> {
         let at = self.node_ids.iter().position(|n| *n == node)?;
         u32::try_from(at).ok()
+    }
+
+    fn node_id_at(&self, position: usize) -> Option<NodeId> {
+        self.node_ids
+            .get(position)
+            .copied()
+            .or_else(|| self.ghosts.get(&position).map(|ghost| ghost.node_id))
+    }
+
+    fn focused_index(&self) -> Option<NodeIdx> {
+        let position = if let Some(id) = self.focused_ghost {
+            self.ghosts
+                .iter()
+                .find_map(|(&pos, ghost)| (ghost.suggestion_id == id).then_some(pos as u32))
+        } else {
+            self.selected.and_then(|id| self.position(id))
+        };
+        self.scene.node_idx(position?)
+    }
+
+    pub(super) fn can_edit_nodes(&self) -> bool {
+        !self.read_only && self.focused_ghost.is_none()
     }
 
     /// Opens or closes the library drawer.
@@ -247,7 +275,10 @@ impl TreeTab {
 
     /// Updates the highlighted node in the canvas without triggering a loop.
     pub fn set_selected(&mut self, node: Option<NodeId>, cx: &mut Context<Self>) {
-        if self.selected != node {
+        if node.is_some_and(|id| self.position(id).is_none()) {
+            return;
+        }
+        if self.focused_ghost.take().is_some() || self.selected != node {
             self.selected = node;
             cx.notify();
         }
@@ -301,11 +332,7 @@ impl TreeTab {
 
     /// Moves the selection one step in `dir` and scrolls it into view.
     pub fn navigate(&mut self, dir: Direction, cx: &mut Context<Self>) {
-        let from = self
-            .selected
-            .and_then(|id| self.node_ids.iter().position(|n| *n == id))
-            .and_then(|p| self.scene.node_idx(p as u32))
-            .or_else(|| self.scene.root());
+        let from = self.focused_index().or_else(|| self.scene.root());
         let Some(from) = from else {
             return;
         };
@@ -315,7 +342,7 @@ impl TreeTab {
         if let Some(rect) = self.scene.node_rect(to) {
             self.viewport.reveal(rect, 24.0);
         }
-        if let Some(&id) = self.node_ids.get(to.index()) {
+        if let Some(id) = self.node_id_at(to.index()) {
             self.select_node(id, cx);
         }
     }
@@ -396,8 +423,23 @@ impl TreeTab {
 
     /// Takes the canvas size the layout gave it.
     fn measured(&mut self, size: Size, cx: &mut Context<Self>) {
-        if self.viewport.size != size {
-            self.viewport.size = size;
+        let resized = self.viewport.size != size;
+        self.viewport.size = size;
+        let visible = self.viewport.world_rect();
+        let need_fit = std::mem::take(&mut self.fit_new_ghosts)
+            && self.ghosts.keys().any(|&pos| {
+                self.scene
+                    .node_idx(pos as u32)
+                    .and_then(|idx| self.scene.node_rect(idx))
+                    .is_some_and(|rect| {
+                        !visible.contains(rect.origin)
+                            || !visible.contains(Point::new(rect.right(), rect.bottom()))
+                    })
+            });
+        if need_fit {
+            self.fit_to_view();
+        }
+        if resized || need_fit {
             cx.notify();
         }
     }
@@ -405,22 +447,30 @@ impl TreeTab {
     /// Produces the current toolkit-neutral display list from `aegis-canvas`.
     #[must_use]
     pub fn display_list(&self) -> DisplayList {
-        let selected_idx = self
-            .selected
-            .and_then(|id| self.node_ids.iter().position(|n| *n == id))
-            .and_then(|pos| self.scene.node_idx(pos as u32));
         render_scene(
             &self.scene,
             &self.viewport,
             &RenderOptions {
-                selected: selected_idx,
+                selected: self.focused_index(),
             },
         )
     }
 
-    /// Selects a node and propagates `Selection::TreeNode` to the workbench
-    /// inspector.
+    /// Focuses a proposal or selects a committed node for the inspector.
     pub fn select_node(&mut self, node_id: NodeId, cx: &mut Context<Self>) {
+        if let Some(ghost) = self.ghosts.values().find(|ghost| ghost.node_id == node_id) {
+            if self.rename.is_none() {
+                self.focused_ghost = Some(ghost.suggestion_id);
+                self.menu = None;
+                self.library = None;
+                cx.notify();
+            }
+            return;
+        }
+        if self.position(node_id).is_none() {
+            return;
+        }
+        self.focused_ghost = None;
         self.selected = Some(node_id);
         let tree_id = self.tree_id;
         let wb = self.workbench.clone();
@@ -433,6 +483,9 @@ impl TreeTab {
     /// Applies an edit via the workbench without double-leasing `self`, then
     /// rebuilds the local scene if the edit succeeded.
     pub(super) fn run_edit(&mut self, edit: Edit, cx: &mut Context<Self>) -> bool {
+        if self.focused_ghost.is_some() {
+            return false;
+        }
         let me = cx.entity_id();
         let wb = self.workbench.clone();
         let applied = wb
@@ -556,12 +609,14 @@ impl TreeTab {
         self.rebuild_suggestions(ws);
         self.base_marks.clear();
         let project = ws.project();
-        let Some(tree_idx) = project.attack_tree_idx(&self.tree_id) else {
+        let Some(tree) = project
+            .attack_tree_idx(&self.tree_id)
+            .and_then(|idx| project.attack_tree(idx))
+        else {
             self.node_ids.clear();
-            return;
-        };
-        let Some(tree) = project.attack_tree(tree_idx) else {
-            self.node_ids.clear();
+            self.ghosts.clear();
+            self.focused_ghost = None;
+            self.fit_new_ghosts = false;
             return;
         };
         let root_label = tree
@@ -583,9 +638,20 @@ impl TreeTab {
             .cache()
             .evaluate_residual_tree(project, self.tree_id)
             .is_ok();
-        let Some(scene) = tree_scene(ws, self.tree_id, residual) else {
+        let Some((scene, ghosts)) = tree_scene_with_ghosts(ws, self.tree_id, residual) else {
             return;
         };
+        self.fit_new_ghosts |= self.ghosts.is_empty() && !ghosts.is_empty();
+        self.ghosts = ghosts
+            .into_iter()
+            .map(|(idx, ghost)| (idx.index(), ghost))
+            .collect();
+        if self
+            .focused_ghost
+            .is_some_and(|id| !self.ghosts.values().any(|ghost| ghost.suggestion_id == id))
+        {
+            self.focused_ghost = None;
+        }
         self.scene = scene;
         if let Some(sel) = self.selected
             && !self.node_ids.contains(&sel)
@@ -670,7 +736,8 @@ impl Render for TreeTab {
             .and_then(|id| self.node_ids.iter().position(|n| *n == id));
         let is_selected_gate =
             selected_pos.is_some_and(|p| matches!(self.scene.kind(p as u32), NodeKind::Gate(_)));
-        let can_delete = !self.read_only && self.selected.is_some() && self.selected != root_id;
+        let can_edit = self.can_edit_nodes();
+        let can_delete = can_edit && self.selected.is_some() && self.selected != root_id;
 
         let tool_btn = |id: &'static str, label: &'static str, enabled: bool| {
             let mut el = div()
@@ -701,23 +768,22 @@ impl Render for TreeTab {
             .bg(color(&t.raised))
             .border_b_1()
             .border_color(color(&t.line))
-            .child(tool_btn("tree-add-step", "+ Step", !self.read_only).when(
-                !self.read_only,
-                |d| {
+            .child(
+                tool_btn("tree-add-step", "+ Step", can_edit).when(can_edit, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
                         this.add_child(None, "New attack step", cx);
                     }))
-                },
-            ))
+                }),
+            )
             .child(
-                tool_btn("tree-add-or", "+ OR", !self.read_only).when(!self.read_only, |d| {
+                tool_btn("tree-add-or", "+ OR", can_edit).when(can_edit, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
                         this.add_child(Some(GateKind::Or), "New OR gate", cx);
                     }))
                 }),
             )
             .child(
-                tool_btn("tree-add-and", "+ AND", !self.read_only).when(!self.read_only, |d| {
+                tool_btn("tree-add-and", "+ AND", can_edit).when(can_edit, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
                         this.add_child(Some(GateKind::And), "New AND gate", cx);
                     }))
@@ -727,9 +793,9 @@ impl Render for TreeTab {
                 tool_btn(
                     "tree-toggle-gate",
                     "Cycle gate",
-                    !self.read_only && is_selected_gate,
+                    can_edit && is_selected_gate,
                 )
-                .when(!self.read_only && is_selected_gate, |d| {
+                .when(can_edit && is_selected_gate, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
                         this.cycle_selected_gate(cx);
                     }))
@@ -832,7 +898,7 @@ impl Render for TreeTab {
                     .child(cells.join("  ·  "))
                     .on_click(cx.listener(move |this, _, _, cx| this.library_pick(Some(i), cx)))
             });
-            let can_insert = !self.read_only && l.picked_item().is_some();
+            let can_insert = can_edit && l.picked_item().is_some();
             let insert = tool_btn("library-insert", "Insert at selection", can_insert)
                 .when(can_insert, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.insert_library(cx)))
@@ -929,6 +995,7 @@ impl Render for TreeTab {
 
         // Interactive node layer positioned from `DisplayList` rects.
         let mut nodes_layer = div().size_full().relative().child(edge_layer);
+        let focused_pos = self.focused_index().map(|idx| idx.index());
         for item in &list.items {
             let Item::Rect {
                 rect,
@@ -938,24 +1005,31 @@ impl Render for TreeTab {
             else {
                 continue;
             };
-            let Some(&node_id) = self.node_ids.get(*v as usize) else {
+            let pos = *v as usize;
+            let Some(node_id) = self.node_id_at(pos) else {
                 continue;
             };
             let label = SharedString::from(self.scene.label(*v).to_owned());
             let kind = self.scene.kind(*v);
             let style = self.scene.style(*v);
-            let is_sel = self.selected == Some(node_id);
+            let is_sel = focused_pos == Some(pos);
+            let ghost = self.ghosts.get(&pos);
+            let is_ghost = ghost.is_some();
             let is_critical = style.is_some_and(|s| s.critical);
-            let tone_color = style
-                .map(|s| paint_color(Paint::Tone(s.tone), &t, dark_mode))
-                .unwrap_or_else(|| color(&t.line_strong));
+            let tone_color = if is_ghost {
+                color(&t.accent)
+            } else {
+                style
+                    .map(|s| paint_color(Paint::Tone(s.tone), &t, dark_mode))
+                    .unwrap_or_else(|| color(&t.line_strong))
+            };
             let score = style
                 .and_then(|s| s.score.clone())
                 .unwrap_or_else(|| "Unrated".to_owned());
             let excluded = style.and_then(|s| s.excluded.clone());
             let via = style.and_then(|s| s.via.clone());
             let capped = style.and_then(|s| s.capped.clone());
-            let border = if is_sel {
+            let border = if is_sel || is_ghost {
                 color(&t.accent)
             } else if is_critical {
                 color(&t.ink)
@@ -964,7 +1038,14 @@ impl Render for TreeTab {
             };
 
             let card = div()
-                .id(("tree-node", *v as usize))
+                .id(("tree-node", pos))
+                .debug_selector(move || {
+                    if is_ghost {
+                        format!("tree-ghost-{node_id}")
+                    } else {
+                        format!("tree-committed-node-{node_id}")
+                    }
+                })
                 .absolute()
                 .left(px(rect.origin.x))
                 .top(px(rect.origin.y))
@@ -973,18 +1054,22 @@ impl Render for TreeTab {
                 .flex()
                 .rounded_md()
                 .overflow_hidden()
-                .bg(if is_sel {
+                .bg(if is_sel || is_ghost {
                     color(&t.accent_wash)
                 } else {
                     color(&t.surface)
                 })
                 .border_1()
+                .when(is_ghost && is_sel, |d| d.border_2())
                 .border_color(border)
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
                     let other = this.rename.as_ref().is_some_and(|r| r.node != node_id);
                     if other && !this.commit_rename(window, cx) {
                         return;
+                    }
+                    if is_ghost {
+                        window.focus(&this.focus_handle, cx);
                     }
                     this.select_node(node_id, cx);
                     if ev.click_count() == 2 {
@@ -1039,13 +1124,32 @@ impl Render for TreeTab {
                                         .text_xs()
                                         .text_color(color(&t.ink_muted))
                                         .child(gate_label(kind)),
-                                ),
+                                )
+                                .when(is_ghost, |d| {
+                                    d.child(
+                                        div()
+                                            .flex_none()
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(color(&t.surface))
+                                            .text_xs()
+                                            .text_color(color(&t.accent))
+                                            .child(self.catalog.tr("workbench-tree-proposed")),
+                                    )
+                                }),
                         )
                         .child(
                             h_flex()
                                 .gap_1()
                                 .items_center()
-                                .child(div().text_xs().text_color(color(&t.ink_muted)).child(score))
+                                .when(ghost.is_none_or(|g| g.feasibility.is_some()), |d| {
+                                    d.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(color(&t.ink_muted))
+                                            .child(score),
+                                    )
+                                })
                                 .when_some(via, |d, v| {
                                     d.child(
                                         div()

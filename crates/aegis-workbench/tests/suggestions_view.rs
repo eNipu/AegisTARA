@@ -53,6 +53,11 @@ fn click(cx: &mut VisualTestContext, selector: &str) {
     cx.run_until_parked();
 }
 
+fn drawn(cx: &mut VisualTestContext, selector: String) -> bool {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.debug_bounds(selector.leak()).is_some()
+}
+
 fn pending(w: &Workbench) -> (SuggestionId, Vec<(SuggestionId, NodeId)>) {
     let branch = w.workspace().suggestions().expect("pending branch");
     let items = branch
@@ -79,6 +84,23 @@ fn contains(w: &Workbench, tree: TreeId, node: NodeId) -> bool {
 #[gpui::test]
 fn toolbar_reviews_exact_proposals_and_bulk_accept_is_one_undo(cx: &mut TestAppContext) {
     let (wb, tree, cx) = open_tree(cx, false);
+    let (tab, inspector, root, other_tree) = cx.read_entity(&wb, |w, cx| {
+        let project = w.workspace().project();
+        let model = project
+            .attack_tree_idx(&tree)
+            .and_then(|idx| project.attack_tree(idx))
+            .expect("sample tree");
+        (
+            w.active_tree_tab(cx).expect("tree tab"),
+            w.inspector().clone(),
+            model.id_of(model.root()).expect("root node"),
+            project
+                .attack_trees()
+                .find(|&(_, id, _)| id != tree)
+                .expect("second sample tree")
+                .1,
+        )
+    });
     let digest = |cx: &mut VisualTestContext| {
         cx.read_entity(&wb, |w, _| {
             w.workspace().project().snapshot_digest().expect("digest")
@@ -89,10 +111,55 @@ fn toolbar_reviews_exact_proposals_and_bulk_accept_is_one_undo(cx: &mut TestAppC
     let (branch, rows) = cx.read_entity(&wb, |w, _| pending(w));
     assert!(rows.len() >= 3);
     assert_eq!(digest(cx), initial);
+    cx.read_entity(&wb, |w, _| {
+        assert!(rows.iter().all(|&(_, node)| !contains(w, tree, node)));
+    });
     let (rejected, rejected_node) = rows[1];
     let (accepted, accepted_node) = rows[2];
+    cx.update(|window, cx| {
+        tab.update(cx, |t, cx| {
+            t.select_node(root, cx);
+            t.open_menu(rejected_node, window, cx);
+            assert!(t.menu_actions().is_empty());
+            t.toggle_library(cx);
+        });
+    });
+    let selected = Some(Selection::TreeNode(tree, root));
+    assert_eq!(cx.read_entity(&inspector, |i, _| i.selection()), selected);
+
+    click(cx, &format!("tree-ghost-{rejected_node}"));
+    assert!(drawn(cx, format!("tree-suggestion-selected-{rejected}")));
+    assert_eq!(cx.read_entity(&inspector, |i, _| i.selection()), selected);
+    cx.simulate_keystrokes("f2 shift-f10 delete");
+    cx.update(|window, cx| {
+        tab.update(cx, |t, cx| {
+            assert_eq!(t.selected_node(), Some(root));
+            assert!(t.library().is_none());
+            assert!(!t.is_renaming());
+            assert!(!t.begin_rename(window, cx));
+            t.open_menu(root, window, cx);
+            assert!(t.menu_actions().is_empty());
+            t.add_child(None, "Refused step", cx);
+            t.cycle_selected_gate(cx);
+            t.toggle_library(cx);
+            t.library_pick(Some(0), cx);
+            assert!(t.library().and_then(|l| l.picked_item()).is_some());
+            t.insert_library(cx);
+            t.toggle_library(cx);
+        });
+    });
+    assert_eq!(digest(cx), initial);
+
     click(cx, &format!("tree-suggestion-reject-{rejected}"));
     assert_eq!(digest(cx), initial);
+    assert!(!drawn(cx, format!("tree-ghost-{rejected_node}")));
+    assert!(!drawn(cx, format!("tree-suggestion-selected-{rejected}")));
+    cx.update(|window, cx| {
+        tab.update(cx, |t, cx| {
+            assert!(t.begin_rename(window, cx));
+            t.cancel_rename(window, cx);
+        });
+    });
     let after_reject: Vec<_> = rows
         .iter()
         .copied()
@@ -102,7 +169,12 @@ fn toolbar_reviews_exact_proposals_and_bulk_accept_is_one_undo(cx: &mut TestAppC
         cx.read_entity(&wb, |w, _| pending(w)),
         (branch, after_reject)
     );
+    click(cx, &format!("tree-ghost-{accepted_node}"));
+    assert!(drawn(cx, format!("tree-suggestion-selected-{accepted}")));
     click(cx, &format!("tree-suggestion-accept-{accepted}"));
+    assert!(!drawn(cx, format!("tree-ghost-{accepted_node}")));
+    assert!(drawn(cx, format!("tree-committed-node-{accepted_node}")));
+    assert!(!drawn(cx, format!("tree-suggestion-selected-{accepted}")));
     cx.read_entity(&wb, |w, _| {
         assert!(contains(w, tree, accepted_node));
         assert!(!contains(w, tree, rejected_node));
@@ -120,6 +192,30 @@ fn toolbar_reviews_exact_proposals_and_bulk_accept_is_one_undo(cx: &mut TestAppC
             .collect();
         assert_eq!(remaining, vec![rows[0].0]);
     });
+
+    let remaining_node = rows[0].1;
+    assert!(drawn(cx, format!("tree-ghost-{remaining_node}")));
+    let open = |cx: &mut VisualTestContext, target| {
+        cx.update(|window, cx| {
+            wb.update(cx, |w, cx| {
+                w.open_target(Selection::Tree(target), window, cx)
+            });
+        });
+        cx.run_until_parked();
+    };
+    open(cx, other_tree);
+    assert_eq!(
+        cx.read_entity(&wb, |w, cx| {
+            w.active_tree_tab(cx)
+                .expect("second tree tab")
+                .read(cx)
+                .tree_id()
+        }),
+        other_tree
+    );
+    assert!(!drawn(cx, format!("tree-ghost-{remaining_node}")));
+    open(cx, tree);
+    assert!(drawn(cx, format!("tree-ghost-{remaining_node}")));
 
     let before_bulk = digest(cx);
     click(cx, "tree-suggest-steps");
