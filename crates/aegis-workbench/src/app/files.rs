@@ -1,12 +1,14 @@
 //! Open Folder, Save and Save As: the workbench over a project folder on
 //! disk. Reading and writing go through `WorkspaceFolder` and `convert`.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aegis_client::explorer::ExplorerState;
-use aegis_client::folder::WorkspaceFolder;
+use aegis_client::folder::{FolderError, WorkspaceFolder};
 use aegis_client::license_file::LocalLicense;
+use aegis_client::review_folder::FolderReviews;
 use aegis_client::settings::default_export_dir;
 use aegis_client::workspace::Workspace;
 use aegis_model::Project;
@@ -447,6 +449,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        self.save_as_with(path, window, cx, WorkspaceFolder::save_reviews)
+    }
+
+    fn save_as_with(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        copy_reviews: impl FnOnce(&WorkspaceFolder, &FolderReviews) -> Result<(), FolderError>,
+    ) -> Result<(), String> {
         if let Some(reason) = self.read_only.clone() {
             self.note = Some(reason.clone());
             cx.notify();
@@ -461,15 +473,50 @@ impl Workbench {
             .as_ref()
             .map(WorkspaceFolder::load_reviews)
             .transpose()
+            .map_err(|error| error.to_string())
             .and_then(|reviews| {
-                let folder = WorkspaceFolder::create(path, self.workspace.project())?;
-                if let Some(reviews) = reviews {
-                    folder.save_reviews(&reviews)?;
+                let project = self.workspace.project();
+                let Some(reviews) = reviews else {
+                    return WorkspaceFolder::create(path, project).map_err(|e| e.to_string());
+                };
+                let files = project.to_workspace_files().map_err(|e| e.to_string())?;
+                let folder = WorkspaceFolder::create(path, project).map_err(|e| e.to_string())?;
+                if let Err(error) = copy_reviews(&folder, &reviews) {
+                    // The lock is still held. Withdraw the manifest first, then
+                    // remove only the model files this copy created.
+                    let mut failures = Vec::new();
+                    let paths = std::iter::once("aegis.json").chain(
+                        files
+                            .iter()
+                            .map(|file| file.path.as_str())
+                            .filter(|p| *p != "aegis.json"),
+                    );
+                    for relative in paths {
+                        let file = path.join(relative);
+                        if let Err(e) = fs::remove_file(&file)
+                            && e.kind() != std::io::ErrorKind::NotFound
+                        {
+                            failures.push(format!("{relative}: {e}"));
+                        }
+                        for dir in file.ancestors().skip(1).take_while(|dir| *dir != path) {
+                            let _ = fs::remove_dir(dir);
+                        }
+                    }
+                    // The review writer leaves at most an empty directory on
+                    // failure. Preserve anything else present in the folder.
+                    let _ = fs::remove_dir(path.join("reviews"));
+                    return if failures.is_empty() {
+                        Err(error.to_string())
+                    } else {
+                        Err(format!(
+                            "{error}; could not clean up the copy: {}",
+                            failures.join(", ")
+                        ))
+                    };
                 }
                 Ok(folder)
             })
             .map_err(|error| {
-                let error = error.to_string();
                 self.set_note(Some(error.clone()), cx);
                 error
             })?;
@@ -663,5 +710,91 @@ impl Workbench {
             }
         })
         .detach();
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
+mod tests {
+    use std::rc::Rc;
+
+    use aegis_client::i18n::{Catalog, Language};
+    use aegis_client::review::ReviewAction;
+    use aegis_client::settings::Appearance;
+    use aegis_model::{ElementRef, Methodology, NodeId, ReviewTarget};
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::app::{apply_appearance, bind_all};
+
+    #[gpui::test]
+    fn failed_review_copy_leaves_source_active_and_can_be_retried(cx: &mut TestAppContext) {
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let scratch =
+            Scratch(std::env::temp_dir().join(format!("aegis-copy-{}", NodeId::new_v7())));
+        let source = scratch.0.join("source");
+        let copy = scratch.0.join("copy");
+        let project = Project::new(Arc::new(Methodology::iso21434_r155().expect("methodology")));
+        let folder = WorkspaceFolder::create(&source, &project).expect("source");
+        let mut reviews = folder.load_reviews().expect("record");
+        folder
+            .append_review(
+                &project,
+                &mut reviews,
+                ReviewAction::Start {
+                    target: ReviewTarget::Element(ElementRef::ItemDescription),
+                    text: "Check scope".into(),
+                },
+                "Test",
+                0,
+                0,
+            )
+            .expect("seed note");
+        drop(folder);
+        fs::create_dir(&copy).expect("destination");
+        fs::write(copy.join(".keep"), b"keep").expect("existing hidden file");
+
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            bind_all(cx);
+        });
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            apply_appearance(Appearance::Light, window, cx);
+            let catalog = Rc::new(Catalog::load(Language::En));
+            Workbench::new(catalog, Appearance::Light, None, window, cx)
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        view.update_in(cx, |w, window, cx| {
+            w.open_folder(&source, window, cx).expect("open source");
+            let error = w
+                .save_as_with(&copy, window, cx, |dest, record| {
+                    assert_eq!(record, &reviews);
+                    let obstruction = dest.root().join("reviews");
+                    fs::write(&obstruction, []).expect("obstruct review directory");
+                    let result = dest.save_reviews(record);
+                    fs::remove_file(obstruction).expect("remove test obstruction");
+                    result
+                })
+                .expect_err("review copy must fail");
+            assert!(error.contains("unexpected file type"), "{error}");
+            assert_eq!(w.note(), Some(error.as_str()));
+            assert_eq!(w.folder(), Some(source.as_path()));
+            assert_eq!(w.review_threads().expect("source notes")[0].notes.len(), 1);
+            assert!(!aegis_client::folder::is_workspace(&copy));
+            let kept = fs::read(copy.join(".keep")).expect("hidden file");
+            assert_eq!(kept.as_slice(), b"keep");
+            w.save_as(&copy, window, cx)
+                .expect("retry same destination");
+            assert_eq!(w.folder(), Some(copy.as_path()));
+            assert_eq!(
+                w.review_threads().expect("copied notes")[0].notes[0].text,
+                "Check scope"
+            );
+        });
     }
 }

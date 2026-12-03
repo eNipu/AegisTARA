@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -25,7 +26,44 @@ struct Gate {
     submit_release: Arc<Notify>,
     second_append_started: Arc<Notify>,
     second_append_release: Arc<Notify>,
-    append_count: Arc<std::sync::atomic::AtomicUsize>,
+    append_count: Arc<AtomicUsize>,
+    delay_list: Arc<AtomicBool>,
+    list_started: Arc<Notify>,
+    list_release: Arc<Notify>,
+}
+
+#[derive(Default)]
+struct ReviewReplies {
+    append: Notify,
+    list: Notify,
+}
+
+struct ReplySubscriber(Arc<ReviewReplies>);
+
+impl tracing::Subscriber for ReplySubscriber {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        matches!(
+            metadata.target(),
+            "aegis_client::review::stale_append" | "aegis_client::review::stale_list"
+        )
+    }
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        match event.metadata().target() {
+            "aegis_client::review::stale_append" => self.0.append.notify_one(),
+            "aegis_client::review::stale_list" => self.0.list.notify_one(),
+            _ => {}
+        }
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
 }
 
 #[derive(Clone)]
@@ -54,9 +92,10 @@ where
     }
 
     fn call(&mut self, request: http::Request<B>) -> Self::Future {
-        use std::sync::atomic::Ordering;
         let gate = self.1.clone();
         let path = request.uri().path();
+        let delay_list =
+            path.ends_with("/ListReviewEntries") && gate.delay_list.swap(false, Ordering::Relaxed);
         let wait = if path.ends_with("/SubmitOps") {
             Some((gate.submit_started, gate.submit_release))
         } else if path.ends_with("/AddReviewEntry")
@@ -73,7 +112,12 @@ where
                 started.notify_one();
                 release.notified().await;
             }
-            inner.call(request).await
+            let response = inner.call(request).await;
+            if delay_list {
+                gate.list_started.notify_one();
+                gate.list_release.notified().await;
+            }
+            response
         })
     }
 }
@@ -132,6 +176,10 @@ async fn started(signal: &Notify) {
 
 #[tokio::test]
 async fn reviewer_appends_and_stale_completion_stays_with_its_project() {
+    // The test uses Tokio's current-thread runtime. The session finishes its
+    // synchronous event handling and publication before the waiter runs.
+    let replies = Arc::new(ReviewReplies::default());
+    let _subscriber = tracing::subscriber::set_default(ReplySubscriber(Arc::clone(&replies)));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("address"));
     let registry = Arc::new(Registry::new(
@@ -250,8 +298,38 @@ async fn reviewer_appends_and_stale_completion_stays_with_its_project() {
     })
     .await;
     gate.second_append_release.notify_one();
+    started(&replies.append).await;
+    assert_eq!(project(&reviewer.view()).review_write_result, None);
 
-    // Wait until an independent read has observed the delayed write on First.
+    // Both projects are on their initial list generation for this switch.
+    gate.delay_list.store(true, Ordering::Relaxed);
+    reviewer
+        .send(Command::OpenProject { id: first.clone() })
+        .expect("reopen first");
+    started(&gate.list_started).await;
+    reviewer
+        .send(Command::OpenProject { id: second.clone() })
+        .expect("switch while first list is delayed");
+    wait(&reviewer, |vm| {
+        vm.project
+            .as_ref()
+            .is_some_and(|p| p.entry.id == second && p.can_append_review)
+    })
+    .await;
+    gate.list_release.notify_one();
+    started(&replies.list).await;
+    let switched = reviewer.view();
+    let second_project = project(&switched);
+    assert_eq!(second_project.entry.id, second);
+    assert!(
+        snapshot(second_project)
+            .expect("second record")
+            .threads
+            .is_empty()
+    );
+    assert_eq!(second_project.review_write_result, None);
+
+    // The delayed write was accepted on First.
     owner
         .send(Command::OpenProject { id: first.clone() })
         .expect("open first");
@@ -273,14 +351,6 @@ async fn reviewer_appends_and_stale_completion_stays_with_its_project() {
     })
     .await
     .expect("delayed note on First");
-    let second_view = reviewer.view();
-    assert!(
-        snapshot(project(&second_view))
-            .expect("record")
-            .threads
-            .is_empty()
-    );
-    assert_eq!(project(&second_view).review_write_result, None);
 
     owner.send(Command::BeginEdit).expect("edit");
     wait(&owner, |vm| project(vm).mode == Mode::Editing).await;

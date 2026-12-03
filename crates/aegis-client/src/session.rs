@@ -1029,6 +1029,9 @@ impl<P: CredentialProvider> Actor<P> {
                 Err(e) => self.on_failure("Could not load the history", &e),
             },
             Internal::ReviewsLoaded(epoch, generation, result) => {
+                if !current(&self.open, epoch) {
+                    tracing::debug!(target: "aegis_client::review::stale_list", "Received a review list from a previous project view");
+                }
                 if let Some(open) = self.open.as_mut().filter(|open| open.epoch == epoch) {
                     open.reviews.loading = false;
                     if open.reviews.generation == generation {
@@ -1037,6 +1040,9 @@ impl<P: CredentialProvider> Actor<P> {
                 }
             }
             Internal::ReviewAppended(project, write, result) => {
+                if !current(&self.open, write.0) {
+                    tracing::debug!(target: "aegis_client::review::stale_append", "Received a review append outcome from a previous project view");
+                }
                 if self.review_writes.remove(&project) == Some(write)
                     && let Some(open) = self.open.as_mut().filter(|open| open.id == project)
                 {
