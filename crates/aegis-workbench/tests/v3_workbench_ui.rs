@@ -15,9 +15,9 @@ use aegis_client::i18n::{Catalog, Language};
 use aegis_client::pages::{overview, problems, process_map};
 use aegis_client::palette::{PaletteSection, PaletteTarget, entries as palette_entries, search};
 use aegis_client::settings::Appearance;
-use aegis_client::systems::system_rows;
+use aegis_client::systems::{SystemView, system_rows};
 use aegis_client::view::{Selection, TableId};
-use aegis_model::AssetId;
+use aegis_model::{AssetId, ComponentId, ElementId, ThreatId};
 use aegis_workbench::app::{
     AnalysisPage, BottomTab, ProblemFilter, Workbench, apply_appearance, bind_all,
 };
@@ -1971,4 +1971,166 @@ fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut
     let ja_cover = ja_rows("レポートの既定値");
     assert_eq!(ja_cover[0], "組み込みプロファイル：Default");
     assert!(ja_cover.contains(&"ロゴ：未記録".to_owned()));
+}
+
+#[gpui::test]
+fn traceability_graph_filters_systems_and_refreshes_counts(cx: &mut TestAppContext) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    vcx.run_until_parked();
+    let starter_threats: Vec<_> = vcx.read_entity(&wb, |w, _| {
+        w.workspace()
+            .project()
+            .threat_scenarios()
+            .map(|(_, id, _)| id)
+            .collect()
+    });
+    let brake = ElementId::new_v7();
+    let steering = ElementId::new_v7();
+    let brake_threat = ThreatId::new_v7();
+    let steering_threat = ThreatId::new_v7();
+    let steering_asset = AssetId::new_v7();
+    wb.update(vcx, |w, cx| {
+        for threat in starter_threats {
+            assert!(w.apply_edit(&Edit::RemoveThreat { threat }, cx));
+        }
+        for (system, name, asset, threat) in [
+            (brake, "Brake fixture", AssetId::new_v7(), brake_threat),
+            (
+                steering,
+                "Steering fixture",
+                steering_asset,
+                steering_threat,
+            ),
+        ] {
+            let component = ComponentId::new_v7();
+            for edit in [
+                Edit::AddSystem {
+                    id: system,
+                    name: name.into(),
+                },
+                Edit::AddComponent {
+                    id: component,
+                    name: format!("{name} controller"),
+                    parent: None,
+                },
+                Edit::MoveToSystem {
+                    components: vec![component],
+                    system: Some(system),
+                },
+                Edit::AddAssetBound {
+                    id: asset,
+                    name: format!("{name} data"),
+                    properties: (0..6).collect(),
+                    component,
+                },
+                Edit::AddThreat {
+                    id: threat,
+                    name: format!("{name} threat"),
+                    asset,
+                    category: 0,
+                },
+            ] {
+                assert!(w.apply_edit(&edit, cx), "{edit:?}");
+            }
+        }
+    });
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-traceability", window, cx)));
+    vcx.run_until_parked();
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.trace_tab().cloned())
+        .expect("tab");
+    tab.update(vcx, |t, cx| t.set_graph_mode(true, cx));
+
+    let check = |vcx: &mut VisualTestContext, visible: &[ThreatId], matrix: &[ThreatId]| {
+        vcx.read_entity(&tab, |t, _| {
+            let targets = |ids: &[ThreatId]| {
+                let mut ids = ids.to_vec();
+                ids.sort_unstable();
+                ids.into_iter().map(Selection::Threat).collect::<Vec<_>>()
+            };
+            for col in [1, 2] {
+                let mut boxes: Vec<_> = t
+                    .graph()
+                    .boxes
+                    .iter()
+                    .filter(|(column, _, _)| *column == col)
+                    .map(|(_, target, _)| *target)
+                    .collect();
+                boxes.sort_unstable_by_key(|target| match target {
+                    Selection::Threat(id) => *id,
+                    _ => panic!("unexpected graph target"),
+                });
+                assert_eq!(boxes, targets(visible));
+            }
+            let mut rows: Vec<_> = t.matrix().rows.iter().map(|row| row.target).collect();
+            rows.sort_unstable_by_key(|target| match target {
+                Selection::Threat(id) => *id,
+                _ => panic!("unexpected matrix target"),
+            });
+            assert_eq!(rows, targets(matrix));
+            let count = (
+                if t.lit_box().is_some() {
+                    1
+                } else {
+                    visible.len()
+                },
+                matrix.len(),
+            );
+            assert_eq!(t.column_counts(), [(0, 0), count, count, (0, 0), (0, 0)]);
+        });
+    };
+    let both = [brake_threat, steering_threat];
+    assert!(vcx.read_entity(&tab, |t, _| t.system_view().is_all()));
+    check(vcx, &both, &both);
+    tab.update(vcx, |t, cx| {
+        t.set_system_view(SystemView::only(brake), cx);
+        let at = t
+            .graph()
+            .boxes
+            .iter()
+            .position(|(col, target, _)| *col == 1 && *target == Selection::Threat(brake_threat))
+            .expect("brake threat box");
+        t.light_box(u32::try_from(at).expect("small graph"), cx);
+    });
+    check(vcx, &[brake_threat], &both);
+    tab.update(vcx, |t, cx| {
+        t.set_system_view(t.system_view().toggled(steering), cx)
+    });
+    vcx.read_entity(&tab, |t, _| {
+        let at = t.lit_box().expect("brake threat remains highlighted");
+        let (column, target, _) = &t.graph().boxes[at as usize];
+        assert_eq!((*column, *target), (1, Selection::Threat(brake_threat)));
+    });
+    check(vcx, &both, &both);
+    tab.update(vcx, |t, cx| {
+        t.set_system_view(t.system_view().toggled(brake), cx)
+    });
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.lit_box()), None);
+    check(vcx, &[steering_threat], &both);
+
+    let added = ThreatId::new_v7();
+    assert!(wb.update(vcx, |w, cx| w.apply_edit(
+        &Edit::AddThreat {
+            id: added,
+            name: "Second steering fixture threat".into(),
+            asset: steering_asset,
+            category: 0,
+        },
+        cx
+    )));
+    let all = [brake_threat, steering_threat, added];
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.system_view(), &SystemView::only(steering))
+    });
+    check(vcx, &[steering_threat, added], &all);
+    tab.update(vcx, |t, cx| t.set_system_view(SystemView::all(), cx));
+    assert!(vcx.read_entity(&tab, |t, _| t.system_view().is_all()));
+    check(vcx, &all, &all);
+
+    tab.update(vcx, |t, cx| t.set_system_view(SystemView::only(brake), cx));
+    assert!(wb.update(vcx, |w, cx| {
+        w.apply_edit(&Edit::RemoveSystem { system: brake }, cx)
+    }));
+    assert!(vcx.read_entity(&tab, |t, _| t.system_view().is_all()));
+    check(vcx, &all, &all);
 }

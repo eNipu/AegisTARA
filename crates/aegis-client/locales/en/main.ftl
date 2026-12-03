@@ -693,6 +693,7 @@ cmd-show-summary-tip = Read the executive summary the report prints.
 
 workbench-trace-matrix = Matrix
 workbench-trace-graph = Graph
+workbench-trace-system-filter = Filter by system
 
 # App settings (job 213)
 app-settings-title = App settings
