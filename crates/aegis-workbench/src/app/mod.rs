@@ -2,6 +2,7 @@
 
 mod app_settings;
 mod app_settings_admin;
+mod app_settings_preferences;
 mod app_settings_project;
 mod app_settings_updates;
 mod bottom_dock;
@@ -123,7 +124,6 @@ pub fn run(folder: Option<PathBuf>) {
             ..Default::default()
         };
         let opened = cx.open_window(options, |window, cx| {
-            apply_appearance(appearance, window, cx);
             let config = StartConfig {
                 catalog,
                 appearance,
@@ -131,7 +131,7 @@ pub fn run(folder: Option<PathBuf>) {
                 keys: TrustedKeys::vendor(),
                 server,
             };
-            let shell = cx.new(|cx| Shell::new(config, window, cx));
+            let shell = cx.new(|cx| Shell::with_launch_settings(config, &settings, window, cx));
             shell.update(cx, |s, cx| s.start_polling(window, cx));
             if let Some(dir) = &folder {
                 shell.update(cx, |s, cx| s.open_path(dir, window, cx));
@@ -160,7 +160,7 @@ pub fn apply_appearance(appearance: Appearance, window: &mut Window, cx: &mut Ap
     } else {
         light()
     };
-    apply_tokens(&tokens, cx);
+    apply_tokens(&tokens, window.rem_size(), cx);
 }
 
 fn color(hex: &str) -> Hsla {
@@ -170,8 +170,10 @@ fn color(hex: &str) -> Hsla {
 
 /// Writes our palette over the gpui-component colours. Call after a mode
 /// change: loading a mode replaces the colours.
-fn apply_tokens(tokens: &Tokens, cx: &mut App) {
+fn apply_tokens(tokens: &Tokens, font_size: gpui::Pixels, cx: &mut App) {
     Theme::update(cx, |theme| {
+        // The component root uses this value to set rem size on every draw.
+        theme.font_size = font_size;
         let c = &mut theme.colors;
         let (surface, ink, muted) = (
             color(&tokens.surface),

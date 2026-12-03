@@ -21,6 +21,10 @@ pub enum Category {
     License,
     /// Update check and download; every user.
     Updates,
+    /// Theme, density and text size.
+    Appearance,
+    /// The interface language.
+    Language,
     /// Server administration (administrators only).
     Administration,
     /// The open server project's access.
@@ -35,6 +39,8 @@ impl Category {
             Self::Accounts => "app-settings-accounts",
             Self::License => "app-settings-license",
             Self::Updates => "app-settings-updates",
+            Self::Appearance => "app-settings-appearance",
+            Self::Language => "app-settings-language",
             Self::Administration => "app-settings-administration",
             Self::Project => "app-settings-project",
         }
@@ -63,6 +69,12 @@ impl Category {
                 "app-settings-sessions",
                 "app-settings-event-log",
             ],
+            Self::Appearance => &[
+                "app-settings-theme",
+                "app-settings-density",
+                "app-settings-font-size",
+            ],
+            Self::Language => &["app-settings-ui-language"],
             Self::Project => &[
                 "app-settings-members",
                 "app-settings-edit-lock",
@@ -74,11 +86,17 @@ impl Category {
     }
 }
 
-/// The categories a user sees: Accounts, License and Updates always,
-/// Administration for administrators, Project when a server project is open.
+/// The categories a user sees, with Administration for administrators
+/// and Project when a server project is open.
 #[must_use]
 pub fn categories(admin: bool, server_project: bool) -> Vec<Category> {
-    let mut shown = vec![Category::Accounts, Category::License, Category::Updates];
+    let mut shown = vec![
+        Category::Accounts,
+        Category::License,
+        Category::Updates,
+        Category::Appearance,
+        Category::Language,
+    ];
     if admin {
         shown.push(Category::Administration);
     }
