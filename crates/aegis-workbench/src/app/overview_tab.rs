@@ -9,9 +9,9 @@ use aegis_client::view::{PageGroup, Selection};
 use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, Div, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    px,
+    Context, Div, FocusHandle, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
@@ -212,7 +212,12 @@ impl OverviewTab {
             .children(bars)
     }
 
-    fn render_process_map(&self, tokens: &Tokens, dark_mode: bool) -> Div {
+    fn render_process_map(&self, tokens: &Tokens, dark_mode: bool, cx: &mut Context<Self>) -> Div {
+        let glossary_label = self
+            .workbench
+            .upgrade()
+            .map(|wb| SharedString::from(wb.read(cx).catalog.tr("cmd-show-glossary-documents")))
+            .unwrap_or_else(|| SharedString::from("Glossary and documents"));
         let ink = color(&tokens.ink);
         let muted = color(&tokens.ink_muted);
         let line = color(&tokens.line);
@@ -236,6 +241,8 @@ impl OverviewTab {
                 ok_fg
             };
             let clauses = b.clause_refs.join(" · ");
+            let is_outputs = b.group == PageGroup::Outputs;
+            let glossary_label = glossary_label.clone();
             v_flex()
                 .id(("overview-process-card", ix))
                 .w(px(195.))
@@ -281,6 +288,32 @@ impl OverviewTab {
                 )
                 .when(!clauses.is_empty(), |d| {
                     d.child(div().text_xs().text_color(muted).truncate().child(clauses))
+                })
+                .when(is_outputs, |d| {
+                    d.child(
+                        div()
+                            .id("overview-glossary-documents")
+                            .mt_1()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(color(&tokens.raised))
+                            .border_1()
+                            .border_color(line)
+                            .text_xs()
+                            .text_color(ink)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_, _, _, cx| cx.stop_propagation()),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                let _ = this.workbench.update(cx, |w, cx| {
+                                    w.run("show-glossary-documents", window, cx);
+                                });
+                            }))
+                            .child(glossary_label),
+                    )
                 })
         });
 
@@ -444,6 +477,7 @@ impl Render for OverviewTab {
             "{} errors · {} warnings",
             self.overview.errors, self.overview.warnings
         );
+        let process_map = self.render_process_map(tokens, dark_mode, cx);
 
         v_flex()
             .id("overview-tab")
@@ -529,7 +563,7 @@ impl Render for OverviewTab {
                             ),
                     )
                     .child(h_flex().flex_wrap().gap_1p5().children(counts))
-                    .child(self.render_process_map(tokens, dark_mode))
+                    .child(process_map)
                     .child(
                         h_flex()
                             .flex_wrap()

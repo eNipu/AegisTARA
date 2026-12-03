@@ -1027,3 +1027,6 @@ review-loading = ［Ĺöáðïñğ řëvïëŵ ñööţëş…］
 review-empty = ［Ñö öþëñ řëvïëŵ ţĥřëáðş.］
 review-resolved-fallback = ［Řëşöļvëð ţĥřëáðş ŵïţĥöüţ áñ ïñşþëçţöř］
 review-new-target = ［Şţářţ á ţĥřëáð öñ á þřöĵëçţ ţářğëţ］
+cmd-show-glossary-documents = ⟦Glôssârý ând dôcûménts␣⟧
+cmd-show-glossary-documents-tip = ⟦Vîéw ând édît thé prôjéct glôssârý ând rélâtéd dôcûménts.␣⟧
+glossary-documents-related = ⟦Rélâtéd dôcûménts␣⟧

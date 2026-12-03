@@ -886,3 +886,90 @@ fn an_excel_import_reaches_the_server_as_one_undo_step(cx: &mut TestAppContext) 
     let _ = bob.send(Command::Shutdown);
     let _ = stop.send(());
 }
+
+#[gpui::test]
+fn glossary_documents_follows_lease_and_reaches_second_session(cx: &mut TestAppContext) {
+    use aegis_client::commands::ProjectListField;
+    use aegis_client::pages::{ProjectListKind, project_list_rows};
+
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "glossary-hosted");
+    w.admin(&url);
+    let id = w.create("Gateway");
+
+    // Open the real tab before taking the edit lease.
+    w.run("show-glossary-documents");
+    let tab = w
+        .wb(|w, _| w.glossary_documents_tab().cloned())
+        .expect("glossary and documents tab");
+    assert!(w.cx.read_entity(&tab, |t, _| t.read_only()));
+
+    // Attempted mutation before taking the lease is refused without sending.
+    let session = w.session();
+    let handled = session.view().handled;
+    let reason = w.read_only().expect("read-only before lease");
+    assert!(!tab.update_in(w.cx, |t, window, cx| t.begin_add(window, cx)));
+    assert_eq!(w.note(), Some(reason));
+    assert_eq!(session.view().handled, handled);
+
+    // Take the lease with the tab still open; permission refreshes in place.
+    w.begin_edit();
+    assert!(!w.cx.read_entity(&tab, |t, _| t.read_only()));
+
+    // Submit a glossary row and description through the tab's shared handlers.
+    assert!(tab.update_in(w.cx, |t, window, cx| t.begin_add(window, cx)));
+    tab.update_in(w.cx, |t, window, cx| t.set_draft_text("HSM", window, cx));
+    assert!(tab.update(w.cx, |t, cx| t.apply_draft(cx)));
+    let term_id = w.cx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active_rows().len(), 1);
+        t.active_rows()[0].0
+    });
+    assert!(tab.update_in(w.cx, |t, window, cx| {
+        t.begin_edit(term_id, ProjectListField::Description, window, cx)
+    }));
+    tab.update_in(w.cx, |t, window, cx| {
+        t.set_draft_text("Hardware security module", window, cx)
+    });
+    assert!(tab.update(w.cx, |t, cx| t.apply_draft(cx)));
+
+    // Switch to Related documents and submit a document row and link.
+    tab.update(w.cx, |t, cx| t.set_active(ProjectListKind::Documents, cx));
+    assert!(tab.update_in(w.cx, |t, window, cx| t.begin_add(window, cx)));
+    tab.update_in(w.cx, |t, window, cx| {
+        t.set_draft_text("UN R155", window, cx)
+    });
+    assert!(tab.update(w.cx, |t, cx| t.apply_draft(cx)));
+    let doc_id = w.cx.read_entity(&tab, |t, _| {
+        assert_eq!(t.active_rows().len(), 1);
+        t.active_rows()[0].0
+    });
+    assert!(tab.update_in(w.cx, |t, window, cx| {
+        t.begin_edit(doc_id, ProjectListField::Link, window, cx)
+    }));
+    tab.update_in(w.cx, |t, window, cx| {
+        t.set_draft_text("https://unece.org/r155", window, cx)
+    });
+    assert!(tab.update(w.cx, |t, cx| t.apply_draft(cx)));
+
+    w.until("glossary and documents saved", |w| w.status().saved());
+
+    // Confirm both rows and edited fields through a second independent session.
+    let bob = bob_session(&rt, &url);
+    let bvm = open_in(&bob, &id);
+    let bp = bvm.project.as_ref().expect("bob's project");
+    let bob_ws = Workspace::new(bp.current.project.clone(), bp.current.confirmed_seq);
+    let glossary = project_list_rows(&bob_ws, ProjectListKind::Glossary);
+    assert_eq!(glossary.len(), 1);
+    assert_eq!(glossary[0].0, term_id);
+    assert_eq!(glossary[0].1[0], "HSM");
+    assert_eq!(glossary[0].1[1], "Hardware security module");
+    let documents = project_list_rows(&bob_ws, ProjectListKind::Documents);
+    assert_eq!(documents.len(), 1);
+    assert_eq!(documents[0].0, doc_id);
+    assert_eq!(documents[0].1[0], "UN R155");
+    assert_eq!(documents[0].1[3], "https://unece.org/r155");
+
+    let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
