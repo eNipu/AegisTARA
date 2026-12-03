@@ -358,10 +358,9 @@ impl Settings {
     /// The chosen UI font size in logical pixels.
     #[must_use]
     pub fn font_size(&self) -> u16 {
-        match self.font_size {
-            Some(size @ (14 | 16 | 18 | 20)) => size,
-            _ => 16,
-        }
+        self.font_size
+            .filter(|size| matches!(size, 14 | 16 | 18 | 20))
+            .unwrap_or(16)
     }
 
     /// Whether tables use compact vertical spacing.
