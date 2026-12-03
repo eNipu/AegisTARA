@@ -12,7 +12,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex,
+    v_flex,
 };
 
 use super::color;
@@ -261,8 +262,7 @@ impl TreeFolderTab {
                                     let mut el = cell_box(column.width, line)
                                         .id(("tree-table-cell", index))
                                         .py_1()
-                                        .when(computed, |el| el.bg(raised).text_color(muted))
-                                        .child(cell.text.clone());
+                                        .when(computed, |el| el.bg(raised).text_color(muted));
                                     if matches!(column.key.as_str(), "id" | "name")
                                         && let Some(target) = row.target
                                     {
@@ -279,10 +279,17 @@ impl TreeFolderTab {
                                             row.excluded_reason.as_deref().unwrap_or(""),
                                         );
                                     }
-                                    if !cell.chips.is_empty() {
+                                    if cell.chips.is_empty() {
+                                        el = el.child(cell.text.clone());
+                                    } else {
                                         el = el.child(h_flex().flex_wrap().gap_1().children(
                                             cell.chips.iter().enumerate().map(|(index, chip)| {
                                                 let target = chip.target;
+                                                let text = if chip.visual_id.is_empty() {
+                                                    chip.label.clone()
+                                                } else {
+                                                    chip.visual_id.clone()
+                                                };
                                                 with_tip(
                                                     pill_box(
                                                         raised,
@@ -292,9 +299,10 @@ impl TreeFolderTab {
                                                     .border_1()
                                                     .border_color(line)
                                                     .cursor_pointer()
-                                                    .child(chip.visual_id.clone())
+                                                    .child(text)
                                                     .on_click(cx.listener(
                                                         move |tab, _, window, cx| {
+                                                            cx.stop_propagation();
                                                             tab.open_row_target(target, window, cx);
                                                         },
                                                     )),
