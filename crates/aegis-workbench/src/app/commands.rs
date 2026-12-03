@@ -87,6 +87,7 @@ command_actions! {
     "show-figures" => ShowFigures,
     "show-versions" => ShowVersions,
     "show-reviews" => ShowReviews,
+    "show-glossary-documents" => ShowGlossaryDocuments,
 }
 
 const MAC: bool = cfg!(target_os = "macos");
