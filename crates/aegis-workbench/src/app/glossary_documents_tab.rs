@@ -267,6 +267,9 @@ impl GlossaryDocumentsTab {
             }
             return false;
         }
+        if self.draft.is_some() {
+            return false;
+        }
         self.discarded_input_focus = None;
         let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
         input.update(cx, |s, cx| {
@@ -353,14 +356,16 @@ impl GlossaryDocumentsTab {
         } else {
             color(&t.ink)
         };
+        let value = if empty { "—".to_owned() } else { text };
+        let selector = format!("glossary-documents-cell-{cell_id}-{value}");
         let base = div()
             .id(("glossary-documents-cell", cell_id))
-            .debug_selector(move || format!("glossary-documents-cell-{cell_id}"))
+            .debug_selector(move || selector)
             .flex_1()
             .min_w_0()
             .text_xs()
             .text_color(fg)
-            .child(if empty { "—".to_owned() } else { text });
+            .child(value);
         match (field, self.read_only) {
             (Some(f), false) => base
                 .cursor_pointer()
@@ -482,9 +487,13 @@ impl Render for GlossaryDocumentsTab {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.remove_row(row_id, cx);
                     }));
-                row_box(line)
-                    .children(cell_els)
-                    .child(div().w_16().flex_shrink_0().child(rem))
+                row_box(line).children(cell_els).child(
+                    h_flex().w_16().flex_shrink_0().child(
+                        div()
+                            .debug_selector(move || format!("glossary-documents-remove-{r}"))
+                            .child(rem),
+                    ),
+                )
             })
             .collect();
         let empty = rows.is_empty() && adding.is_none();

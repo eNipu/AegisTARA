@@ -2622,7 +2622,8 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
     // Glossary: refused blank add keeps draft open; cancel discards it.
     click(vcx, "glossary-documents-add");
     assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
-    click(vcx, "glossary-documents-apply");
+    vcx.simulate_keystrokes("enter");
+    draw(vcx);
     assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
     assert!(vcx.read_entity(&wb, |w, _| w.note().is_some()));
     vcx.simulate_input("Discarded");
@@ -2638,6 +2639,7 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
     // Glossary: add, edit name/description/Japanese, clear optional field, undo/redo, remove.
     click(vcx, "glossary-documents-add");
     vcx.simulate_input("ECU");
+    click(vcx, "glossary-documents-add");
     assert!(
         vcx.read_entity(&tab, |t, _| t.active_rows().is_empty()),
         "typing is transient until submitted"
@@ -2650,7 +2652,7 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         t.active_rows()[0].0
     });
 
-    click(vcx, "glossary-documents-cell-0");
+    click(vcx, "glossary-documents-cell-0-ECU");
     assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
     vcx.simulate_input("Discarded");
     vcx.simulate_keystrokes("escape");
@@ -2662,11 +2664,23 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         assert_eq!(term.name(), "ECU");
     });
 
-    click(vcx, "glossary-documents-cell-0");
+    click(vcx, "glossary-documents-cell-0-ECU");
     assert!(vcx.read_entity(&tab, |t, _| t.has_draft()));
     vcx.simulate_input("Gateway ECU");
-    vcx.simulate_keystrokes("enter");
     draw(vcx);
+    click(vcx, "glossary-documents-cell-1-—");
+    click(vcx, "glossary-documents-apply");
+    assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
+
+    click(vcx, "glossary-documents-cell-0-Gateway ECU");
+    vcx.simulate_input("Unapplied name");
+    click(vcx, "glossary-documents-tab-documents");
+    assert!(vcx.debug_bounds("glossary-documents-apply").is_none());
+    click(vcx, "glossary-documents-tab-glossary");
+    assert!(
+        vcx.debug_bounds("glossary-documents-cell-0-Gateway ECU")
+            .is_some()
+    );
     assert!(!vcx.read_entity(&tab, |t, _| t.has_draft()));
 
     for (field, val) in [
@@ -2746,8 +2760,9 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
     wb.update_in(vcx, |w, window, cx| w.run("redo", window, cx));
     vcx.read_entity(&tab, |t, _| assert_eq!(t.active_rows()[0].1[2], ""));
 
-    // Remove glossary row, undo restores it, redo removes it.
-    assert!(tab.update(vcx, |t, cx| t.remove_row(term_id, cx)));
+    // Remove the glossary row through the rendered control, then restore it with undo.
+    draw(vcx);
+    click(vcx, "glossary-documents-remove-0");
     assert!(vcx.read_entity(&tab, |t, _| t.active_rows().is_empty()));
     wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
     assert_eq!(vcx.read_entity(&tab, |t, _| t.active_rows().len()), 1);
@@ -2861,6 +2876,43 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         assert!(t.read_only());
         assert!(!t.has_draft());
     });
+    let note_before_clicks = vcx.read_entity(&wb, |w, _| w.note().map(str::to_owned));
+    assert_ne!(note_before_clicks.as_deref(), Some("Read-only fixture"));
+    for (selector, list, cells) in [
+        (
+            "glossary-documents-tab-glossary",
+            ProjectListKind::Glossary,
+            &[
+                "glossary-documents-cell-0-Gateway ECU",
+                "glossary-documents-cell-1-Central vehicle router",
+                "glossary-documents-cell-2-—",
+            ][..],
+        ),
+        (
+            "glossary-documents-tab-documents",
+            ProjectListKind::Documents,
+            &[
+                "glossary-documents-cell-0-ISO/SAE 21434",
+                "glossary-documents-cell-1-ISO-21434",
+                "glossary-documents-cell-2-—",
+                "glossary-documents-cell-3-https://example.invalid/<script>alert(1)</script>",
+            ][..],
+        ),
+    ] {
+        click(vcx, selector);
+        assert_eq!(vcx.read_entity(&tab, |t, _| t.active()), list);
+        click(vcx, "glossary-documents-add");
+        for &cell in cells {
+            click(vcx, cell);
+        }
+        click(vcx, "glossary-documents-remove-0");
+        assert!(vcx.debug_bounds("glossary-documents-apply").is_none());
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.note().map(str::to_owned)),
+            note_before_clicks,
+            "disabled controls should not invoke mutation handlers"
+        );
+    }
     assert!(!tab.update_in(vcx, |t, window, cx| t.begin_add(window, cx)));
     assert!(!tab.update_in(vcx, |t, window, cx| {
         t.begin_edit(doc_id, ProjectListField::Link, window, cx)
