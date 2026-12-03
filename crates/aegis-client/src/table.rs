@@ -420,16 +420,6 @@ pub fn tree_table_rows(
         Owner::System(id) => Some(usage.set_of([id])),
         Owner::Project | Owner::Unassigned => None,
     };
-    let mut misuse_by_threat: HashMap<_, Vec<_>> = HashMap::new();
-    if table == TableId::Threats {
-        for (id, element) in project.elements(ElementKind::MisuseCase) {
-            for target in element.links() {
-                if let LinkTarget::Threat(threat) = target {
-                    misuse_by_threat.entry(*threat).or_default().push(id);
-                }
-            }
-        }
-    }
     let app = project.applicability();
     project
         .attack_trees()
@@ -795,6 +785,16 @@ pub fn table_rows_for_owner(
     }
     let app = project.applicability();
     let columns = table.columns();
+    let mut misuse_by_threat: HashMap<_, Vec<_>> = HashMap::new();
+    if table == TableId::Threats {
+        for (id, element) in project.elements(ElementKind::MisuseCase) {
+            for target in element.links() {
+                if let LinkTarget::Threat(threat) = target {
+                    misuse_by_threat.entry(*threat).or_default().push(id);
+                }
+            }
+        }
+    }
     for row in &mut rows {
         if let Some(from) = row.target {
             for (col, cell) in columns.iter().zip(&mut row.cells) {

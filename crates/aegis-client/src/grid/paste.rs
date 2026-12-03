@@ -11,7 +11,8 @@ use aegis_model::{
 use crate::commands::{Edit, TREATMENTS};
 use crate::explorer::Owner;
 use crate::grid::edit::{
-    CellInput, element_name, finish_batch, target_exists, target_matches_table, trunc64, with_row,
+    CellInput, description_value, element_name, finish_batch, target_exists, target_matches_table,
+    trunc64, with_row,
 };
 use crate::grid::fill::sync_link_edits;
 use crate::grid::{
@@ -154,11 +155,15 @@ impl PasteCtx<'_> {
                     }
                 }
                 ColumnKind::EditableText => {
-                    let input = CellInput::Text(raw.clone());
-                    let edit = edit_cell(self.project, self.table, target, col, &input)
-                        .map_err(|e| with_row(e, row))?;
-                    self.edits.push(edit);
+                    self.check_target(target)?;
                     touched = true;
+                    if description_value(self.project, self.table, target, col) != Some(raw.trim())
+                    {
+                        let input = CellInput::Text(raw.clone());
+                        let edit = edit_cell(self.project, self.table, target, col, &input)
+                            .map_err(|e| with_row(e, row))?;
+                        self.edits.push(edit);
+                    }
                 }
                 ColumnKind::Rating => {
                     self.check_target(target)?;

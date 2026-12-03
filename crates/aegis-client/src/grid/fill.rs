@@ -154,6 +154,12 @@ pub fn fill_down(
                 let input = CellInput::Text(value.to_owned());
                 for row in dst_rows {
                     let Some(dst) = row.target else { continue };
+                    if !target_matches_table(project, table, dst) || !target_exists(project, dst) {
+                        return Err(GridError::NotEditable);
+                    }
+                    if description_value(project, table, dst, col) == Some(value) {
+                        continue;
+                    }
                     edits.push(edit_cell(project, table, dst, col, &input)?);
                 }
             }

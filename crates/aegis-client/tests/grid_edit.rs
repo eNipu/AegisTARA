@@ -443,6 +443,7 @@ fn add_and_delete_row_edits_cover_all_editable_tables_with_exact_undo() {
             "Replay diagnostic request",
         ),
         (TableId::Fragments, Owner::Project, "Extract firmware key"),
+        (TableId::MisuseCases, Owner::Project, "Relay key fob"),
     ];
 
     let mut created_for_delete = Vec::new();
@@ -463,6 +464,7 @@ fn add_and_delete_row_edits_cover_all_editable_tables_with_exact_undo() {
             TableId::Claims => assert!(matches!(sel, Selection::Claim(_))),
             TableId::SharedSteps => assert!(matches!(sel, Selection::SharedStep(_))),
             TableId::Fragments => assert!(matches!(sel, Selection::Tree(_))),
+            TableId::MisuseCases => assert!(matches!(sel, Selection::MisuseCase(_))),
             TableId::Assets | TableId::Problems => unreachable!(),
         }
         apply_edit(&mut ws, &edit);
