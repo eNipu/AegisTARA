@@ -249,17 +249,22 @@ fn inspector_retains_failed_draft_and_tracks_selected_target(cx: &mut TestAppCon
         body.submit(cx);
         assert!(body.draft().is_none());
     });
-    wb.update(cx, |w, cx| {
-        let target = ReviewTarget::Element(ElementRef::Asset(asset));
-        let note = w
-            .review_threads_for(target)
+    let note = cx.read_entity(&wb, |w, _| {
+        w.review_threads_for(ReviewTarget::Element(ElementRef::Asset(asset)))
             .expect("threads")
             .next()
             .expect("saved thread")
             .notes[0]
             .entry_id
-            .clone();
-        assert_eq!(w.review_change(&note), ReviewChange::Unchanged);
+            .clone()
+    });
+    let assert_label = |cx: &mut VisualTestContext, expected: &str| {
+        cx.read_entity(&body, |body, cx| {
+            assert_eq!(body.note_change_label(wb.read(cx), &note), expected);
+        });
+    };
+    assert_label(cx, "Target unchanged");
+    wb.update(cx, |w, cx| {
         assert!(w.apply_edit(
             &Edit::RenameAsset {
                 asset,
@@ -267,10 +272,12 @@ fn inspector_retains_failed_draft_and_tracks_selected_target(cx: &mut TestAppCon
             },
             cx
         ));
-        assert_eq!(w.review_change(&note), ReviewChange::Unknown);
-        w.save(cx).expect("save");
-        assert_eq!(w.review_change(&note), ReviewChange::Changed);
-        w.select_element(Some(Selection::Asset(other)), cx);
+    });
+    assert_label(cx, "Change status unknown");
+    wb.update(cx, |w, cx| w.save(cx).expect("save"));
+    assert_label(cx, "Target changed");
+    wb.update(cx, |w, cx| {
+        w.select_element(Some(Selection::Asset(other)), cx)
     });
     cx.read_entity(&inspector, |i, cx| {
         let next = i.review_thread().expect("other asset discussion");
@@ -297,6 +304,7 @@ fn filters_intersect_notes_in_all_grid_variants_and_update_after_resolution(
     let step = SharedStepId::new_v7();
     let fragment = TreeId::new_v7();
     let tree = TreeId::new_v7();
+    let unreviewed_tree = TreeId::new_v7();
     let project = project_with([
         Edit::AddAsset {
             id: other,
@@ -342,6 +350,11 @@ fn filters_intersect_notes_in_all_grid_variants_and_update_after_resolution(
             id: tree,
             root: "Stop plant".into(),
             threat: Some(threat),
+        },
+        Edit::NewTree {
+            id: unreviewed_tree,
+            root: "Interrupt backup".into(),
+            threat: None,
         },
     ]);
     let folder = WorkspaceFolder::create(&source.0, &project).expect("create fixture");
@@ -432,6 +445,10 @@ fn filters_intersect_notes_in_all_grid_variants_and_update_after_resolution(
         assert!(!targets.contains(&Selection::Asset(other)));
     });
     trees.update(cx, |t, cx| {
+        let targets: Vec<_> = t.displayed_rows().map(|r| r.target).collect();
+        assert_eq!(targets.len(), 2);
+        assert!(targets.contains(&Some(Selection::Tree(tree))));
+        assert!(targets.contains(&Some(Selection::Tree(unreviewed_tree))));
         t.set_notes_only(true, cx);
         assert_eq!(
             t.displayed_rows().map(|r| r.target).collect::<Vec<_>>(),
