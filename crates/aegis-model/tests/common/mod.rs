@@ -233,6 +233,7 @@ pub fn second_def() -> MethodologyDef {
             },
         }],
         require_rationale: false,
+        hide_misuse_cases: false,
         clause_refs: std::collections::BTreeMap::default(),
         attack_potential: Some(AttackPotentialDef {
             factors: vec![
@@ -415,6 +416,7 @@ pub fn wide() -> Methodology {
             .collect(),
         catalog_schemes: vec![scheme("w0"), scheme("w1"), scheme("w2")],
         require_rationale: false,
+        hide_misuse_cases: false,
         clause_refs: std::collections::BTreeMap::default(),
         attack_potential: Some(AttackPotentialDef {
             factors: (0..16)
@@ -4090,6 +4092,7 @@ pub fn max_def() -> MethodologyDef {
             })
             .collect(),
         require_rationale: false,
+        hide_misuse_cases: false,
         clause_refs: std::collections::BTreeMap::default(),
         attack_potential: Some(AttackPotentialDef {
             factors: (0..16)

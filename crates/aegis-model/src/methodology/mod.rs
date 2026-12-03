@@ -119,6 +119,7 @@ pub const MAX_KEY_LEN: usize = 64;
 ///     }],
 ///     catalog_schemes: vec![],
 ///     require_rationale: false,
+///     hide_misuse_cases: false,
 ///     clause_refs: std::collections::BTreeMap::default(),
 ///     attack_potential: None,
 /// };
@@ -162,6 +163,9 @@ pub struct MethodologyDef {
     /// feasibility rating (FND-09): a rating without one is a lint warning.
     /// Off unless the pack sets `"require_rationale": true`.
     pub require_rationale: bool,
+    /// Hide the misuse cases page in the UI (FND-13). Off unless the pack
+    /// sets `"hide_misuse_cases": true`.
+    pub hide_misuse_cases: bool,
     /// Optional ISO/CRA clause references keyed by page key (for example
     /// `"assets"` or `"threats"` -> `["ISO 21434 RQ-09-01", "CRA Annex I 1.1"]`).
     /// A page key is a value of `Page::key()` in `aegis-client`
@@ -1381,6 +1385,7 @@ pub struct Methodology {
     factor_by_key: BTreeMap<Arc<str>, u8>,
     potential_bands: Vec<PotentialBand>,
     require_rationale: bool,
+    hide_misuse_cases: bool,
     clause_refs: BTreeMap<Arc<str>, Vec<Arc<str>>>,
     /// Every declared property.
     all_properties: PropertySet,
@@ -1562,6 +1567,7 @@ impl Methodology {
     ///     threat_categories: vec![],
     ///     catalog_schemes: vec![],
     ///     require_rationale: false,
+    ///     hide_misuse_cases: false,
     ///     clause_refs: std::collections::BTreeMap::new(),
     ///     attack_potential: None,
     /// };
@@ -1646,6 +1652,7 @@ impl Methodology {
             factor_by_key: factors.by_key,
             potential_bands,
             require_rationale: def.require_rationale,
+            hide_misuse_cases: def.hide_misuse_cases,
             clause_refs: def.clause_refs,
             all_properties,
             pack_digest,
@@ -2346,6 +2353,13 @@ impl Methodology {
     #[must_use]
     pub const fn requires_rationale(&self) -> bool {
         self.require_rationale
+    }
+
+    /// Whether the pack hides the misuse cases page (FND-13). Off in the
+    /// built-in packs. Time O(1).
+    #[must_use]
+    pub const fn hides_misuse_cases(&self) -> bool {
+        self.hide_misuse_cases
     }
 
     /// Returns the ISO/CRA clause references declared for `page`, or an empty
@@ -4330,6 +4344,7 @@ mod tests {
             feasibility_levels: vec![level("f0"), level("f1"), level("f2")],
             risk_levels: vec![level("r0"), level("r1")],
             require_rationale: false,
+            hide_misuse_cases: false,
             clause_refs: std::collections::BTreeMap::default(),
             attack_potential: None,
             properties: vec![entry_def("c"), entry_def("i"), entry_def("a")],

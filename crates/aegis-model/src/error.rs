@@ -1834,6 +1834,7 @@ pub enum ModelError {
 ///     threat_categories: vec![],
 ///     catalog_schemes: vec![],
 ///     require_rationale: false,
+///     hide_misuse_cases: false,
 ///     clause_refs: std::collections::BTreeMap::default(),
 ///     attack_potential: None,
 /// };
@@ -1864,6 +1865,7 @@ pub enum MethodologyError {
     ///     threat_categories: vec![],
     ///     catalog_schemes: vec![],
     ///     require_rationale: false,
+    ///     hide_misuse_cases: false,
     ///     clause_refs: std::collections::BTreeMap::default(),
     ///     attack_potential: None,
     /// };

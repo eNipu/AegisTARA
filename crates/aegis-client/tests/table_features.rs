@@ -500,7 +500,10 @@ fn independent_system_set(p: &Project, u: &SystemUse, s: Selection) -> Option<Sy
         Selection::Goal(id) => p.cybersecurity_goal_idx(&id).map(|i| u.goal(i)),
         Selection::Claim(id) => p.cybersecurity_claim_idx(&id).map(|i| u.claim(i)),
         Selection::SharedStep(id) => p.shared_step_idx(&id).map(|i| u.shared_step(i)),
-        Selection::Party(_) | Selection::Condition(_) | Selection::Assumption(_) => None,
+        Selection::Party(_)
+        | Selection::Condition(_)
+        | Selection::Assumption(_)
+        | Selection::MisuseCase(_) => None,
     }
 }
 

@@ -7,7 +7,7 @@ use aegis_client::commands::Edit;
 use aegis_client::pages::{page_of, problems, process_map};
 use aegis_client::view::{Page, PageGroup};
 use aegis_client::workspace::{Origin, Workspace};
-use aegis_model::{AssetId, Methodology, MethodologyDef, ThreatId};
+use aegis_model::{AssetId, ElementId, Methodology, MethodologyDef, ThreatId};
 
 fn apply(ws: &mut Workspace, edit: &Edit) {
     let ops = edit
@@ -198,4 +198,52 @@ fn an_unrated_threat_is_one_error_in_assets_and_threats() {
     assert_eq!(after.errors, before.errors + 1);
     assert_eq!(after.findings, after.errors + warnings);
     assert_eq!(after.mark, format!("⚠ {}", after.findings));
+}
+
+#[test]
+fn misuse_cases_count_and_clause_refs_respect_pack_visibility() {
+    let make_ws = |hide_misuse_cases: bool| {
+        let mut def =
+            MethodologyDef::read_pack(Methodology::iso21434_r155_pack().as_bytes()).expect("pack");
+        def.hide_misuse_cases = hide_misuse_cases;
+        def.clause_refs = [
+            ("assets".into(), vec!["ISO 21434 RQ-09-01".into()]),
+            ("misuse-cases".into(), vec!["ISO 21434 RQ-09-99".into()]),
+        ]
+        .into_iter()
+        .collect();
+        let m = Arc::new(Methodology::new(def).expect("valid pack"));
+        let mut ws = Workspace::empty(m);
+        apply(
+            &mut ws,
+            &Edit::AddAsset {
+                id: AssetId::new_v7(),
+                name: "Key fob receiver".into(),
+                properties: vec![0],
+            },
+        );
+        apply(
+            &mut ws,
+            &Edit::AddMisuseCase {
+                id: ElementId::new_v7(),
+                name: "Relay unlock".into(),
+            },
+        );
+        ws
+    };
+
+    let visible_ws = make_ws(false);
+    assert!(Page::MisuseCases.is_visible(visible_ws.project().methodology()));
+    let visible_box = box_of(&visible_ws, 0, PageGroup::AssetsThreats);
+    assert_eq!(visible_box.count, 2);
+    assert_eq!(
+        visible_box.clause_refs,
+        ["ISO 21434 RQ-09-01", "ISO 21434 RQ-09-99"]
+    );
+
+    let hidden_ws = make_ws(true);
+    assert!(!Page::MisuseCases.is_visible(hidden_ws.project().methodology()));
+    let hidden_box = box_of(&hidden_ws, 0, PageGroup::AssetsThreats);
+    assert_eq!(hidden_box.count, 1);
+    assert_eq!(hidden_box.clause_refs, ["ISO 21434 RQ-09-01"]);
 }

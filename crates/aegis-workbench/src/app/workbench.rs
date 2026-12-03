@@ -296,7 +296,8 @@ fn kind(names: &ElementNamesDef, sel: Selection) -> Option<String> {
         Selection::Party(_)
         | Selection::Condition(_)
         | Selection::Assumption(_)
-        | Selection::SharedStep(_) => return None,
+        | Selection::SharedStep(_)
+        | Selection::MisuseCase(_) => return None,
     };
     Some(n.singular.to_string())
 }

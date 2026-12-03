@@ -320,6 +320,9 @@ pub fn selection_exists(project: &aegis_model::Project, sel: Selection) -> bool 
         S::Party(id) => project.party_idx(&id).is_some(),
         S::Condition(id) => project.condition_idx(&id).is_some(),
         S::Assumption(id) => project.assumption_idx(&id).is_some(),
+        S::MisuseCase(id) => project
+            .element(id)
+            .is_some_and(|e| e.kind() == aegis_model::ElementKind::MisuseCase),
     }
 }
 

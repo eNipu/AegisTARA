@@ -675,6 +675,41 @@ pub enum Edit {
         /// The tree, or `None`.
         tree: Option<TreeId>,
     },
+    /// Adds a misuse case (FND-13).
+    AddMisuseCase {
+        /// Stable element ID.
+        id: ElementId,
+        /// Display name.
+        name: String,
+    },
+    /// Renames a misuse case (FND-13).
+    RenameMisuseCase {
+        /// The misuse case.
+        id: ElementId,
+        /// New display name.
+        name: String,
+    },
+    /// Sets or clears the description attribute on a misuse case (FND-13).
+    SetMisuseCaseDescription {
+        /// The misuse case.
+        id: ElementId,
+        /// Description text; blank clears the attribute.
+        text: String,
+    },
+    /// Removes a misuse case after clearing its attributes and outgoing links (FND-13).
+    RemoveMisuseCase {
+        /// The misuse case.
+        id: ElementId,
+    },
+    /// Links or unlinks a misuse case and a threat scenario (FND-13).
+    SetMisuseCaseThreatLink {
+        /// The misuse case.
+        id: ElementId,
+        /// The threat scenario.
+        threat: ThreatId,
+        /// `true` to link, `false` to unlink.
+        linked: bool,
+    },
     /// Sets or clears the treatment decision.
     SetTreatment {
         /// The threat.
@@ -2273,6 +2308,14 @@ fn live_project_list_row(
         .ok_or(EditError::Missing)
 }
 
+/// The element `id`, if it is a live misuse case.
+fn live_misuse_case(project: &Project, id: ElementId) -> Result<&aegis_model::Element, EditError> {
+    project
+        .element(id)
+        .filter(|e| e.kind() == ElementKind::MisuseCase)
+        .ok_or(EditError::Missing)
+}
+
 /// Attribute key for a project-list field, or `None` for the element's name.
 fn project_list_attr_key(
     list: ProjectListKind,
@@ -3342,6 +3385,73 @@ impl Edit {
                 tree: *tree,
                 provenance: p,
             }],
+            Edit::AddMisuseCase { id, name: n } => vec![Op::AddElement {
+                id: *id,
+                kind: ElementKind::MisuseCase,
+                name: name(n)?,
+                provenance: p,
+            }],
+            Edit::RenameMisuseCase { id, name: n } => {
+                live_misuse_case(project, *id)?;
+                vec![Op::RenameElement {
+                    id: *id,
+                    name: name(n)?,
+                    provenance: p,
+                }]
+            }
+            Edit::SetMisuseCaseDescription { id, text } => {
+                live_misuse_case(project, *id)?;
+                let trimmed = text.trim();
+                let value = (!trimmed.is_empty()).then(|| AttrValue::Text(trimmed.into()));
+                vec![Op::SetElementAttribute {
+                    id: *id,
+                    key: "description".into(),
+                    value,
+                    provenance: p,
+                }]
+            }
+            Edit::RemoveMisuseCase { id } => {
+                let el = live_misuse_case(project, *id)?;
+                let mut ops = Vec::with_capacity(el.attributes().len() + el.links().len() + 1);
+                for (key, _) in el.attributes() {
+                    ops.push(Op::SetElementAttribute {
+                        id: *id,
+                        key: key.clone(),
+                        value: None,
+                        provenance: p.clone(),
+                    });
+                }
+                for &target in el.links() {
+                    ops.push(Op::UnlinkElement {
+                        id: *id,
+                        target,
+                        provenance: p.clone(),
+                    });
+                }
+                ops.push(Op::RemoveElement { id: *id });
+                ops
+            }
+            Edit::SetMisuseCaseThreatLink { id, threat, linked } => {
+                live_misuse_case(project, *id)?;
+                project
+                    .threat_scenario_idx(threat)
+                    .ok_or(EditError::Missing)?;
+                let target = aegis_model::LinkTarget::Threat(*threat);
+                let op = if *linked {
+                    Op::LinkElement {
+                        id: *id,
+                        target,
+                        provenance: p,
+                    }
+                } else {
+                    Op::UnlinkElement {
+                        id: *id,
+                        target,
+                        provenance: p,
+                    }
+                };
+                vec![op]
+            }
             Edit::SetTreatment { threat, treatment } => vec![Op::SetRiskTreatment {
                 threat: *threat,
                 treatment: treatment
@@ -4783,6 +4893,29 @@ impl Edit {
                 .and_then(|i| project.security_control(i))
                 .is_some_and(|c| c.bypass().and_then(|t| project.attack_tree_id(t)) == *tree),
             Edit::CreateBypassFromSelection { .. } => false,
+            Edit::RenameMisuseCase { id, name } => project
+                .element(*id)
+                .filter(|e| e.kind() == ElementKind::MisuseCase)
+                .is_some_and(|e| e.name() == name.trim()),
+            Edit::SetMisuseCaseDescription { id, text } => project
+                .element(*id)
+                .filter(|e| e.kind() == ElementKind::MisuseCase)
+                .is_some_and(|e| {
+                    let current = match e.attribute("description") {
+                        Some(AttrValue::Text(s)) => s.as_ref(),
+                        _ => "",
+                    };
+                    current == text.trim()
+                }),
+            Edit::SetMisuseCaseThreatLink { id, threat, linked } => project
+                .element(*id)
+                .filter(|e| e.kind() == ElementKind::MisuseCase)
+                .filter(|_| project.threat_scenario_idx(threat).is_some())
+                .is_some_and(|e| {
+                    e.links()
+                        .contains(&aegis_model::LinkTarget::Threat(*threat))
+                        == *linked
+                }),
             _ => false,
         }
     }
@@ -4821,6 +4954,7 @@ impl Edit {
             Edit::RemoveAsset { .. } => ("remove", "assets"),
             Edit::RemoveDamage { .. } => ("remove", "damage scenarios"),
             Edit::RemoveThreat { .. } => ("remove", "threat scenarios"),
+            Edit::RemoveMisuseCase { .. } => ("remove", "misuse cases"),
             Edit::RemoveControl { .. } => ("remove", "security controls"),
             Edit::SetTreatment { .. } => ("set treatment of", "threat scenarios"),
             Edit::SetAssetProperty { .. } | Edit::SetAssetProperties { .. } => {
@@ -4855,6 +4989,7 @@ impl Edit {
             Edit::AddThreat { id, .. } | Edit::AddThreatLeading { id, .. } => {
                 Some(Selection::Threat(*id))
             }
+            Edit::AddMisuseCase { id, .. } => Some(Selection::MisuseCase(*id)),
             Edit::NewTree { id, .. }
             | Edit::NewFragment { id, .. }
             | Edit::MakeSharedFragment { id, .. } => Some(Selection::Tree(*id)),

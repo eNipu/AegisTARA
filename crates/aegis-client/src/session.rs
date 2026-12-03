@@ -3621,6 +3621,9 @@ impl<P: CredentialProvider> Actor<P> {
         let Some(open) = self.open.as_mut() else {
             return;
         };
+        if !page.is_visible(open.ws.project().methodology()) {
+            return;
+        }
         if open.ui.page != page {
             open.ui.draft = None;
             open.ui.draft_assumption = None;
@@ -4134,7 +4137,8 @@ fn page_data(open: &Open) -> PageData {
         | Page::Admin
         | Page::Scope
         | Page::Configuration
-        | Page::SharedBlocks => {}
+        | Page::SharedBlocks
+        | Page::MisuseCases => {}
     }
     crate::systems::filter_page(ws.project(), &ui.system_view, ui.page, &mut d);
     d
@@ -4266,6 +4270,9 @@ fn nav_counts(open: &Open) -> Vec<Option<usize>> {
     Page::ALL
         .iter()
         .map(|&page| {
+            if !page.is_visible(p.methodology()) {
+                return None;
+            }
             let n = pages::page_count(p, page, open.baselines.len(), lint);
             match page {
                 Page::Overview
