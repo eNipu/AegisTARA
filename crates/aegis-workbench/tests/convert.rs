@@ -15,9 +15,19 @@ use aegis_model::{Methodology, OpCodec, Project};
 use aegis_server::store::{ProjectMeta, StoredOp};
 use aegis_server::{FolderStore, ProjectId, ProjectStore};
 use aegis_workbench::convert::{
-    Conversion, ConvertError, ConvertLimits, ConvertStop, convert_legacy, convert_with, is_legacy,
+    Conversion, ConvertBy, ConvertError, ConvertLimits, ConvertStop, convert_legacy, convert_with,
+    is_legacy,
 };
 use aegis_workbench::sample::workbench_sample;
+
+/// The version author and name the tests convert with.
+fn by() -> ConvertBy<'static> {
+    ConvertBy {
+        actor: "tester",
+        now_ms: 1_700_000_000_000,
+        version_name: "Converted",
+    }
+}
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("aegis-convert-{name}-{}", std::process::id()));
@@ -212,7 +222,7 @@ fn an_old_folder_converts_into_a_new_sibling_folder() {
     let before = tree(&dir);
     assert!(is_legacy(&dir));
 
-    let c = convert_legacy(&dir, Arc::clone(&m)).expect("converts");
+    let c = convert_legacy(&dir, Arc::clone(&m), &by()).expect("converts");
     assert!(c.project == expected);
     assert_eq!(saved(&c.project), saved(&expected));
     assert!(!c.reopened);
@@ -246,7 +256,7 @@ fn an_uncommitted_tail_and_a_stray_file_stay_in_the_old_folder() {
         .expect("append");
     fs::write(dir.join("snapshots/stray.aegis"), b"stray").expect("stray");
     let before = tree(&dir);
-    let c = convert_legacy(&dir, m).expect("converts");
+    let c = convert_legacy(&dir, m, &by()).expect("converts");
     assert!(c.project == expected);
     drop(c);
     assert_eq!(tree(&dir), before);
@@ -260,7 +270,7 @@ fn no_lock_file_is_created_in_the_old_folder() {
     old_folder(&dir, &m, m.version());
     fs::remove_file(dir.join(".aegis.lock")).expect("lock");
     let before = tree(&dir);
-    drop(convert_legacy(&dir, m).expect("converts"));
+    drop(convert_legacy(&dir, m, &by()).expect("converts"));
     assert!(!dir.join(".aegis.lock").exists());
     assert_eq!(tree(&dir), before);
     cleanup(&dir);
@@ -273,7 +283,7 @@ fn an_old_folder_open_elsewhere_is_refused() {
     old_folder(&dir, &m, m.version());
     let store = FolderStore::open(&dir).expect("store");
     let before = tree(&dir);
-    let e = refused(convert_legacy(&dir, m));
+    let e = refused(convert_legacy(&dir, m, &by()));
     assert!(matches!(e, ConvertError::Locked), "{e}");
     assert_eq!(tree(&dir), before);
     nothing_left(&dir);
@@ -321,7 +331,7 @@ fn the_limits_refuse_before_anything_is_written() {
         },
     ];
     for (i, limits) in cases.iter().enumerate() {
-        let e = refused(convert_with(&dir, Arc::clone(&m), limits, None));
+        let e = refused(convert_with(&dir, Arc::clone(&m), &by(), limits, None));
         let expected = match i {
             0 => matches!(e, ConvertError::TooManyFiles { max: 2 }),
             1 => matches!(e, ConvertError::FileTooLarge { max, .. } if max == ops - 1),
@@ -336,7 +346,7 @@ fn the_limits_refuse_before_anything_is_written() {
         total_bytes: total,
         ..base
     };
-    let c = convert_with(&dir, m, &exact, None).expect("converts at the cap");
+    let c = convert_with(&dir, m, &by(), &exact, None).expect("converts at the cap");
     drop(c);
     cleanup(&dir);
 }
@@ -349,7 +359,7 @@ fn folders_inside_snapshots_are_not_copied() {
     fs::create_dir(dir.join("snapshots/deep")).expect("deep");
     fs::write(dir.join("snapshots/deep/x.aegis"), b"deep").expect("x");
     let before = tree(&dir);
-    let c = convert_legacy(&dir, m).expect("converts");
+    let c = convert_legacy(&dir, m, &by()).expect("converts");
     assert!(!c.destination.join(".aegis-legacy/snapshots/deep").exists());
     drop(c);
     assert_eq!(tree(&dir), before);
@@ -369,7 +379,7 @@ fn a_symbolic_link_is_refused() {
     std::os::unix::fs::symlink(outside.join("target.aegis"), &link).expect("link");
     let before = tree(&dir);
     let outside_before = tree(&outside);
-    let e = refused(convert_legacy(&dir, m));
+    let e = refused(convert_legacy(&dir, m, &by()));
     assert!(
         matches!(&e, ConvertError::Symlink { path } if path.contains("link.aegis")),
         "{e}"
@@ -394,7 +404,13 @@ fn an_interrupted_conversion_finishes_on_the_next_open() {
         let expected = old_folder(&dir, &m, m.version());
         let before = tree(&dir);
         let limits = ConvertLimits::default();
-        let e = refused(convert_with(&dir, Arc::clone(&m), &limits, Some(stop)));
+        let e = refused(convert_with(
+            &dir,
+            Arc::clone(&m),
+            &by(),
+            &limits,
+            Some(stop),
+        ));
         assert!(matches!(e, ConvertError::Stopped), "{stop:?}: {e}");
         assert_eq!(tree(&dir), before, "{stop:?}");
         if stop == ConvertStop::AfterRename {
@@ -403,7 +419,7 @@ fn an_interrupted_conversion_finishes_on_the_next_open() {
             assert!(!converted(&dir, 1).exists(), "{stop:?}");
             assert!(staging(&dir, 1).join(".aegis-converting").exists());
         }
-        let c = convert_legacy(&dir, Arc::clone(&m)).expect("retry");
+        let c = convert_legacy(&dir, Arc::clone(&m), &by()).expect("retry");
         assert!(!staging(&dir, 1).exists(), "{stop:?}");
         assert!(c.project == expected, "{stop:?}");
         assert_eq!(c.reopened, stop == ConvertStop::AfterRename, "{stop:?}");
@@ -425,7 +441,7 @@ fn a_foreign_staging_folder_is_left_alone() {
     fs::create_dir_all(&foreign).expect("staging");
     fs::write(foreign.join("notes.txt"), b"mine").expect("notes");
     let before = tree(&dir);
-    let e = refused(convert_legacy(&dir, m));
+    let e = refused(convert_legacy(&dir, m, &by()));
     assert!(matches!(e, ConvertError::StagingInUse { .. }), "{e}");
     assert_eq!(fs::read(foreign.join("notes.txt")).expect("notes"), b"mine");
     assert!(!converted(&dir, 1).exists());
@@ -446,7 +462,7 @@ fn a_failed_read_removes_the_staging_folder() {
         .path();
     fs::write(&snapshot, b"other bytes").expect("overwrite");
     let before = tree(&dir);
-    let e = refused(convert_legacy(&dir, m));
+    let e = refused(convert_legacy(&dir, m, &by()));
     assert!(matches!(e, ConvertError::Read(_)), "{e}");
     assert_eq!(tree(&dir), before);
     nothing_left(&dir);
@@ -458,10 +474,10 @@ fn a_second_open_reuses_the_earlier_copy() {
     let dir = scratch("repeat");
     let m = methodology();
     let expected = old_folder(&dir, &m, m.version());
-    drop(convert_legacy(&dir, Arc::clone(&m)).expect("converts"));
+    drop(convert_legacy(&dir, Arc::clone(&m), &by()).expect("converts"));
     let dest = converted(&dir, 1);
     let written = files_of(&dest);
-    let c = convert_legacy(&dir, m).expect("reopens");
+    let c = convert_legacy(&dir, m, &by()).expect("reopens");
     assert!(c.reopened);
     assert!(c.project == expected);
     assert_eq!(file_name(&c.destination), file_name(&dest));
@@ -476,7 +492,7 @@ fn a_changed_copy_is_reopened_with_its_changes() {
     let dir = scratch("changed-dest");
     let m = methodology();
     let expected = old_folder(&dir, &m, m.version());
-    drop(convert_legacy(&dir, Arc::clone(&m)).expect("converts"));
+    drop(convert_legacy(&dir, Arc::clone(&m), &by()).expect("converts"));
     let dest = converted(&dir, 1);
     let (mut folder, project) = WorkspaceFolder::open(&dest, Arc::clone(&m)).expect("opens");
     let (changed, _) = renamed(&project, "Changed ECU");
@@ -484,7 +500,7 @@ fn a_changed_copy_is_reopened_with_its_changes() {
     folder.save(&changed).expect("save");
     drop(folder);
     let written = files_of(&dest);
-    let c = convert_legacy(&dir, m).expect("reopens");
+    let c = convert_legacy(&dir, m, &by()).expect("reopens");
     assert!(c.reopened);
     assert!(c.project == changed);
     drop(c);
@@ -501,7 +517,7 @@ fn a_foreign_folder_with_the_name_is_skipped() {
     fs::create_dir_all(&foreign).expect("foreign");
     fs::write(foreign.join("notes.txt"), b"mine").expect("notes");
     let foreign_before = tree(&foreign);
-    let c = convert_legacy(&dir, m).expect("converts");
+    let c = convert_legacy(&dir, m, &by()).expect("converts");
     assert_eq!(file_name(&c.destination), file_name(&converted(&dir, 2)));
     assert!(c.earlier.is_none());
     assert!(!c.reopened);
@@ -515,11 +531,11 @@ fn a_changed_old_folder_is_converted_again() {
     let dir = scratch("changed-source");
     let m = methodology();
     let expected = old_folder(&dir, &m, m.version());
-    drop(convert_legacy(&dir, Arc::clone(&m)).expect("converts"));
+    drop(convert_legacy(&dir, Arc::clone(&m), &by()).expect("converts"));
     let first = converted(&dir, 1);
     let first_files = tree(&first);
     let changed = append_rename(&dir, &m, &expected);
-    let c = convert_legacy(&dir, m).expect("converts again");
+    let c = convert_legacy(&dir, m, &by()).expect("converts again");
     assert!(!c.reopened);
     assert!(c.project == changed);
     assert_eq!(file_name(&c.destination), file_name(&converted(&dir, 2)));
@@ -535,7 +551,7 @@ fn another_methodology_version_is_refused() {
     let dir = scratch("version");
     let m = methodology();
     old_folder(&dir, &m, "0.0-test");
-    let e = refused(convert_legacy(&dir, m));
+    let e = refused(convert_legacy(&dir, m, &by()));
     assert!(matches!(e, ConvertError::OtherMethodology { .. }), "{e}");
     let message = e.to_string();
     assert!(message.contains("0.0-test"), "{message}");
@@ -550,7 +566,7 @@ fn a_long_methodology_key_is_cut_in_the_message() {
     let m = methodology();
     let key = "k".repeat(10_000);
     old_folder_keyed(&dir, &m, &key, m.version());
-    let message = refused(convert_legacy(&dir, m)).to_string();
+    let message = refused(convert_legacy(&dir, m, &by())).to_string();
     assert!(message.len() < 300, "{} bytes", message.len());
     assert!(message.contains('…'), "{message}");
     assert!(!dir.join("aegis.json").exists());

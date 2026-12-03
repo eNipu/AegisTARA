@@ -13,8 +13,8 @@ use aegis_model::Project;
 use gpui::{Context, PathPromptOptions, PromptButton, PromptLevel, Window};
 
 use super::status_bar::StatusSnapshot;
-use super::workbench::{Body, OVERVIEW, Workbench, WorkbenchEvent, remove};
-use crate::convert::{Conversion, convert_legacy, converted_copy, is_legacy};
+use super::workbench::{Body, OVERVIEW, Workbench, WorkbenchEvent, now_ms, remove};
+use crate::convert::{Conversion, ConvertBy, convert_legacy, converted_copy, is_legacy};
 
 /// What happens once the project may be left.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -228,7 +228,13 @@ impl Workbench {
         }
         let methodology = Arc::clone(&self.methodology);
         let (folder, project, note) = if legacy {
-            let c = convert_legacy(path, methodology).map_err(|e| e.to_string())?;
+            let version_name = self.catalog.tr("convert-version-name");
+            let by = ConvertBy {
+                actor: &self.actor,
+                now_ms: now_ms(),
+                version_name: &version_name,
+            };
+            let c = convert_legacy(path, methodology, &by).map_err(|e| e.to_string())?;
             let note = self.converted_note(&c);
             (c.folder, c.project, Some(note))
         } else {

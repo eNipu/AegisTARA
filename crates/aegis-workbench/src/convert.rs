@@ -20,12 +20,16 @@
 //! 5. Read the copy through the server's reader (its recovery changes only
 //!    the copy), write the workspace files into staging, and rename staging
 //!    to the destination in one step. The copy stays as the archive.
+//! 6. While the copy's store is open, list its baselines and write each
+//!    readable one as a version in the staging folder's history (oldest
+//!    first), carrying a baseline of the same name, then the current
+//!    project as the newest version.
 //!
 //! Any refusal removes the staging folder. A crash leaves either a marked
 //! staging folder (removed on the next try) or a finished copy whose marker
 //! is removed when it is opened again.
 //!
-//! O(copied bytes + snapshot + ops).
+//! O(copied bytes + snapshot + ops + one baseline snapshot at a time).
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -35,10 +39,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aegis_client::folder::{WorkspaceFolder, is_workspace};
+use aegis_client::versions::{MAX_NAME_CHARS, VersionIdentity, VersionStore};
 use aegis_model::{Methodology, Project};
 use aegis_server::actor::Loaded;
-use aegis_server::store::LoadedProject;
-use aegis_server::{FolderStore, ProjectStore};
+use aegis_server::store::BaselineMeta;
+use aegis_server::{FolderStore, ProjectId, ProjectStore};
 
 const SHOWN_CHARS: usize = 64;
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
@@ -82,6 +87,17 @@ pub enum ConvertStop {
     AfterRename,
 }
 
+/// Who a conversion records as the author of its versions.
+pub struct ConvertBy<'a> {
+    /// The actor saved as the author of the conversion version.
+    pub actor: &'a str,
+    /// When the conversion version is saved, in milliseconds since the
+    /// Unix epoch.
+    pub now_ms: u64,
+    /// The name of the conversion version.
+    pub version_name: &'a str,
+}
+
 /// A converted (or earlier converted) old folder, opened.
 pub struct Conversion {
     /// The new folder, locked.
@@ -96,6 +112,12 @@ pub struct Conversion {
     /// When a new copy was made: an earlier copy of another state of a
     /// folder with this name.
     pub earlier: Option<PathBuf>,
+    /// Old baselines that now mark a version in the new folder's history.
+    /// `0` when reopened.
+    pub baselines_kept: usize,
+    /// Shown names of old baselines left only in the archive. Empty when
+    /// reopened.
+    pub not_imported: Vec<String>,
 }
 
 /// Why an old folder was not converted.
@@ -166,8 +188,9 @@ pub fn is_legacy(root: &Path) -> bool {
 pub fn convert_legacy(
     source: &Path,
     methodology: Arc<Methodology>,
+    by: &ConvertBy<'_>,
 ) -> Result<Conversion, ConvertError> {
-    convert_with(source, methodology, &ConvertLimits::default(), None)
+    convert_with(source, methodology, by, &ConvertLimits::default(), None)
 }
 
 /// Converts the old folder `source` into a new sibling folder, or opens the
@@ -177,10 +200,11 @@ pub fn convert_legacy(
 ///
 /// A [`ConvertError`]; nothing is left behind but for `Stopped`.
 ///
-/// O(copied bytes + snapshot + ops).
+/// O(copied bytes + snapshot + ops + one baseline snapshot at a time).
 pub fn convert_with(
     source: &Path,
     methodology: Arc<Methodology>,
+    by: &ConvertBy<'_>,
     limits: &ConvertLimits,
     stop: Option<ConvertStop>,
 ) -> Result<Conversion, ConvertError> {
@@ -227,8 +251,10 @@ pub fn convert_with(
     copy_archive(&source, &archive, limits)?;
     drop(lock);
     halt(ConvertStop::AfterArchive)?;
-    let project = read_copy(&archive, &methodology)?;
+    let old = OldStore::open(&archive, &methodology)?;
+    let project = old.project.clone();
     drop(WorkspaceFolder::create(&staging, &project).map_err(write)?);
+    let (baselines_kept, not_imported) = old.import_versions(&staging, &methodology, by)?;
     halt(ConvertStop::BeforeRename)?;
     fs::rename(&staging, &destination).map_err(write)?;
     // Makes the rename durable, as `aegis-client` does.
@@ -246,6 +272,8 @@ pub fn convert_with(
         destination,
         reopened: false,
         earlier,
+        baselines_kept,
+        not_imported,
     })
 }
 
@@ -301,6 +329,8 @@ fn reopen(copy: PathBuf, methodology: Arc<Methodology>) -> Result<Conversion, Co
         destination: copy,
         reopened: true,
         earlier: None,
+        baselines_kept: 0,
+        not_imported: Vec::new(),
     })
 }
 
@@ -437,45 +467,194 @@ fn too_large_file(rel: &Path, limits: &ConvertLimits) -> ConvertError {
     }
 }
 
-/// Rebuilds the project of the copied old store `archive` through the
-/// server's own reader. Its crash recovery runs on the copy.
-fn read_copy(archive: &Path, methodology: &Arc<Methodology>) -> Result<Project, ConvertError> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(read)?;
-    let loaded = runtime.block_on(read_old(archive, methodology))?;
-    drop(runtime);
-    let project = Loaded::rebuild(loaded, Arc::clone(methodology))
-        .map_err(read)?
-        .project()
-        .clone();
-    Ok(project)
+/// The read step: the copied old store in staging, open through the
+/// server's own reader (its crash recovery runs on the copy only), with the
+/// project it holds and its baselines listed. The store stays open so each
+/// baseline snapshot is loaded on its own while its version is written.
+struct OldStore {
+    runtime: tokio::runtime::Runtime,
+    store: FolderStore,
+    project_id: ProjectId,
+    project: Project,
+    baselines: Vec<BaselineMeta>,
 }
 
-async fn read_old(root: &Path, m: &Methodology) -> Result<LoadedProject, ConvertError> {
-    let store = FolderStore::open_existing(root).map_err(read)?;
-    let meta = store
-        .list(1)
-        .await
-        .map_err(read)?
-        .into_iter()
-        .next()
-        .ok_or(ConvertError::NoProject)?;
-    if meta.methodology_key != m.key() || meta.methodology_version != m.version() {
-        return Err(ConvertError::OtherMethodology {
-            found: shown(&format!(
-                "{} {}",
-                meta.methodology_key, meta.methodology_version
-            )),
-            expected: shown(&format!("{} {}", m.key(), m.version())),
-        });
+impl OldStore {
+    /// Opens `archive` and reads its project and baselines. O(snapshot + ops).
+    fn open(archive: &Path, methodology: &Arc<Methodology>) -> Result<Self, ConvertError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(read)?;
+        let (store, project_id, loaded, baselines) = runtime.block_on(async {
+            let store = FolderStore::open_existing(archive).map_err(read)?;
+            let meta = store
+                .list(1)
+                .await
+                .map_err(read)?
+                .into_iter()
+                .next()
+                .ok_or(ConvertError::NoProject)?;
+            if meta.methodology_key != methodology.key()
+                || meta.methodology_version != methodology.version()
+            {
+                return Err(ConvertError::OtherMethodology {
+                    found: shown(&format!(
+                        "{} {}",
+                        meta.methodology_key, meta.methodology_version
+                    )),
+                    expected: shown(&format!("{} {}", methodology.key(), methodology.version())),
+                });
+            }
+            let loaded = store
+                .load(meta.id)
+                .await
+                .map_err(read)?
+                .ok_or(ConvertError::NoProject)?;
+            let baselines = store.list_baselines(meta.id).await.map_err(read)?;
+            Ok((store, meta.id, loaded, baselines))
+        })?;
+        let project = Loaded::rebuild(loaded, Arc::clone(methodology))
+            .map_err(read)?
+            .project()
+            .clone();
+        Ok(Self {
+            runtime,
+            store,
+            project_id,
+            project,
+            baselines,
+        })
     }
-    store
-        .load(meta.id)
-        .await
-        .map_err(read)?
-        .ok_or(ConvertError::NoProject)
+
+    /// One baseline's snapshot, loaded on its own. O(snapshot bytes).
+    fn load_baseline(&self, meta: &BaselineMeta) -> Result<Vec<u8>, ConvertError> {
+        self.runtime
+            .block_on(self.store.load_baseline(self.project_id, meta.id))
+            .map_err(read)?
+            .map(|(_, bytes)| bytes)
+            .ok_or_else(|| read("the baseline is gone"))
+    }
+
+    /// Writes every old baseline as a version in the history of `staging`,
+    /// oldest first, each carrying a baseline of its cleaned name, then the
+    /// current project as the newest version. Returns how many baselines now
+    /// mark a version and the shown names of those left only in the archive.
+    /// The history store is dropped before this returns.
+    ///
+    /// O(baselines × one snapshot + the project's files).
+    fn import_versions(
+        &self,
+        staging: &Path,
+        methodology: &Arc<Methodology>,
+        by: &ConvertBy<'_>,
+    ) -> Result<(usize, Vec<String>), ConvertError> {
+        let store = VersionStore::open(staging).map_err(write)?;
+        let mut kept = 0;
+        let mut not_imported = Vec::new();
+        let mut used: Vec<String> = Vec::new();
+        let mut previous: Option<String> = None;
+        for (i, meta) in self.baselines.iter().enumerate() {
+            let name = baseline_name(&meta.name, i + 1, &used);
+            used.push(name.clone());
+            let identity = baseline_identity(meta);
+            let imported = self
+                .load_baseline(meta)
+                .and_then(|bytes| Project::load(&bytes[..], Arc::clone(methodology)).map_err(read))
+                .and_then(|project| project.to_workspace_files().map_err(read))
+                .and_then(|files| {
+                    store
+                        .save_with_identity(
+                            &files,
+                            &name,
+                            &meta.created_by,
+                            meta.created_ms,
+                            identity.as_ref(),
+                        )
+                        .map_err(write)
+                });
+            let id = match imported {
+                Ok(Some(version)) => {
+                    previous = Some(version.id.clone());
+                    version.id
+                }
+                Ok(None) => match &previous {
+                    Some(id) => id.clone(),
+                    None => {
+                        not_imported.push(shown(&name));
+                        continue;
+                    }
+                },
+                Err(_) => {
+                    not_imported.push(shown(&name));
+                    continue;
+                }
+            };
+            match store.mark_baseline(&id, &name, &meta.created_by, meta.created_ms) {
+                Ok(()) => kept += 1,
+                Err(_) => not_imported.push(shown(&name)),
+            }
+        }
+        let files = self.project.to_workspace_files().map_err(write)?;
+        store
+            .save_with_identity(
+                &files,
+                by.version_name,
+                by.actor,
+                by.now_ms,
+                Some(&VersionIdentity::of(methodology)),
+            )
+            .map_err(write)?;
+        drop(store);
+        Ok((kept, not_imported))
+    }
+}
+
+/// The identity a baseline recorded, only when it recorded all of it; the
+/// current methodology is never filled in. O(1) plus copies.
+fn baseline_identity(meta: &BaselineMeta) -> Option<VersionIdentity> {
+    if meta.methodology_key.is_empty()
+        || meta.methodology_version.is_empty()
+        || meta.methodology_digest.is_empty()
+        || meta.engine_version.is_empty()
+        || meta.engine_semantics == 0
+    {
+        return None;
+    }
+    Some(VersionIdentity {
+        methodology_key: meta.methodology_key.clone(),
+        methodology_version: meta.methodology_version.clone(),
+        methodology_digest: meta.methodology_digest.clone(),
+        engine_version: meta.engine_version.clone(),
+        engine_semantics: meta.engine_semantics,
+    })
+}
+
+/// The version name for the old baseline `raw` at 1-based position `n`:
+/// every control character replaced with a space, trimmed, cut to
+/// [`MAX_NAME_CHARS`] characters, `Baseline {n}` when empty, and ` (2)`,
+/// ` (3)` … when already used in this conversion (the base cut so the whole
+/// stays within the limit). O(name).
+fn baseline_name(raw: &str, n: usize, used: &[String]) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let base: String = cleaned.trim().chars().take(MAX_NAME_CHARS).collect();
+    let base = if base.is_empty() {
+        format!("Baseline {n}")
+    } else {
+        base
+    };
+    let mut name = base.clone();
+    let mut next = 2;
+    while used.contains(&name) {
+        let suffix = format!(" ({next})");
+        let keep = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
+        name = format!("{}{suffix}", base.chars().take(keep).collect::<String>());
+        next += 1;
+    }
+    name
 }
 
 /// At most `MAX_MANIFEST_BYTES` of the file at `path`.

@@ -287,6 +287,7 @@ workbench-status-changed = ⟦Ûnsâvéd chângés␣⟧
 workbench-converted = ⟦Cônvértéd întô thé néw fôldér “{ $folder }”. Thé ôld fôldér îs ûnchângéd.␣⟧
 workbench-converted-again = ⟦Ôpénéd “{ $folder }”, cônvértéd éârlîér frôm thîs ôld fôldér. Thé ôld fôldér îs ûnchângéd.␣⟧
 workbench-converted-stale = ⟦Thé ôld fôldér chângéd âftér ît wâs cônvértéd întô “{ $earlier }”, sô ît wâs cônvértéd âgâîn întô “{ $folder }”. Bôth côpîés âré képt.␣⟧
+convert-version-name = ⟦Cônvértéd frôm thé ôld prôjéct fôrmät␣⟧
 workbench-leave-title = ⟦Sâvé chângés tô “{ $name }”?␣⟧
 workbench-leave-sample = ⟦Thîs prôjéct îs ônlý în mémôrý. If ýôû dôn't sâvé, ýôûr chângés âré lôst.␣⟧
 workbench-leave-failed-title = ⟦“{ $name }” côûld nôt bé sâvéd␣⟧
