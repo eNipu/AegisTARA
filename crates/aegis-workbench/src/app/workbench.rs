@@ -79,6 +79,8 @@ pub(super) const OVERVIEW: ExplorerKey = ExplorerKey::Folder(Owner::Project, Fol
 /// The one problems tab every Problems folder opens.
 const PROBLEMS: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::Problems);
 const PROJECT_SETTINGS: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::ProjectSettings);
+pub(super) const ATTACKER_PROFILE: ExplorerKey =
+    ExplorerKey::Folder(Owner::Project, Folder::AttackerProfile);
 
 /// The most results the palette shows.
 const PALETTE_LIMIT: usize = 12;
@@ -1024,16 +1026,14 @@ impl Workbench {
             } else if let Some((title, lines)) = self.content(key) {
                 if matches!(key, ExplorerKey::Element(..)) {
                     let e = cx.new(|cx| ElementTab::new(title, None, lines, cx));
-                    let handle = panel_handle(e.clone());
                     Tab {
-                        handle,
+                        handle: panel_handle(e.clone()),
                         body: Body::Element(e),
                     }
                 } else {
                     let l = cx.new(|cx| ListTab::new(title, None, lines, cx));
-                    let handle = panel_handle(l.clone());
                     Tab {
-                        handle,
+                        handle: panel_handle(l.clone()),
                         body: Body::List(l),
                     }
                 }
@@ -1160,12 +1160,10 @@ impl Workbench {
             match &tab.body {
                 Body::Analysis(e) if skip != Some(e.entity_id()) => {
                     let views = views.get_or_insert_with(|| self.settings_views()).clone();
-                    let name = project_name.clone();
-                    e.update(cx, |t, cx| t.set_views(name, views, cx));
+                    e.update(cx, |t, cx| t.set_views(project_name.clone(), views, cx));
                 }
                 Body::ProjectSettings(e) => {
-                    let name = project_name.clone();
-                    e.update(cx, |t, cx| t.set_project_name(name, cx));
+                    e.update(cx, |t, cx| t.set_project_name(project_name.clone(), cx));
                 }
                 _ => {}
             }

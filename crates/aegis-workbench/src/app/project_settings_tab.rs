@@ -15,6 +15,9 @@ use super::widgets::breadcrumb_bar;
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
+/// The project-wide description, hosted by the Item definition folder.
+const DESCRIPTION: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::ItemDefinition);
+
 /// The project settings dock tab.
 pub struct ProjectSettingsTab {
     focus_handle: FocusHandle,
@@ -90,16 +93,7 @@ impl Render for ProjectSettingsTab {
                                     .label(self.description.clone())
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         if let Some(wb) = this.workbench.upgrade() {
-                                            wb.update(cx, |w, cx| {
-                                                w.open(
-                                                    ExplorerKey::Folder(
-                                                        Owner::Project,
-                                                        Folder::ItemDefinition,
-                                                    ),
-                                                    window,
-                                                    cx,
-                                                );
-                                            });
+                                            wb.update(cx, |w, cx| w.open(DESCRIPTION, window, cx));
                                         }
                                     })),
                             ),
