@@ -160,6 +160,10 @@ pub struct Settings {
     /// Whether tables use compact vertical spacing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compact_density: Option<bool>,
+    /// Custom macOS workbench shortcuts by command ID.
+    pub mac_keymap: BTreeMap<String, String>,
+    /// Custom workbench shortcuts on other platforms by command ID.
+    pub other_keymap: BTreeMap<String, String>,
     /// Width of the left panel (the TARA steps) in logical pixels; `0` is
     /// the default (UI-02).
     pub left_panel: u32,
@@ -620,6 +624,8 @@ mod tests {
             appearance: "dark".into(),
             font_size: Some(18),
             compact_density: Some(true),
+            mac_keymap: BTreeMap::new(),
+            other_keymap: BTreeMap::new(),
             left_panel: 240,
             right_panel: 420,
             bottom_panel: 0,

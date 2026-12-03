@@ -252,7 +252,8 @@ fn the_updates_page_is_there_for_everyone_and_quiet_without_an_address(cx: &mut 
             Category::License,
             Category::Updates,
             Category::Appearance,
-            Category::Language
+            Category::Language,
+            Category::Keymap,
         ]
     );
     let lines = w.with_settings(|v, _, cx| {

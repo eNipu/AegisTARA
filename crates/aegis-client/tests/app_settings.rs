@@ -16,7 +16,8 @@ use aegis_proto::LicenseInfo;
 use aegis_proto::license_info::State;
 
 use Category::{
-    Accounts, Administration, Appearance, Language as LanguageCategory, License, Project, Updates,
+    Accounts, Administration, Appearance, Keymap, Language as LanguageCategory, License, Project,
+    Updates,
 };
 
 fn en() -> Catalog {
@@ -27,7 +28,14 @@ fn en() -> Catalog {
 fn categories_follow_admin_and_server_project() {
     assert_eq!(
         categories(false, false),
-        vec![Accounts, License, Updates, Appearance, LanguageCategory]
+        vec![
+            Accounts,
+            License,
+            Updates,
+            Appearance,
+            LanguageCategory,
+            Keymap
+        ]
     );
     assert_eq!(
         categories(true, false),
@@ -37,6 +45,7 @@ fn categories_follow_admin_and_server_project() {
             Updates,
             Appearance,
             LanguageCategory,
+            Keymap,
             Administration
         ]
     );
@@ -48,6 +57,7 @@ fn categories_follow_admin_and_server_project() {
             Updates,
             Appearance,
             LanguageCategory,
+            Keymap,
             Project
         ]
     );
@@ -59,6 +69,7 @@ fn categories_follow_admin_and_server_project() {
             Updates,
             Appearance,
             LanguageCategory,
+            Keymap,
             Administration,
             Project
         ]

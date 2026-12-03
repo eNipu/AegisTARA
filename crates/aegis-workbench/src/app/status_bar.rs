@@ -5,7 +5,7 @@
 //! directly from `aegis-client` (`overview` and `attacker_profile_view`).
 
 use aegis_client::attacker_profile::attacker_profile_view;
-use aegis_client::command_table::{command, shortcut_label};
+use aegis_client::command_table::shortcut_label;
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::overview;
 use aegis_client::table::Tone;
@@ -165,9 +165,9 @@ pub(super) fn render_top_bar(
     let line_strong = color(&tokens.line_strong);
     let surface = color(&tokens.surface);
     let mac = cfg!(target_os = "macos");
-    let palette_keys = command("palette")
-        .and_then(|c| c.keys_for(mac))
-        .map(|k| shortcut_label(&k, mac))
+    let palette_keys = super::commands::launch_keymap(cx)
+        .keys_for("palette")
+        .map(|k| shortcut_label(k, mac))
         .unwrap_or_default();
 
     let project_label = if snap.unsaved {

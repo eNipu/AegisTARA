@@ -77,6 +77,9 @@ pub struct AppSettingsView {
     pub(super) settings_path: Option<PathBuf>,
     pub(super) preferences: Settings,
     pub(super) preference_error: Option<SharedString>,
+    pub(super) keymap_input: Entity<InputState>,
+    pub(super) keymap_selection: Option<&'static str>,
+    pub(super) keymap_error: Option<SharedString>,
     seen: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
@@ -108,6 +111,7 @@ impl AppSettingsView {
         let member_name = input("app-settings-member-name", false, cx);
         let project_name = input("app-settings-project-name-field", false, cx);
         let update_address = input("app-settings-update-address-placeholder", false, cx);
+        let keymap_input = input("app-settings-keymap-chord", false, cx);
         let address = updates.read(cx).panel().address().to_owned();
         update_address.update(cx, |i, cx| i.set_value(address, window, cx));
         let sub = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
@@ -147,6 +151,9 @@ impl AppSettingsView {
             settings_path,
             preferences,
             preference_error: None,
+            keymap_input,
+            keymap_selection: None,
+            keymap_error: None,
             seen: None,
             _subscriptions: vec![sub, observe, activation],
         }
@@ -222,7 +229,8 @@ impl AppSettingsView {
             | Category::License
             | Category::Updates
             | Category::Appearance
-            | Category::Language => {}
+            | Category::Language
+            | Category::Keymap => {}
         }
     }
 
@@ -348,7 +356,7 @@ impl AppSettingsView {
         self.catalog.tr(id).into()
     }
 
-    fn btn(
+    pub(super) fn btn(
         &self,
         id: &'static str,
         cx: &mut Context<Self>,
@@ -434,6 +442,7 @@ impl Render for AppSettingsView {
             Category::Updates => self.render_updates(cx),
             Category::Appearance => self.render_appearance(cx),
             Category::Language => self.render_language(cx),
+            Category::Keymap => self.render_keymap(cx),
             Category::Administration => self.render_admin(cx),
             Category::Project => self.render_project(cx),
         };

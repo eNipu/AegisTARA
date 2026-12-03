@@ -110,3 +110,115 @@ fn keys_for_mac_keeps_the_table_spelling() {
         Some("cmd-undo-tip")
     );
 }
+
+#[test]
+fn resolves_overrides_and_detects_collisions_on_both_platforms() {
+    use aegis_client::command_table::{Keymap, KeymapError};
+    use std::collections::BTreeMap;
+
+    for (mac, input, canonical, collision, paste, settings) in [
+        (
+            true,
+            " shift-alt-cmd-M ",
+            "cmd-alt-shift-m",
+            "alt-cmd-b",
+            "cmd-v",
+            "cmd-,",
+        ),
+        (
+            false,
+            " shift-alt-ctrl-M ",
+            "ctrl-alt-shift-m",
+            "alt-ctrl-b",
+            "ctrl-v",
+            "ctrl-,",
+        ),
+    ] {
+        let map = BTreeMap::from([("save".into(), input.into())]);
+        let resolved = Keymap::resolve(&map, mac).expect("valid override");
+        assert_eq!(resolved.keys_for("save"), Some(canonical));
+        assert_eq!(resolved.keys_for("drop-here"), Some(paste));
+        assert_eq!(resolved.keys_for("grid-paste"), Some(paste));
+        assert_eq!(resolved.keys_for("app-settings"), Some(settings));
+
+        let map = BTreeMap::from([("save".into(), collision.into())]);
+        assert_eq!(
+            Keymap::resolve(&map, mac).expect_err("overlapping global chords"),
+            KeymapError::Collision("save", "toggle-inspector")
+        );
+        let mut map = BTreeMap::from([
+            ("drop-here".into(), input.into()),
+            ("grid-paste".into(), canonical.into()),
+        ]);
+        assert_eq!(
+            Keymap::resolve(&map, mac)
+                .expect("distinct contexts")
+                .keys_for("grid-paste"),
+            Some(canonical)
+        );
+        map.insert("grid-copy".into(), input.into());
+        assert_eq!(
+            Keymap::resolve(&map, mac).expect_err("same context"),
+            KeymapError::Collision("grid-copy", "grid-paste")
+        );
+        map.remove("grid-copy");
+        map.insert("save".into(), input.into());
+        assert_eq!(
+            Keymap::resolve(&map, mac).expect_err("global overlaps Explorer"),
+            KeymapError::Collision("save", "drop-here")
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_entries_and_restores_defaults_after_removal() {
+    use aegis_client::command_table::{Keymap, KeymapError};
+    use std::collections::BTreeMap;
+
+    for (mac, primary, wrong, default) in [
+        (true, "cmd", "ctrl", "cmd-s"),
+        (false, "ctrl", "cmd", "ctrl-s"),
+    ] {
+        let mut map = BTreeMap::new();
+        for chord in [
+            format!("{wrong}-alt-m"),
+            format!("{primary}-m"),
+            format!("{primary}-alt-alt-m"),
+            format!("{primary}-alt-m {primary}-alt-n"),
+            format!("{primary}-alt-!"),
+            format!("{}{primary}-alt-m", " ".repeat(32)),
+        ] {
+            map.insert("save".into(), chord);
+            assert_eq!(
+                Keymap::resolve(&map, mac).expect_err("invalid chord"),
+                KeymapError::InvalidChord("save")
+            );
+        }
+        map.remove("save");
+        assert_eq!(
+            Keymap::resolve(&map, mac)
+                .expect("restored")
+                .keys_for("save"),
+            Some(default)
+        );
+
+        for (id, error) in [
+            ("app-settings", KeymapError::FixedCommand("app-settings")),
+            ("toggle-theme", KeymapError::FixedCommand("toggle-theme")),
+            ("unknown", KeymapError::UnknownCommand),
+        ] {
+            let map = BTreeMap::from([(id.into(), format!("{primary}-alt-1"))]);
+            assert_eq!(
+                Keymap::resolve(&map, mac).expect_err("invalid command"),
+                error
+            );
+        }
+    }
+    let too_many = (0..100)
+        .map(|id| (id.to_string(), "cmd-alt-m".into()))
+        .collect();
+    assert_eq!(
+        Keymap::resolve(&too_many, true).expect_err("entry cap"),
+        KeymapError::TooManyEntries
+    );
+}

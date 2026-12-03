@@ -2,6 +2,7 @@
 
 mod app_settings;
 mod app_settings_admin;
+mod app_settings_keymap;
 mod app_settings_preferences;
 mod app_settings_project;
 mod app_settings_updates;
@@ -60,7 +61,9 @@ use crate::theme::{Tokens, dark, light, parse_hex};
 
 pub use app_settings::{AppSettingsEvent, AppSettingsView, SettingsSource};
 pub use bottom_dock::{BottomPanel, BottomTab, ChangesSnapshot, ProblemFilter};
-pub use commands::{CheckForUpdates, OpenAppSettings, bind_all, bindings, dispatch_id};
+pub use commands::{
+    CheckForUpdates, OpenAppSettings, bind_all, bindings, dispatch_id, init_keymap,
+};
 pub use excel_import::ExcelImportTab;
 pub use figures_tab::FiguresTab;
 pub use files::Leave;
@@ -94,9 +97,10 @@ pub use workbench::{Workbench, WorkbenchEvent};
 pub fn run(folder: Option<PathBuf>) {
     gpui_platform::application().run(move |cx| {
         gpui_component::init(cx);
-        bind_all(cx);
         let path = config_dir().map(|dir| Settings::path_in(&dir));
         let settings = path.as_deref().map(Settings::load).unwrap_or_default();
+        init_keymap(&settings, cx);
+        bind_all(cx);
         let appearance = settings.appearance();
         let catalog = Rc::new(Catalog::load(settings.language()));
         commands::set_menus(&catalog, cx);
