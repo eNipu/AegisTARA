@@ -721,6 +721,32 @@ fn project_settings_navigation_preserves_risks_and_workspace_replacement_closes_
         .expect("project settings tab");
     assert_eq!(model(vcx), before);
 
+    let language_tags = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&wb, |w, _| w.workspace().project().languages().to_vec())
+    };
+    let original = language_tags(vcx);
+    vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            assert!(w.apply_edit(
+                &Edit::SetProjectLanguages {
+                    langs: vec![" en ".into(), "ja".into()],
+                },
+                cx
+            ));
+        })
+    });
+    assert_eq!(
+        language_tags(vcx)
+            .iter()
+            .map(AsRef::as_ref)
+            .collect::<Vec<&str>>(),
+        ["en", "ja"]
+    );
+    assert_eq!(model(vcx).2, before.2);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    assert_eq!(language_tags(vcx), original);
+    assert_eq!(model(vcx).2, before.2);
+
     vcx.update(|window, cx| {
         wb.update(cx, |w, cx| {
             for folder in [Folder::Configurations, Folder::AttackerProfile] {
@@ -1629,4 +1655,115 @@ fn the_minimap_shows_only_when_needed_and_a_click_pans(cx: &mut TestAppContext) 
     );
     vcx.run_until_parked();
     assert_ne!(first(vcx), after_corner);
+}
+
+#[gpui::test]
+fn report_defaults_are_shared_by_the_form_and_preview(cx: &mut TestAppContext) {
+    use aegis_client::report::{ReportLanguage, ReportOptions, ReportProfile};
+    use aegis_client::settings::Settings;
+
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        bind_all(cx);
+    });
+    let dir = std::env::temp_dir().join(format!("aegis-default-profile-{}", AssetId::new_v7()));
+    std::fs::create_dir(&dir).expect("profile fixture directory");
+    let path = dir.join("settings.json");
+    let mut profile = ReportProfile {
+        name: "Release cover".into(),
+        language: ReportLanguage::Japanese,
+        ..ReportProfile::default()
+    };
+    profile.branding.document_id = "TARA-209".into();
+    profile.filters.systems = vec!["System in another project".into()];
+    Settings {
+        report_profiles: vec![profile.clone()],
+        report_profile_name: profile.name.clone(),
+        ..Settings::default()
+    }
+    .save(&path)
+    .expect("write preferences");
+    let (wb, vcx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Workbench::new(
+            Rc::new(Catalog::load(Language::En)),
+            Appearance::Light,
+            Some(path),
+            window,
+            cx,
+        )
+    });
+    profile.filters.systems.clear();
+    let expected = vcx.read_entity(&wb, |w, _| {
+        assert_eq!(w.default_report_profile(), profile);
+        assert!(profile.branding.approvers.is_empty());
+        assert!(profile.branding.revisions.is_empty());
+        assert!(profile.branding.logo.is_none());
+        w.report_preview(&ReportOptions {
+            profile: profile.clone(),
+            ..ReportOptions::default()
+        })
+    });
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-reports", window, cx)));
+    vcx.read_entity(&wb, |w, cx| {
+        let tab = w.reports_tab().expect("Reports").read(cx);
+        assert_eq!(tab.profile(), &profile);
+        assert_eq!(tab.preview(), &expected);
+    });
+    std::fs::remove_dir_all(dir).expect("remove preferences");
+}
+
+#[gpui::test]
+fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut TestAppContext) {
+    use aegis_client::base::base_review;
+    use aegis_client::templates::template_of;
+    use aegis_model::library::{LibraryPack, PackMeta};
+    use std::sync::Arc;
+
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    let demo = LibraryPack::builtin_demo();
+    let template = demo.item_by_id("ecu-template").expect("ECU template").0;
+    let version = demo.pack_version().to_owned();
+    let newer = LibraryPack::new(
+        PackMeta {
+            id: demo.id().into(),
+            title: demo.title().into(),
+            pack_version: "99.0.0".into(),
+            license: demo.license().into(),
+            sources: demo.sources().into(),
+        },
+        demo.items().to_vec(),
+    )
+    .expect("updated catalogue");
+    let system = vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            w.set_library(Arc::new(demo), cx);
+            let system = w.derive_system(template, cx).expect("derived system");
+            w.set_library(Arc::new(newer), cx);
+            system
+        })
+    });
+    vcx.read_entity(&wb, |w, _| {
+        let project = w.workspace().project();
+        let m = project.methodology();
+        let safety = m.impact_category("safety").expect("safety category");
+        let lowest = m.levels(safety).next().expect("first impact level");
+        assert_eq!(
+            m.impact_category_label_for_lang(safety, "ja"),
+            Some("安全性")
+        );
+        assert_eq!(
+            m.level_label_for_lang(safety, lowest, "ja"),
+            Some("無視可能")
+        );
+        assert_eq!(
+            template_of(project, system),
+            Some(("aegis-demo/ecu-template".into(), version.clone()))
+        );
+        let review = base_review(project, w.library(), system)
+            .expect("valid base")
+            .expect("update");
+        assert_eq!(review.from, version);
+        assert_eq!(review.to, "99.0.0");
+    });
 }
