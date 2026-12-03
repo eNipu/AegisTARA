@@ -580,36 +580,50 @@ pub(crate) fn template_tree_ops(
     Ok((b.ops, b.parts))
 }
 
-/// [`Builder::add`] of `node` under `parent` in `tree`, with the nodes made (212f).
-/// Errors: [`EditError::Missing`] if the tree or parent is gone; else as `add`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn subtree_ops(
-    project: &Project,
-    tree: TreeId,
-    parent: NodeId,
-    position: u32,
-    node: &ItemNode,
-    path: &str,
-    inherited: BTreeSet<ConditionId>,
-    needs: &BTreeMap<String, ConditionId>,
-    provenance: Provenance,
-) -> Result<(Vec<Op>, NodeParts), EditError> {
-    let t = project
-        .attack_tree_idx(&tree)
-        .and_then(|i| project.attack_tree(i))
-        .ok_or(EditError::Missing)?;
-    t.idx_of(&parent).ok_or(EditError::Missing)?;
-    if t.len() + count_nodes(node) > MAX_ATTACK_TREE_NODES {
-        return Err(err("the tree would get too large"));
+/// Labels and the next arena index for branches appended to one live tree.
+pub(crate) struct SubtreeAppend {
+    used: BTreeSet<String>,
+    count: u32,
+}
+
+impl SubtreeAppend {
+    pub(crate) fn new(project: &Project, tree: TreeId) -> Result<Self, EditError> {
+        let t = project
+            .attack_tree_idx(&tree)
+            .and_then(|i| project.attack_tree(i))
+            .ok_or(EditError::Missing)?;
+        Ok(Self {
+            used: t.iter().map(|(_, _, n)| n.label().to_owned()).collect(),
+            count: u32::try_from(t.len()).map_err(|_| err("the tree is too large"))?,
+        })
     }
-    let options = InsertOptions::default();
-    let mut b = Builder::new(project, tree, &options, provenance, Some(needs));
-    for (_, _, n) in t.iter() {
-        b.used.insert(n.label().to_owned());
+
+    /// Appends a branch under a live parent and records its stable part keys.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn subtree_ops(
+        &mut self,
+        project: &Project,
+        tree: TreeId,
+        parent: NodeId,
+        position: u32,
+        node: &ItemNode,
+        path: &str,
+        inherited: BTreeSet<ConditionId>,
+        needs: &BTreeMap<String, ConditionId>,
+        provenance: Provenance,
+    ) -> Result<(Vec<Op>, NodeParts), EditError> {
+        if self.count as usize + count_nodes(node) > MAX_ATTACK_TREE_NODES {
+            return Err(err("the tree would get too large"));
+        }
+        let options = InsertOptions::default();
+        let mut b = Builder::new(project, tree, &options, provenance, Some(needs));
+        b.used = std::mem::take(&mut self.used);
+        b.count = self.count;
+        b.add(node, parent, position, path, inherited)?;
+        self.used = b.used;
+        self.count = b.count;
+        Ok((b.ops, b.parts))
     }
-    b.count = u32::try_from(t.len()).map_err(|_| err("the tree is too large"))?;
-    b.add(node, parent, position, path, inherited)?;
-    Ok((b.ops, b.parts))
 }
 
 fn count_nodes(n: &ItemNode) -> usize {

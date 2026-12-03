@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use aegis_model::library::{ItemKind, LibraryItem, LibraryPack, SystemTemplate};
+use aegis_model::library::{ItemKind, LibraryItem, LibraryPack, Switch, SystemTemplate};
 use aegis_model::{
     AssetId, AttrValue, ComponentId, ConditionId, ElementId, ElementKind, ElementRef, InterfaceId,
     Op, Project, PropertySet, Provenance, ThreatId, TreeId,
@@ -71,6 +71,51 @@ fn system_template(
     }
 }
 
+pub(crate) fn answer_description(pack: &LibraryPack, template_name: &str) -> String {
+    format!(
+        "Integration property from template {} ({} {}).",
+        template_name,
+        pack.id(),
+        pack.pack_version()
+    )
+}
+
+/// Creates a condition and records its ID as the system's answer.
+pub(crate) fn switch_answer_ops(
+    system: ElementId,
+    name: &str,
+    description: &str,
+    switch: &Switch,
+    provenance: &Provenance,
+) -> Result<(ConditionId, [Op; 2]), EditError> {
+    let text = format!("{name}: {}", switch.label);
+    if description.chars().count() > MAX_CONDITION_TEXT || text.chars().count() > MAX_CONDITION_TEXT
+    {
+        return Err(err(
+            "the system name is too long for its integration properties",
+        ));
+    }
+    let id = ConditionId::new_v7();
+    Ok((
+        id,
+        [
+            Op::AddCondition {
+                id,
+                name: text.into(),
+                description: description.into(),
+                present: switch.on,
+                provenance: provenance.clone(),
+            },
+            Op::SetElementAttribute {
+                id: system,
+                key: switch_attribute_key(&switch.key).into(),
+                value: Some(AttrValue::Text(id.to_string().into())),
+                provenance: provenance.clone(),
+            },
+        ],
+    ))
+}
+
 /// The ops that make system `system` named `name` from system template `item`
 /// of `pack`, as one batch.
 ///
@@ -98,20 +143,8 @@ pub fn derive_ops(
     let human = Provenance::human(actor, now_ms);
     let prov = Provenance::catalog(actor, now_ms);
     let m = project.methodology();
-    let description = format!(
-        "Integration property from template {} ({} {}).",
-        it.name,
-        pack.id(),
-        pack.pack_version()
-    );
-    let switches = template.switches();
-    let texts: Vec<String> = switches
-        .iter()
-        .map(|s| format!("{name}: {}", s.label))
-        .collect();
-    if description.chars().count() > MAX_CONDITION_TEXT
-        || texts.iter().any(|t| t.chars().count() > MAX_CONDITION_TEXT)
-    {
+    let description = answer_description(pack, &it.name);
+    if description.chars().count() > MAX_CONDITION_TEXT {
         return Err(err(
             "the system name is too long for its integration properties",
         ));
@@ -139,22 +172,10 @@ pub fn derive_ops(
     ];
 
     let mut map: BTreeMap<String, ConditionId> = BTreeMap::new();
-    for (switch, text) in switches.iter().zip(texts) {
-        let id = ConditionId::new_v7();
-        ops.push(Op::AddCondition {
-            id,
-            name: text.into(),
-            description: description.as_str().into(),
-            present: switch.on,
-            provenance: prov.clone(),
-        });
-        ops.push(Op::SetElementAttribute {
-            id: system,
-            key: switch_attribute_key(&switch.key).into(),
-            value: Some(AttrValue::Text(id.to_string().into())),
-            provenance: prov.clone(),
-        });
-        map.insert(switch.key.clone(), id);
+    for switch in template.switches() {
+        let (id, answer) = switch_answer_ops(system, name, &description, &switch, &prov)?;
+        ops.extend(answer);
+        map.insert(switch.key, id);
     }
     let condition = |key: &String| {
         map.get(key)
