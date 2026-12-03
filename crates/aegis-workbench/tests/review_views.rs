@@ -306,7 +306,7 @@ fn filters_intersect_notes_in_all_grid_variants_and_update_after_resolution(
         Edit::AddAsset {
             id: asset,
             name: "Main controller".into(),
-            properties: vec![0],
+            properties: vec![0, 3],
         },
         Edit::AddDamage {
             id: damage,
