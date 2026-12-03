@@ -408,13 +408,22 @@ impl Workspace {
         timestamp_ms: u64,
     ) -> Result<(), WorkspaceError> {
         let mut branch = self
-            .suggestions()
-            .cloned()
+            .suggestions
+            .take()
             .ok_or(SuggestionError::UnknownSuggestion(id))?;
-        let ops = branch.accept_one(id, &self.project, actor, timestamp_ms)?;
-        let original = self.suggestions.replace(branch);
+        let original = branch.clone();
+        let ops = match branch.accept_one(id, &self.project, actor, timestamp_ms) {
+            Ok(ops) => ops,
+            Err(e) => {
+                self.suggestions = Some(branch);
+                return Err(e.into());
+            }
+        };
+        if !branch.is_empty() {
+            self.suggestions = Some(branch);
+        }
         self.apply(ops, Origin::Edit)
-            .inspect_err(|_| self.suggestions = original)
+            .inspect_err(|_| self.suggestions = Some(original))
     }
 
     /// Accepts all remaining items in the active [`SuggestionBranch`] in one
@@ -430,14 +439,23 @@ impl Workspace {
         actor: &str,
         timestamp_ms: u64,
     ) -> Result<usize, WorkspaceError> {
-        let Some(mut branch) = self.suggestions().cloned() else {
+        let Some(mut branch) = self.suggestions.take() else {
             return Ok(0);
         };
         let count = branch.len();
-        let ops = branch.accept_all(&self.project, actor, timestamp_ms)?;
-        let original = self.suggestions.replace(branch);
+        if count == 0 {
+            return Ok(0);
+        }
+        let original = branch.clone();
+        let ops = match branch.accept_all(&self.project, actor, timestamp_ms) {
+            Ok(ops) => ops,
+            Err(e) => {
+                self.suggestions = Some(branch);
+                return Err(e.into());
+            }
+        };
         self.apply(ops, Origin::Edit)
-            .inspect_err(|_| self.suggestions = original)?;
+            .inspect_err(|_| self.suggestions = Some(original))?;
         Ok(count)
     }
 
@@ -863,11 +881,8 @@ mod tests {
     fn tree_review_refused_apply_retains_suggestions() {
         let m = methodology();
         let mut ws = Workspace::empty(Arc::clone(&m));
-        ws.apply(
-            crate::sample::sample_ops(&m, "alice", 1_000).expect("sample ops"),
-            Origin::Edit,
-        )
-        .expect("apply sample");
+        let ops = crate::sample::sample_ops(&m, "alice", 1_000).expect("sample ops");
+        ws.apply(ops, Origin::Edit).expect("apply sample");
         ws.apply(vec![add(1, "Queue test asset")], Origin::Edit)
             .expect("add queue test asset");
         for i in ws.pending_batches()..MAX_PENDING_BATCHES {
@@ -880,13 +895,12 @@ mod tests {
             ..crate::view::UiState::default()
         };
         let original = crate::suggest::suggest_tree_nodes(&ws, &ui).expect("suggestions");
-        ws.set_suggestions(Some(original.clone()))
-            .expect("stage branch");
+        ws.set_suggestions(Some(original.clone())).expect("stage");
         let before = ws.project().snapshot_digest().expect("snapshot");
         let undo = ws.edits().count();
-
+        let id = original.items()[0].id();
         assert_eq!(
-            ws.accept_suggestion(original.items()[0].id(), "bob", 2_000),
+            ws.accept_suggestion(id, "bob", 2_000),
             Err(WorkspaceError::TooManyPending)
         );
         assert_eq!(ws.suggestions(), Some(&original));
@@ -895,16 +909,9 @@ mod tests {
             Err(WorkspaceError::TooManyPending)
         );
         assert_eq!(ws.suggestions(), Some(&original));
-        assert_eq!(
-            ws.project()
-                .snapshot_digest()
-                .expect("snapshot after refusal"),
-            before
-        );
-        assert_eq!(
-            (ws.pending_batches(), ws.edits().count()),
-            (MAX_PENDING_BATCHES, undo)
-        );
+        assert_eq!(ws.project().snapshot_digest().expect("refused"), before);
+        let state = (ws.pending_batches(), ws.edits().count());
+        assert_eq!(state, (MAX_PENDING_BATCHES, undo));
     }
 
     #[test]

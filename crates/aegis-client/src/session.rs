@@ -64,6 +64,7 @@ use crate::state::{
     Mode, Notice, NoticeAction, NumbersCheck, PageData, ProjectEntry, ProjectView,
     ServerSettingsView, Severity, SyncView, UserRow, ViewModel,
 };
+use crate::suggest::TreeSuggestionAction;
 use crate::time::format_ms;
 use crate::undo_label::Label;
 use crate::updates::{UpdateChecker, UpdateError, UpdateOffer, UpdateStatus};
@@ -2609,9 +2610,7 @@ impl<P: CredentialProvider> Actor<P> {
                 self.pump();
             }
             Command::SuggestTreeNodes => self.suggest_tree_nodes(),
-            Command::ReviewTreeSuggestions { tree, action } => {
-                self.review_tree_suggestions(tree, action);
-            }
+            Command::ReviewTreeSuggestions { tree, action } => self.review_tree(tree, action),
             Command::AcceptSuggestion(index) => self.accept_suggestion(index),
             Command::AcceptAllSuggestions => self.accept_all_suggestions(),
             Command::RejectSuggestion(index) => self.reject_suggestion(index),
@@ -2898,11 +2897,7 @@ impl<P: CredentialProvider> Actor<P> {
         open.ui.selected_node = node;
     }
 
-    fn review_tree_suggestions(
-        &mut self,
-        tree: aegis_model::TreeId,
-        action: crate::suggest::TreeSuggestionAction,
-    ) {
+    fn review_tree(&mut self, tree: TreeId, action: TreeSuggestionAction) {
         if !self.can_edit() {
             return;
         }

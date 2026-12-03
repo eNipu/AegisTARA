@@ -4918,9 +4918,7 @@ pub enum Command {
     SuggestTreeNodes,
     /// Reviews suggestions for an explicitly identified tree.
     ReviewTreeSuggestions {
-        /// The tree displayed by the caller.
         tree: aegis_model::TreeId,
-        /// The action to perform on that tree's suggestions.
         action: crate::suggest::TreeSuggestionAction,
     },
     /// Accepts one pending suggestion by its position in
