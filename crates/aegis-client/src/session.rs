@@ -187,7 +187,7 @@ struct DrainRequest {
 /// A handle to a running session.
 #[derive(Clone)]
 pub struct Session {
-    commands: mpsc::Sender<QueuedCommand>,
+    commands: mpsc::Sender<Command>,
     drain: mpsc::Sender<DrainRequest>,
     view: watch::Receiver<Arc<ViewModel>>,
     /// Commands sent so far, shared by every clone; locked around each send
@@ -310,24 +310,14 @@ impl Session {
     /// Sends a command and returns its ticket: the number of commands sent
     /// through this session so far, this one included.
     fn send_ticket(&self, command: Command) -> Result<u64, Command> {
-        let scope = match &command {
-            Command::LoadReviews | Command::AddReview(_) | Command::AppendReview { .. } => {
-                self.view().project.as_ref().map(ReviewScope::of)
-            }
+        let review = match &command {
+            Command::LoadReviews | Command::AddReview(_) | Command::AppendReview { .. } => self
+                .view()
+                .project
+                .as_ref()
+                .map(|p| (p.review_epoch, p.confirmed_seq)),
             _ => None,
         };
-        self.queue(command, scope)
-    }
-
-    /// Sends a review command scoped to the project view the caller is displaying.
-    ///
-    /// # Errors
-    /// The command queue is full or the session has stopped.
-    pub fn send_project_review(&self, view: &ProjectView, command: Command) -> Result<(), Command> {
-        self.queue(command, Some(ReviewScope::of(view))).map(|_| ())
-    }
-
-    fn queue(&self, command: Command, review: Option<ReviewScope>) -> Result<u64, Command> {
         let mut tickets = self
             .tickets
             .lock()
@@ -387,25 +377,6 @@ struct Lease {
     token: String,
     last_ok: Instant,
     length: Duration,
-}
-
-struct QueuedCommand {
-    command: Command,
-    review: Option<ReviewScope>,
-}
-
-struct ReviewScope {
-    epoch: u64,
-    seq: u64,
-}
-
-impl ReviewScope {
-    fn of(view: &ProjectView) -> Self {
-        Self {
-            epoch: view.review_epoch,
-            seq: view.confirmed_seq,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -641,7 +612,7 @@ struct Actor<P: CredentialProvider> {
     /// A project whose local numbers disagreed with the server's: its
     /// numbers come from the server from then on.
     distrusted: Option<String>,
-    commands: mpsc::Receiver<QueuedCommand>,
+    commands: mpsc::Receiver<Command>,
     drain_rx: mpsc::Receiver<DrainRequest>,
     drain: Option<DrainState>,
     exiting: bool,
@@ -714,7 +685,7 @@ impl<P: CredentialProvider> Actor<P> {
             tokio::select! {
                 command = self.commands.recv() => {
                     match command {
-                        Some(QueuedCommand { command: Command::Shutdown, .. }) => {
+                        Some(Command::Shutdown) => {
                             self.handled += 1;
                             self.begin_drain(
                                 DrainAction::Shutdown,
@@ -726,7 +697,7 @@ impl<P: CredentialProvider> Actor<P> {
                         None => break,
                         Some(command) => {
                             self.handled += 1;
-                            self.on_command(command.command, command.review);
+                            self.on_command(command);
                         }
                     }
                 }
@@ -1444,19 +1415,14 @@ impl<P: CredentialProvider> Actor<P> {
         });
     }
 
-    fn append_review(
-        &mut self,
-        scope: Option<ReviewScope>,
-        request_id: Option<u64>,
-        action: crate::review::ReviewAction,
-    ) {
-        let Some(scope) = scope else { return };
-        let Some(open) = self.open.as_mut().filter(|open| open.epoch == scope.epoch) else {
+    fn append_review(&mut self, request_id: Option<u64>, action: crate::review::ReviewAction) {
+        let Some(open) = self.open.as_mut() else {
             return;
         };
+        let seq = open.ws.confirmed_seq();
         let reason = if open.ws.pending_batches() > 0 {
             Some("Save pending edits before adding a review note.")
-        } else if open.resyncing || self.drain.is_some() || scope.seq != open.ws.confirmed_seq() {
+        } else if open.resyncing || self.drain.is_some() {
             Some("The displayed project changed or is being reloaded or closed.")
         } else if self.review_writes.contains_key(&open.id) {
             Some("A review submission is already in progress.")
@@ -1465,7 +1431,7 @@ impl<P: CredentialProvider> Actor<P> {
                 .reviews
                 .snapshot
                 .as_ref()
-                .is_some_and(|snapshot| snapshot.as_ref().is_ok_and(|snapshot| snapshot.can_add))
+                .is_some_and(|s| s.as_ref().is_ok_and(|s| s.can_add))
         {
             Some("Review submissions are unavailable for this project.")
         } else {
@@ -1478,9 +1444,8 @@ impl<P: CredentialProvider> Actor<P> {
             self.notice(Severity::Warning, reason);
             return;
         }
-        let epoch = open.epoch;
-        let project_id = open.id.clone();
-        let request = action.request(project_id.clone(), scope.seq);
+        let (epoch, project_id) = (open.epoch, open.id.clone());
+        let request = action.request(project_id.clone(), seq);
         self.review_writes
             .insert(project_id.clone(), (epoch, request_id));
         self.spawn(move |conn| async move {
@@ -1500,10 +1465,9 @@ impl<P: CredentialProvider> Actor<P> {
         request_id: Option<u64>,
         result: Result<(), ClientError>,
     ) {
-        if self.review_writes.get(project_id) != Some(&(epoch, request_id)) {
+        if self.review_writes.remove(project_id) != Some((epoch, request_id)) {
             return;
         }
-        self.review_writes.remove(project_id);
         let Some(open) = self.open.as_mut().filter(|open| open.id == project_id) else {
             return;
         };
@@ -1517,11 +1481,10 @@ impl<P: CredentialProvider> Actor<P> {
         if open.epoch == epoch {
             let result =
                 result.map_err(|error| format!("Could not confirm the review submission: {error}"));
-            let error = result.as_ref().err().cloned();
             if let Some(id) = request_id {
-                open.reviews.write_result = Some((id, result));
+                open.reviews.write_result = Some((id, result.clone()));
             }
-            if let Some(error) = error {
+            if let Err(error) = result {
                 self.notice(Severity::Warning, error);
             }
         }
@@ -2047,7 +2010,7 @@ impl<P: CredentialProvider> Actor<P> {
         {
             open.reviews.write_result = Some((
                 id,
-                Err("A reload interrupted confirmation of the review submission.".to_owned()),
+                Err("Reload interrupted the review submission.".to_owned()),
             ));
         }
         open.status_pending = false;
@@ -2674,7 +2637,7 @@ impl<P: CredentialProvider> Actor<P> {
 
     // ---- commands --------------------------------------------------------
 
-    fn on_command(&mut self, command: Command, review: Option<ReviewScope>) {
+    fn on_command(&mut self, command: Command) {
         match command {
             Command::Shutdown => {}
             Command::Reconnect => {
@@ -2907,15 +2870,14 @@ impl<P: CredentialProvider> Actor<P> {
             Command::LoadFigures => self.load_figures(),
             Command::LoadReviews => {
                 if let Some(open) = self.open.as_mut()
-                    && review.is_some_and(|scope| scope.epoch == open.epoch)
                     && !open.reviews.loading
                 {
                     open.reviews.refresh = true;
                 }
             }
-            Command::AddReview(action) => self.append_review(review, None, action),
+            Command::AddReview(action) => self.append_review(None, action),
             Command::AppendReview { request_id, action } => {
-                self.append_review(review, Some(request_id), action)
+                self.append_review(Some(request_id), action)
             }
             Command::PutFigure {
                 caption,

@@ -47,22 +47,17 @@ impl HostedReviews {
             self.snapshot.clone_from(&view.reviews);
             self.changes.clear();
             if let Some(Ok(snapshot)) = &self.snapshot {
+                let notes = snapshot.threads.iter().flat_map(|thread| &thread.notes);
                 self.changes.extend(
-                    snapshot
-                        .threads
-                        .iter()
-                        .flat_map(|thread| &thread.notes)
-                        .map(|note| (note.entry_id.clone(), snapshot.change_at(note, self.seq))),
+                    notes.map(|note| (note.entry_id.clone(), snapshot.change_at(note, self.seq))),
                 );
             }
         }
         let changed = update_record
             || self.can_append != view.can_append_review
             || self.write != view.review_write_result;
-        if changed {
-            self.can_append = view.can_append_review;
-            self.write.clone_from(&view.review_write_result);
-        }
+        self.can_append = view.can_append_review;
+        self.write.clone_from(&view.review_write_result);
         changed
     }
 }
@@ -101,10 +96,7 @@ impl Workbench {
         };
     }
 
-    /// The displayed project's grouped review record.
-    ///
-    /// # Errors
-    /// The latest record read or integrity check failed.
+    /// The displayed project's grouped review record, or the latest read error.
     pub fn review_threads(&self) -> Result<&[ReviewThread], &str> {
         if self.hosted.is_some() {
             return match &self.hosted_reviews.snapshot {
@@ -120,7 +112,6 @@ impl Workbench {
     }
 
     /// The accepted change status for a note ID at the displayed revision.
-    #[must_use]
     pub fn review_change(&self, note: &str) -> ReviewChange {
         if self.has_unsaved_changes() {
             return ReviewChange::Unknown;
@@ -134,7 +125,6 @@ impl Workbench {
     }
 
     /// Whether this saved project currently accepts a review submission.
-    #[must_use]
     pub fn can_add_review(&self) -> bool {
         if let Some(link) = &self.hosted {
             return self.hosted_reviews.can_append
@@ -149,10 +139,7 @@ impl Workbench {
             && !self.has_unsaved_changes()
     }
 
-    /// Submits an action and returns its request ID. A local success is already saved.
-    ///
-    /// # Errors
-    /// The project cannot accept the action or the action could not be queued or saved.
+    /// Submits an action and returns its request ID; a local success is already saved.
     pub fn append_review(
         &mut self,
         action: ReviewAction,
@@ -165,26 +152,20 @@ impl Workbench {
         let id = self.review_request_id;
         if let Some(link) = &self.hosted {
             let view = link.session.view();
-            let project = view
-                .project
-                .as_ref()
-                .filter(|project| {
-                    project.entry.id == link.project_id
-                        && project.review_epoch == self.hosted_reviews.epoch
-                        && project.confirmed_seq == self.hosted_reviews.seq
-                        && project.can_append_review
-                })
-                .ok_or_else(|| {
-                    "The open project changed. Refresh its reviews and try again.".to_owned()
-                })?;
+            let ready = view.project.as_ref().is_some_and(|project| {
+                project.entry.id == link.project_id
+                    && project.review_epoch == self.hosted_reviews.epoch
+            });
+            if !ready {
+                return Err(
+                    "The open project changed. Refresh its reviews and try again.".to_owned(),
+                );
+            }
             link.session
-                .send_project_review(
-                    project,
-                    Command::AppendReview {
-                        request_id: id,
-                        action,
-                    },
-                )
+                .send(Command::AppendReview {
+                    request_id: id,
+                    action,
+                })
                 .map_err(|_| "Could not queue the review submission.".to_owned())?;
             self.hosted_reviews.pending = Some(id);
         } else {
@@ -209,8 +190,7 @@ impl Workbench {
         Ok(id)
     }
 
-    /// The displayed project's latest append outcome if it matches this request.
-    #[must_use]
+    /// The latest append outcome for this request ID, if it is still displayed.
     pub fn review_write_result(&self, id: u64) -> Option<&Result<(), String>> {
         let write = if self.hosted.is_some() {
             &self.hosted_reviews.write
@@ -226,17 +206,15 @@ impl Workbench {
     /// Reloads the displayed project's review record.
     pub fn refresh_reviews(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = &self.hosted {
-            if let Some(project) = link.session.view().project.as_ref().filter(|project| {
-                project.entry.id == link.project_id
-                    && project.review_epoch == self.hosted_reviews.epoch
-            }) {
-                let _ = link
-                    .session
-                    .send_project_review(project, Command::LoadReviews);
-            }
+            let _ = link.session.send(Command::LoadReviews);
         } else {
             self.load_local_reviews();
             cx.notify();
         }
+    }
+
+    pub(super) fn note_review_error(&mut self, error: String, cx: &mut Context<Self>) -> String {
+        self.set_note(Some(error.clone()), cx);
+        error
     }
 }

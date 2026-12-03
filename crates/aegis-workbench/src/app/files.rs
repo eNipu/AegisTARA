@@ -455,18 +455,14 @@ impl Workbench {
         if self.folder.as_ref().is_some_and(|f| f.holds(path)) {
             return self.save(cx);
         }
-        let reviews = self
+        let reviews = match self
             .folder
             .as_ref()
             .map(WorkspaceFolder::load_reviews)
-            .transpose();
-        let reviews = match reviews {
+            .transpose()
+        {
             Ok(reviews) => reviews,
-            Err(error) => {
-                let error = error.to_string();
-                self.set_note(Some(error.clone()), cx);
-                return Err(error);
-            }
+            Err(error) => return Err(self.note_review_error(error.to_string(), cx)),
         };
         self.commit_active_editors(cx)?;
         let folder =
@@ -474,9 +470,7 @@ impl Workbench {
         if let Some(reviews) = reviews
             && let Err(error) = folder.save_reviews(&reviews)
         {
-            let error = error.to_string();
-            self.set_note(Some(error.clone()), cx);
-            return Err(error);
+            return Err(self.note_review_error(error.to_string(), cx));
         }
         self.name = folder.name();
         self.folder = Some(folder);

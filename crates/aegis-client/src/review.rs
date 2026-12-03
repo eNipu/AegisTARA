@@ -15,9 +15,6 @@ pub struct ReviewSnapshot {
 
 impl ReviewSnapshot {
     /// Groups the answer after checking the server's integrity verdict.
-    ///
-    /// # Errors
-    /// The server reported a broken review record.
     pub fn checked(answer: pb::ListReviewEntriesResponse) -> Result<Self, String> {
         Ok(Self {
             threads: checked_threads(&answer)?,
@@ -28,7 +25,6 @@ impl ReviewSnapshot {
     }
 
     /// Compares the target at the displayed accepted sequence.
-    #[must_use]
     pub fn change_at(&self, note: &pb::ReviewEntry, seq: u64) -> ReviewChange {
         if self.change_through_seq != Some(seq) || note.op_seq > seq {
             return ReviewChange::Unknown;
@@ -36,45 +32,30 @@ impl ReviewSnapshot {
         let Ok(target) = note.target.parse::<ReviewTarget>() else {
             return ReviewChange::Unknown;
         };
-        if self
-            .target_last_changed
-            .get(&target.to_string())
-            .is_some_and(|&latest| latest > note.op_seq)
-        {
-            ReviewChange::Changed
-        } else {
-            ReviewChange::Unchanged
+        match self.target_last_changed.get(&target.to_string()) {
+            Some(&last) if last > note.op_seq => ReviewChange::Changed,
+            _ => ReviewChange::Unchanged,
         }
     }
 }
 
 impl ReviewAction {
     pub(crate) fn request(self, project_id: String, op_seq: u64) -> pb::AddReviewEntryRequest {
-        let mut request = pb::AddReviewEntryRequest {
+        use pb::ReviewKind as K;
+        let (kind, target, thread_id, text) = match self {
+            Self::Start { target, text } => (K::Note, target.to_string(), String::new(), text),
+            Self::Reply { thread_id, text } => (K::Note, String::new(), thread_id, text),
+            Self::Resolve { thread_id } => (K::Resolve, String::new(), thread_id, String::new()),
+            Self::Reopen { thread_id } => (K::Reopen, String::new(), thread_id, String::new()),
+        };
+        pb::AddReviewEntryRequest {
             project_id,
             op_seq,
-            ..Default::default()
-        };
-        request.kind = pb::ReviewKind::Note as i32;
-        match self {
-            Self::Start { target, text } => {
-                request.target = target.to_string();
-                request.text = text;
-            }
-            Self::Reply { thread_id, text } => {
-                request.thread_id = thread_id;
-                request.text = text;
-            }
-            Self::Resolve { thread_id } => {
-                request.thread_id = thread_id;
-                request.kind = pb::ReviewKind::Resolve as i32;
-            }
-            Self::Reopen { thread_id } => {
-                request.thread_id = thread_id;
-                request.kind = pb::ReviewKind::Reopen as i32;
-            }
+            kind: kind as i32,
+            target,
+            thread_id,
+            text,
         }
-        request
     }
 }
 
