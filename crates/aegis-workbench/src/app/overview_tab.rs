@@ -245,6 +245,9 @@ impl OverviewTab {
             let glossary_label = glossary_label.clone();
             v_flex()
                 .id(("overview-process-card", ix))
+                .when(is_outputs, |d| {
+                    d.debug_selector(|| "overview-outputs-card".to_owned())
+                })
                 .w(px(195.))
                 .p_2p5()
                 .gap_1()

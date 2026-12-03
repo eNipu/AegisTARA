@@ -2518,6 +2518,48 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         vcx.read_entity(&tab, |t, _| t.active()),
         ProjectListKind::Glossary
     );
+    assert!(
+        vcx.debug_bounds("glossary-documents-tab-glossary")
+            .is_some(),
+        "Outputs glossary action should render the glossary panel immediately"
+    );
+    assert!(
+        !vcx.read_entity(&wb, |w, cx| {
+            w.has_tab(ExplorerKey::Folder(Owner::Project, Folder::Goals), cx)
+        }),
+        "nested glossary click must not propagate to open Goals"
+    );
+
+    // Clicking the rest of the Outputs card still opens Goals.
+    wb.update_in(vcx, |w, window, cx| {
+        w.open(
+            ExplorerKey::Folder(Owner::Project, Folder::Overview),
+            window,
+            cx,
+        );
+    });
+    draw(vcx);
+    let card = vcx
+        .debug_bounds("overview-outputs-card")
+        .expect("Outputs card");
+    let nested = vcx
+        .debug_bounds("overview-glossary-documents")
+        .expect("Outputs glossary action");
+    let card_body = gpui::point(card.origin.x + gpui::px(8.), card.origin.y + gpui::px(8.));
+    assert!(!nested.contains(&card_body));
+    vcx.simulate_click(card_body, Modifiers::default());
+    draw(vcx);
+    assert!(
+        vcx.read_entity(&wb, |w, cx| {
+            w.has_tab(ExplorerKey::Folder(Owner::Project, Folder::Goals), cx)
+        }),
+        "clicking the Outputs card outside the nested action should still open Goals"
+    );
+    assert!(
+        vcx.debug_bounds("glossary-documents-tab-glossary")
+            .is_none(),
+        "Goals tab should hide the glossary panel until re-selected"
+    );
 
     // Switch away to Assets while leaving the glossary panel open, then select it
     // through the command palette and assert the original panel becomes active again.
