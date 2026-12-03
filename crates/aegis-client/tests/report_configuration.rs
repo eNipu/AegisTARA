@@ -12,8 +12,8 @@ use aegis_client::report::{
 };
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
-    AssetId, ComponentId, ConditionId, DamageId, ElementRef, InterfaceId, Methodology, NodeId,
-    ThreatId, TreeId,
+    AssetId, ComponentId, ConditionId, DamageId, ElementRef, InterfaceId, Methodology,
+    MethodologyDef, NodeId, ThreatId, TreeId,
 };
 
 fn workspace() -> Workspace {
@@ -81,8 +81,10 @@ struct Fixture {
 }
 
 fn build_fixture() -> Fixture {
-    let mut ws = workspace();
+    build_fixture_with_workspace(workspace())
+}
 
+fn build_fixture_with_workspace(mut ws: Workspace) -> Fixture {
     let cond_eth = ConditionId::new_v7();
     let cond_dbg = ConditionId::new_v7();
     run(
@@ -774,7 +776,16 @@ fn the_summary_lists_responsible_parties_and_exclusion_counts() {
 
 #[test]
 fn misuse_cases_reach_the_report_and_the_workbook_only_when_present() {
-    let mut f = build_fixture();
+    for hidden in [false, true] {
+        let mut def =
+            MethodologyDef::read_pack(Methodology::iso21434_r155_pack().as_bytes()).expect("pack");
+        def.hide_misuse_cases = hidden;
+        let ws = Workspace::empty(Arc::new(Methodology::new(def).expect("methodology")));
+        assert_misuse_outputs(build_fixture_with_workspace(ws));
+    }
+}
+
+fn assert_misuse_outputs(mut f: Fixture) {
     let ctx = context();
     let headers = ["Misuse case".to_owned(), "Threat scenarios".to_owned()];
     let table = |doc: &ReportDoc| {
@@ -805,25 +816,17 @@ fn misuse_cases_reach_the_report_and_the_workbook_only_when_present() {
     )
     .expect("misuse case");
 
-    let visual =
-        f.ws.project()
-            .threat_scenario_visual_id(
-                f.ws.project()
-                    .threat_scenario_idx(&f.threat_brake)
-                    .expect("threat"),
-            )
-            .expect("visual");
     let rows = table(&report_doc(&f.ws, &ctx)).expect("misuse table");
     assert_eq!(
         rows,
-        [vec!["MU00 · Relay the key".to_owned(), visual.clone()]]
+        [vec!["MU00 · Relay the key".to_owned(), "T01".to_owned()]]
     );
 
     let book = read_workbook(&report_workbook_xlsx(&f.ws)).expect("reads");
     let s = sheet(&book, "Misuse cases");
     assert_eq!(
         find_row(s, 0, "MU00 · Relay the key")[1],
-        visual,
+        "T01",
         "linked threat"
     );
 }

@@ -310,6 +310,23 @@ fn fixture() -> Fx {
         },
     );
 
+    let mc = ElementId::new_v7();
+    run(
+        &mut ws,
+        &Edit::AddMisuseCase {
+            id: mc,
+            name: "Relay key fob".into(),
+        },
+    );
+    run(
+        &mut ws,
+        &Edit::SetMisuseCaseThreatLink {
+            id: mc,
+            threat: t1,
+            linked: true,
+        },
+    );
+
     Fx {
         ws,
         s1,
@@ -381,6 +398,7 @@ fn link_chips_match_relation_registry_across_all_tables() {
     for expected in [
         (TableId::Assets, "component"),
         (TableId::Threats, "asset"),
+        (TableId::Threats, "misuse-cases"),
         (TableId::Risks, "asset"),
         (TableId::Goals, "responsible"),
         (TableId::Claims, "responsible"),
@@ -500,7 +518,10 @@ fn independent_system_set(p: &Project, u: &SystemUse, s: Selection) -> Option<Sy
         Selection::Goal(id) => p.cybersecurity_goal_idx(&id).map(|i| u.goal(i)),
         Selection::Claim(id) => p.cybersecurity_claim_idx(&id).map(|i| u.claim(i)),
         Selection::SharedStep(id) => p.shared_step_idx(&id).map(|i| u.shared_step(i)),
-        Selection::Party(_) | Selection::Condition(_) | Selection::Assumption(_) => None,
+        Selection::Party(_)
+        | Selection::Condition(_)
+        | Selection::Assumption(_)
+        | Selection::MisuseCase(_) => None,
     }
 }
 
@@ -538,7 +559,7 @@ fn owner_filtering_matches_system_use_across_all_nine_tables() {
                 .filter(|r| match owner {
                     Owner::Project => true,
                     Owner::System(sys) => {
-                        if table == TableId::Fragments {
+                        if matches!(table, TableId::Fragments | TableId::MisuseCases) {
                             false
                         } else {
                             let set = usage.set_of([sys]);
@@ -556,6 +577,7 @@ fn owner_filtering_matches_system_use_across_all_nine_tables() {
                                 | TableId::Claims
                                 | TableId::SharedSteps
                                 | TableId::Fragments
+                                | TableId::MisuseCases
                         ) {
                             false
                         } else {
@@ -667,6 +689,7 @@ fn owner_filtering_matches_system_use_across_all_nine_tables() {
         (Folder::Assets, TableId::Assets, "assets"),
         (Folder::Damage, TableId::Damage, "damage"),
         (Folder::Threats, TableId::Threats, "threats"),
+        (Folder::MisuseCases, TableId::MisuseCases, "misuse-cases"),
         (Folder::Risks, TableId::Risks, "risks"),
         (Folder::Controls, TableId::Controls, "controls"),
         (Folder::Goals, TableId::Goals, "goals"),
@@ -892,6 +915,7 @@ fn table_source_json_matches_workspace_files_and_handles_problems() {
         (TableId::Assets, "systems/main/assets.json"),
         (TableId::Damage, "shared/damage.json"),
         (TableId::Threats, "systems/main/threats.json"),
+        (TableId::MisuseCases, "systems/main/misuse.json"),
         (TableId::Risks, "systems/main/threats.json"),
         (TableId::Controls, "shared/controls.json"),
         (TableId::Goals, "shared/goals.json"),
@@ -919,11 +943,16 @@ fn table_source_json_matches_workspace_files_and_handles_problems() {
         let val: serde_json::Value = serde_json::from_str(&json).expect("valid json");
         assert_eq!(val["format"], "aegis-workspace", "{table:?}");
         assert_eq!(val["version"], 1, "{table:?}");
-        let field = if table == TableId::SharedSteps {
-            assert_eq!(val["kind"], "shared-steps", "{table:?}");
-            "shared_steps"
-        } else {
-            "items"
+        let field = match table {
+            TableId::SharedSteps => {
+                assert_eq!(val["kind"], "shared-steps", "{table:?}");
+                "shared_steps"
+            }
+            TableId::MisuseCases => {
+                assert_eq!(val["kind"], "misuse-case", "{table:?}");
+                "elements"
+            }
+            _ => "items",
         };
         assert_eq!(val[field], serde_json::json!([]), "{table:?}");
     }

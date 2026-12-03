@@ -14,7 +14,9 @@ use aegis_client::view::{
     ColumnKind, ColumnLabel, Page, PageLayout, RiskView, TableId, threat_rows,
 };
 use aegis_client::workspace::{Origin, Workspace};
-use aegis_model::{ClaimId, GoalId, Methodology, SharedStepId, TreeId, TreeRole};
+use aegis_model::{
+    ClaimId, ElementId, ElementKind, GoalId, Methodology, SharedStepId, TreeId, TreeRole,
+};
 
 /// The sample project plus a goal and a claim, so every table has a row.
 fn workspace_of(m: Methodology) -> Workspace {
@@ -38,6 +40,10 @@ fn workspace_of(m: Methodology) -> Workspace {
         Edit::NewFragment {
             id: TreeId::new_v7(),
             root: "Extract firmware key".into(),
+        },
+        Edit::AddMisuseCase {
+            id: ElementId::new_v7(),
+            name: "Relay key fob".into(),
         },
     ];
     for edit in &edits {
@@ -133,10 +139,24 @@ fn every_table_shows_what_its_page_shows_today() {
                 scales.to_owned(),
                 label(t.inherent.as_ref(), "not rated"),
                 label(t.residual.as_ref(), "not rated"),
+                String::new(),
             ]
         })
         .collect();
     assert_eq!(shown(&ws, TableId::Threats), filled(threats));
+
+    let misuse = ws
+        .project()
+        .elements(ElementKind::MisuseCase)
+        .map(|(id, el)| {
+            vec![
+                ws.project().element_visual_id(id).unwrap_or_default(),
+                el.name().to_owned(),
+                String::new(),
+            ]
+        })
+        .collect();
+    assert_eq!(shown(&ws, TableId::MisuseCases), filled(misuse));
 
     let risks = pages::risk_rows(&ws)
         .into_iter()
@@ -339,8 +359,9 @@ fn only_inputs_are_editable() {
     assert_eq!(editable(TableId::Damage), ["name", "impact"]);
     assert_eq!(
         editable(TableId::Threats),
-        ["name", "asset", "scales", "conditions"]
+        ["name", "asset", "scales", "conditions", "misuse-cases"]
     );
+    assert_eq!(editable(TableId::MisuseCases), ["name", "description"]);
     assert_eq!(editable(TableId::Risks), ["name", "asset", "treatment"]);
     assert_eq!(editable(TableId::Controls), ["name"]);
     assert_eq!(
@@ -377,7 +398,7 @@ fn every_table_belongs_to_one_page_and_layouts_agree() {
         seen.into_iter().collect::<HashSet<_>>(),
         HashSet::from(TableId::ALL)
     );
-    assert_eq!(TableId::ALL.len(), 10);
+    assert_eq!(TableId::ALL.len(), 11);
     assert_eq!(Page::Goals.tables(), [TableId::Goals, TableId::Claims]);
     assert_eq!(
         Page::SharedBlocks.tables(),

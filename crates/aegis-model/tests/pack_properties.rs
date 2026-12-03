@@ -169,6 +169,7 @@ fn valid_def() -> impl Strategy<Value = MethodologyDef> {
         entries(2, 16),
         entries(2, 16),
         attack_potential_seed(),
+        any::<bool>(),
     )
         .prop_map(
             |(
@@ -181,6 +182,7 @@ fn valid_def() -> impl Strategy<Value = MethodologyDef> {
                 feasibility,
                 risks,
                 ap_seed,
+                hide_misuse_cases,
             )| {
                 let feasibility_levels: Vec<LevelDef> = feasibility
                     .into_iter()
@@ -244,6 +246,7 @@ fn valid_def() -> impl Strategy<Value = MethodologyDef> {
                     label,
                     element_names: aegis_model::ElementNamesDef::default(),
                     require_rationale: false,
+                    hide_misuse_cases,
                     clause_refs: std::collections::BTreeMap::default(),
                     impact_categories: impacts
                         .into_iter()

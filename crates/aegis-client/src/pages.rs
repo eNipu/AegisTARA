@@ -2636,6 +2636,10 @@ pub fn selection_visual_id(project: &Project, s: Selection) -> String {
         Selection::SharedStep(id) => project
             .shared_step_idx(&id)
             .and_then(|i| project.shared_step_visual_id(i)),
+        Selection::MisuseCase(id) => project
+            .element(id)
+            .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
+            .and_then(|_| project.element_visual_id(id)),
     }
     .unwrap_or_default()
 }
@@ -2708,6 +2712,10 @@ fn named(project: &Project, s: Selection) -> &str {
             .shared_step_idx(&id)
             .and_then(|i| project.shared_step(i))
             .map(aegis_model::SharedStep::name),
+        Selection::MisuseCase(id) => project
+            .element(id)
+            .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
+            .map(aegis_model::Element::name),
     }
     .unwrap_or("?")
 }
@@ -3529,7 +3537,7 @@ pub fn process_map(ws: &Workspace, baselines: usize) -> Vec<ProcessMapBox> {
             let pages: Vec<Page> = Page::ALL
                 .iter()
                 .copied()
-                .filter(|p| p.group() == Some(*group))
+                .filter(|p| p.group() == Some(*group) && p.is_visible(methodology))
                 .collect();
             let count = pages
                 .iter()
@@ -3591,6 +3599,7 @@ pub(crate) fn page_count(p: &Project, page: Page, baselines: usize, lint: usize)
         Page::Damage => p.damage_scenario_count(),
         Page::Assets => p.asset_count(),
         Page::Threats | Page::Risks => p.threat_scenario_count(),
+        Page::MisuseCases => p.element_count(aegis_model::ElementKind::MisuseCase),
         Page::Trees => p.attack_tree_count(),
         Page::SharedBlocks => {
             p.shared_step_count()
@@ -3629,6 +3638,7 @@ pub fn page_of(s: Selection) -> crate::view::Page {
         Selection::Goal(_) | Selection::Claim(_) | Selection::Party(_) => Page::Goals,
         Selection::Condition(_) => Page::Configuration,
         Selection::Assumption(_) => Page::Assumptions,
+        Selection::MisuseCase(_) => Page::MisuseCases,
     }
 }
 
@@ -3668,6 +3678,7 @@ pub fn select(ui: &mut UiState, s: Selection) {
             ui.page = Page::SharedBlocks;
         }
         Selection::Condition(id) => ui.selected_condition = Some(id),
+        Selection::MisuseCase(_) => {}
     }
 }
 
@@ -3694,6 +3705,17 @@ pub fn palette_elements(ws: &Workspace) -> Vec<PaletteElement> {
     let p = ws.project();
     let names = p.methodology().element_names();
     let mut out = Vec::new();
+    if Page::MisuseCases.is_visible(p.methodology()) {
+        out.extend(
+            p.elements(aegis_model::ElementKind::MisuseCase)
+                .map(|(id, case)| PaletteElement {
+                    visual_id: p.element_visual_id(id).unwrap_or_default(),
+                    name: case.name().to_owned(),
+                    kind: "Misuse case".to_owned(),
+                    target: Selection::MisuseCase(id),
+                }),
+        );
+    }
     for (idx, id, a) in p.assets() {
         out.push(PaletteElement {
             visual_id: p.asset_visual_id(idx).unwrap_or_default(),

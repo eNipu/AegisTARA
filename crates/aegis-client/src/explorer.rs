@@ -13,7 +13,7 @@ use crate::commands::Edit;
 use crate::i18n::Catalog;
 use crate::pages::problems;
 use crate::systems::system_rows;
-use crate::view::Selection;
+use crate::view::{Page, Selection};
 use crate::workspace::Workspace;
 
 use Folder as F;
@@ -52,6 +52,7 @@ pub enum Folder {
     Assets,
     Damage,
     Threats,
+    MisuseCases,
     Trees,
     Controls,
     Risks,
@@ -71,7 +72,7 @@ pub enum ExplorerMode {
     #[default]
     Project,
     /// TARA process order: Overview, Item definition, Assets, Damage, Threats,
-    /// Attack trees, Controls, Risk treatment, Goals, Claims, Problems.
+    /// Misuse cases, Attack trees, Controls, Risk treatment, Goals, Claims, Problems.
     TaraSteps,
 }
 
@@ -213,6 +214,17 @@ fn collect(p: &Project, u: &SystemUse) -> Items {
         set: SystemSet::EMPTY,
     });
     out.insert(Folder::Parties, parties.collect());
+    if Page::MisuseCases.is_visible(p.methodology()) {
+        let cases = p
+            .elements(aegis_model::ElementKind::MisuseCase)
+            .map(|(id, case)| Item {
+                sel: Selection::MisuseCase(id),
+                visual_id: p.element_visual_id(id).unwrap_or_default(),
+                name: case.name().to_owned(),
+                set: SystemSet::EMPTY,
+            });
+        out.insert(F::MisuseCases, cases.collect());
+    }
     out
 }
 
@@ -234,7 +246,7 @@ fn none(_: SystemSet) -> bool {
 }
 
 /// The project-level folders and their parent folder (`None`: the root).
-const PROJECT_TREE: [(Folder, Option<Folder>); 14] = [
+const PROJECT_TREE: [(Folder, Option<Folder>); 15] = [
     (F::Overview, None),
     (F::ProjectDefinition, None),
     (F::Parties, Some(F::ProjectDefinition)),
@@ -247,6 +259,7 @@ const PROJECT_TREE: [(Folder, Option<Folder>); 14] = [
     (F::Claims, Some(F::SharedAnalysis)),
     (F::SharedSteps, Some(F::SharedAnalysis)),
     (F::Fragments, Some(F::SharedAnalysis)),
+    (F::MisuseCases, None),
     (F::Systems, None),
     (F::ProjectSettings, None),
 ];
@@ -293,6 +306,7 @@ fn label(f: Folder, n: &ElementNamesDef, c: &Catalog) -> String {
         F::Assets => plural(&n.asset),
         F::Damage => plural(&n.damage_scenario),
         F::Threats => plural(&n.threat_scenario),
+        F::MisuseCases => c.tr("misuse-cases"),
         F::Trees => plural(&n.attack_tree),
         F::Controls => plural(&n.security_control),
         F::Goals => plural(&n.cybersecurity_goal),
@@ -366,6 +380,7 @@ impl ExplorerIndex {
             F::SharedSteps,
             F::Fragments,
             F::Parties,
+            F::MisuseCases,
         ];
         let unassigned = items.iter().filter(|(f, _)| !shared.contains(f));
         if unassigned
@@ -481,6 +496,9 @@ impl ExplorerIndex {
         label: &dyn Fn(Folder) -> String,
     ) {
         for &(f, up) in tree {
+            if f == F::MisuseCases && !items.contains_key(&f) {
+                continue;
+            }
             let key = ExplorerKey::Folder(o, f);
             self.add(key, up.map_or(at, |u| ExplorerKey::Folder(o, u)), label(f));
             let linked = o != Owner::Project
@@ -643,12 +661,13 @@ impl ExplorerIndex {
     /// Renders the project in TARA process order (`Overview3.dc.html`), grouping
     /// per-system folders under each TARA step while preserving `ExplorerKey`s.
     fn tara_rows(&self, state: &ExplorerState) -> Vec<ExplorerRow> {
-        const STEPS: [Folder; 11] = [
+        const STEPS: [Folder; 12] = [
             F::Overview,
             F::ItemDefinition,
             F::Assets,
             F::Damage,
             F::Threats,
+            F::MisuseCases,
             F::Trees,
             F::Controls,
             F::Risks,
@@ -752,6 +771,9 @@ impl ExplorerIndex {
                 continue;
             }
 
+            if step == F::MisuseCases {
+                continue;
+            }
             // Per-system step folder aggregated under `proj_key`.
             let sys_folders: Vec<(ExplorerKey, &Node, &str, Option<u8>)> = owners
                 .iter()

@@ -84,6 +84,8 @@ pub enum Page {
     Damage,
     /// Threat scenarios.
     Threats,
+    /// Misuse cases (FND-13).
+    MisuseCases,
     /// Attack trees on the canvas.
     Trees,
     /// Reusable attack-tree building blocks.
@@ -217,6 +219,8 @@ pub enum ColumnKind {
     Rating,
     /// Free text.
     Text,
+    /// Free text edited through a typed grid edit.
+    EditableText,
 }
 
 impl ColumnKind {
@@ -459,6 +463,8 @@ pub enum TableId {
     Damage,
     /// Threat scenarios.
     Threats,
+    /// Misuse cases.
+    MisuseCases,
     /// The risk register; one row per threat scenario.
     Risks,
     /// Security controls.
@@ -477,10 +483,11 @@ pub enum TableId {
 
 impl TableId {
     /// Every table.
-    pub const ALL: [TableId; 10] = [
+    pub const ALL: [TableId; 11] = [
         TableId::Assets,
         TableId::Damage,
         TableId::Threats,
+        TableId::MisuseCases,
         TableId::Risks,
         TableId::Controls,
         TableId::Goals,
@@ -547,6 +554,25 @@ impl TableId {
                         Links(RelationKey::THREAT_CONDITIONS),
                         msg("conditions"),
                         160,
+                    ),
+                    col(
+                        "misuse-cases",
+                        Links(RelationKey::THREAT_MISUSE_CASES),
+                        msg("misuse-cases"),
+                        180,
+                    ),
+                ];
+                C
+            }
+            TableId::MisuseCases => {
+                const C: &[ColumnSpec] = &[
+                    ID,
+                    col("name", ColumnKind::Name, msg("misuse-case"), 240),
+                    col(
+                        "description",
+                        ColumnKind::EditableText,
+                        msg("description"),
+                        320,
                     ),
                 ];
                 C
@@ -681,7 +707,7 @@ pub enum PageLayout {
 impl Page {
     /// Every page, in menu and sidebar order: the analysis in the order of
     /// its phases, item definition first (UI-13).
-    pub const ALL: [Page; 19] = [
+    pub const ALL: [Page; 20] = [
         Page::Overview,
         Page::Item,
         Page::Scope,
@@ -690,6 +716,7 @@ impl Page {
         Page::Damage,
         Page::Assets,
         Page::Threats,
+        Page::MisuseCases,
         Page::Trees,
         Page::SharedBlocks,
         Page::AttackerProfile,
@@ -712,7 +739,7 @@ impl Page {
                 PageGroup::ItemDefinition
             }
             Page::Damage => PageGroup::Impact,
-            Page::Assets | Page::Threats => PageGroup::AssetsThreats,
+            Page::Assets | Page::Threats | Page::MisuseCases => PageGroup::AssetsThreats,
             Page::Trees | Page::SharedBlocks | Page::AttackerProfile => PageGroup::Feasibility,
             Page::Risks | Page::Controls | Page::Goals => PageGroup::Risk,
             Page::Reports => PageGroup::Outputs,
@@ -755,6 +782,7 @@ impl Page {
             Page::Damage => "damage",
             Page::Assets => "assets",
             Page::Threats => "threats",
+            Page::MisuseCases => "misuse-cases",
             Page::Trees => "trees",
             Page::SharedBlocks => "shared-blocks",
             Page::AttackerProfile => "attacker-profile",
@@ -769,6 +797,12 @@ impl Page {
         }
     }
 
+    /// Whether this page is visible under `methodology`.
+    #[must_use]
+    pub fn is_visible(self, methodology: &Methodology) -> bool {
+        !matches!(self, Page::MisuseCases) || !methodology.hides_misuse_cases()
+    }
+
     /// The tables the page shows, main one first; empty for a page that
     /// is not a table page.
     #[must_use]
@@ -777,6 +811,7 @@ impl Page {
             Page::Assets => &[TableId::Assets],
             Page::Damage => &[TableId::Damage],
             Page::Threats => &[TableId::Threats],
+            Page::MisuseCases => &[TableId::MisuseCases],
             Page::Risks => &[TableId::Risks],
             Page::Controls => &[TableId::Controls],
             Page::Goals => &[TableId::Goals, TableId::Claims],
@@ -814,6 +849,7 @@ impl Page {
             Page::Assets => "Assets",
             Page::Damage => "Damage scenarios",
             Page::Threats => "Threat scenarios",
+            Page::MisuseCases => "Misuse cases",
             Page::Trees => "Attack trees",
             Page::SharedBlocks => "Shared building blocks",
             Page::Risks => "Risks and treatment",
@@ -868,6 +904,8 @@ pub enum Selection {
     Condition(aegis_model::ConditionId),
     /// An applicability assumption.
     Assumption(AssumptionId),
+    /// A misuse case (FND-13).
+    MisuseCase(aegis_model::ElementId),
 }
 
 /// A user administration request (admins, password login).
@@ -1326,6 +1364,7 @@ pub fn page_descriptions(ws: &Workspace, ui: &UiState) -> Vec<DescriptionView> {
             }
         }
         Page::Configuration
+        | Page::MisuseCases
         | Page::AttackerProfile
         | Page::Problems
         | Page::Versions
