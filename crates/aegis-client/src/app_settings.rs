@@ -82,7 +82,11 @@ impl Category {
             ],
             Self::Language => &["app-settings-ui-language"],
             Self::Keymap => &["app-settings-keymap-reset-all"],
-            Self::Editor => &["app-settings-editor-source", "app-settings-editor-autosave"],
+            Self::Editor => &[
+                "app-settings-editor-source",
+                "app-settings-editor-autosave",
+                "app-settings-editor-spell-check",
+            ],
             Self::Project => &[
                 "app-settings-members",
                 "app-settings-edit-lock",

@@ -201,10 +201,11 @@ impl Shell {
             AppSettingsEvent::EditorChanged {
                 source_default,
                 autosave,
+                spell_check,
             } => {
                 if let Screen::Workbench(wb) = &this.screen {
                     wb.update(cx, |w, cx| {
-                        w.set_editor_preferences(*source_default, *autosave, cx)
+                        w.set_editor_preferences(*source_default, *autosave, *spell_check, cx)
                     });
                 }
             }
