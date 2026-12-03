@@ -92,6 +92,8 @@ impl FromStr for ReviewTarget {
 
 impl Op {
     /// Visits the owners of the persisted fields changed by this operation.
+    /// One exhaustive grouped match, so every variant keeps a stored owner.
+    #[allow(clippy::too_many_lines)]
     pub fn visit_review_targets(&self, mut visit: impl FnMut(ReviewTarget)) {
         use ElementRef as E;
 

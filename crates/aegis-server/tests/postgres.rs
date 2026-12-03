@@ -1068,12 +1068,14 @@ async fn review_notes_are_kept_and_tampering_shows() {
     ));
     let service = AegisService::new(Arc::clone(&registry));
     let who = Principal::user("alice");
-    let req = |msg| {
-        let mut r = Request::new(msg);
-        common::add_contract_headers(&mut r);
-        r.extensions_mut().insert(who.clone());
-        r
-    };
+    fn req<T>(who: &Principal, message: T) -> Request<T> {
+        let mut contract = Request::new(());
+        common::add_contract_headers(&mut contract);
+        let mut request = Request::new(message);
+        *request.metadata_mut() = contract.metadata().clone();
+        request.extensions_mut().insert(who.clone());
+        request
+    }
     let project = registry
         .create("Review PG", common::METHODOLOGY)
         .await
@@ -1081,9 +1083,12 @@ async fn review_notes_are_kept_and_tampering_shows() {
         .id;
     let project_str = project.to_string();
     let lease = service
-        .acquire_lock(req(pb::LockRequest {
-            project_id: project_str.clone(),
-        }))
+        .acquire_lock(req(
+            &who,
+            pb::LockRequest {
+                project_id: project_str.clone(),
+            },
+        ))
         .await
         .expect("lease")
         .into_inner();
@@ -1105,12 +1110,15 @@ async fn review_notes_are_kept_and_tampering_shows() {
             .collect()
     };
     let s1 = service
-        .submit_ops(req(pb::SubmitOpsRequest {
-            project_id: project_str.clone(),
-            lock_token: lease.token.clone(),
-            base_seq: 0,
-            ops: encode(&[fx.ops[0].clone(), fx.ops[1].clone(), add_tree]),
-        }))
+        .submit_ops(req(
+            &who,
+            pb::SubmitOpsRequest {
+                project_id: project_str.clone(),
+                lock_token: lease.token.clone(),
+                base_seq: 0,
+                ops: encode(&[fx.ops[0].clone(), fx.ops[1].clone(), add_tree]),
+            },
+        ))
         .await
         .expect("initial")
         .into_inner()
@@ -1122,38 +1130,44 @@ async fn review_notes_are_kept_and_tampering_shows() {
     let node_target = format!("tree_node:{tree}:{root}");
     for target in [&asset_target, &damage_target, &node_target] {
         service
-            .add_review_entry(req(pb::AddReviewEntryRequest {
-                project_id: project_str.clone(),
-                kind: pb::ReviewKind::Note.into(),
-                thread_id: String::new(),
-                target: target.clone(),
-                op_seq: s1,
-                text: "Check".into(),
-            }))
+            .add_review_entry(req(
+                &who,
+                pb::AddReviewEntryRequest {
+                    project_id: project_str.clone(),
+                    kind: pb::ReviewKind::Note.into(),
+                    thread_id: String::new(),
+                    target: target.clone(),
+                    op_seq: s1,
+                    text: "Check".into(),
+                },
+            ))
             .await
             .expect("note");
     }
 
     let s2 = service
-        .submit_ops(req(pb::SubmitOpsRequest {
-            project_id: project_str.clone(),
-            lock_token: lease.token.clone(),
-            base_seq: s1,
-            ops: encode(&[
-                Op::RenameAsset {
-                    id: fx.asset,
-                    name: "Changed".into(),
-                    provenance: Provenance::human("alice", 40),
-                },
-                Op::RenameTreeNode {
-                    tree,
-                    id: root,
-                    label: "Changed".into(),
-                    provenance: Provenance::human("alice", 30),
-                },
-                Op::RemoveAttackTree { id: tree },
-            ]),
-        }))
+        .submit_ops(req(
+            &who,
+            pb::SubmitOpsRequest {
+                project_id: project_str.clone(),
+                lock_token: lease.token.clone(),
+                base_seq: s1,
+                ops: encode(&[
+                    Op::RenameAsset {
+                        id: fx.asset,
+                        name: "Changed".into(),
+                        provenance: Provenance::human("alice", 40),
+                    },
+                    Op::RenameTreeNode {
+                        tree,
+                        id: root,
+                        label: "Changed".into(),
+                        provenance: Provenance::human("alice", 30),
+                    },
+                    Op::RemoveAttackTree { id: tree },
+                ]),
+            },
+        ))
         .await
         .expect("edits")
         .into_inner()
@@ -1161,10 +1175,13 @@ async fn review_notes_are_kept_and_tampering_shows() {
     assert_eq!(s2, 6);
 
     let listed = service
-        .list_review_entries(req(pb::ListReviewEntriesRequest {
-            project_id: project_str,
-            include_change_status: true,
-        }))
+        .list_review_entries(req(
+            &who,
+            pb::ListReviewEntriesRequest {
+                project_id: project_str,
+                include_change_status: true,
+            },
+        ))
         .await
         .expect("list")
         .into_inner();
