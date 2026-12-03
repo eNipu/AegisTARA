@@ -210,6 +210,29 @@ fn other_or_missing_methodology_is_refused() -> TestResult {
 }
 
 #[test]
+fn a_version_without_identity_is_listed_but_refused_as_a_project() -> TestResult {
+    let dir = temp("no-identity");
+    let m = methodology();
+    let project = sample(&m)?;
+    let store = VersionStore::open(&dir)?;
+    let files = project.to_workspace_files()?;
+    let saved = store
+        .save_with_identity(&files, "No identity", "a", 1000, None)?
+        .expect("a new version");
+    assert_eq!(saved.identity, None);
+    let list = store.list()?;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].name, "No identity");
+    assert_eq!(list[0].identity, None);
+    assert!(matches!(
+        store.project(&saved.id, Arc::clone(&m)),
+        Err(VersionError::NoIdentity { .. })
+    ));
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
 fn history_limits_hold() -> TestResult {
     let dir = temp("limits");
     let store = VersionStore::open(&dir)?;

@@ -286,6 +286,7 @@ workbench-status-changed = 未保存の変更があります
 workbench-converted = 新しいフォルダー「{ $folder }」に変換しました。旧フォルダーは変更されていません。
 workbench-converted-again = この旧フォルダーから以前に変換した「{ $folder }」を開きました。旧フォルダーは変更されていません。
 workbench-converted-stale = 旧フォルダーは「{ $earlier }」に変換された後に変更されたため、「{ $folder }」に再度変換しました。両方のコピーを残しています。
+convert-version-name = 旧プロジェクト形式から変換しました
 workbench-leave-title = 「{ $name }」の変更を保存しますか？
 workbench-leave-sample = このプロジェクトはメモリ上にのみあります。保存しないと変更は失われます。
 workbench-leave-failed-title = 「{ $name }」を保存できませんでした
