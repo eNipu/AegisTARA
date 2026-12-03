@@ -55,7 +55,7 @@ Changed 2026-11-29 (D44): the owner replaced Slint before parity, so the sentenc
 - [x] Server projects in GPUI: rename and delete a server project, and create the sample project on a server, as the Slint app did (D44) (229-project-admin)
 - [x] Figures in GPUI: add, caption, update and delete the report figures of a server project, as the Slint app did (D44) (230-figures-screen)
 - [x] Excel TARA import in GPUI: choose a file and mapping, preview, apply as one undo step; the client commands exist (D44) (231-excel-import-screen)
-- [ ] Suggestion branches in GPUI: ask for suggestions on a tree, show them on the canvas, accept or reject one or all, as the Slint app did (D44) (232-suggestions-screen)
+- [x] Suggestion branches in GPUI: ask for suggestions on a tree, show them on the canvas, accept or reject one or all, as the Slint app did (D44) (232-suggestions-screen)
 - [x] Update check in GPUI: check the signed manifest only when an update address is set, download the installer on request, never run it (ADR 0048); update the security pack chapters 1, 2 and 6 with it (D44) (233-update-check)
 - [ ] GUI tests on CI: since D44 the Linux CI builds no GUI; add a macOS job that runs the `aegis-workbench` tests (runner cost to be accepted by the owner) (234-gui-ci)
 - [x] Hosted leave dialog wording: it says unconfirmed changes "are lost" if not saved, but one already sent may still be saved by the server; say "may be lost" in the en, ja and pseudo catalogs (`workbench-hosted-leave-failed`, `workbench-hosted-leave-waiting`; job 225 review). Done 2026-11-29, no factory review (228-leave-wording)
