@@ -1,0 +1,68 @@
+{
+  "job": "232-suggestions-screen",
+  "slices": [
+    {
+      "id": "232a",
+      "title": "Expose tree-scoped suggestion review in the client",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/session.rs",
+        "crates/aegis-client/src/state.rs",
+        "crates/aegis-client/src/suggest.rs",
+        "crates/aegis-client/src/workspace.rs"
+      ],
+      "max_lines": 250,
+      "new_deps": false,
+      "ci": ["crates/aegis-client"],
+      "checks": ["cargo test --locked -p aegis-client --lib tree_review"]
+    },
+    {
+      "id": "232b",
+      "title": "Add the tree suggestion review panel",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/tree_suggestions.rs",
+        "crates/aegis-workbench/src/app/tree_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/local.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/tests/suggestions_view.rs",
+        "crates/aegis-workbench/tests/hosted_edit.rs"
+      ],
+      "max_lines": 456,
+      "new_deps": false,
+      "ci": ["crates/aegis-client", "crates/aegis-workbench"],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test suggestions_view",
+        "cargo test --locked -p aegis-workbench --test hosted_edit hosted_tree_review"
+      ]
+    },
+    {
+      "id": "232c",
+      "title": "Render and select suggestion ghosts on the canvas",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/src/app/tree_tab.rs",
+        "crates/aegis-workbench/src/app/tree_edit.rs",
+        "crates/aegis-workbench/src/app/tree_suggestions.rs",
+        "crates/aegis-workbench/tests/suggestions_view.rs"
+      ],
+      "max_lines": 278,
+      "new_deps": false,
+      "ci": [],
+      "checks": ["cargo test --locked -p aegis-workbench --test suggestions_view"]
+    }
+  ]
+}

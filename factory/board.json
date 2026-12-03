@@ -4199,6 +4199,54 @@
       ],
       "decision": null,
       "updated": "2026-12-03T08:25:23Z"
+    },
+    {
+      "id": "232-suggestions-screen",
+      "title": "Suggestion branches in GPUI",
+      "branch": "factory/232-suggestions-screen",
+      "stage": "merged",
+      "slice": "232c",
+      "base": "82bdd58185bd81b838bbbcae86957261e294793b",
+      "reviews": {
+        "slice": "232c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "232a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 245
+        },
+        {
+          "slice": "232b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 358
+        },
+        {
+          "slice": "232c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 243
+        }
+      ],
+      "decision": "",
+      "updated": "2026-12-03T09:23:29Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
