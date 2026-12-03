@@ -1,0 +1,25 @@
+---
+source: crates/aegis-canvas/tests/detail.rs
+expression: svg
+---
+<svg xmlns="http://www.w3.org/2000/svg" width="696" height="147" viewBox="0 0 696 147" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="696" height="147" fill="#E9EDF0"/>
+<path d="M 327 73.5 C 348 73.5, 348 73.5, 369 73.5" fill="none" stroke="#5B6875" stroke-width="0.94"/>
+<rect x="12" y="12" width="315" height="123" rx="1.5" fill="#FFFFFF" stroke="#C3CBD3" stroke-width="1"/>
+<rect x="12" y="12" width="4.5" height="123" fill="#D55E00"/>
+<text x="24" y="24.75" font-size="9.75" fill="#1D2733">Steal vehicle</text>
+<text x="24" y="46.5" font-size="9" fill="#5B6875">Initial risk: High</text>
+<text x="24" y="60" font-size="9" fill="#5B6875">Residual risk: Medium</text>
+<text x="24" y="129" font-size="9.75" fill="#1D2733" font-weight="700">High</text>
+<text x="319.5" y="129" font-size="9" fill="#5B6875" text-anchor="end">OR</text>
+<rect x="369" y="12" width="315" height="123" rx="1.5" fill="#FFFFFF" stroke="#C3CBD3" stroke-width="1"/>
+<rect x="369" y="12" width="4.5" height="123" fill="#E69F00"/>
+<text x="381" y="24.75" font-size="9.75" fill="#1D2733">Relay key fob</text>
+<text x="381" y="46.5" font-size="9" fill="#5B6875">Expertise: Proficient</text>
+<text x="528.75" y="46.5" font-size="9" fill="#5B6875">Equipment: Standard</text>
+<text x="381" y="60" font-size="9" fill="#5B6875">Time: One day</text>
+<text x="381" y="73.5" font-size="9" fill="#5B6875">Initial feasibility: High</text>
+<text x="381" y="87" font-size="9" fill="#5B6875">Residual feasibility: Medium</text>
+<text x="381" y="129" font-size="9.75" fill="#1D2733" font-weight="700">13 · Medium</text>
+<text x="676.5" y="129" font-size="9" fill="#5B6875" text-anchor="end">step</text>
+</svg>

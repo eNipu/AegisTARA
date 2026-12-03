@@ -20,10 +20,12 @@
 //! Struct of arrays (D4): about 60 bytes per node for the scene plus the
 //! R-tree entries (about 40 bytes per node and per edge).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use aegis_model::{AttackTree, GateKind, NodeIdx};
 
+use crate::detail::NodeDetail;
 use crate::geometry::{Point, Rect, Size};
 use crate::index::SpatialIndex;
 use crate::layout::{Forest, layout};
@@ -117,6 +119,7 @@ pub struct Scene {
     labels: Vec<Arc<str>>,
     kinds: Vec<NodeKind>,
     styles: Vec<NodeStyle>,
+    details: HashMap<usize, NodeDetail>,
     pos: Vec<Point>,
     owner: Vec<Option<u32>>,
     forest: Forest,
@@ -207,6 +210,7 @@ impl Scene {
             labels,
             kinds,
             styles,
+            details: HashMap::new(),
             pos,
             owner,
             forest,
@@ -387,6 +391,19 @@ impl Scene {
         if let Some(slot) = self.styles.get_mut(idx.index()) {
             *slot = style;
         }
+    }
+
+    /// Sets the card content of an existing node without changing its layout.
+    pub fn set_node_detail(&mut self, idx: NodeIdx, detail: NodeDetail) {
+        if idx.index() < self.len() {
+            self.details.insert(idx.index(), detail);
+        }
+    }
+
+    /// The card content at a node position, if supplied.
+    #[must_use]
+    pub fn node_detail(&self, v: u32) -> Option<&NodeDetail> {
+        self.details.get(&(v as usize))
     }
 
     /// Highlights a path from the root down: each node's `critical` flag and

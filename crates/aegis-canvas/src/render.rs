@@ -17,6 +17,7 @@
 
 use aegis_model::NodeIdx;
 
+use crate::detail::{DetailLevel, DetailMode, FACTOR_ROW_HEIGHT, NodeDetail};
 use crate::display::{Align, DisplayList, Item};
 use crate::geometry::{Point, Rect};
 use crate::scene::{NodeKind, Scene};
@@ -48,6 +49,33 @@ pub struct RenderOptions {
 /// selection marks. The same inputs always give the same list (P4).
 #[must_use]
 pub fn render(scene: &Scene, view: &Viewport, options: &RenderOptions) -> DisplayList {
+    render_visible(scene, view, options, DetailLevel::Compact, false)
+}
+
+/// Draws the visible scene with the requested card content.
+#[must_use]
+pub fn render_detail(
+    scene: &Scene,
+    view: &Viewport,
+    options: &RenderOptions,
+    mode: DetailMode,
+) -> DisplayList {
+    render_visible(
+        scene,
+        view,
+        options,
+        mode.resolve(view.zoom),
+        matches!(mode, DetailMode::Pinned(_)),
+    )
+}
+
+fn render_visible(
+    scene: &Scene,
+    view: &Viewport,
+    options: &RenderOptions,
+    level: DetailLevel,
+    pinned: bool,
+) -> DisplayList {
     let z = view.zoom;
     // A little slack so strokes at the edge of the screen are not cut.
     let visible = view.world_rect().inflate(4.0 / z);
@@ -86,9 +114,9 @@ pub fn render(scene: &Scene, view: &Viewport, options: &RenderOptions) -> Displa
 
     for v in scene.nodes_in(&visible) {
         let selected = options.selected.is_some_and(|s| s.index() == v as usize);
-        push_node(&mut items, scene, view, v, selected);
+        push_node(&mut items, scene, view, v, selected, level, pinned);
     }
-    items_selection(&mut items, scene, view, options);
+    items_selection(&mut items, scene, view, options, pinned);
     DisplayList { items }
 }
 
@@ -96,7 +124,15 @@ fn tone_of(scene: &Scene, v: u32) -> Tone {
     scene.style(v).map_or(Tone::Unrated, |s| s.tone)
 }
 
-fn push_node(items: &mut Vec<Item>, scene: &Scene, view: &Viewport, v: u32, selected: bool) {
+fn push_node(
+    items: &mut Vec<Item>,
+    scene: &Scene,
+    view: &Viewport,
+    v: u32,
+    selected: bool,
+    level: DetailLevel,
+    pinned: bool,
+) {
     let z = view.zoom;
     let Some(idx) = scene.node_idx(v) else { return };
     let Some(world) = scene.node_rect(idx) else {
@@ -110,7 +146,7 @@ fn push_node(items: &mut Vec<Item>, scene: &Scene, view: &Viewport, v: u32, sele
     let excluded = style.and_then(|s| s.excluded.as_deref()).is_some() && !ghost;
     let tone = tone_of(scene, v);
 
-    if z < DETAIL_ZOOM {
+    if !pinned && z < DETAIL_ZOOM {
         items.push(Item::Rect {
             rect,
             fill: Some(if ghost {
@@ -182,7 +218,7 @@ fn push_node(items: &mut Vec<Item>, scene: &Scene, view: &Viewport, v: u32, sele
         }
     }
 
-    if z < TEXT_ZOOM {
+    if !pinned && z < TEXT_ZOOM {
         return;
     }
     let text_left = rect.origin.x + 16.0 * z;
@@ -196,6 +232,11 @@ fn push_node(items: &mut Vec<Item>, scene: &Scene, view: &Viewport, v: u32, sele
             paint: if ghost { Paint::Accent } else { Paint::Ink },
             align: Align::Start,
         });
+    }
+    if level != DetailLevel::Compact
+        && let Some(detail) = scene.node_detail(v)
+    {
+        push_detail_rows(items, detail, world, view, level, ghost);
     }
     let base = rect.origin.y + (world.size.h - 8.0) * z;
     let capped = style.and_then(|s| s.capped.as_deref()).is_some() && !ghost;
@@ -279,6 +320,59 @@ fn push_node(items: &mut Vec<Item>, scene: &Scene, view: &Viewport, v: u32, sele
     });
 }
 
+fn push_detail_rows(
+    items: &mut Vec<Item>,
+    detail: &NodeDetail,
+    world: Rect,
+    view: &Viewport,
+    level: DetailLevel,
+    ghost: bool,
+) {
+    let pairs = if level == DetailLevel::Full {
+        [detail.feasibility.as_ref(), detail.risks.as_ref()]
+    } else {
+        [None, None]
+    };
+    let pair_height = pairs.iter().flatten().count() as f32 * 2.0 * FACTOR_ROW_HEIGHT;
+    let width = world.size.w - 26.0;
+    let column = width / 2.0;
+    // Leave room for the second title line above and the status line below.
+    let mut baseline = 46.0;
+    let last_baseline = world.size.h - 26.0;
+    let mut push = |label: &str, x: f32, y: f32, width| {
+        for text in wrap(label, chars_that_fit(width, FONT_SMALL), 1) {
+            items.push(Item::Text {
+                at: view.to_screen(Point::new(world.origin.x + x, world.origin.y + y)),
+                text,
+                size: FONT_SMALL * view.zoom,
+                bold: false,
+                paint: if ghost {
+                    Paint::Accent
+                } else {
+                    Paint::Graphite
+                },
+                align: Align::Start,
+            });
+        }
+    };
+    for row in detail.factors.chunks(2) {
+        if baseline + pair_height > last_baseline {
+            break;
+        }
+        for (i, label) in row.iter().enumerate() {
+            push(label, 16.0 + i as f32 * column, baseline, column - 8.0);
+        }
+        baseline += FACTOR_ROW_HEIGHT;
+    }
+    for label in pairs.into_iter().flatten().flatten() {
+        if baseline > last_baseline {
+            break;
+        }
+        push(label, 16.0, baseline, width);
+        baseline += FACTOR_ROW_HEIGHT;
+    }
+}
+
 fn kind_label(kind: NodeKind) -> &'static str {
     match kind {
         NodeKind::Step => "step",
@@ -290,7 +384,13 @@ fn kind_label(kind: NodeKind) -> &'static str {
 
 /// Crop-mark style selection ticks at the four corners: readable without
 /// color, like the mockup.
-fn items_selection(items: &mut Vec<Item>, scene: &Scene, view: &Viewport, options: &RenderOptions) {
+fn items_selection(
+    items: &mut Vec<Item>,
+    scene: &Scene,
+    view: &Viewport,
+    options: &RenderOptions,
+    pinned: bool,
+) {
     let Some(sel) = options.selected else { return };
     let Some(world) = scene.node_rect(sel) else {
         return;
@@ -299,7 +399,7 @@ fn items_selection(items: &mut Vec<Item>, scene: &Scene, view: &Viewport, option
         .world_rect()
         .inflate(10.0 / view.zoom)
         .intersects(&world)
-        || view.zoom < DETAIL_ZOOM
+        || (!pinned && view.zoom < DETAIL_ZOOM)
     {
         return;
     }
