@@ -10,9 +10,9 @@ use aegis_client::commands::{Command, Edit};
 use aegis_client::hosted::HostedStatus;
 use aegis_client::report::{ExportKind, ReportOptions};
 use aegis_client::session::Session;
-use aegis_client::state::{LeaveView, Severity, ViewModel};
+use aegis_client::state::{LeaveView, ProjectView, Severity, ViewModel};
 use aegis_client::workspace::Workspace;
-use gpui::{Context, PromptButton, PromptLevel, Window};
+use gpui::{Context, EntityId, PromptButton, PromptLevel, Window};
 use std::path::PathBuf;
 
 use super::files::Leave;
@@ -59,6 +59,17 @@ fn new_problem(vm: &ViewModel, seen: u64) -> Option<String> {
         .map(|n| n.text.clone())
 }
 
+fn mirror_suggestions(ws: &mut Workspace, p: &ProjectView) -> Result<bool, String> {
+    if ws.suggestions() == p.suggestion_branch.as_ref() {
+        return Ok(false);
+    }
+    if let Err(error) = ws.set_suggestions(p.suggestion_branch.clone()) {
+        ws.clear_suggestions();
+        return Err(error.to_string());
+    }
+    Ok(true)
+}
+
 impl Workbench {
     /// Shows the project open in `session`, named `name`, from the server
     /// `server`, with no undo history and no open tabs but the overview.
@@ -76,8 +87,12 @@ impl Workbench {
             return;
         };
         self.hosted = None;
-        let ws = Workspace::from_replica(&p.current);
+        let mut ws = Workspace::from_replica(&p.current);
+        let mirror_error = mirror_suggestions(&mut ws, p).err();
         self.replace_workspace(ws, name.to_owned(), None, window, cx);
+        if let Some(error) = mirror_error {
+            self.note = Some(error);
+        }
         let status = HostedStatus::of(p);
         self.read_only = status.read_only_reason(&server, &self.catalog);
         self.hosted = Some(HostedLink {
@@ -133,14 +148,9 @@ impl Workbench {
             self.hosted_closed(Leave::Start, window, cx);
             return true;
         }
-        let before = (link.rev, link.status.clone(), self.read_only.clone());
-        let notice = self.sync_hosted(&vm, cx);
+        let (changed, notice) = self.sync_hosted(&vm, None, cx);
         let figures = self.refresh_figures(cx);
         let versions = self.refresh_versions(cx);
-        let after = self
-            .hosted
-            .as_ref()
-            .map(|l| (l.rev, l.status.clone(), self.read_only.clone()));
         let mut renamed = false;
         if let Some(p) = vm.project.as_ref()
             && p.entry.name != self.name
@@ -149,7 +159,7 @@ impl Workbench {
             self.renamed(window, cx);
             renamed = true;
         }
-        renamed || figures || versions || notice.is_some() || after.as_ref() != Some(&before)
+        renamed || figures || versions || notice.is_some() || changed
     }
 
     /// Sets how long leaving a server project waits for the server to
@@ -286,12 +296,19 @@ impl Workbench {
     }
 
     /// Brings the workspace, status and read-only reason up to `vm`, and
-    /// puts a new warning or error in the status bar. Returns that text.
-    fn sync_hosted(&mut self, vm: &ViewModel, cx: &mut Context<Self>) -> Option<String> {
-        let p = vm.project.as_ref()?;
-        let link = self.hosted.as_mut()?;
+    /// puts a new warning or error in the status bar. Returns whether the view
+    /// changed and the text of any new problem.
+    fn sync_hosted(
+        &mut self,
+        vm: &ViewModel,
+        skip: Option<EntityId>,
+        cx: &mut Context<Self>,
+    ) -> (bool, Option<String>) {
+        let (Some(p), Some(link)) = (vm.project.as_ref(), self.hosted.as_mut()) else {
+            return (false, None);
+        };
         if p.entry.id != link.project_id {
-            return None;
+            return (false, None);
         }
         link.confirmed_seq = p.confirmed_seq;
         let new_rev = p.current_rev != link.rev;
@@ -299,19 +316,35 @@ impl Workbench {
         let status = HostedStatus::of(p);
         let mut changed = status != link.status;
         link.status = status;
-        let notice = new_problem(vm, link.seen_notice);
+        let mut notice = new_problem(vm, link.seen_notice);
         link.seen_notice = link.seen_notice.max(newest_notice_id(vm));
         let read_only = link.status.read_only_reason(&link.server, &self.catalog);
-        changed |= read_only != self.read_only;
+        let lock_changed = read_only != self.read_only;
+        changed |= lock_changed;
         self.read_only = read_only;
         if new_rev {
             self.capture_prev_risks();
             self.workspace = Workspace::from_replica(&p.current);
+        }
+        let branch_changed = match mirror_suggestions(&mut self.workspace, p) {
+            Ok(changed) => changed,
+            Err(error) => {
+                notice = Some(match notice {
+                    Some(text) => format!("{text}\n{error}"),
+                    None => error,
+                });
+                true
+            }
+        };
+        if new_rev {
             // A newer replica (a reload, another editor) keeps the note:
             // only the user's next action replaces it.
             let note = self.note.take();
-            self.changed(Ok(()), cx);
+            self.changed_skipping(Ok(()), skip, cx);
             self.note = note;
+            changed = true;
+        } else if branch_changed || lock_changed {
+            self.refresh_trees(skip, cx);
             changed = true;
         }
         // While leaving, the "Closing" note stays: a delay warning would
@@ -335,7 +368,7 @@ impl Workbench {
             self.refresh_overview(cx);
             cx.notify();
         }
-        notice
+        (changed, notice)
     }
 
     /// Sends `edit` to the session after checking it against the shown
@@ -348,6 +381,7 @@ impl Workbench {
     pub(super) fn hosted_edit(
         &mut self,
         edit: &Edit,
+        skip: Option<EntityId>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let ops = edit
@@ -356,7 +390,7 @@ impl Workbench {
         if ops.is_empty() {
             return Ok(());
         }
-        self.hosted_command(Command::Edit(edit.clone()), cx)
+        self.hosted_command_skipping(Command::Edit(edit.clone()), skip, cx)
     }
 
     /// Sends `command` (an edit, `Undo`, `Redo`, `BeginEdit`, `EndEdit` or
@@ -373,6 +407,15 @@ impl Workbench {
         command: Command,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        self.hosted_command_skipping(command, None, cx)
+    }
+
+    fn hosted_command_skipping(
+        &mut self,
+        command: Command,
+        skip: Option<EntityId>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let Some(link) = &self.hosted else {
             return Ok(());
         };
@@ -382,7 +425,7 @@ impl Workbench {
             .send_and_wait(command, HOSTED_ECHO)
             .map_err(|_| self.catalog.tr("workbench-hosted-busy"))?;
         self.note = None;
-        let notice = self.sync_hosted(&vm, cx);
+        let (_, notice) = self.sync_hosted(&vm, skip, cx);
         let same_rev = self.hosted.as_ref().is_some_and(|l| l.rev == rev);
         match notice {
             Some(text) if same_rev => Err(text),

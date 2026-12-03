@@ -27,6 +27,7 @@ use aegis_client::sample::can_add_sample;
 use aegis_client::settings::{
     Appearance, Settings, WorkbenchLayout, default_export_dir, write_private_file,
 };
+use aegis_client::suggest::TreeSuggestionAction;
 use aegis_client::systems::{missing_system_names, system_rows};
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
@@ -1244,6 +1245,46 @@ impl Workbench {
         self.changed_skipping(res, None, cx);
     }
 
+    pub(super) fn review_tree_suggestions(
+        &mut self,
+        tree: aegis_model::TreeId,
+        action: TreeSuggestionAction,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hosted_leaving() || self.refuse_read_only(cx) {
+            return;
+        }
+        if self.hosted.is_some() {
+            if let Err(error) =
+                self.hosted_command(SessionCommand::ReviewTreeSuggestions { tree, action }, cx)
+            {
+                self.set_note(Some(error), cx);
+            }
+            cx.notify();
+            return;
+        }
+        if matches!(
+            action,
+            TreeSuggestionAction::Accept(_) | TreeSuggestionAction::AcceptAll(_)
+        ) {
+            self.capture_prev_risks();
+        }
+        match local::review_tree_suggestions(
+            &mut self.workspace,
+            tree,
+            action,
+            &self.actor,
+            now_ms(),
+        ) {
+            Ok(true) => self.changed(Ok(()), cx),
+            Ok(false) => {
+                self.refresh_trees(None, cx);
+                self.set_note(None, cx);
+            }
+            Err(error) => self.set_note(Some(error), cx),
+        }
+    }
+
     pub(super) fn capture_prev_risks(&mut self) {
         self.prev_risks = StatusSnapshot::build(
             &self.workspace,
@@ -1274,7 +1315,7 @@ impl Workbench {
             return false;
         }
         if self.hosted.is_some() {
-            let res = self.hosted_edit(edit, cx);
+            let res = self.hosted_edit(edit, skip, cx);
             let ok = res.is_ok();
             self.hosted_changed(res, skip, cx);
             return ok;
@@ -1353,7 +1394,7 @@ impl Workbench {
             return;
         };
         if self.hosted.is_some() {
-            let res = self.hosted_edit(&edit, cx);
+            let res = self.hosted_edit(&edit, None, cx);
             if res.is_ok() {
                 self.picked = None;
             }
@@ -2953,7 +2994,7 @@ impl Workbench {
             })
     }
 
-    fn refresh_trees(&self, skip: Option<gpui::EntityId>, cx: &mut Context<Self>) {
+    pub(super) fn refresh_trees(&self, skip: Option<gpui::EntityId>, cx: &mut Context<Self>) {
         let read_only = self.read_only.is_some();
         let updates: Vec<_> = self
             .tabs

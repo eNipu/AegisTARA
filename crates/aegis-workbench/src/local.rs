@@ -2,8 +2,9 @@
 //! confirmed locally right after it is applied, so nothing stays pending.
 
 use aegis_client::commands::Edit;
+use aegis_client::suggest::{TreeSuggestionAction, review_tree};
 use aegis_client::workspace::{Origin, Workspace, WorkspaceError};
-use aegis_model::Op;
+use aegis_model::{Op, TreeId};
 
 /// The name recorded as the author of local edits: `USER`, else
 /// `USERNAME`, else `"local"`.
@@ -28,6 +29,20 @@ fn confirm(ws: &mut Workspace) -> Result<(), String> {
 fn done(ws: &mut Workspace, res: Result<(), WorkspaceError>) -> Result<(), String> {
     res.map_err(|e| e.to_string())?;
     confirm(ws)
+}
+
+pub(crate) fn review_tree_suggestions(
+    ws: &mut Workspace,
+    tree: TreeId,
+    action: TreeSuggestionAction,
+    actor: &str,
+    now_ms: u64,
+) -> Result<bool, String> {
+    let edited = review_tree(ws, tree, action, actor, now_ms)?;
+    if edited {
+        confirm(ws)?;
+    }
+    Ok(edited)
 }
 
 /// Applies `edit` as `actor` at `now_ms` and confirms it.

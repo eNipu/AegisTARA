@@ -646,6 +646,12 @@ workbench-tree-move-up = 上へ移動
 workbench-tree-move-down = 下へ移動
 workbench-tree-delete = 削除
 workbench-tree-search = ライブラリを検索
+workbench-tree-suggest-steps = ステップを提案
+workbench-tree-suggestions = 提案を確認
+workbench-tree-suggestion-accept = 承認
+workbench-tree-suggestion-reject = 却下
+workbench-tree-suggestion-accept-all = すべて承認
+workbench-tree-suggestion-reject-all = すべて却下
 
 cmd-show-traceability = トレーサビリティマトリクス
 cmd-show-traceability-tip = 各脅威のトレース先と未リンクの項目を確認します。

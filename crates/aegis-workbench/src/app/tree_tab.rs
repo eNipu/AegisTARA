@@ -15,10 +15,10 @@ use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
 use aegis_client::library::{InsertMode, InsertOptions, LibraryView};
 use aegis_client::table::Tone as ClientTone;
-use aegis_client::view::{Selection, tree_scene};
+use aegis_client::view::{Selection, SuggestionRow, tree_scene};
 use aegis_client::workspace::Workspace;
 use aegis_model::library::LibraryPack;
-use aegis_model::{GateKind, NodeId, TreeId};
+use aegis_model::{GateKind, NodeId, SuggestionId, TreeId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
@@ -60,7 +60,9 @@ pub struct TreeTab {
     pub(super) selected: Option<NodeId>,
     viewport: Viewport,
     pub(super) read_only: bool,
-    library: Option<LibraryView>,
+    pub(super) library: Option<LibraryView>,
+    pub(super) suggestion_branch: Option<SuggestionId>,
+    pub(super) suggestion_rows: Vec<SuggestionRow>,
     library_search: Option<(Entity<InputState>, Subscription)>,
     library_ratings: bool,
     pub(super) rename: Option<Rename>,
@@ -68,7 +70,7 @@ pub struct TreeTab {
     pub(super) drag: Option<gpui::Point<Pixels>>,
     /// Where the minimap was last drawn, to read clicks on it.
     minimap_origin: Rc<Cell<gpui::Point<Pixels>>>,
-    catalog: Rc<Catalog>,
+    pub(super) catalog: Rc<Catalog>,
     pub(super) workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -107,6 +109,8 @@ impl TreeTab {
             viewport: Viewport::new(Size::new(DEFAULT_VIEW_W, DEFAULT_VIEW_H)),
             read_only,
             library: None,
+            suggestion_branch: None,
+            suggestion_rows: Vec::new(),
             library_search: None,
             library_ratings: false,
             rename: None,
@@ -549,6 +553,7 @@ impl TreeTab {
     }
 
     fn rebuild(&mut self, ws: &Workspace, marks: &HashMap<Selection, BaseMark>) {
+        self.rebuild_suggestions(ws);
         self.base_marks.clear();
         let project = ws.project();
         let Some(tree_idx) = project.attack_tree_idx(&self.tree_id) else {
@@ -755,6 +760,7 @@ impl Render for TreeTab {
                 }),
             )
             .child(bar_sep(color(&t.line_strong)))
+            .child(self.suggest_steps_button(&t, cx))
             .child(div().flex_1())
             .child(
                 styled_chip(color(&t.surface), color(&t.line))
@@ -794,78 +800,83 @@ impl Render for TreeTab {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_library(cx))),
             );
 
-        let drawer = self.library.as_ref().map(|l| {
-            let chip = |id: SharedString, label: String, on: bool| {
-                let base = if on {
-                    styled_chip(color(&t.accent_wash), color(&t.accent))
-                } else {
-                    styled_chip(color(&t.surface), color(&t.line))
+        let drawer = self
+            .library
+            .as_ref()
+            .map(|l| {
+                let chip = |id: SharedString, label: String, on: bool| {
+                    let base = if on {
+                        styled_chip(color(&t.accent_wash), color(&t.accent))
+                    } else {
+                        styled_chip(color(&t.surface), color(&t.line))
+                    };
+                    base.id(id)
+                        .cursor_pointer()
+                        .text_color(color(&t.ink))
+                        .child(label)
                 };
-                base.id(id)
-                    .cursor_pointer()
-                    .text_color(color(&t.ink))
-                    .child(label)
-            };
-            let active = l.filter_text();
-            let facets = l.facet_choices().into_iter().enumerate().map(|(i, name)| {
-                let on = active.contains(&name);
-                chip(format!("library-facet-{i}").into(), name, on)
-                    .on_click(cx.listener(move |this, _, _, cx| this.library_toggle_facet(i, cx)))
-            });
-            let picked = l.picked_row();
-            let rows = l.rows().into_iter().enumerate().map(|(i, cells)| {
-                div()
-                    .id(("library-row", i))
-                    .px_2()
-                    .py_1()
-                    .text_xs()
-                    .cursor_pointer()
-                    .border_b_1()
-                    .border_color(color(&t.line))
-                    .when(picked == Some(i), |d| d.bg(color(&t.accent_wash)))
-                    .child(cells.join("  ·  "))
-                    .on_click(cx.listener(move |this, _, _, cx| this.library_pick(Some(i), cx)))
-            });
-            let can_insert = !self.read_only && l.picked_item().is_some();
-            let insert = tool_btn("library-insert", "Insert at selection", can_insert)
-                .when(can_insert, |d| {
-                    d.on_click(cx.listener(|this, _, _, cx| this.insert_library(cx)))
+                let active = l.filter_text();
+                let facets = l.facet_choices().into_iter().enumerate().map(|(i, name)| {
+                    let on = active.contains(&name);
+                    chip(format!("library-facet-{i}").into(), name, on).on_click(
+                        cx.listener(move |this, _, _, cx| this.library_toggle_facet(i, cx)),
+                    )
                 });
-            let ratings = chip(
-                "library-ratings".into(),
-                "With ratings".into(),
-                self.library_ratings,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                let on = !this.library_ratings;
-                this.library_set_ratings(on, cx);
-            }));
-            div()
-                .id("tree-library-drawer")
-                .w(px(300.))
-                .h_full()
-                .flex_shrink_0()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .overflow_y_scroll()
-                .bg(color(&t.raised))
-                .border_l_1()
-                .border_color(color(&t.line))
-                .text_color(color(&t.ink))
-                .child(div().text_sm().font_semibold().child("Library"))
-                .children(self.library_search.as_ref().map(|(s, _)| Input::new(s)))
-                .child(h_flex().flex_wrap().gap_1().children(facets))
-                .child(div().flex().flex_col().children(rows))
-                .child(
+                let picked = l.picked_row();
+                let rows = l.rows().into_iter().enumerate().map(|(i, cells)| {
                     div()
+                        .id(("library-row", i))
+                        .px_2()
+                        .py_1()
                         .text_xs()
-                        .text_color(color(&t.ink_muted))
-                        .child(l.preview()),
+                        .cursor_pointer()
+                        .border_b_1()
+                        .border_color(color(&t.line))
+                        .when(picked == Some(i), |d| d.bg(color(&t.accent_wash)))
+                        .child(cells.join("  ·  "))
+                        .on_click(cx.listener(move |this, _, _, cx| this.library_pick(Some(i), cx)))
+                });
+                let can_insert = !self.read_only && l.picked_item().is_some();
+                let insert = tool_btn("library-insert", "Insert at selection", can_insert)
+                    .when(can_insert, |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| this.insert_library(cx)))
+                    });
+                let ratings = chip(
+                    "library-ratings".into(),
+                    "With ratings".into(),
+                    self.library_ratings,
                 )
-                .child(h_flex().gap_1().child(ratings).child(insert))
-        });
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let on = !this.library_ratings;
+                    this.library_set_ratings(on, cx);
+                }));
+                div()
+                    .id("tree-library-drawer")
+                    .w(px(300.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_2()
+                    .overflow_y_scroll()
+                    .bg(color(&t.raised))
+                    .border_l_1()
+                    .border_color(color(&t.line))
+                    .text_color(color(&t.ink))
+                    .child(div().text_sm().font_semibold().child("Library"))
+                    .children(self.library_search.as_ref().map(|(s, _)| Input::new(s)))
+                    .child(h_flex().flex_wrap().gap_1().children(facets))
+                    .child(div().flex().flex_col().children(rows))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(color(&t.ink_muted))
+                            .child(l.preview()),
+                    )
+                    .child(h_flex().gap_1().child(ratings).child(insert))
+            })
+            .or_else(|| self.suggestion_panel(&t, cx));
 
         // Vector edge layer driven directly from `aegis_canvas::DisplayList`.
         let curves: Vec<(Point, Point, Point, Point, Hsla, f32)> = list
