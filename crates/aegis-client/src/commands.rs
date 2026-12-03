@@ -4820,6 +4820,14 @@ pub enum Command {
         /// channel.
         profile: Box<crate::report::ReportProfile>,
     },
+    /// Write review evidence for the specified confirmed project revision.
+    ExportEvidence {
+        kind: crate::report::ExportKind,
+        path: std::path::PathBuf,
+        profile: Box<crate::report::ReportProfile>,
+        project_id: String,
+        confirmed_seq: u64,
+    },
     /// Admin: load the users.
     LoadUsers,
     /// Admin: load the server's event log (logins, exports, admin actions).

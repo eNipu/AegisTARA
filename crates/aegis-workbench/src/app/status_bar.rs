@@ -21,7 +21,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt a
 
 use super::color;
 use super::widgets::{bar_sep, hazard_pill, pill_box, tone_pill_colors};
-use super::workbench::Workbench;
+use super::workbench::{ATTACKER_PROFILE, Workbench};
 use crate::theme::Tokens;
 
 /// Active grid telemetry reported by the focused [`TableTab`](super::table_tab::TableTab).
@@ -256,10 +256,8 @@ pub(super) fn render_top_bar(
                 div()
                     .id("top-bar-attacker-filter")
                     .cursor_pointer()
-                    .tooltip(|window, cx| {
-                        Tooltip::new("Open Project settings (Attacker profile)").build(window, cx)
-                    })
-                    .on_click(cx.listener(|w, _, window, cx| w.run("show-settings", window, cx)))
+                    .tooltip(|window, cx| Tooltip::new("Open Attacker profile").build(window, cx))
+                    .on_click(cx.listener(|w, _, window, cx| w.open(ATTACKER_PROFILE, window, cx)))
                     .child(hazard_pill(text, false, dark_mode)),
             )
         })
@@ -427,10 +425,8 @@ pub(super) fn render_status_bar(
                 div()
                     .id("status-attacker-filter")
                     .cursor_pointer()
-                    .tooltip(|window, cx| {
-                        Tooltip::new("Open Project settings (Attacker profile)").build(window, cx)
-                    })
-                    .on_click(cx.listener(|w, _, window, cx| w.run("show-settings", window, cx)))
+                    .tooltip(|window, cx| Tooltip::new("Open Attacker profile").build(window, cx))
+                    .on_click(cx.listener(|w, _, window, cx| w.open(ATTACKER_PROFILE, window, cx)))
                     .child(hazard_pill(text, false, dark_mode)),
             )
         })

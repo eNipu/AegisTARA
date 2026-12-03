@@ -18,7 +18,9 @@ use aegis_client::settings::Appearance;
 use aegis_client::systems::system_rows;
 use aegis_client::view::{Selection, TableId};
 use aegis_model::AssetId;
-use aegis_workbench::app::{BottomTab, ProblemFilter, Workbench, apply_appearance, bind_all};
+use aegis_workbench::app::{
+    AnalysisPage, BottomTab, ProblemFilter, Workbench, apply_appearance, bind_all,
+};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 fn open_workbench(
@@ -612,15 +614,37 @@ fn reports_tab_form_drives_the_live_preview(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn settings_tab_edits_attacker_profile_and_conditions_with_undo(cx: &mut TestAppContext) {
+fn analysis_tabs_edit_attacker_profile_and_conditions_with_undo(cx: &mut TestAppContext) {
     use aegis_client::attacker_profile::{reset_edit, toggle_attacker_type_edit};
     let (wb, vcx) = open_workbench(cx, Appearance::Light);
     vcx.run_until_parked();
-    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let condition = aegis_model::ConditionId::new_v7();
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            assert!(w.apply_edit(
+                &Edit::AddCondition {
+                    id: condition,
+                    name: "Debug port fitted".into(),
+                },
+                cx,
+            ));
+            for folder in [Folder::Configurations, Folder::AttackerProfile] {
+                w.open(ExplorerKey::Folder(Owner::Project, folder), window, cx);
+            }
+        });
+    });
     vcx.run_until_parked();
     let tab = vcx
-        .read_entity(&wb, |w, _| w.settings_tab().cloned())
-        .expect("settings tab");
+        .read_entity(&wb, |w, _| {
+            w.analysis_tab(AnalysisPage::AttackerProfile).cloned()
+        })
+        .expect("attacker profile tab");
+    let config = vcx
+        .read_entity(&wb, |w, _| {
+            w.analysis_tab(AnalysisPage::Configurations).cloned()
+        })
+        .expect("configurations tab");
+    assert_ne!(tab.entity_id(), config.entity_id());
     let (ty, was) = vcx.read_entity(&tab, |t, _| {
         let c = &t.views().attacker.attacker_types[0];
         (c.attacker_type, c.included)
@@ -640,17 +664,118 @@ fn settings_tab_edits_attacker_profile_and_conditions_with_undo(cx: &mut TestApp
     tab.update(vcx, |t, cx| t.run(|_| reset_edit(), cx));
     assert!(vcx.read_entity(&tab, |t, _| t.views().attacker.is_default));
 
-    if let Some((id, present)) = vcx.read_entity(&tab, |t, _| {
-        t.views()
-            .configuration
-            .rows
-            .first()
-            .map(|r| (r.id, r.present))
-    }) {
-        tab.update(vcx, |t, cx| t.set_condition(id, !present, cx));
-        let after = vcx.read_entity(&tab, |t, _| t.views().configuration.rows[0].present);
-        assert_eq!(after, !present);
-    }
+    let present = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&config, |t, _| {
+            t.views()
+                .configuration
+                .rows
+                .iter()
+                .find(|r| r.id == condition)
+                .expect("test condition")
+                .present
+        })
+    };
+    let before = present(vcx);
+    config.update(vcx, |t, cx| t.set_condition(condition, !before, cx));
+    assert_eq!(present(vcx), !before);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(present(vcx), before);
+}
+
+#[gpui::test]
+fn project_settings_navigation_preserves_risks_and_workspace_replacement_closes_tabs(
+    cx: &mut TestAppContext,
+) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    let model = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&wb, |w, _| {
+            let ws = w.workspace();
+            let project = ws.project();
+            let risks = [
+                "Spoof a remote command to the TCU",
+                "Tamper with the TCU firmware image",
+            ]
+            .map(|name| {
+                let (_, id, _) = project
+                    .threat_scenarios()
+                    .find(|(_, _, threat)| threat.name() == name)
+                    .expect("known sample threat");
+                (
+                    project.evaluate_risk(id).expect("inherent risk"),
+                    project.evaluate_residual_risk(id).expect("residual risk"),
+                )
+            });
+            (
+                ws.confirmed_seq(),
+                project.snapshot_digest().expect("digest"),
+                risks,
+            )
+        })
+    };
+    let before = model(vcx);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    vcx.run_until_parked();
+    let settings = vcx
+        .read_entity(&wb, |w, _| w.project_settings_tab().cloned())
+        .expect("project settings tab");
+    assert_eq!(model(vcx), before);
+
+    let language_tags = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&wb, |w, _| w.workspace().project().languages().to_vec())
+    };
+    let original = language_tags(vcx);
+    vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            assert!(w.apply_edit(
+                &Edit::SetProjectLanguages {
+                    langs: vec![" en ".into(), "ja".into()],
+                },
+                cx
+            ));
+        })
+    });
+    assert_eq!(
+        language_tags(vcx)
+            .iter()
+            .map(AsRef::as_ref)
+            .collect::<Vec<&str>>(),
+        ["en", "ja"]
+    );
+    assert_eq!(model(vcx).2, before.2);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    assert_eq!(language_tags(vcx), original);
+    assert_eq!(model(vcx).2, before.2);
+
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            for folder in [Folder::Configurations, Folder::AttackerProfile] {
+                w.open(ExplorerKey::Folder(Owner::Project, folder), window, cx);
+            }
+            let methodology = w.workspace().project().methodology().clone();
+            let project = aegis_model::Project::new(methodology);
+            w.show_project(project, "Replacement project", None, window, cx);
+        });
+    });
+    vcx.run_until_parked();
+    vcx.read_entity(&wb, |w, cx| {
+        assert_eq!(w.project_name(), "Replacement project");
+        assert!(w.project_settings_tab().is_none());
+        assert!(w.analysis_tab(AnalysisPage::Configurations).is_none());
+        assert!(w.analysis_tab(AnalysisPage::AttackerProfile).is_none());
+        for folder in [
+            Folder::ProjectSettings,
+            Folder::Configurations,
+            Folder::AttackerProfile,
+        ] {
+            assert!(!w.has_tab(ExplorerKey::Folder(Owner::Project, folder), cx));
+        }
+    });
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let reopened = vcx
+        .read_entity(&wb, |w, _| w.project_settings_tab().map(|t| t.entity_id()))
+        .expect("replacement project settings tab");
+    assert_ne!(reopened, settings.entity_id());
 }
 
 #[gpui::test]
@@ -930,13 +1055,55 @@ fn reports_tab_system_scope_and_exports_write_valid_files(cx: &mut TestAppContex
     vcx.run_until_parked();
     assert!(vcx.read_entity(&tab, |t, _| t.profile().filters.systems.is_empty()));
 
-    let dir = std::env::temp_dir().join(format!("aegis-reports-export-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create temp export dir");
-
-    let opts = ReportOptions {
+    tab.update(vcx, |t, cx| t.toggle_system("Missing fixture system", cx));
+    vcx.read_entity(&tab, |t, _| {
+        assert!(t.preview().title.contains("Missing fixture system"));
+        assert!(t.preview().sections.is_empty());
+        assert_eq!(t.profile().filters.systems, ["Missing fixture system"]);
+    });
+    let stale = ReportOptions {
         profile: vcx.read_entity(&tab, |t, _| t.profile().clone()),
         ..ReportOptions::default()
     };
+    tab.update(vcx, |t, cx| t.clear_systems(cx));
+
+    let dir = std::env::temp_dir().join(format!("aegis-reports-export-{}", AssetId::new_v7()));
+    std::fs::create_dir_all(&dir).expect("create temp export dir");
+    let folder = dir.join("saved");
+    let other = dir.join("other");
+    let refused = dir.join("refused.html");
+    let mut opts = ReportOptions {
+        profile: vcx.read_entity(&tab, |t, _| t.profile().clone()),
+        ..ReportOptions::default()
+    };
+    opts.profile.filters.systems.push(first_sys.clone());
+    let refusal = vcx.read_entity(&wb, |w, _| {
+        w.export_report_to_path(ExportKind::Report, &opts, &refused)
+    });
+    assert!(
+        refusal
+            .expect_err("unsaved project")
+            .contains("Save the project")
+    );
+    assert!(!refused.exists());
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.save_as(&folder, window, cx).expect("save fixture");
+            w.save_as(&other, window, cx)
+                .expect("save alternate folder");
+            w.open_folder(&folder, window, cx).expect("open fixture");
+            assert!(w.reports_tab().is_none());
+        })
+    });
+    let refusal = vcx.read_entity(&wb, |w, _| {
+        w.export_report_to_path(ExportKind::Report, &stale, &refused)
+    });
+    assert!(
+        refusal
+            .expect_err("stale scope")
+            .contains("Missing fixture system")
+    );
+    assert!(!refused.exists());
 
     for (kind, prefix) in [
         (ExportKind::Report, "<"),
@@ -964,7 +1131,66 @@ fn reports_tab_system_scope_and_exports_write_valid_files(cx: &mut TestAppContex
         .expect("csv export succeeds");
     let csv_text = std::fs::read_to_string(&csv_out).expect("read csv");
     assert_eq!(csv_len, csv_text.len());
-    assert!(csv_text.contains('\n'));
+    let digest = vcx.read_entity(&wb, |w, _| {
+        w.workspace().project().snapshot_digest().expect("digest")
+    });
+    assert!(csv_text.contains("Saved snapshot"));
+    assert!(csv_text.contains(&digest));
+    assert!(csv_text.contains(&first_sys));
+
+    let prompt = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            wb.update(cx, |w, cx| {
+                w.export_report(ExportKind::RiskRegister, opts.clone(), window, cx);
+            })
+        });
+        vcx.run_until_parked();
+    };
+    prompt(vcx);
+    vcx.simulate_new_path_selection(|_| None);
+    vcx.run_until_parked();
+    assert!(!folder.join("saved.csv").exists());
+    assert_eq!(
+        std::fs::read_to_string(&csv_out).expect("read csv"),
+        csv_text
+    );
+
+    prompt(vcx);
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.open_folder(&other, window, cx).expect("switch folder");
+            w.open_folder(&folder, window, cx).expect("reopen fixture");
+        })
+    });
+    vcx.simulate_new_path_selection(|_| Some(refused.clone()));
+    vcx.run_until_parked();
+    assert!(!refused.exists(), "a replacement invalidates the picker");
+
+    prompt(vcx);
+    let reopened = dir.join("reopened.csv");
+    vcx.simulate_new_path_selection(|_| Some(reopened.clone()));
+    vcx.run_until_parked();
+    let reopened_csv = std::fs::read_to_string(&reopened).expect("picked export");
+    assert!(reopened_csv.contains("Saved snapshot"));
+    assert!(reopened_csv.contains(&digest));
+
+    assert!(wb.update(vcx, |w, cx| w.apply_edit(
+        &Edit::AddAsset {
+            id: AssetId::new_v7(),
+            name: "Unsaved report edit".into(),
+            properties: vec![0],
+        },
+        cx
+    )));
+    let refusal = vcx.read_entity(&wb, |w, _| {
+        w.export_report_to_path(ExportKind::Report, &opts, &refused)
+    });
+    assert!(
+        refusal
+            .expect_err("unsaved edit")
+            .contains("Save the project")
+    );
+    assert!(!refused.exists());
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1429,4 +1655,320 @@ fn the_minimap_shows_only_when_needed_and_a_click_pans(cx: &mut TestAppContext) 
     );
     vcx.run_until_parked();
     assert_ne!(first(vcx), after_corner);
+}
+
+#[gpui::test]
+fn report_defaults_are_shared_by_the_form_and_preview(cx: &mut TestAppContext) {
+    use aegis_client::report::{ReportLanguage, ReportOptions, ReportProfile};
+    use aegis_client::settings::Settings;
+
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        bind_all(cx);
+    });
+    let dir = std::env::temp_dir().join(format!("aegis-default-profile-{}", AssetId::new_v7()));
+    std::fs::create_dir(&dir).expect("profile fixture directory");
+    let path = dir.join("settings.json");
+    let mut profile = ReportProfile {
+        name: "Release cover".into(),
+        language: ReportLanguage::Japanese,
+        ..ReportProfile::default()
+    };
+    profile.branding.document_id = "TARA-209".into();
+    profile.filters.systems = vec!["System in another project".into()];
+    Settings {
+        report_profiles: vec![profile.clone()],
+        report_profile_name: profile.name.clone(),
+        ..Settings::default()
+    }
+    .save(&path)
+    .expect("write preferences");
+    let (wb, vcx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Workbench::new(
+            Rc::new(Catalog::load(Language::En)),
+            Appearance::Light,
+            Some(path),
+            window,
+            cx,
+        )
+    });
+    profile.filters.systems.clear();
+    let expected = vcx.read_entity(&wb, |w, _| {
+        assert_eq!(w.default_report_profile(), profile);
+        w.report_preview(&ReportOptions {
+            profile: profile.clone(),
+            ..ReportOptions::default()
+        })
+    });
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-reports", window, cx)));
+    vcx.read_entity(&wb, |w, cx| {
+        let tab = w.reports_tab().expect("Reports").read(cx);
+        assert_eq!(tab.profile(), &profile);
+        assert_eq!(tab.preview(), &expected);
+    });
+    // The settings view renders the same effective profile, labels its
+    // workstation source and marks unset cover fields Unrecorded.
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let sections = vcx.read_entity(&wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx)
+    });
+    let rows = |title: &str| {
+        sections
+            .iter()
+            .find(|(t, _)| t == title)
+            .expect("section")
+            .1
+            .clone()
+    };
+    let cover = rows("Report defaults");
+    assert_eq!(cover[0], "Workstation profile: Release cover");
+    for expected in [
+        "Report language: Japanese",
+        "Classification: Confidential",
+        "Document ID: TARA-209",
+        "Approvers: Unrecorded",
+        "Logo: Unrecorded",
+        "Cover revision: Unrecorded",
+    ] {
+        assert!(cover.iter().any(|r| r == expected), "missing {expected}");
+    }
+    assert!(rows("Languages").contains(&"Report language: Japanese".to_owned()));
+    std::fs::remove_dir_all(dir).expect("remove preferences");
+}
+
+#[gpui::test]
+fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut TestAppContext) {
+    use aegis_model::library::{LibraryPack, PackMeta};
+    use std::sync::Arc;
+
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    let demo = LibraryPack::builtin_demo();
+    let pack_id = demo.id().to_owned();
+    let template = demo.item_by_id("ecu-template").expect("ECU template").0;
+    let version = demo.pack_version().to_owned();
+    let newer = LibraryPack::new(
+        PackMeta {
+            id: demo.id().into(),
+            title: demo.title().into(),
+            pack_version: "99.0.0".into(),
+            license: demo.license().into(),
+            sources: demo.sources().into(),
+        },
+        demo.items().to_vec(),
+    )
+    .expect("updated catalogue");
+    vcx.update(|_, cx| {
+        wb.update(cx, |w, cx| {
+            w.set_library(Arc::new(demo), cx);
+            w.derive_system(template, cx).expect("derived system");
+            w.set_library(Arc::new(newer), cx);
+        })
+    });
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let sections = vcx.read_entity(&wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx)
+    });
+    let titles: Vec<_> = sections.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "General",
+            "Methodology and scales",
+            "Risk acceptance",
+            "Identifiers",
+            "Languages",
+            "Base library versions",
+            "Members and roles",
+            "Checks",
+            "Report defaults",
+        ]
+    );
+    let rows = |title: &str| {
+        sections
+            .iter()
+            .find(|(t, _)| t == title)
+            .expect("section")
+            .1
+            .clone()
+    };
+    let general = rows("General");
+    assert_eq!(general[0], "Sample project");
+    assert_eq!(general[1], "Product, phase and owner: Unrecorded");
+    let methodology = rows("Methodology and scales");
+    assert!(methodology[0].contains("ISO/SAE 21434 + UN R155"));
+    assert!(methodology[1].starts_with("Pinned digest: "));
+    assert!(methodology.contains(&"CAL is unavailable.".to_owned()));
+    assert_eq!(
+        rows("Risk acceptance")[1],
+        "Acceptance thresholds and designated approvers are unavailable."
+    );
+    let identifiers = rows("Identifiers");
+    assert!(identifiers[0].contains("SC"));
+    assert_eq!(identifiers[1], "At least two digits: T00, D00, SC00");
+    let checks = rows("Checks");
+    assert!(checks[0].starts_with("Built-in errors flag missing feasibility"));
+    assert_eq!(
+        checks[1],
+        "Project-specific severity overrides are unavailable."
+    );
+    // Standalone projects show local access, not hosted management.
+    assert_eq!(rows("Members and roles"), ["Local access"]);
+    // Installed catalogue, pinned template with a matching available update,
+    // and the sample systems without a catalogue pin.
+    let library = rows("Base library versions");
+    assert_eq!(library[0], format!("Installed: {pack_id} @ 99.0.0"));
+    let pinned = library
+        .iter()
+        .find(|r| r.contains("aegis-demo/ecu-template"))
+        .expect("pinned system");
+    assert!(pinned.contains(&format!("@ {version}")));
+    assert!(pinned.ends_with("Update available: 99.0.0"));
+    assert!(library.contains(&"Gateway · No catalogue pin".to_owned()));
+    assert!(library.contains(&"Brake ECU · No catalogue pin".to_owned()));
+    // The built-in profile source is labelled, distinct from workstation.
+    let cover = rows("Report defaults");
+    assert_eq!(cover[0], "Built-in profile: Default");
+    assert!(cover.contains(&"Report language: English".to_owned()));
+    assert!(cover.contains(&"Approvers: Unrecorded".to_owned()));
+    // A content-language edit reaches the view; undo restores it; the edit
+    // leaves inherent and residual risk of known threats untouched.
+    assert_eq!(
+        rows("Languages")[0],
+        "Content languages: Single-language content"
+    );
+    let threats = vcx.read_entity(&wb, |w, _| {
+        let p = w.workspace().project();
+        [
+            "Spoof a remote command to the TCU",
+            "Tamper with the TCU firmware image",
+        ]
+        .map(|name| {
+            let (_, id, _) = p
+                .threat_scenarios()
+                .find(|(_, _, t)| t.name() == name)
+                .expect("known sample threat");
+            (
+                id,
+                p.evaluate_risk(id).expect("inherent risk"),
+                p.evaluate_residual_risk(id).expect("residual risk"),
+            )
+        })
+    });
+    let edit = Edit::SetProjectLanguages {
+        langs: vec!["en".into(), "ja".into()],
+    };
+    assert!(wb.update(vcx, |w, cx| w.apply_edit(&edit, cx)));
+    vcx.run_until_parked();
+    let (langs, after) = vcx.read_entity(&wb, |w, cx| {
+        let rows = w
+            .project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx);
+        let langs = rows
+            .iter()
+            .find(|(t, _)| t == "Languages")
+            .expect("section")
+            .1
+            .clone();
+        let p = w.workspace().project();
+        let after: Vec<_> = threats
+            .iter()
+            .map(|(id, _, _)| {
+                (
+                    p.evaluate_risk(*id).expect("inherent risk"),
+                    p.evaluate_residual_risk(*id).expect("residual risk"),
+                )
+            })
+            .collect();
+        (langs, after)
+    });
+    assert_eq!(langs[0], "Content languages: en, ja");
+    for ((_, inherent, residual), (i2, r2)) in threats.iter().zip(&after) {
+        assert_eq!((inherent, residual), (i2, r2));
+    }
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    let restored = vcx.read_entity(&wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx)
+            .iter()
+            .find(|(t, _)| t == "Languages")
+            .expect("section")
+            .1
+            .clone()
+    });
+    assert_eq!(restored[0], "Content languages: Single-language content");
+
+    // A Japanese catalog renders localized scales and matrix cells.
+    let (ja_wb, ja_vcx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Workbench::new(
+            Rc::new(Catalog::load(Language::Ja)),
+            Appearance::Light,
+            None,
+            window,
+            cx,
+        )
+    });
+    ja_vcx.update(|window, cx| ja_wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let ja_sections = ja_vcx.read_entity(&ja_wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .sections(cx)
+    });
+    let ja_rows = |title: &str| {
+        ja_sections
+            .iter()
+            .find(|(t, _)| t == title)
+            .expect("section")
+            .1
+            .clone()
+    };
+    let ja_m = ja_rows("方法論と尺度");
+    let feas = ja_m
+        .iter()
+        .find(|r| r.starts_with("攻撃実現可能性 · "))
+        .expect("feasibility axis");
+    let ja_feas = ["高い", "中", "低い", "極めて低い"];
+    for label in ja_feas {
+        assert!(feas.contains(label));
+    }
+    let safety = ja_m
+        .iter()
+        .find(|r| r.starts_with("安全性 · 無視可能: "))
+        .expect("safety matrix row");
+    let cells_part = safety.split_once(": ").expect("cells").1;
+    // Risk labels contain spaces ("リスク 1"); a new cell starts at a token
+    // with the matrix arrow.
+    let mut cells: Vec<String> = Vec::new();
+    for token in cells_part.split(' ') {
+        if token.contains('→') || cells.is_empty() {
+            cells.push(token.to_owned());
+        } else {
+            let last = cells.last_mut().expect("cell");
+            last.push(' ');
+            last.push_str(token);
+        }
+    }
+    assert_eq!(cells.len(), ja_feas.len());
+    for cell in &cells {
+        let (f, r) = cell.split_once('→').expect("matrix cell");
+        assert!(ja_feas.contains(&f));
+        assert!(["リスク 1", "リスク 2", "リスク 3", "リスク 4", "リスク 5"].contains(&r));
+    }
+    assert_eq!(ja_rows("一般")[1], "製品、フェーズ、オーナー：未記録");
+    let ja_cover = ja_rows("レポートの既定値");
+    assert_eq!(ja_cover[0], "組み込みプロファイル：Default");
+    assert!(ja_cover.contains(&"ロゴ：未記録".to_owned()));
 }

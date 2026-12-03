@@ -10,6 +10,7 @@ use aegis_canvas::{RenderOptions, SvgOptions, scene_to_svg};
 use aegis_model::TreeId;
 
 use crate::pages;
+use crate::systems::{Scope, SystemView};
 use crate::workspace::Workspace;
 
 use super::doc::risk_text;
@@ -18,9 +19,37 @@ use super::{ReportContext, csv_field};
 /// The risk register as CSV. Time O(threats log threats).
 #[must_use]
 pub fn risk_register_csv(ws: &Workspace, ctx: &ReportContext) -> String {
-    let names = ws.project().methodology().element_names();
+    register_csv(ws, ctx, &SystemView::all(), None)
+}
+
+pub(super) fn evidence_csv(
+    ws: &Workspace,
+    ctx: &ReportContext,
+    view: &SystemView,
+    rows: &[Vec<String>],
+) -> String {
+    let identity = rows
+        .iter()
+        .map(|row| format!("{}={:?}", row[0], row[1]))
+        .collect::<Vec<_>>()
+        .join("; ");
+    register_csv(ws, ctx, view, Some(&identity))
+}
+
+fn register_csv(
+    ws: &Workspace,
+    ctx: &ReportContext,
+    view: &SystemView,
+    identity: Option<&str>,
+) -> String {
+    let project = ws.project();
+    let scope = Scope::new(project, view);
+    let names = project.methodology().element_names();
     let mut out = String::new();
     let _ = writeln!(out, "# {}", csv_field(&ctx.watermark()));
+    if let Some(identity) = identity {
+        let _ = writeln!(out, "# Evidence: {}", csv_field(identity));
+    }
     let _ = write!(
         out,
         "{},{},Deciding {},Impact,{},Risk before controls,Risk after controls,Treatment,Goal or claim,ID\r\n",
@@ -30,6 +59,9 @@ pub fn risk_register_csv(ws: &Workspace, ctx: &ReportContext) -> String {
         names.feasibility,
     );
     for r in pages::risk_rows(ws) {
+        if !scope.shows(|u| Some(u.threat(project.threat_scenario_idx(&r.id)?))) {
+            continue;
+        }
         let fields = [
             r.threat.as_str(),
             &r.asset,

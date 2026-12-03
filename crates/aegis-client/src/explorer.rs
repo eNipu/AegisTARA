@@ -37,6 +37,9 @@ pub enum Owner {
 pub enum Folder {
     Overview,
     ProjectDefinition,
+    Configurations,
+    AttackerProfile,
+    ProjectSettings,
     Parties,
     SharedAnalysis,
     Systems,
@@ -230,10 +233,12 @@ fn none(_: SystemSet) -> bool {
 }
 
 /// The project-level folders and their parent folder (`None`: the root).
-const PROJECT_TREE: [(Folder, Option<Folder>); 11] = [
+const PROJECT_TREE: [(Folder, Option<Folder>); 14] = [
     (F::Overview, None),
     (F::ProjectDefinition, None),
     (F::Parties, Some(F::ProjectDefinition)),
+    (F::Configurations, None),
+    (F::AttackerProfile, None),
     (F::SharedAnalysis, None),
     (F::Damage, Some(F::SharedAnalysis)),
     (F::Controls, Some(F::SharedAnalysis)),
@@ -242,6 +247,7 @@ const PROJECT_TREE: [(Folder, Option<Folder>); 11] = [
     (F::SharedSteps, Some(F::SharedAnalysis)),
     (F::Fragments, Some(F::SharedAnalysis)),
     (F::Systems, None),
+    (F::ProjectSettings, None),
 ];
 
 /// The folders of a system and of "Not in a system", and their parent
@@ -269,6 +275,9 @@ fn label(f: Folder, n: &ElementNamesDef, c: &Catalog) -> String {
     match f {
         F::Overview => c.tr("explorer-overview"),
         F::ProjectDefinition => c.tr("explorer-project-definition"),
+        F::Configurations => c.tr("explorer-configurations"),
+        F::AttackerProfile => c.tr("explorer-attacker-profile"),
+        F::ProjectSettings => c.tr("cmd-show-settings"),
         F::Parties => c.tr("explorer-parties"),
         F::SharedAnalysis => c.tr("explorer-shared-analysis"),
         F::Systems => c.tr("explorer-systems"),
@@ -434,6 +443,7 @@ impl ExplorerIndex {
                 member
             };
             let kinds: &[Folder] = match f {
+                F::Configurations | F::AttackerProfile | F::ProjectSettings => &[],
                 F::Risks => &[F::Threats],
                 F::GoalsAndClaims => &[F::Goals, F::Claims],
                 _ => std::slice::from_ref(&f),
@@ -827,6 +837,8 @@ fn icon(key: ExplorerKey, expanded: bool) -> &'static str {
         ExplorerKey::Element(..) => "file",
         ExplorerKey::Folder(_, Folder::Overview) => "chart-pie",
         ExplorerKey::Folder(_, Folder::Systems) => "cpu",
+        ExplorerKey::Folder(_, Folder::Configurations | Folder::ProjectSettings) => "settings-2",
+        ExplorerKey::Folder(_, Folder::AttackerProfile) => "eye",
         ExplorerKey::Folder(_, Folder::Problems) => "triangle-alert",
         ExplorerKey::Folder(..) if expanded => "folder-open",
         ExplorerKey::Folder(..) => "folder",

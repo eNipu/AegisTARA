@@ -14,7 +14,9 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 
 use super::color;
 use super::panels::dock_panel;
@@ -50,6 +52,7 @@ pub struct ReportsTab {
     profile: ReportProfile,
     preview: ReportPreview,
     systems: Vec<String>,
+    source_status: Option<String>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -58,12 +61,13 @@ pub struct ReportsTab {
 dock_panel!(ReportsTab, "ReportsTab");
 
 impl ReportsTab {
-    /// Builds the tab with the default profile and `preview` of it.
+    /// Builds the tab with the initial profile and its preview.
     pub fn new(
         title: SharedString,
         project_name: SharedString,
-        preview: ReportPreview,
+        (profile, preview): (ReportProfile, ReportPreview),
         systems: Vec<String>,
+        source_status: Option<String>,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -71,9 +75,10 @@ impl ReportsTab {
             focus_handle: cx.focus_handle(),
             title,
             project_name,
-            profile: ReportProfile::default(),
+            profile,
             preview,
             systems,
+            source_status,
             workbench,
             light: light(),
             dark: dark(),
@@ -124,6 +129,13 @@ impl ReportsTab {
         self.preview = preview;
         self.systems = systems;
         cx.notify();
+    }
+
+    pub(super) fn set_source_status(&mut self, status: Option<String>, cx: &mut Context<Self>) {
+        if self.source_status != status {
+            self.source_status = status;
+            cx.notify();
+        }
     }
 
     /// Turns a section of the report on or off.
@@ -235,17 +247,30 @@ impl Render for ReportsTab {
             self.profile.filters.systems.is_empty(),
         )
         .on_click(cx.listener(|this, _, _, cx| this.clear_systems(cx)));
-        let system_chips = self.systems.iter().enumerate().map(|(ix, name)| {
-            let selected = self.profile.filters.systems.iter().any(|s| s == name);
-            let sys_name = name.clone();
-            chip(format!("report-system-{ix}").into(), name, selected)
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_system(&sys_name, cx)))
-        });
+        let unavailable = self
+            .profile
+            .filters
+            .systems
+            .iter()
+            .filter(|name| !self.systems.contains(name));
+        let invalid_scope = unavailable.clone().next().is_some();
+        let system_chips = self
+            .systems
+            .iter()
+            .chain(unavailable)
+            .enumerate()
+            .map(|(ix, name)| {
+                let selected = self.profile.filters.systems.iter().any(|s| s == name);
+                let sys_name = name.clone();
+                chip(format!("report-system-{ix}").into(), name, selected)
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_system(&sys_name, cx)))
+            });
         let export_buttons = EXPORTS.iter().map(|(label, kind)| {
             let kind = *kind;
             Button::new(format!("report-export-{label}"))
                 .xsmall()
                 .label(*label)
+                .disabled(invalid_scope || self.source_status.is_some())
                 .on_click(cx.listener(move |this, _, window, cx| this.export(kind, window, cx)))
         });
 
@@ -260,7 +285,7 @@ impl Render for ReportsTab {
             .border_color(line)
             .child(section_heading("LANGUAGE", muted))
             .child(h_flex().flex_wrap().gap_1().children(languages))
-            .when(!self.systems.is_empty(), |d| {
+            .when(!self.systems.is_empty() || invalid_scope, |d| {
                 d.child(section_heading("SYSTEMS", muted)).child(
                     h_flex()
                         .flex_wrap()
@@ -274,7 +299,12 @@ impl Render for ReportsTab {
             .child(section_heading("CLASSIFICATION", muted))
             .child(h_flex().flex_wrap().gap_1().children(marks))
             .child(section_heading("EXPORT", muted))
-            .child(h_flex().flex_wrap().gap_1().children(export_buttons));
+            .child(h_flex().flex_wrap().gap_1().children(export_buttons))
+            .children(
+                self.source_status
+                    .iter()
+                    .map(|status| div().text_color(muted).child(status.clone())),
+            );
 
         let rows = self.preview.sections.iter().map(|s| {
             h_flex()

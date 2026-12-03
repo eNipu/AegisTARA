@@ -40,6 +40,7 @@ pub use xlsx::{
 };
 
 use crate::time::format_ms;
+use crate::versions::VersionIdentity;
 use crate::workspace::Workspace;
 
 /// What to export.
@@ -80,6 +81,112 @@ impl ExportKind {
             ExportKind::RiskRegister => "csv",
             ExportKind::TreeSvg => "svg",
         }
+    }
+}
+
+/// The saved or confirmed revision the caller is exporting as evidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EvidenceRevision {
+    /// A locally saved project snapshot.
+    LocalSaved,
+    /// A server-confirmed sequence number.
+    ServerConfirmed(u64),
+}
+
+/// Exports evidence for a saved or confirmed project and an explicit system scope.
+///
+/// # Errors
+/// Refuses draft content, unconfirmed server revisions, unknown system selections,
+/// and tree SVG. Also returns snapshot or PDF rendering errors.
+pub fn export_evidence_bytes(
+    ws: &Workspace,
+    kind: ExportKind,
+    ctx: &ReportContext,
+    opts: &ReportOptions,
+    revision: EvidenceRevision,
+) -> Result<Vec<u8>, String> {
+    use crate::systems::{missing_system_names, view_names, view_of_names};
+
+    if ctx.unsaved {
+        return Err("Evidence requires a saved or confirmed revision".to_owned());
+    }
+    if kind == ExportKind::TreeSvg {
+        return Err("Tree SVG does not support evidence exports".to_owned());
+    }
+    if let EvidenceRevision::ServerConfirmed(seq) = revision
+        && (seq != ws.confirmed_seq() || seq != ctx.seq || ws.pending_batches() != 0)
+    {
+        return Err("Evidence requires the workspace's confirmed server sequence".to_owned());
+    }
+
+    let project = ws.project();
+    let requested = &opts.profile.filters.systems;
+    let view = view_of_names(project, requested);
+    let missing = missing_system_names(project, requested);
+    if !requested.is_empty() && (view.is_all() || !missing.is_empty()) {
+        let names = if missing.is_empty() {
+            requested
+        } else {
+            &missing
+        };
+        let shown: String = format!("{names:?}").chars().take(240).collect();
+        return Err(format!("Unknown evidence systems: {shown}"));
+    }
+
+    let (label, value) = match revision {
+        EvidenceRevision::LocalSaved => (
+            "Saved snapshot",
+            project.snapshot_digest().map_err(|e| e.to_string())?,
+        ),
+        EvidenceRevision::ServerConfirmed(seq) => ("Confirmed server sequence", seq.to_string()),
+    };
+    let identity = VersionIdentity::of(project.methodology());
+    let mut rows = vec![
+        vec![label.to_owned(), value],
+        vec!["Methodology key".to_owned(), identity.methodology_key],
+        vec![
+            "Methodology version".to_owned(),
+            identity.methodology_version,
+        ],
+        vec!["Methodology digest".to_owned(), identity.methodology_digest],
+        vec![
+            "Methodology pin".to_owned(),
+            project
+                .methodology_pin()
+                .unwrap_or("unpinned (legacy)")
+                .to_owned(),
+        ],
+        vec!["Engine version".to_owned(), identity.engine_version],
+        vec![
+            "Engine semantics".to_owned(),
+            identity.engine_semantics.to_string(),
+        ],
+    ];
+    if view.is_all() {
+        rows.push(vec!["Scope".to_owned(), "Whole project".to_owned()]);
+    } else {
+        rows.extend(
+            view_names(project, &view)
+                .into_iter()
+                .map(|name| vec!["System".to_owned(), name]),
+        );
+    }
+
+    match kind {
+        ExportKind::Report => {
+            Ok(html::render_html(&doc::evidence_doc(ws, ctx, opts, rows)).into_bytes())
+        }
+        ExportKind::ReportPdf => {
+            pdf::render_pdf(&doc::evidence_doc(ws, ctx, opts, rows), ctx).map_err(|e| e.to_string())
+        }
+        ExportKind::ReportXlsx => Ok(xlsx::workbook_xlsx(
+            ws,
+            &opts.profile.figures,
+            &view,
+            Some(rows),
+        )),
+        ExportKind::RiskRegister => Ok(csv::evidence_csv(ws, ctx, &view, &rows).into_bytes()),
+        ExportKind::TreeSvg => Err("Tree SVG does not support evidence exports".to_owned()),
     }
 }
 

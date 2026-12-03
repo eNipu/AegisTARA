@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use aegis_client::commands::Edit;
 use aegis_client::explorer::{
-    ExplorerIndex, ExplorerKey, ExplorerRow, ExplorerState, Folder, Mark, Owner, drop_edit,
+    ExplorerIndex, ExplorerKey, ExplorerMode, ExplorerRow, ExplorerState, Folder, Mark, Owner,
+    drop_edit,
 };
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::view::Selection;
@@ -314,6 +315,63 @@ fn row(rows: &[ExplorerRow], key: ExplorerKey) -> &ExplorerRow {
 
 fn count(rows: &[ExplorerRow], owner: Owner, f: Folder) -> Option<usize> {
     row(rows, ExplorerKey::Folder(owner, f)).count
+}
+
+#[test]
+fn analysis_and_settings_are_uncounted_project_only_leaves() {
+    use Folder as F;
+    let ix = index(&fixture().ws);
+    let rows = all_rows(&ix);
+    let project_folders = [
+        F::Overview,
+        F::ProjectDefinition,
+        F::Configurations,
+        F::AttackerProfile,
+        F::SharedAnalysis,
+        F::Systems,
+        F::ProjectSettings,
+    ];
+    let roots: Vec<_> = rows
+        .iter()
+        .filter(|r| r.parent == Some(ExplorerKey::Root))
+        .map(|r| r.key)
+        .collect();
+    assert_eq!(
+        roots,
+        project_folders.map(|f| ExplorerKey::Folder(Owner::Project, f))
+    );
+
+    let mut tara = ExplorerState {
+        mode: ExplorerMode::TaraSteps,
+        ..ExplorerState::default()
+    };
+    loop {
+        let rows = ix.rows(&tara);
+        let before = tara.expanded.len();
+        tara.expanded.extend(rows.iter().map(|r| r.key));
+        if tara.expanded.len() == before {
+            break;
+        }
+    }
+    let tara = ix.rows(&tara);
+    for (folder, label, icon) in [
+        (F::Configurations, "Configurations", "settings-2"),
+        (F::AttackerProfile, "Attacker profile", "eye"),
+        (F::ProjectSettings, "Project settings", "settings-2"),
+    ] {
+        let belongs = |r: &ExplorerRow| matches!(r.key, ExplorerKey::Folder(_, f) if f == folder);
+        let found: Vec<_> = rows.iter().filter(|r| belongs(r)).collect();
+        let [leaf] = found.as_slice() else {
+            panic!("expected exactly one {folder:?} leaf");
+        };
+        assert_eq!(leaf.key, ExplorerKey::Folder(Owner::Project, folder));
+        assert_eq!(leaf.label, label);
+        assert_eq!(leaf.icon, icon);
+        assert_eq!(leaf.count, None);
+        assert!(!leaf.has_children);
+        assert_eq!(aegis_client::table::table_for_folder(folder), None);
+        assert!(!tara.iter().any(belongs));
+    }
 }
 
 fn saved(ws: &Workspace) -> Vec<u8> {
@@ -656,8 +714,11 @@ fn keyboard_walks_to_a_party_and_back() {
         .iter()
         .map(|r| r.key)
         .collect();
-    assert_eq!(keys.len(), 14);
-    assert_eq!(keys.last(), Some(&ExplorerKey::Unassigned));
+    assert_eq!(keys.len(), 17);
+    assert_eq!(
+        keys.last(),
+        Some(&ExplorerKey::Folder(Owner::Project, F::ProjectSettings))
+    );
     state.toggle(ExplorerKey::Root);
     assert_eq!(ix.rows(&state).len(), 1);
     state.select(party);
