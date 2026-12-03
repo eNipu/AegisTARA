@@ -124,7 +124,7 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
         })
         .collect();
     out.extend(palette_elements(ws).into_iter().map(|e| {
-        let catalog = match e.target {
+        let catalog_refs = match e.target {
             Selection::Threat(id) => refs.get(&id).cloned().unwrap_or_default(),
             _ => Vec::new(),
         };
@@ -136,7 +136,7 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
                 e.kind
             },
             visual_id: e.visual_id,
-            catalog,
+            catalog: catalog_refs,
             keys: String::new(),
             target: PaletteTarget::Element(e.target),
         }
