@@ -3771,6 +3771,8 @@ pub struct DiffLine {
     pub kind: String,
     /// What, in words.
     pub text: String,
+    /// The entity the change refers to, when it has a selection.
+    pub target: Option<Selection>,
 }
 
 /// The current state compared with a baseline.
@@ -3850,11 +3852,12 @@ pub fn comparison_in(
     };
     let mut lines = Vec::new();
     let mut hidden = 0usize;
-    let mut push = |kind: &str, text: String, show: bool| {
+    let mut push = |kind: &str, text: String, target: Option<Selection>, show: bool| {
         if show {
             lines.push(DiffLine {
                 kind: kind.to_owned(),
                 text,
+                target,
             });
         } else {
             hidden += 1;
@@ -3868,6 +3871,7 @@ pub fn comparison_in(
                 push(
                     "Added",
                     format!("{} {}", $what, cited(current, s)),
+                    Some(s),
                     in_cur(s),
                 );
             }
@@ -3876,6 +3880,7 @@ pub fn comparison_in(
                 push(
                     "Removed",
                     format!("{} {}", $what, cited(base, s)),
+                    Some(s),
                     in_base(s),
                 );
             }
@@ -3884,6 +3889,7 @@ pub fn comparison_in(
                 push(
                     "Changed",
                     format!("{} {}", $what, cited(current, s)),
+                    Some(s),
                     in_cur(s),
                 );
             }
@@ -3911,6 +3917,7 @@ pub fn comparison_in(
                         sys_text(base, old),
                         sys_text(current, new)
                     ),
+                    Some(Selection::Component(*id)),
                     show,
                 );
             }
@@ -3935,17 +3942,17 @@ pub fn comparison_in(
         let set = diff.elements();
         for id in set.added() {
             if let Some(t) = system(current, *id) {
-                push("Added", t, all || view.contains(*id));
+                push("Added", t, None, all || view.contains(*id));
             }
         }
         for id in set.removed() {
             if let Some(t) = system(base, *id) {
-                push("Removed", t, all || view.contains(*id));
+                push("Removed", t, None, all || view.contains(*id));
             }
         }
         for id in set.modified() {
             if let Some(t) = system(current, *id) {
-                push("Changed", t, all || view.contains(*id));
+                push("Changed", t, None, all || view.contains(*id));
             }
         }
     }
@@ -3971,6 +3978,7 @@ pub fn comparison_in(
                     "Security control {}",
                     cited(current, Selection::Control(*id))
                 ),
+                Some(Selection::Control(*id)),
                 in_cur(Selection::Control(*id)),
             );
         }
@@ -3978,6 +3986,7 @@ pub fn comparison_in(
             push(
                 "Removed",
                 format!("Security control {}", cited(base, Selection::Control(*id))),
+                Some(Selection::Control(*id)),
                 in_base(Selection::Control(*id)),
             );
         }
@@ -4025,6 +4034,7 @@ pub fn comparison_in(
             push(
                 "Changed",
                 format!("Security control {what}{detail}"),
+                Some(Selection::Control(*id)),
                 in_cur(Selection::Control(*id)),
             );
         }
@@ -4054,11 +4064,12 @@ pub fn comparison_in(
                 risk_snapshot_text(m, d.residual().after()),
                 d.residual().change().as_str(),
             ),
+            Some(Selection::Threat(d.threat())),
             show,
         );
     }
     if diff.attack_filter_changed() {
-        push("Changed", "Attacker profile changed".to_owned(), true);
+        push("Changed", "Attacker profile changed".to_owned(), None, true);
     }
     let count = |k: &str| lines.iter().filter(|l| l.kind == k).count();
     let mut summary = match (lines.is_empty(), hidden) {

@@ -4,23 +4,34 @@
 
 use aegis_canvas::{Item, Paint, Point};
 use aegis_client::i18n::Catalog;
+use aegis_client::pages::{Choice, Comparison};
 use aegis_client::report::ScreenGraph;
+use aegis_client::systems::SystemView;
 use aegis_client::traceability::{TraceRow, Traceability};
 use aegis_client::view::Selection;
+use aegis_model::ElementId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Bounds, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, canvas, div, point, px,
+    ParentElement as _, PathBuilder, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, point, px,
 };
-use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
-use std::rc::Rc;
+use gpui_component::button::Button;
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
+    v_flex,
+};
+use std::{collections::HashMap, rc::Rc};
 
 use super::color;
 use super::panels::dock_panel;
 use super::widgets::{breadcrumb_bar, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
+
+#[cfg(test)]
+#[path = "../../tests/support/trace_graph_frame.rs"]
+mod trace_graph_frame;
 
 /// Column header message IDs, in the order of [`cells`].
 const HEADERS: [&str; 7] = [
@@ -45,6 +56,14 @@ fn cells(row: &TraceRow) -> [&str; 7] {
     ]
 }
 
+/// The graph and its system filter for the current project.
+pub(super) struct TraceGraphView {
+    pub(super) graph: ScreenGraph,
+    pub(super) view: SystemView,
+    pub(super) choices: Vec<Choice<ElementId>>,
+    pub(super) totals: Vec<usize>,
+}
+
 /// The matrix with its coverage numbers.
 pub struct TraceTab {
     focus_handle: FocusHandle,
@@ -52,10 +71,13 @@ pub struct TraceTab {
     project_name: SharedString,
     matrix: Traceability,
     selected: Option<usize>,
-    graph: ScreenGraph,
+    graph_view: TraceGraphView,
     graph_mode: bool,
+    graph_scroll: ScrollHandle,
     /// The graph box whose chain is lit: its column and element.
     lit: Option<(usize, Selection)>,
+    baseline: Option<String>,
+    marks: HashMap<(usize, Selection), &'static str>,
     catalog: Rc<Catalog>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
@@ -66,11 +88,11 @@ dock_panel!(TraceTab, "TraceTab");
 
 impl TraceTab {
     /// Builds the tab showing `matrix`.
-    pub fn new(
+    pub(super) fn new(
         title: SharedString,
         project_name: SharedString,
         matrix: Traceability,
-        graph: ScreenGraph,
+        graph_view: TraceGraphView,
         catalog: Rc<Catalog>,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
@@ -81,9 +103,12 @@ impl TraceTab {
             project_name,
             matrix,
             selected: None,
-            graph,
+            graph_view,
             graph_mode: false,
+            graph_scroll: ScrollHandle::new(),
             lit: None,
+            baseline: None,
+            marks: HashMap::new(),
             catalog,
             workbench,
             light: light(),
@@ -91,18 +116,74 @@ impl TraceTab {
         }
     }
 
+    /// Updates the baseline overlay independently of the graph layout.
+    pub(super) fn set_comparison(
+        &mut self,
+        comparison: Option<&Comparison>,
+        cx: &mut Context<Self>,
+    ) {
+        let baseline = comparison.map(|c| c.baseline.as_str());
+        let mut marks = HashMap::new();
+        for line in comparison.into_iter().flat_map(|c| &c.lines) {
+            let Some(target) = line.target else {
+                continue;
+            };
+            if line.kind == "Risk" {
+                if matches!(target, Selection::Threat(_)) {
+                    marks.entry((2, target)).or_insert("trace-baseline-risk");
+                }
+                continue;
+            }
+            let mark = match line.kind.as_str() {
+                "Added" => "trace-baseline-added",
+                "Changed" => "trace-baseline-changed",
+                _ => continue,
+            };
+            let column = match target {
+                Selection::Damage(_) => 0,
+                Selection::Threat(_) => 1,
+                Selection::Goal(_) | Selection::Claim(_) => 3,
+                Selection::Control(_) => 4,
+                _ => continue,
+            };
+            marks.insert((column, target), mark);
+            if column == 1 && line.kind == "Added" {
+                marks.insert((2, target), mark);
+            }
+        }
+        if self.baseline_name() != baseline || self.marks != marks {
+            self.baseline = baseline.map(str::to_owned);
+            self.marks = marks;
+            cx.notify();
+        }
+    }
+
+    /// The baseline shown in the graph banner, if a comparison is active.
+    #[must_use]
+    pub fn baseline_name(&self) -> Option<&str> {
+        self.baseline.as_deref()
+    }
+
+    /// The Fluent label key for a marked box in the current graph.
+    #[must_use]
+    pub fn baseline_mark(&self, column: usize, target: Selection) -> Option<&'static str> {
+        let mark = self.marks.get(&(column, target)).copied()?;
+        self.graph()
+            .boxes
+            .iter()
+            .any(|(c, t, _)| (*c, *t) == (column, target))
+            .then_some(mark)
+    }
+
     /// Replaces the matrix and the graph after the project changed.
-    pub fn set_matrix(
+    pub(super) fn set_matrix(
         &mut self,
         project_name: SharedString,
         matrix: Traceability,
-        graph: ScreenGraph,
+        graph_view: TraceGraphView,
         cx: &mut Context<Self>,
     ) {
-        self.graph = graph;
-        if self.lit_box().is_none() {
-            self.lit = None;
-        }
+        self.replace_graph(graph_view);
         self.project_name = project_name;
         self.selected = self.selected.filter(|&r| r < matrix.rows.len());
         self.matrix = matrix;
@@ -124,7 +205,32 @@ impl TraceTab {
     /// The graph drawn in graph mode.
     #[must_use]
     pub fn graph(&self) -> &ScreenGraph {
-        &self.graph
+        &self.graph_view.graph
+    }
+
+    /// The current graph system filter.
+    #[must_use]
+    pub fn system_view(&self) -> &SystemView {
+        &self.graph_view.view
+    }
+
+    /// Changes the graph system filter for this tab.
+    pub fn set_system_view(&mut self, view: SystemView, cx: &mut Context<Self>) {
+        if view == *self.system_view() {
+            return;
+        }
+        if let Some(wb) = self.workbench.upgrade() {
+            let graph_view = wb.read(cx).trace_graph_view(&view);
+            self.replace_graph(graph_view);
+            cx.notify();
+        }
+    }
+
+    fn replace_graph(&mut self, graph_view: TraceGraphView) {
+        self.graph_view = graph_view;
+        if self.lit_box().is_none() {
+            self.lit = None;
+        }
     }
 
     /// Whether the graph is shown instead of the matrix.
@@ -144,7 +250,7 @@ impl TraceTab {
     pub fn lit_box(&self) -> Option<u32> {
         let (column, element) = self.lit?;
         let at = self
-            .graph
+            .graph()
             .boxes
             .iter()
             .position(|(c, e, _)| (*c, *e) == (column, element))?;
@@ -153,29 +259,36 @@ impl TraceTab {
 
     /// Lights the chain through box `at`; the lit box again puts it out.
     pub fn light_box(&mut self, at: u32, cx: &mut Context<Self>) {
-        let clicked = self.graph.boxes.get(at as usize).map(|(c, e, _)| (*c, *e));
+        let clicked = self
+            .graph()
+            .boxes
+            .get(at as usize)
+            .map(|(c, e, _)| (*c, *e));
         self.lit = if self.lit == clicked { None } else { clicked };
         cx.notify();
     }
 
     /// Opens the element of box `at` in its table.
     pub fn open_box(&mut self, at: u32, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, target, _)) = self.graph.boxes.get(at as usize) {
+        if let Some((_, target, _)) = self.graph().boxes.get(at as usize) {
             self.open(*target, window, cx);
         }
     }
 
-    /// Per column, how many boxes are on the lit chain and how many there are.
+    /// Per column, the visible or lit box count and the all-project total.
     #[must_use]
     pub fn column_counts(&self) -> Vec<(usize, usize)> {
-        let on = self.lit_box().map(|at| self.graph.graph.chain(at));
-        let mut counts = vec![(0, 0); self.graph.titles.len()];
-        for (i, (column, _, _)) in self.graph.boxes.iter().enumerate() {
-            if let Some(count) = counts.get_mut(*column) {
-                count.1 += 1;
-                if on.as_ref().is_none_or(|on| on.get(i) == Some(&true)) {
-                    count.0 += 1;
-                }
+        let graph = self.graph();
+        let on = self.lit_box().map(|at| graph.graph.chain(at));
+        let mut counts: Vec<_> = self
+            .graph_view
+            .totals
+            .iter()
+            .map(|&total| (0, total))
+            .collect();
+        for (i, (column, _, _)) in graph.boxes.iter().enumerate() {
+            if on.as_ref().is_none_or(|on| on.get(i) == Some(&true)) {
+                counts[*column].0 += 1;
             }
         }
         counts
@@ -189,6 +302,45 @@ impl TraceTab {
         });
     }
 
+    /// Captures the current graph and prompts to save it as a standalone SVG.
+    pub fn export_svg(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.graph_mode {
+            return;
+        }
+        let graph = &self.graph().graph;
+        let svg = aegis_canvas::to_svg(
+            &graph.render(self.lit_box()),
+            graph.size(),
+            &aegis_canvas::SvgOptions::light(),
+        );
+        let wb = self.workbench.clone();
+        let source = cx.entity_id();
+        window.defer(cx, move |window, cx| {
+            let _ = wb.update(cx, |w, cx| {
+                if w.trace_tab().is_some_and(|tab| tab.entity_id() == source) {
+                    w.export_trace_svg(svg, window, cx);
+                }
+            });
+        });
+    }
+
+    fn export_button(&self, cx: &mut Context<Self>) -> Button {
+        let hosted = self
+            .workbench
+            .upgrade()
+            .is_some_and(|w| w.read(cx).hosted_status().is_some());
+        let button = Button::new("trace-export-svg")
+            .xsmall()
+            .label(self.catalog.tr("workbench-trace-export-svg"))
+            .disabled(hosted)
+            .on_click(cx.listener(|this, _, window, cx| this.export_svg(window, cx)));
+        if hosted {
+            button.tooltip(self.catalog.tr("workbench-trace-export-hosted"))
+        } else {
+            button
+        }
+    }
+
     /// Opens the threat of row `row` in its table.
     pub fn open_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.matrix.rows.get(row).map(|r| r.target) else {
@@ -199,9 +351,45 @@ impl TraceTab {
         self.open(target, window, cx);
     }
 
+    fn system_picker(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = self.system_view();
+        let all = Button::new("trace-systems-all")
+            .xsmall()
+            .label(self.catalog.tr("report-all-systems"))
+            .selected(view.is_all())
+            .toggled(view.is_all())
+            .on_click(cx.listener(|this, _, _, cx| this.set_system_view(SystemView::all(), cx)));
+        let systems = self.graph_view.choices.iter().map(|choice| {
+            let id = choice.id;
+            let checked = view.contains(id);
+            Button::new(format!("trace-system-{id}"))
+                .xsmall()
+                .label(format!("{} {}", choice.visual_id, choice.name))
+                .selected(checked)
+                .toggled(checked)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_system_view(this.system_view().toggled(id), cx);
+                }))
+        });
+        h_flex()
+            .flex_wrap()
+            .gap_1()
+            .px_3()
+            .pt_2()
+            .child(
+                div()
+                    .text_xs()
+                    .child(self.catalog.tr("workbench-trace-system-filter")),
+            )
+            .child(all)
+            .children(systems)
+            .into_any_element()
+    }
+
     /// The graph: curves painted under one positioned div per box.
     fn render_graph(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let list = self.graph.graph.render(self.lit_box());
+        let graph = self.graph();
+        let list = graph.graph.render(self.lit_box());
         let paint = |p: Paint| match p {
             Paint::Accent => color(&t.accent),
             Paint::AccentWash => color(&t.accent_wash),
@@ -254,7 +442,8 @@ impl TraceTab {
             })
             .collect();
         let boxes = boxes.into_iter().filter_map(|(i, rect, lit)| {
-            let (_, _, label) = self.graph.boxes.get(i as usize)?;
+            let (column, target, label) = graph.boxes.get(i as usize)?;
+            let mark = self.marks.get(&(*column, *target));
             Some(
                 div()
                     .id(("trace-box", i as usize))
@@ -271,8 +460,13 @@ impl TraceTab {
                     .bg(color(if lit { &t.accent_wash } else { &t.surface }))
                     .text_xs()
                     .cursor_pointer()
-                    .child(label.clone())
+                    .when_some(mark, |d, key| {
+                        d.child(div().truncate().child(label.clone()))
+                            .child(div().font_semibold().child(self.catalog.tr(key)))
+                    })
+                    .when(mark.is_none(), |d| d.child(label.clone()))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
+                        window.focus(&this.focus_handle, cx);
                         if ev.click_count() == 2 {
                             this.open_box(i, window, cx);
                         } else {
@@ -281,22 +475,16 @@ impl TraceTab {
                     })),
             )
         });
-        let size = self.graph.graph.size();
+        let size = graph.graph.size();
         // A column's box width and gap, as the layout measures them.
         let config = aegis_canvas::GraphConfig::default();
-        let titles = self
-            .graph
+        let titles = graph
             .titles
             .iter()
             .zip(self.column_counts())
             .enumerate()
             .map(|(c, (title, (on, all)))| {
-                let count = if self.lit.is_some() {
-                    format!("{title} {on}/{all}")
-                } else {
-                    format!("{title} {all}")
-                };
-                div()
+                h_flex()
                     .absolute()
                     .left(px(c as f32 * (config.box_w + config.gap_x)))
                     .top_0()
@@ -304,10 +492,13 @@ impl TraceTab {
                     .overflow_hidden()
                     .text_xs()
                     .font_semibold()
-                    .child(count)
+                    .gap_1()
+                    .child(div().min_w_0().flex_1().truncate().child(title.clone()))
+                    .child(div().flex_shrink_0().child(format!("{on}/{all}")))
             });
         div()
             .id("trace-graph")
+            .track_scroll(&self.graph_scroll)
             .flex_1()
             .min_h_0()
             .overflow_scroll()
@@ -326,7 +517,9 @@ impl TraceTab {
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.graph_mode {
-            self.on_graph_key(ev.keystroke.key.as_str(), window, cx);
+            if self.focus_handle.is_focused(window) {
+                self.on_graph_key(ev.keystroke.key.as_str(), window, cx);
+            }
             return;
         }
         let last = self.matrix.rows.len().checked_sub(1);
@@ -349,7 +542,7 @@ impl TraceTab {
     /// Up and down walk the boxes, Enter opens the lit one, Escape puts the
     /// chain out.
     fn on_graph_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(last) = self.graph.boxes.len().checked_sub(1) else {
+        let Some(last) = self.graph().boxes.len().checked_sub(1) else {
             return;
         };
         let last = u32::try_from(last).unwrap_or(u32::MAX);
@@ -463,7 +656,17 @@ impl Render for TraceTab {
             .bg(color(&t.sidebar))
             .text_color(color(&t.ink))
             .child(breadcrumb_bar(&crumbs, None, &t))
-            .child(modes)
+            // Attached after `rows` is consumed so the closure can borrow `cx` mutably.
+            .child(modes.when(self.graph_mode, |d| d.child(self.export_button(cx))))
+            .when(self.graph_mode, |d| d.child(self.system_picker(cx)))
+            .when(self.graph_mode, |d| {
+                d.children(self.baseline_name().map(|name| {
+                    div().px_3().pt_2().text_xs().child(
+                        self.catalog
+                            .tr_with("versions-compared-with", &[("name", name)]),
+                    )
+                }))
+            })
             .child(
                 h_flex()
                     .flex_wrap()
