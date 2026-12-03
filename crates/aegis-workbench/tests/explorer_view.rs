@@ -10,7 +10,7 @@ use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
 use aegis_client::systems::system_rows;
 use aegis_client::view::Selection;
-use aegis_workbench::app::{Workbench, apply_appearance, bind_all};
+use aegis_workbench::app::{AnalysisPage, Workbench, apply_appearance, bind_all};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
 fn keys(id: &str) -> String {
@@ -52,6 +52,48 @@ fn keys_move_the_selection_and_open_a_tab(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| view.read(cx).has_tab(definition, cx)));
     let shown = cx.update(|_, cx| view.read(cx).explorer_row_count(cx));
     assert!(shown > 3, "{shown}");
+}
+
+#[gpui::test]
+fn keys_open_reuse_and_close_each_project_leaf(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    for (folder, page) in [
+        (Folder::Configurations, Some(AnalysisPage::Configurations)),
+        (Folder::AttackerProfile, Some(AnalysisPage::AttackerProfile)),
+        (Folder::ProjectSettings, None),
+    ] {
+        let key = ExplorerKey::Folder(Owner::Project, folder);
+        press(cx, "focus-explorer");
+        let rows = cx.read_entity(&view, |w, cx| w.explorer_row_count(cx));
+        for _ in 0..rows {
+            if cx.read_entity(&view, |w, _| w.state().selected) == Some(key) {
+                break;
+            }
+            press(cx, "explorer-down");
+        }
+        assert_eq!(cx.read_entity(&view, |w, _| w.state().selected), Some(key));
+        let entity = |cx: &mut VisualTestContext| {
+            cx.read_entity(&view, |w, _| match page {
+                Some(page) => w.analysis_tab(page).map(|tab| tab.entity_id()),
+                None => w.project_settings_tab().map(|tab| tab.entity_id()),
+            })
+        };
+        assert!(entity(cx).is_none());
+        press(cx, "open-selected");
+        let first = entity(cx).expect("opened the correct tab");
+        assert!(cx.read_entity(&view, |w, cx| w.has_tab(key, cx)));
+        press(cx, "focus-explorer");
+        press(cx, "open-selected");
+        if page.is_none() {
+            cx.update(|window, cx| {
+                view.update(cx, |w, cx| w.run("show-settings", window, cx));
+            });
+        }
+        assert_eq!(entity(cx), Some(first));
+        press(cx, "close-tab");
+        assert!(entity(cx).is_none());
+        assert!(!cx.read_entity(&view, |w, cx| w.has_tab(key, cx)));
+    }
 }
 
 #[gpui::test]

@@ -18,7 +18,9 @@ use aegis_client::settings::Appearance;
 use aegis_client::systems::system_rows;
 use aegis_client::view::{Selection, TableId};
 use aegis_model::AssetId;
-use aegis_workbench::app::{BottomTab, ProblemFilter, Workbench, apply_appearance, bind_all};
+use aegis_workbench::app::{
+    AnalysisPage, BottomTab, ProblemFilter, Workbench, apply_appearance, bind_all,
+};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 fn open_workbench(
@@ -612,15 +614,37 @@ fn reports_tab_form_drives_the_live_preview(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn settings_tab_edits_attacker_profile_and_conditions_with_undo(cx: &mut TestAppContext) {
+fn analysis_tabs_edit_attacker_profile_and_conditions_with_undo(cx: &mut TestAppContext) {
     use aegis_client::attacker_profile::{reset_edit, toggle_attacker_type_edit};
     let (wb, vcx) = open_workbench(cx, Appearance::Light);
     vcx.run_until_parked();
-    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let condition = aegis_model::ConditionId::new_v7();
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            assert!(w.apply_edit(
+                &Edit::AddCondition {
+                    id: condition,
+                    name: "Debug port fitted".into(),
+                },
+                cx,
+            ));
+            for folder in [Folder::Configurations, Folder::AttackerProfile] {
+                w.open(ExplorerKey::Folder(Owner::Project, folder), window, cx);
+            }
+        });
+    });
     vcx.run_until_parked();
     let tab = vcx
-        .read_entity(&wb, |w, _| w.settings_tab().cloned())
-        .expect("settings tab");
+        .read_entity(&wb, |w, _| {
+            w.analysis_tab(AnalysisPage::AttackerProfile).cloned()
+        })
+        .expect("attacker profile tab");
+    let config = vcx
+        .read_entity(&wb, |w, _| {
+            w.analysis_tab(AnalysisPage::Configurations).cloned()
+        })
+        .expect("configurations tab");
+    assert_ne!(tab.entity_id(), config.entity_id());
     let (ty, was) = vcx.read_entity(&tab, |t, _| {
         let c = &t.views().attacker.attacker_types[0];
         (c.attacker_type, c.included)
@@ -640,17 +664,92 @@ fn settings_tab_edits_attacker_profile_and_conditions_with_undo(cx: &mut TestApp
     tab.update(vcx, |t, cx| t.run(|_| reset_edit(), cx));
     assert!(vcx.read_entity(&tab, |t, _| t.views().attacker.is_default));
 
-    if let Some((id, present)) = vcx.read_entity(&tab, |t, _| {
-        t.views()
-            .configuration
-            .rows
-            .first()
-            .map(|r| (r.id, r.present))
-    }) {
-        tab.update(vcx, |t, cx| t.set_condition(id, !present, cx));
-        let after = vcx.read_entity(&tab, |t, _| t.views().configuration.rows[0].present);
-        assert_eq!(after, !present);
-    }
+    let present = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&config, |t, _| {
+            t.views()
+                .configuration
+                .rows
+                .iter()
+                .find(|r| r.id == condition)
+                .expect("test condition")
+                .present
+        })
+    };
+    let before = present(vcx);
+    config.update(vcx, |t, cx| t.set_condition(condition, !before, cx));
+    assert_eq!(present(vcx), !before);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(present(vcx), before);
+}
+
+#[gpui::test]
+fn project_settings_navigation_preserves_risks_and_workspace_replacement_closes_tabs(
+    cx: &mut TestAppContext,
+) {
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    let model = |vcx: &mut VisualTestContext| {
+        vcx.read_entity(&wb, |w, _| {
+            let ws = w.workspace();
+            let project = ws.project();
+            let risks = [
+                "Spoof a remote command to the TCU",
+                "Tamper with the TCU firmware image",
+            ]
+            .map(|name| {
+                let (_, id, _) = project
+                    .threat_scenarios()
+                    .find(|(_, _, threat)| threat.name() == name)
+                    .expect("known sample threat");
+                (
+                    project.evaluate_risk(id).expect("inherent risk"),
+                    project.evaluate_residual_risk(id).expect("residual risk"),
+                )
+            });
+            (
+                ws.confirmed_seq(),
+                project.snapshot_digest().expect("digest"),
+                risks,
+            )
+        })
+    };
+    let before = model(vcx);
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    vcx.run_until_parked();
+    let settings = vcx
+        .read_entity(&wb, |w, _| w.project_settings_tab().cloned())
+        .expect("project settings tab");
+    assert_eq!(model(vcx), before);
+
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            for folder in [Folder::Configurations, Folder::AttackerProfile] {
+                w.open(ExplorerKey::Folder(Owner::Project, folder), window, cx);
+            }
+            let methodology = w.workspace().project().methodology().clone();
+            let project = aegis_model::Project::new(methodology);
+            w.show_project(project, "Replacement project", None, window, cx);
+        });
+    });
+    vcx.run_until_parked();
+    vcx.read_entity(&wb, |w, cx| {
+        assert_eq!(w.project_name(), "Replacement project");
+        assert!(w.project_settings_tab().is_none());
+        assert!(w.analysis_tab(AnalysisPage::Configurations).is_none());
+        assert!(w.analysis_tab(AnalysisPage::AttackerProfile).is_none());
+        for folder in [
+            Folder::ProjectSettings,
+            Folder::Configurations,
+            Folder::AttackerProfile,
+        ] {
+            assert!(!w.has_tab(ExplorerKey::Folder(Owner::Project, folder), cx));
+        }
+    });
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("show-settings", window, cx)));
+    let reopened = vcx
+        .read_entity(&wb, |w, _| w.project_settings_tab().map(|t| t.entity_id()))
+        .expect("replacement project settings tab");
+    assert_ne!(reopened, settings.entity_id());
 }
 
 #[gpui::test]

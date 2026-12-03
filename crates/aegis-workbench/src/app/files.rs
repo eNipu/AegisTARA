@@ -381,6 +381,8 @@ impl Workbench {
                 Body::Table(e) => remove(&self.area, e, window, cx),
                 Body::Tree(e) => remove(&self.area, e, window, cx),
                 Body::Item(e) => remove(&self.area, e, window, cx),
+                Body::Analysis(e) => remove(&self.area, e, window, cx),
+                Body::ProjectSettings(e) => remove(&self.area, e, window, cx),
                 Body::Element(e) => remove(&self.area, e, window, cx),
             }
         }
