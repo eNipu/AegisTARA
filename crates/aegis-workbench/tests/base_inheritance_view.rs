@@ -4,13 +4,13 @@
 
 use std::rc::Rc;
 
-use aegis_client::base::{BaseField, BaseMark};
+use aegis_client::base::{BaseField, BaseMark, PartKind, base_links};
 use aegis_client::commands::Edit;
 use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
 use aegis_client::view::Selection;
-use aegis_model::{AssetId, ElementId};
+use aegis_model::{AssetId, ElementId, NodeId};
 use aegis_workbench::app::{Workbench, apply_appearance, bind_all};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
@@ -117,4 +117,69 @@ fn a_renamed_part_shows_overridden_and_resets_to_base_with_undo(cx: &mut TestApp
     undo(&view, cx);
     assert_eq!(mark(&view, cx, id), Some(BaseMark::Overridden));
     assert_eq!(asset_name(&view, cx, id), "Main firmware");
+}
+
+#[gpui::test]
+fn structural_resets_refresh_the_tree_inspector_and_undo(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let (system, _) = derive(&view, cx);
+    let (tree, root, branch, link) = cx.update(|_, cx| {
+        let w = view.read(cx);
+        let links = base_links(w.workspace().project());
+        let target = |part| {
+            let l = links
+                .iter()
+                .find(|l| l.system == system && l.kind == PartKind::Node && l.part == part)
+                .expect("base node link");
+            let Selection::TreeNode(tree, node) = l.target else {
+                panic!("tree node")
+            };
+            (tree, node, l.id)
+        };
+        let (tree, root, _) = target("take-control");
+        let (_, branch, link) = target("diag");
+        (tree, root, branch, link)
+    });
+    let local = NodeId::new_v7();
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            assert!(w.apply_edit(&Edit::RemoveTreeNode { tree, node: branch }, cx));
+            assert!(w.apply_edit(
+                &Edit::AddTreeChild {
+                    tree,
+                    parent: root,
+                    id: local,
+                    gate: None,
+                    label: "Local step".into(),
+                },
+                cx
+            ));
+            w.open_target(Selection::Tree(tree), window, cx);
+        })
+    });
+    redraw(cx);
+    let inspector = cx.update(|_, cx| view.read(cx).inspector().clone());
+    assert!(cx.read_entity(&inspector, |i, _| {
+        i.base().unwrap().removed_links.contains(&link)
+    }));
+    cx.update(|_, cx| inspector.update(cx, |i, cx| i.readd_base_part(link, cx)));
+    redraw(cx);
+    assert!(cx.read_entity(&inspector, |i, _| i.base().unwrap().removed.is_empty()));
+    cx.update(|_, cx| inspector.update(cx, |i, cx| i.reset_own_tree_step(tree, local, cx)));
+    redraw(cx);
+    assert_eq!(cx.read_entity(&inspector, |i, _| i.base().unwrap().own), 0);
+    cx.update(|_, cx| {
+        let project = view.read(cx).workspace().project();
+        let tree = project
+            .attack_tree(project.attack_tree_idx(&tree).unwrap())
+            .unwrap();
+        assert!(tree.idx_of(&branch).is_none());
+        assert!(tree.idx_of(&local).is_none());
+    });
+    undo(&view, cx);
+    assert_eq!(cx.read_entity(&inspector, |i, _| i.base().unwrap().own), 1);
+    undo(&view, cx);
+    assert!(cx.read_entity(&inspector, |i, _| {
+        i.base().unwrap().removed_links.contains(&link)
+    }));
 }

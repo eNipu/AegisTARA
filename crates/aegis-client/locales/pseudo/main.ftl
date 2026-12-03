@@ -465,6 +465,7 @@ inspector-base-overridden = ⟦Chângéd héré␣⟧
 inspector-base-none = ⟦nôné␣⟧
 inspector-base-reset = ⟦Rését tô bâsé␣⟧
 inspector-base-removed = ⟦Rémôvéd héré: { $name }␣⟧
+inspector-base-added = ⟦Addéd: { $name }␣⟧
 inspector-base-own = ⟦{ $count } ôwn stép(s) în thîs tréé␣⟧
 base-field-name = ⟦Nâmé␣⟧
 base-field-gate = ⟦Gâté␣⟧

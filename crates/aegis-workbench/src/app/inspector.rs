@@ -1,8 +1,12 @@
 //! Relation-backed GPUI inspector dock panel with explain-why and trace-spine navigation (WBX-06, UI-15).
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
-use aegis_client::base::{BaseField, BaseInfo, BaseMark, base_info};
+use aegis_client::base::{
+    BaseField, BaseInfo, BaseMark, base_info, missing_tree_parts, resettable_tree_steps,
+};
+use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
 use aegis_client::inspector::inspector_view;
 pub use aegis_client::inspector::{
@@ -13,6 +17,7 @@ use aegis_client::relations::{self, ElementKind, RelationKey};
 use aegis_client::view::Selection;
 use aegis_client::what_if::{WhatIf, if_condition_off};
 use aegis_client::workspace::Workspace;
+use aegis_model::{ElementId, NodeId, TreeId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Div, Entity, EntityId, FocusHandle, InteractiveElement as _,
@@ -442,6 +447,30 @@ impl InspectorPanel {
             .children(rows)
     }
 
+    /// Restores the missing part identified by its base link.
+    pub fn readd_base_part(&self, link: ElementId, cx: &mut Context<Self>) {
+        if let Some(wb) = self.workbench.upgrade() {
+            let pack = wb.read(cx).library().clone();
+            self.apply_structural_reset(Edit::ReaddBasePart { pack, link }, cx);
+        }
+    }
+
+    /// Resets a local step in the specified inherited tree.
+    pub fn reset_own_tree_step(&self, tree: TreeId, node: NodeId, cx: &mut Context<Self>) {
+        self.apply_structural_reset(Edit::ResetOwnTreeStep { tree, node }, cx);
+    }
+
+    fn apply_structural_reset(&self, edit: Edit, cx: &mut Context<Self>) {
+        let workbench = self.workbench.clone();
+        // Release the inspector lease before the workbench refreshes it.
+        cx.defer(move |cx| {
+            if let Some(wb) = workbench.upgrade() {
+                wb.update(cx, |w, cx| w.apply_edit(&edit, cx));
+            }
+        });
+    }
+
+    #[allow(clippy::too_many_lines)]
     fn render_base(
         &self,
         info: &BaseInfo,
@@ -463,38 +492,94 @@ impl InspectorPanel {
             BaseMark::Overridden => "inspector-base-overridden",
         });
         let none = c.tr("inspector-base-none");
-        let rows = info.overrides.iter().enumerate().map(|(i, o)| {
-            let label = c.tr(match o.field {
-                BaseField::Name => "base-field-name",
-                BaseField::Gate => "base-field-gate",
-                BaseField::AttackType => "base-field-attack-type",
-                BaseField::Properties => "base-field-properties",
-                BaseField::Kind => "base-field-kind",
-                BaseField::Category => "base-field-category",
-            });
-            let base = o.base.as_deref().unwrap_or(&none);
-            let local = o.local.as_deref().unwrap_or(&none);
-            let text = format!("{label}: {base} \u{2192} {local}");
-            let button = (!read_only).then(|| {
-                Button::new(SharedString::from(format!("inspector-base-reset-{i}")))
+        let rows: Vec<_> = info
+            .overrides
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
+                let label = c.tr(match o.field {
+                    BaseField::Name => "base-field-name",
+                    BaseField::Gate => "base-field-gate",
+                    BaseField::AttackType => "base-field-attack-type",
+                    BaseField::Properties => "base-field-properties",
+                    BaseField::Kind => "base-field-kind",
+                    BaseField::Category => "base-field-category",
+                });
+                let base = o.base.as_deref().unwrap_or(&none);
+                let local = o.local.as_deref().unwrap_or(&none);
+                let text = format!("{label}: {base} \u{2192} {local}");
+                let button = (!read_only).then(|| {
+                    Button::new(SharedString::from(format!("inspector-base-reset-{i}")))
+                        .ghost()
+                        .xsmall()
+                        .label(c.tr("inspector-base-reset"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.reset_to_base(i, cx);
+                        }))
+                });
+                h_flex()
+                    .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_xs().text_color(fg).child(text))
+                    .children(button)
+            })
+            .collect();
+        let mut missing = HashSet::new();
+        let mut steps = Vec::new();
+        let tree = match self.selection {
+            Some(Selection::Tree(tree)) => Some(tree),
+            _ => None,
+        };
+        if !read_only && let (Some(tree), Some(wb)) = (tree, self.workbench.upgrade()) {
+            let w = wb.read(cx);
+            let project = w.workspace().project();
+            missing.extend(
+                missing_tree_parts(project, w.library(), tree)
+                    .into_iter()
+                    .map(|l| l.id),
+            );
+            steps = resettable_tree_steps(project, tree);
+        }
+        let removed: Vec<_> = info
+            .removed
+            .iter()
+            .zip(&info.removed_links)
+            .map(|(name, &link)| {
+                let line = c.tr_with("inspector-base-removed", &[("name", name)]);
+                let button = missing.contains(&link).then(|| {
+                    Button::new(SharedString::from(format!("inspector-base-readd-{link}")))
+                        .ghost()
+                        .xsmall()
+                        .label(c.tr("inspector-base-reset"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.readd_base_part(link, cx)))
+                });
+                h_flex()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_xs().text_color(muted).child(line))
+                    .children(button)
+            })
+            .collect();
+        let own_steps: Vec<_> = tree
+            .into_iter()
+            .flat_map(|tree| steps.iter().map(move |(node, name)| (tree, *node, name)))
+            .map(|(tree, node, name)| {
+                let line = c.tr_with("inspector-base-added", &[("name", name)]);
+                let button = Button::new(SharedString::from(format!("inspector-base-own-{node}")))
                     .ghost()
                     .xsmall()
                     .label(c.tr("inspector-base-reset"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.reset_to_base(i, cx);
-                    }))
-            });
-            h_flex()
-                .justify_between()
-                .items_center()
-                .gap_2()
-                .child(div().text_xs().text_color(fg).child(text))
-                .children(button)
-        });
-        let removed = info.removed.iter().map(|name| {
-            let line = c.tr_with("inspector-base-removed", &[("name", name)]);
-            div().text_xs().text_color(muted).child(line)
-        });
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.reset_own_tree_step(tree, node, cx)),
+                    );
+                h_flex()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_xs().text_color(muted).child(line))
+                    .child(button)
+            })
+            .collect();
         let own = (info.own > 0).then(|| {
             let line = c.tr_with("inspector-base-own", &[("count", &info.own.to_string())]);
             div().text_xs().text_color(muted).child(line)
@@ -509,6 +594,7 @@ impl InspectorPanel {
             .children(rows)
             .children(removed)
             .children(own)
+            .children(own_steps)
     }
 
     fn render_if_off(
