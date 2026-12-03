@@ -11,7 +11,7 @@ use aegis_client::settings::Appearance;
 use aegis_client::systems::system_rows;
 use aegis_client::view::Selection;
 use aegis_workbench::app::{AnalysisPage, Workbench, apply_appearance, bind_all};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 fn keys(id: &str) -> String {
     command(id)
