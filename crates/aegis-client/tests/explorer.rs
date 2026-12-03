@@ -328,6 +328,7 @@ fn analysis_and_settings_are_uncounted_project_only_leaves() {
         F::Configurations,
         F::AttackerProfile,
         F::SharedAnalysis,
+        F::MisuseCases,
         F::Systems,
         F::ProjectSettings,
     ];
@@ -714,7 +715,7 @@ fn keyboard_walks_to_a_party_and_back() {
         .iter()
         .map(|r| r.key)
         .collect();
-    assert_eq!(keys.len(), 17);
+    assert_eq!(keys.len(), 18);
     assert_eq!(
         keys.last(),
         Some(&ExplorerKey::Folder(Owner::Project, F::ProjectSettings))

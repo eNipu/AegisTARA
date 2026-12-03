@@ -87,6 +87,7 @@ command_actions! {
     "show-figures" => ShowFigures,
     "show-versions" => ShowVersions,
     "show-reviews" => ShowReviews,
+    "show-misuse-cases" => ShowMisuseCases,
     "show-glossary-documents" => ShowGlossaryDocuments,
 }
 

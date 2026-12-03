@@ -11,7 +11,7 @@ use aegis_model::library::{ItemKind, LibraryPack};
 use crate::command_table::{commands, shortcut_label};
 use crate::i18n::Catalog;
 use crate::pages::palette_elements;
-use crate::view::Selection;
+use crate::view::{Page, Selection};
 use crate::workspace::Workspace;
 
 /// What picking a palette entry does.
@@ -85,6 +85,10 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
     let mut out: Vec<PaletteEntry> = commands()
         .iter()
         .filter(|c| c.in_palette)
+        .filter(|c| {
+            c.id != "show-misuse-cases"
+                || ws.is_some_and(|ws| Page::MisuseCases.is_visible(ws.project().methodology()))
+        })
         .map(|c| PaletteEntry {
             title: catalog.tr(&c.label_id()),
             detail: c.group.name().to_owned(),
@@ -126,7 +130,11 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
         };
         PaletteEntry {
             title: e.name,
-            detail: e.kind,
+            detail: if matches!(e.target, Selection::MisuseCase(_)) {
+                catalog.tr("misuse-case")
+            } else {
+                e.kind
+            },
             visual_id: e.visual_id,
             catalog,
             keys: String::new(),

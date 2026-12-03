@@ -9,8 +9,8 @@ use aegis_client::sample::sample_ops;
 use aegis_client::view::Selection;
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
-    ClaimId, ComponentId, DataFlowId, GoalId, InterfaceId, Methodology, ModelError, Op, Provenance,
-    SharedStepId, TrustBoundaryId,
+    ClaimId, ComponentId, DataFlowId, ElementId, ElementKind, GoalId, InterfaceId, Methodology,
+    ModelError, Op, Provenance, SharedStepId, TrustBoundaryId,
 };
 
 /// The sample project plus a component (with an interface), a second
@@ -86,6 +86,12 @@ fn fixture() -> Result<Workspace, ModelError> {
             name: "Replay a diagnostic request".into(),
             provenance: prov(),
         },
+        Op::AddElement {
+            id: ElementId::new_v7(),
+            kind: ElementKind::MisuseCase,
+            name: "Duplicate fob pulse".into(),
+            provenance: prov(),
+        },
         Op::AddCatalogRef {
             threat,
             catalog_ref,
@@ -155,7 +161,10 @@ fn every_element_is_first_for_its_visual_id() -> Result<(), ModelError> {
             Selection::TrustBoundary(id),
         ));
     }
-    assert_eq!(expected.len(), 15, "fixture covers every kind");
+    for (id, _) in p.elements(ElementKind::MisuseCase) {
+        expected.push(("MU00".into(), Selection::MisuseCase(id)));
+    }
+    assert_eq!(expected.len(), 16, "fixture covers every kind");
     for (visual_id, target) in expected {
         let hits = search(&all, &visual_id, 5);
         let first = hits.first().expect("a hit");

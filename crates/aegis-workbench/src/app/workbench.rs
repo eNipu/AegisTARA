@@ -14,6 +14,7 @@ use aegis_client::explorer::{
     ExplorerIndex, ExplorerKey, ExplorerMode, ExplorerRow, ExplorerState, Folder, Owner, drop_edit,
 };
 use aegis_client::folder::WorkspaceFolder;
+use aegis_client::grid::GridSelection;
 use aegis_client::i18n::Catalog;
 use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{problems, selection_visual_id};
@@ -32,7 +33,7 @@ use aegis_client::systems::{
     Scope, SystemView, missing_system_names, selection_systems, system_choices, system_rows,
 };
 use aegis_client::table::{table_for_folder, tree_table_columns, tree_table_rows};
-use aegis_client::view::{ColumnKind, ColumnSpec, ExpandedColumnSpec, Selection, TableId};
+use aegis_client::view::{ColumnKind, ColumnSpec, ExpandedColumnSpec, Page, Selection, TableId};
 use aegis_client::workspace::Workspace;
 use aegis_model::library::{LibraryError, LibraryPack};
 use aegis_model::{ElementId, ElementKind, ElementNamesDef, Methodology};
@@ -83,6 +84,7 @@ use crate::local;
 use crate::sample::{SAMPLE_KEY, SAMPLE_NAME, workbench_sample};
 use crate::theme::{Tokens, dark, light};
 
+const MISUSE_CASES: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::MisuseCases);
 /// The tab Root, Overview and Systems open.
 pub(super) const OVERVIEW: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::Overview);
 /// The one problems tab every Problems folder opens.
@@ -1087,9 +1089,21 @@ impl Workbench {
         self.show_rows(cx);
     }
 
+    fn can_open(&self, key: ExplorerKey) -> bool {
+        shared(key) != MISUSE_CASES
+            || Page::MisuseCases.is_visible(self.workspace.project().methodology())
+    }
+
     /// Opens the tab of `key`, or shows it when it is open already. A
     /// system row expands or collapses instead.
     pub fn open(&mut self, key: ExplorerKey, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_open(key) {
+            return;
+        }
+        let target = match key {
+            ExplorerKey::Element(_, _, sel @ Selection::MisuseCase(_)) => Some(sel),
+            _ => None,
+        };
         let key = shared(key);
         if matches!(key, ExplorerKey::System(_) | ExplorerKey::Unassigned) {
             self.toggle(key, cx);
@@ -1265,6 +1279,17 @@ impl Workbench {
         }
         if let Some(handle) = self.tabs.get(&key).map(|t| t.handle.clone()) {
             self.show_tab(handle, window, cx);
+        }
+        if let Some(target) = target
+            && let Some(tab) = self.table_tab(key)
+        {
+            tab.update(cx, |t, cx| {
+                let row = (0..t.visible_row_count())
+                    .find(|&r| t.displayed_row(r).and_then(|row| row.target) == Some(target));
+                if let Some(row) = row {
+                    t.set_selection(Some(GridSelection::single(row, 0)), cx);
+                }
+            });
         }
     }
 
@@ -1547,6 +1572,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(sel, Selection::MisuseCase(_)) && !self.can_open(MISUSE_CASES) {
+            return;
+        }
         let row_sel = match sel {
             Selection::TreeNode(tree_id, _) => Selection::Tree(tree_id),
             other => other,
@@ -1739,6 +1767,7 @@ impl Workbench {
             "show-shortcuts" => self.show_shortcuts(window, cx),
             "show-reports" => self.show_reports(window, cx),
             "show-reviews" => self.show_reviews(window, cx),
+            "show-misuse-cases" => self.open(MISUSE_CASES, window, cx),
             "show-settings" => self.open(PROJECT_SETTINGS, window, cx),
             "show-traceability" => self.show_traceability(window, cx),
             "show-what-if" => self.show_what_if(window, cx),
@@ -1832,6 +1861,9 @@ impl Workbench {
     /// Without another tab in that group there is nothing to be beside, so
     /// the tab opens as usual.
     pub fn open_beside(&mut self, key: ExplorerKey, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_open(key) {
+            return;
+        }
         self.open(key, window, cx);
         let Some((node, panels, at)) = self.center_group(cx) else {
             return;
@@ -3503,13 +3535,15 @@ pub(super) fn remove<P: BasePanel>(
 }
 
 /// The tab key of an explorer key: Root, Overview and Systems share the
-/// Overview tab, every Problems folder the problems tab.
+/// Overview tab. Problems folders and misuse cases each share a project tab.
 fn shared(key: ExplorerKey) -> ExplorerKey {
     match key {
         ExplorerKey::Root
         | ExplorerKey::Folder(_, Folder::Overview)
         | ExplorerKey::Folder(_, Folder::Systems) => OVERVIEW,
         ExplorerKey::Folder(_, Folder::Problems) => PROBLEMS,
+        ExplorerKey::Folder(_, Folder::MisuseCases)
+        | ExplorerKey::Element(_, _, Selection::MisuseCase(_)) => MISUSE_CASES,
         k => k,
     }
 }
