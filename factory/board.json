@@ -4556,6 +4556,54 @@
       ],
       "decision": "",
       "updated": "2026-12-03T19:39:29Z"
+    },
+    {
+      "id": "148-misuse-cases",
+      "title": "Misuse cases (FND-13), remaining part",
+      "branch": "factory/148-misuse-cases",
+      "stage": "merged",
+      "slice": "148c",
+      "base": "8433b986dbb165386521608a96e57056e282fa45",
+      "reviews": {
+        "slice": "148c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "148a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 348
+        },
+        {
+          "slice": "148b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 235
+        },
+        {
+          "slice": "148c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gemini-4-neon-medium",
+          "gate_tries": 2,
+          "review_tries": 2,
+          "lines": 103
+        }
+      ],
+      "decision": "",
+      "updated": "2026-12-03T21:19:20Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
