@@ -3833,6 +3833,8 @@ impl Project {
                 .trust_boundary_idx(&id)
                 .and_then(|idx| self.trust_boundary_visual_id(idx)),
             ElementRef::Element(id) => self.element_visual_id(id),
+            ElementRef::Condition(id) => self.condition_visual_id(self.condition_idx(&id)?),
+            ElementRef::Party(id) => self.party_visual_id(self.party_idx(&id)?),
         }
     }
 
@@ -7314,6 +7316,8 @@ impl Project {
         let mut elements = Vec::new();
         let (mut components, mut interfaces, mut data_flows, mut trust_boundaries) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut conditions = Vec::new();
+        let mut parties = Vec::new();
         for target in changed {
             match target {
                 ElementRef::Project => diff.notes_changed = true,
@@ -7334,6 +7338,8 @@ impl Project {
                 ElementRef::DataFlow(id) => data_flows.push(id),
                 ElementRef::TrustBoundary(id) => trust_boundaries.push(id),
                 ElementRef::Element(id) => elements.push(id),
+                ElementRef::Condition(id) => conditions.push(id),
+                ElementRef::Party(id) => parties.push(id),
             }
         }
         merge_modified(&mut diff.assets, assets);
@@ -7350,6 +7356,8 @@ impl Project {
         merge_modified(&mut diff.data_flows, data_flows);
         merge_modified(&mut diff.trust_boundaries, trust_boundaries);
         merge_modified(&mut diff.elements, elements);
+        merge_modified(&mut diff.conditions, conditions);
+        merge_modified(&mut diff.parties, parties);
     }
 
     /// Condition links as public IDs, so raw indices never reach `eq`/diff.
@@ -7410,6 +7418,8 @@ impl Project {
                 | ElementRef::TrustBoundary(_)
                 | ElementRef::SharedStep(_)
                 | ElementRef::Element(_)
+                | ElementRef::Condition(_)
+                | ElementRef::Party(_)
                 | ElementRef::ItemDescription
                 | ElementRef::ItemScope => {}
             }
@@ -8211,6 +8221,7 @@ impl Project {
                         steps,
                     });
                 }
+                self.require_no_attachments(ElementRef::Condition(*id), EntityKind::Condition)?;
             }
             Op::AddAssumption {
                 id,
@@ -10013,6 +10024,8 @@ impl Project {
             ElementRef::Interface(id) => self.live_interface(id).map(|_| ()),
             ElementRef::DataFlow(id) => self.live_data_flow(id).map(|_| ()),
             ElementRef::TrustBoundary(id) => self.live_trust_boundary(id).map(|_| ()),
+            ElementRef::Condition(id) => self.condition_index(id).map(|_| ()),
+            ElementRef::Party(id) => self.party_index(id).map(|_| ()),
             ElementRef::Element(id) => self
                 .element(id)
                 .map(|_| ())
@@ -10192,6 +10205,10 @@ impl Project {
                     .provenance(),
             ),
             ElementRef::Element(id) => Some(self.element(id)?.provenance()),
+            ElementRef::Condition(id) => {
+                Some(self.condition(self.condition_idx(&id)?)?.provenance())
+            }
+            ElementRef::Party(id) => Some(self.party(self.party_idx(&id)?)?.provenance()),
         }
     }
 
@@ -11772,7 +11789,7 @@ impl Project {
                 claims,
             });
         }
-        Ok(())
+        self.require_no_attachments(ElementRef::Party(id), EntityKind::Party)
     }
 
     /// Checks an element-level need/unneed op. `link` picks the need side.

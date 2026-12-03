@@ -1911,16 +1911,8 @@ fn clear_descriptions_before_removal(
             Op::RemoveCybersecurityClaim { id } => Some(E::Claim(*id)),
             Op::RemoveAssumption { id } => Some(E::Assumption(*id)),
             Op::RemoveSharedStep { id } => Some(E::SharedStep(*id)),
-            Op::RemoveElement { id }
-                if !project.element(*id).is_some_and(|e| {
-                    matches!(
-                        e.kind(),
-                        ElementKind::Term | ElementKind::Document | ElementKind::MisuseCase
-                    )
-                }) =>
-            {
-                Some(E::Element(*id))
-            }
+            Op::RemoveCondition { id } => Some(E::Condition(*id)),
+            Op::RemoveElement { id } => Some(E::Element(*id)),
             _ => None,
         };
         // Condition links block removal (the inverse cannot restore them), so
@@ -1995,7 +1987,13 @@ fn clear_descriptions_before_removal(
                 provenance: provenance.clone(),
             });
         }
-        if let Some(target) = target.filter(|t| project.description(*t).is_some()) {
+        // List rows and misuse cases keep their existing description guard.
+        if let Some(target) = target.filter(|&t| {
+            project.description(t).is_some()
+                && !matches!(t, E::Element(id) if project.element(id).is_some_and(|e| {
+                    matches!(e.kind(), ElementKind::Term | ElementKind::Document | ElementKind::MisuseCase)
+                }))
+        }) {
             for (lang, _) in project.description_translations(target) {
                 out.push(Op::SetDescriptionTranslation {
                     target,

@@ -39,8 +39,8 @@ impl fmt::Display for ReviewTarget {
             Self::Element(E::Assumption(id)) => write!(f, "assumption:{id}"),
             Self::Element(E::SharedStep(id)) => write!(f, "shared_step:{id}"),
             Self::Element(E::Element(id)) => write!(f, "element:{id}"),
-            Self::Party(id) => write!(f, "party:{id}"),
-            Self::Condition(id) => write!(f, "condition:{id}"),
+            Self::Party(id) | Self::Element(E::Party(id)) => write!(f, "party:{id}"),
+            Self::Condition(id) | Self::Element(E::Condition(id)) => write!(f, "condition:{id}"),
             Self::TreeNode(tree, node) => write!(f, "tree_node:{tree}:{node}"),
         }
     }
@@ -253,6 +253,10 @@ impl Op {
                 StepTarget::Shared(id) => E::SharedStep(*id),
             },
         };
-        visit(ReviewTarget::Element(element));
+        visit(match element {
+            E::Condition(id) => ReviewTarget::Condition(id),
+            E::Party(id) => ReviewTarget::Party(id),
+            _ => ReviewTarget::Element(element),
+        });
     }
 }

@@ -2027,6 +2027,8 @@ pub(super) enum TargetWire {
     ItemDescription,
     ItemScope,
     Element { id: WireId<ElementId> },
+    Condition { id: WireId<ConditionId> },
+    Party { id: WireId<PartyId> },
 }
 
 impl TargetWire {
@@ -2050,6 +2052,8 @@ impl TargetWire {
             Self::ItemDescription => E::ItemDescription,
             Self::ItemScope => E::ItemScope,
             Self::Element { id } => E::Element(id.0),
+            Self::Condition { id } => E::Condition(id.0),
+            Self::Party { id } => E::Party(id.0),
         }
     }
 }
@@ -2075,6 +2079,8 @@ pub(super) enum TargetView {
     ItemDescription,
     ItemScope,
     Element { id: Text<ElementId> },
+    Condition { id: Text<ConditionId> },
+    Party { id: Text<PartyId> },
 }
 
 impl From<crate::description::ElementRef> for TargetView {
@@ -2098,6 +2104,8 @@ impl From<crate::description::ElementRef> for TargetView {
             E::ItemDescription => Self::ItemDescription,
             E::ItemScope => Self::ItemScope,
             E::Element(id) => Self::Element { id: Text(id) },
+            E::Condition(id) => Self::Condition { id: Text(id) },
+            E::Party(id) => Self::Party { id: Text(id) },
         }
     }
 }

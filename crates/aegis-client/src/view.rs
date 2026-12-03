@@ -1160,6 +1160,8 @@ pub fn element_ref_to_target(target: ElementRef) -> String {
         ElementRef::ItemDescription => "item_description".to_owned(),
         ElementRef::ItemScope => "item_scope".to_owned(),
         ElementRef::Element(id) => format!("element:{id}"),
+        ElementRef::Condition(id) => format!("condition:{id}"),
+        ElementRef::Party(id) => format!("party:{id}"),
     }
 }
 
@@ -1178,6 +1180,8 @@ pub fn target_to_element_ref(target: &str) -> Option<ElementRef> {
     match kind {
         "component" => Some(ElementRef::Component(uuid_str.parse().ok()?)),
         "element" => Some(ElementRef::Element(uuid_str.parse().ok()?)),
+        "condition" => Some(ElementRef::Condition(uuid_str.parse().ok()?)),
+        "party" => Some(ElementRef::Party(uuid_str.parse().ok()?)),
         "interface" => Some(ElementRef::Interface(uuid_str.parse().ok()?)),
         "data_flow" => Some(ElementRef::DataFlow(uuid_str.parse().ok()?)),
         "trust_boundary" => Some(ElementRef::TrustBoundary(uuid_str.parse().ok()?)),

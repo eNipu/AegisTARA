@@ -27,8 +27,8 @@ pub fn selection_for_target(target: ReviewTarget) -> Option<Selection> {
     use ReviewTarget as T;
     Some(match target {
         T::TreeNode(tree, node) => Selection::TreeNode(tree, node),
-        T::Party(id) => Selection::Party(id),
-        T::Condition(id) => Selection::Condition(id),
+        T::Party(id) | T::Element(E::Party(id)) => Selection::Party(id),
+        T::Condition(id) | T::Element(E::Condition(id)) => Selection::Condition(id),
         T::Element(E::Component(id)) => Selection::Component(id),
         T::Element(E::Interface(id)) => Selection::Interface(id),
         T::Element(E::DataFlow(id)) => Selection::DataFlow(id),
