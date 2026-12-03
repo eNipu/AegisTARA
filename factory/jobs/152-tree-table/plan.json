@@ -1,0 +1,51 @@
+{
+  "job": "152-tree-table",
+  "slices": [
+    {
+      "id": "152a",
+      "title": "Project attack trees into pack-aware table columns",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/view.rs",
+        "crates/aegis-client/src/table.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/tests/tree_table.rs"
+      ],
+      "max_lines": 360,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test tree_table"
+      ]
+    },
+    {
+      "id": "152b",
+      "title": "Show and remember attack tree table mode",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/settings.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/files.rs",
+        "crates/aegis-workbench/src/app/table_tab.rs",
+        "crates/aegis-workbench/src/app/tree_folder_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/tests/table_view.rs"
+      ],
+      "max_lines": 560,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test table_view tree_folder"
+      ]
+    }
+  ]
+}
