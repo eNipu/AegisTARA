@@ -226,6 +226,9 @@ pub struct Workbench {
     saved: Option<WorkbenchLayout>,
     /// The session of a server project; `None` for a folder or the sample.
     pub(super) hosted: Option<HostedLink>,
+    pub(super) hosted_reviews: super::review_state::HostedReviews,
+    pub(super) local_reviews: super::review_state::LocalReviews,
+    pub(super) review_request_id: u64,
     /// The base library the palette offers system templates from.
     library: Arc<aegis_model::library::LibraryPack>,
     _skin: Rc<DockSkin>,
@@ -450,6 +453,9 @@ impl Workbench {
             light: light(),
             dark: dark(),
             folder: None,
+            hosted_reviews: Default::default(),
+            local_reviews: Default::default(),
+            review_request_id: 0,
             saved_seq,
             editor_dirty: false,
             name: SAMPLE_NAME.to_owned(),
