@@ -64,6 +64,7 @@ use crate::state::{
     Mode, Notice, NoticeAction, NumbersCheck, PageData, ProjectEntry, ProjectView,
     ServerSettingsView, Severity, SyncView, UserRow, ViewModel,
 };
+use crate::suggest::TreeSuggestionAction;
 use crate::time::format_ms;
 use crate::undo_label::Label;
 use crate::updates::{UpdateChecker, UpdateError, UpdateOffer, UpdateStatus};
@@ -2609,6 +2610,7 @@ impl<P: CredentialProvider> Actor<P> {
                 self.pump();
             }
             Command::SuggestTreeNodes => self.suggest_tree_nodes(),
+            Command::ReviewTreeSuggestions { tree, action } => self.review_tree(tree, action),
             Command::AcceptSuggestion(index) => self.accept_suggestion(index),
             Command::AcceptAllSuggestions => self.accept_all_suggestions(),
             Command::RejectSuggestion(index) => self.reject_suggestion(index),
@@ -2893,6 +2895,26 @@ impl<P: CredentialProvider> Actor<P> {
                     .and_then(|(pt, _)| pt.id_of(idx))
             });
         open.ui.selected_node = node;
+    }
+
+    fn review_tree(&mut self, tree: TreeId, action: TreeSuggestionAction) {
+        if !self.can_edit() {
+            return;
+        }
+        let (user, now) = (&self.config.user, (self.config.clock_ms)());
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        match crate::suggest::review_tree(&mut open.ws, tree, action, user, now) {
+            Ok(queued) => {
+                open.cached_scene = None;
+                if queued {
+                    open.cached_lint_count = None;
+                    self.pump();
+                }
+            }
+            Err(e) => self.notice(Severity::Warning, format!("Suggestions were refused: {e}.")),
+        }
     }
 
     fn suggest_tree_nodes(&mut self) {
@@ -3743,6 +3765,7 @@ impl<P: CredentialProvider> Actor<P> {
                 saved_ms: open.saved_ms,
                 find,
                 suggestions,
+                suggestion_branch: open.ws.suggestions().cloned(),
                 selected_suggestion,
                 figures: open.figures.clone(),
                 excel_preview: open.excel_preview.clone(),

@@ -4916,6 +4916,11 @@ pub enum Command {
     /// Synthesizes predictive ghost attack-tree steps for the shown tree (or
     /// selected node) using the local Aegis-Core Gear 1 engine (job 089).
     SuggestTreeNodes,
+    /// Reviews suggestions for an explicitly identified tree.
+    ReviewTreeSuggestions {
+        tree: aegis_model::TreeId,
+        action: crate::suggest::TreeSuggestionAction,
+    },
     /// Accepts one pending suggestion by its position in
     /// [`crate::state::ProjectView::suggestions`].
     AcceptSuggestion(usize),

@@ -647,6 +647,13 @@ workbench-tree-move-up = ⟦Môvé ûp␣⟧
 workbench-tree-move-down = ⟦Môvé dôwn␣⟧
 workbench-tree-delete = ⟦Délété␣⟧
 workbench-tree-search = ⟦Séârch thé lîbrârý␣⟧
+workbench-tree-suggest-steps = ⟦Sûggést stéps␣⟧
+workbench-tree-suggestions = ⟦Révîéw sûggéstîôns␣⟧
+workbench-tree-proposed = ⟦Prôpôséd␣⟧
+workbench-tree-suggestion-accept = ⟦Âccépt␣⟧
+workbench-tree-suggestion-reject = ⟦Réjéct␣⟧
+workbench-tree-suggestion-accept-all = ⟦Âccépt âll␣⟧
+workbench-tree-suggestion-reject-all = ⟦Réjéct âll␣⟧
 
 cmd-show-traceability = ⟦Trâcéâbîlîtý mâtrîx␣⟧
 cmd-show-traceability-tip = ⟦Séé whât éâch thréât trâcés tô ând whât îs nôt lînkéd ýét.␣⟧
