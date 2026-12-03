@@ -247,6 +247,7 @@ pub fn convert_with(
     let project = old.project.clone();
     drop(WorkspaceFolder::create(&staging, &project).map_err(write)?);
     let (baselines_kept, not_imported) = old.import_versions(&staging, &methodology, by)?;
+    drop(old); // the archive's store and lock must be closed before the rename
     halt(ConvertStop::BeforeRename)?;
     fs::rename(&staging, &destination).map_err(write)?;
     // Makes the rename durable, as `aegis-client` does.
@@ -607,7 +608,9 @@ fn baseline_name(raw: &str, n: usize, used: &[String]) -> String {
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
-    let base: String = cleaned.trim().chars().take(MAX_NAME_CHARS).collect();
+    let mut base: String = cleaned.trim().chars().take(MAX_NAME_CHARS).collect();
+    // A cut at a space must not leave a trailing space `checked_name` strips.
+    base.truncate(base.trim_end().len());
     let base = if base.is_empty() {
         format!("Baseline {n}")
     } else {
