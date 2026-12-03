@@ -6,7 +6,7 @@ use aegis_model::Project;
 
 use crate::commands::{Edit, TREATMENTS};
 use crate::grid::edit::{
-    CellInput, element_name, finish_batch, target_exists, target_matches_table,
+    CellInput, description_value, element_name, finish_batch, target_exists, target_matches_table,
 };
 use crate::grid::{GridError, GridSelection, edit_cell};
 use crate::relations::{self, RelationKey};
@@ -144,6 +144,16 @@ pub fn fill_down(
                     if element_name(project, dst).as_deref() == Some(src_name.trim()) {
                         continue;
                     }
+                    edits.push(edit_cell(project, table, dst, col, &input)?);
+                }
+            }
+            ColumnKind::EditableText => {
+                let Some(value) = description_value(project, table, src_target, col) else {
+                    continue;
+                };
+                let input = CellInput::Text(value.to_owned());
+                for row in dst_rows {
+                    let Some(dst) = row.target else { continue };
                     edits.push(edit_cell(project, table, dst, col, &input)?);
                 }
             }

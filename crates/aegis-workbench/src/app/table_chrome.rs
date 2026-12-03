@@ -32,6 +32,7 @@ fn folder_for_table(table: TableId) -> Folder {
         TableId::Assets => Folder::Assets,
         TableId::Damage => Folder::Damage,
         TableId::Threats => Folder::Threats,
+        TableId::MisuseCases => Folder::MisuseCases,
         TableId::Risks => Folder::Risks,
         TableId::Controls => Folder::Controls,
         TableId::Goals => Folder::Goals,

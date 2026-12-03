@@ -908,6 +908,7 @@ impl Workbench {
             TableId::Assets => self.names.asset.plural.to_string().into(),
             TableId::Damage => self.names.damage_scenario.plural.to_string().into(),
             TableId::Threats => self.names.threat_scenario.plural.to_string().into(),
+            TableId::MisuseCases => self.catalog.tr("misuse-cases").into(),
             TableId::Risks => self.catalog.tr("explorer-risk-treatment").into(),
             TableId::Controls => self.names.security_control.plural.to_string().into(),
             TableId::Goals => self.names.cybersecurity_goal.plural.to_string().into(),

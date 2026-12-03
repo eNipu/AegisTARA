@@ -26,6 +26,7 @@ fn folder_for(table: TableId) -> Folder {
         TableId::Assets => Folder::Assets,
         TableId::Damage => Folder::Damage,
         TableId::Threats => Folder::Threats,
+        TableId::MisuseCases => Folder::MisuseCases,
         TableId::Risks => Folder::Risks,
         TableId::Controls => Folder::Controls,
         TableId::Goals => Folder::Goals,
@@ -276,6 +277,7 @@ impl TableTab {
         }
         let n = project.methodology().element_names();
         let fragment_noun = self.catalog.tr("fragment");
+        let misuse_case_noun = self.catalog.tr("misuse-case");
         let singular: &str = match self.table {
             TableId::Assets => &n.asset.singular,
             TableId::Damage => &n.damage_scenario.singular,
@@ -285,6 +287,7 @@ impl TableTab {
             TableId::Claims => &n.cybersecurity_claim.singular,
             TableId::SharedSteps => "shared step",
             TableId::Fragments => &fragment_noun,
+            TableId::MisuseCases => &misuse_case_noun,
             TableId::Problems => return Err(GridError::NotEditable),
         };
         grid::add_row_edit(project, self.table, self.owner, format!("New {singular}"))

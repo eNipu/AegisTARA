@@ -219,6 +219,8 @@ pub enum ColumnKind {
     Rating,
     /// Free text.
     Text,
+    /// Free text edited through a typed grid edit.
+    EditableText,
 }
 
 impl ColumnKind {
@@ -461,6 +463,8 @@ pub enum TableId {
     Damage,
     /// Threat scenarios.
     Threats,
+    /// Misuse cases.
+    MisuseCases,
     /// The risk register; one row per threat scenario.
     Risks,
     /// Security controls.
@@ -479,10 +483,11 @@ pub enum TableId {
 
 impl TableId {
     /// Every table.
-    pub const ALL: [TableId; 10] = [
+    pub const ALL: [TableId; 11] = [
         TableId::Assets,
         TableId::Damage,
         TableId::Threats,
+        TableId::MisuseCases,
         TableId::Risks,
         TableId::Controls,
         TableId::Goals,
@@ -549,6 +554,25 @@ impl TableId {
                         Links(RelationKey::THREAT_CONDITIONS),
                         msg("conditions"),
                         160,
+                    ),
+                    col(
+                        "misuse-cases",
+                        Links(RelationKey::THREAT_MISUSE_CASES),
+                        msg("misuse-cases"),
+                        180,
+                    ),
+                ];
+                C
+            }
+            TableId::MisuseCases => {
+                const C: &[ColumnSpec] = &[
+                    ID,
+                    col("name", ColumnKind::Name, msg("misuse-case"), 240),
+                    col(
+                        "description",
+                        ColumnKind::EditableText,
+                        msg("description"),
+                        320,
                     ),
                 ];
                 C
@@ -787,13 +811,13 @@ impl Page {
             Page::Assets => &[TableId::Assets],
             Page::Damage => &[TableId::Damage],
             Page::Threats => &[TableId::Threats],
+            Page::MisuseCases => &[TableId::MisuseCases],
             Page::Risks => &[TableId::Risks],
             Page::Controls => &[TableId::Controls],
             Page::Goals => &[TableId::Goals, TableId::Claims],
             Page::Problems => &[TableId::Problems],
             Page::SharedBlocks => &[TableId::SharedSteps, TableId::Fragments],
             Page::Overview
-            | Page::MisuseCases
             | Page::Trees
             | Page::Versions
             | Page::History

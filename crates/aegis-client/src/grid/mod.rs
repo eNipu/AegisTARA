@@ -333,7 +333,11 @@ pub fn add_row_edit(
             let id = TreeId::new_v7();
             Ok((Edit::NewFragment { id, root: name }, Selection::Tree(id)))
         }
-        TableId::Problems => Err(GridError::NotEditable),
+        TableId::MisuseCases if owner == Owner::Project => {
+            let id = ElementId::new_v7();
+            Ok((Edit::AddMisuseCase { id, name }, Selection::MisuseCase(id)))
+        }
+        TableId::Problems | TableId::MisuseCases => Err(GridError::NotEditable),
     }
 }
 
@@ -368,6 +372,7 @@ pub fn delete_rows_edit(targets: &[Selection]) -> Option<Edit> {
             Selection::Claim(claim) => Edit::RemoveClaim { claim },
             Selection::SharedStep(shared_step) => Edit::RemoveSharedStep { shared_step },
             Selection::Tree(tree) => Edit::RemoveTree { tree },
+            Selection::MisuseCase(id) => Edit::RemoveMisuseCase { id },
             _ => continue,
         };
         edits.push(edit);
