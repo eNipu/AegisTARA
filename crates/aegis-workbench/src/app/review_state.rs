@@ -40,13 +40,9 @@ impl HostedReviews {
             self.snapshot.clone_from(&view.reviews);
             self.changes.clear();
             if let Some(Ok(s)) = &self.snapshot {
-                let seq = view.confirmed_seq;
-                self.changes.extend(
-                    s.threads
-                        .iter()
-                        .flat_map(|t| &t.notes)
-                        .map(|n| (n.entry_id.clone(), s.change_at(n, seq))),
-                );
+                let (seq, notes) = (view.confirmed_seq, s.threads.iter().flat_map(|t| &t.notes));
+                self.changes
+                    .extend(notes.map(|n| (n.entry_id.clone(), s.change_at(n, seq))));
             }
         }
         let changed = refresh
@@ -68,20 +64,18 @@ pub(super) struct LocalReviews {
 
 impl Workbench {
     pub(super) fn load_local_reviews(&mut self) {
-        self.local_reviews.record = self
+        let rec = self
             .folder
             .as_ref()
             .map(|f| f.load_reviews().map_err(|e| e.to_string()));
+        self.local_reviews.record = rec;
         self.update_local_review_cache();
     }
 
     pub(super) fn update_local_review_cache(&mut self) {
-        let local = &mut self.local_reviews;
+        let (local, proj) = (&mut self.local_reviews, self.workspace.project());
         (local.threads, local.changes) = match &local.record {
-            Some(Ok(r)) => (
-                r.threads(),
-                r.changes(self.workspace.project()).unwrap_or_default(),
-            ),
+            Some(Ok(r)) => (r.threads(), r.changes(proj).unwrap_or_default()),
             _ => Default::default(),
         };
     }
@@ -106,11 +100,12 @@ impl Workbench {
         if self.has_unsaved_changes() {
             return ReviewChange::Unknown;
         }
-        let map = if self.hosted.is_some() {
-            &self.hosted_reviews.changes
-        } else {
-            &self.local_reviews.changes
-        };
+        let map = self
+            .hosted
+            .as_ref()
+            .map_or(&self.local_reviews.changes, |_| {
+                &self.hosted_reviews.changes
+            });
         map.get(note).copied().unwrap_or(ReviewChange::Unknown)
     }
 
@@ -167,11 +162,10 @@ impl Workbench {
 
     /// The latest append outcome for this request ID, if it is still displayed.
     pub fn review_write_result(&self, id: u64) -> Option<&Result<(), String>> {
-        let w = if self.hosted.is_some() {
-            &self.hosted_reviews.write
-        } else {
-            &self.local_reviews.write
-        };
+        let w = self
+            .hosted
+            .as_ref()
+            .map_or(&self.local_reviews.write, |_| &self.hosted_reviews.write);
         w.as_ref().filter(|(req, _)| *req == id).map(|(_, res)| res)
     }
 
