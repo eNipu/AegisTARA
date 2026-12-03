@@ -81,6 +81,8 @@ impl<S, B> Service<http::Request<B>> for Gated<S>
 where
     S: Service<http::Request<B>> + Clone + Send + 'static,
     S::Future: Send + 'static,
+    S::Response: Send,
+    S::Error: Send,
     B: Send + 'static,
 {
     type Response = S::Response;
