@@ -303,8 +303,11 @@ fn configuration_page_metadata_and_selection() {
     assert_eq!(Page::MisuseCases.group(), Some(PageGroup::AssetsThreats));
     assert_eq!(Page::MisuseCases.key(), "misuse-cases");
     assert_eq!(Page::MisuseCases.label(), "Misuse cases");
-    assert!(Page::MisuseCases.tables().is_empty());
-    assert_eq!(Page::MisuseCases.layout(), PageLayout::Custom);
+    assert_eq!(Page::MisuseCases.tables(), [TableId::MisuseCases]);
+    assert_eq!(
+        Page::MisuseCases.layout(),
+        PageLayout::Table(TableId::MisuseCases.columns())
+    );
     assert_eq!(Page::ALL[10], Page::SharedBlocks);
     assert_eq!(Page::ALL[11], Page::AttackerProfile);
     assert_eq!(Page::SharedBlocks.group(), Some(PageGroup::Feasibility));
