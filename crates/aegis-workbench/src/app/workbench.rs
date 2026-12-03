@@ -2314,16 +2314,9 @@ impl Workbench {
                 let systems = self.system_names();
                 let wb = cx.weak_entity();
                 let status = self.report_source_error();
+                let initial = (profile, preview);
                 let e = cx.new(|cx| {
-                    ReportsTab::new(
-                        title,
-                        project_name,
-                        (profile, preview),
-                        systems,
-                        status,
-                        wb,
-                        cx,
-                    )
+                    ReportsTab::new(title, project_name, initial, systems, status, wb, cx)
                 });
                 self.reports = Some(e.clone());
                 e
