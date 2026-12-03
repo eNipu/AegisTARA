@@ -851,3 +851,8 @@ versions-restored-name = Restored "{ $name }"
 versions-restored = Restored "{ $name }". The state before it is kept as a version.
 versions-server-no-restore = A server baseline cannot be restored here yet. Compare it and make the changes again.
 versions-server-changes = Changes the server confirmed
+
+workbench-report-save = Save the project to a folder before exporting evidence.
+workbench-report-pending = Wait for the server to confirm pending edits before exporting evidence.
+workbench-report-invalid-scope = Unavailable systems: { $names }. Select All systems or remove the unavailable selections.
+workbench-report-source-changed = The project revision changed. Select Export again.

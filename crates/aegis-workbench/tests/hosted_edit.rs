@@ -509,7 +509,7 @@ fn exporting_a_server_project_is_recorded_on_the_server(cx: &mut TestAppContext)
     let (url, stop, _task) = rt.block_on(password_server());
     let mut w = open(cx, &rt, "export");
     w.admin(&url);
-    w.create("Gateway");
+    let project_id = w.create("Gateway");
     let wb = w.workbench().expect("workbench");
     let dir = scratch("export-out");
     fs::create_dir_all(&dir).expect("folder");
@@ -524,6 +524,34 @@ fn exporting_a_server_project_is_recorded_on_the_server(cx: &mut TestAppContext)
     assert!(refused.is_err());
     assert!(!path.exists());
 
+    let session = w.session();
+    let seq = session
+        .view()
+        .project
+        .as_ref()
+        .expect("project")
+        .confirmed_seq;
+    let stale = dir.join("stale.csv");
+    let after_stale = session
+        .send_and_wait(
+            Command::ExportEvidence {
+                kind: ExportKind::RiskRegister,
+                path: stale.clone(),
+                profile: Box::default(),
+                project_id,
+                confirmed_seq: seq + 1,
+            },
+            Duration::from_secs(5),
+        )
+        .expect("stale export handled");
+    assert!(
+        after_stale
+            .notices
+            .iter()
+            .any(|n| n.text.contains("revision changed"))
+    );
+    assert!(!stale.exists());
+
     w.cx.update(|_, cx| {
         wb.update(cx, |w, cx| {
             w.export_hosted(ExportKind::RiskRegister, opts, path.clone(), cx);
@@ -532,8 +560,9 @@ fn exporting_a_server_project_is_recorded_on_the_server(cx: &mut TestAppContext)
     w.until("exported", |w| {
         w.note().is_some_and(|n| n.starts_with("Exported "))
     });
-    assert!(path.exists());
-    let session = w.session();
+    let evidence = fs::read_to_string(&path).expect("evidence file");
+    assert!(evidence.contains("Confirmed server sequence"));
+    assert!(evidence.contains(&format!("\"\"{seq}\"\"")));
     let recorded = |vm: &ViewModel| {
         vm.events
             .iter()

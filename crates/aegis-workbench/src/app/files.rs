@@ -338,6 +338,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.workspace_generation += 1;
+        if let Some(reports) = self.reports.take() {
+            remove(&self.area, &reports, window, cx);
+        }
         let project = ws.project();
         self.methodology = Arc::clone(project.methodology());
         self.names = project.methodology().element_names().clone();

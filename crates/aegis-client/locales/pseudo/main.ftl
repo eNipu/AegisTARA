@@ -843,3 +843,8 @@ versions-restored-name = ⟦Réstôréd "{ $name }"␣⟧
 versions-restored = ⟦Réstôréd "{ $name }". Thé stâté béfôré ît îs képt âs â vérsîôñ.␣⟧
 versions-server-no-restore = ⟦Â sérvér bâsélîñé çâññôt bé réstôréd héré ýét. Çômpâré ît âñd mâké thé çhâñgés âgâîñ.␣⟧
 versions-server-changes = ⟦Çhâñgés thé sérvér çôñfîrméd␣⟧
+
+workbench-report-save = ⟦Sâvé thé prôjéçt tô â fôldér béfôré éxpôrtîñg évîdéñçé.␣⟧
+workbench-report-pending = ⟦Wâît fôr thé sérvér tô çôñfîrm péñdîñg édîts béfôré éxpôrtîñg évîdéñçé.␣⟧
+workbench-report-invalid-scope = ⟦Ûñâvâîlâblé sýstéms: { $names }. Séléçt Âll sýstéms ôr rémôvé thé ûñâvâîlâblé séléçtîôñs.␣⟧
+workbench-report-source-changed = ⟦Thé prôjéçt révîsîôñ çhâñgéd. Séléçt Éxpôrt âgâîñ.␣⟧

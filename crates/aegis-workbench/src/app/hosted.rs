@@ -27,6 +27,8 @@ const LEAVE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The session behind a server project and what was last shown of it.
 pub(super) struct HostedLink {
     pub(super) session: Session,
+    pub(super) project_id: String,
+    pub(super) confirmed_seq: u64,
     /// The server's name as the window shows it.
     pub(super) server: String,
     /// The `current_rev` the workspace was copied at.
@@ -80,6 +82,8 @@ impl Workbench {
         self.read_only = status.read_only_reason(&server, &self.catalog);
         self.hosted = Some(HostedLink {
             session,
+            project_id: p.entry.id.clone(),
+            confirmed_seq: p.confirmed_seq,
             server,
             rev: p.current_rev,
             seen_notice: newest_notice_id(&vm),
@@ -286,6 +290,10 @@ impl Workbench {
     fn sync_hosted(&mut self, vm: &ViewModel, cx: &mut Context<Self>) -> Option<String> {
         let p = vm.project.as_ref()?;
         let link = self.hosted.as_mut()?;
+        if p.entry.id != link.project_id {
+            return None;
+        }
+        link.confirmed_seq = p.confirmed_seq;
         let new_rev = p.current_rev != link.rev;
         link.rev = p.current_rev;
         let status = HostedStatus::of(p);
@@ -393,10 +401,19 @@ impl Workbench {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let command = Command::Export {
+        let Some(link) = &self.hosted else {
+            return;
+        };
+        if let Some(problem) = self.report_export_error(&opts.profile) {
+            self.set_note(Some(problem), cx);
+            return;
+        }
+        let command = Command::ExportEvidence {
             kind,
             path,
             profile: Box::new(opts.profile),
+            project_id: link.project_id.clone(),
+            confirmed_seq: link.confirmed_seq,
         };
         let res = self.hosted_command(command, cx);
         self.hosted_changed(res, None, cx);

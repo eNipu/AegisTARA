@@ -55,7 +55,8 @@ use crate::connection::{Connection, ServerInfo};
 use crate::error::{ClientError, ServerCode};
 use crate::pages;
 use crate::report::{
-    ExportKind, FigureAttachment, ReportContext, ReportOptions, ReportProfile, export_bytes,
+    EvidenceRevision, ExportKind, FigureAttachment, ReportContext, ReportOptions, ReportProfile,
+    export_bytes, export_evidence_bytes,
 };
 use crate::sample::sample_ops;
 use crate::state::{
@@ -507,6 +508,7 @@ enum Internal<P> {
     },
     Exported {
         epoch: u64,
+        evidence: bool,
         result: Result<String, String>,
     },
     Renamed {
@@ -1032,17 +1034,26 @@ impl<P: CredentialProvider> Actor<P> {
                 }
                 Err(e) => self.on_failure("Could not delete the figure", &e),
             },
-            Internal::Exported { epoch, result } => match result {
-                Ok(path) => {
-                    self.notice(Severity::Info, format!("Saved {path}"));
-                    if current(&self.open, epoch)
-                        && let Some(open) = self.open.as_mut()
-                    {
-                        open.last_export = Some(path);
+            Internal::Exported {
+                epoch,
+                evidence,
+                result,
+            } => {
+                let same_project = current(&self.open, epoch);
+                if !evidence || same_project {
+                    match result {
+                        Ok(path) => {
+                            self.notice(Severity::Info, format!("Saved {path}"));
+                            if same_project && let Some(open) = self.open.as_mut() {
+                                open.last_export = Some(path);
+                            }
+                        }
+                        Err(why) => {
+                            self.notice(Severity::Error, format!("The export failed: {why}"));
+                        }
                     }
                 }
-                Err(why) => self.notice(Severity::Error, format!("The export failed: {why}")),
-            },
+            }
             Internal::Renamed { epoch, result } => match result {
                 Ok(summary) => {
                     for p in &mut self.projects {
@@ -1522,10 +1533,42 @@ impl<P: CredentialProvider> Actor<P> {
     /// Builds the export on the blocking pool from a copy of the project
     /// (O(project size), R5), writes it, and records it on the server with
     /// the report profile in the audit event (RPT-03).
-    fn export(&mut self, kind: ExportKind, path: std::path::PathBuf, mut profile: ReportProfile) {
+    fn export(
+        &mut self,
+        kind: ExportKind,
+        path: std::path::PathBuf,
+        mut profile: ReportProfile,
+        expected: Option<(&str, u64)>,
+    ) {
         let Some(open) = self.open.as_ref() else {
+            if expected.is_some() {
+                self.notice(
+                    Severity::Warning,
+                    "Open the project before exporting evidence.",
+                );
+            }
             return;
         };
+        let revision = if let Some((id, seq)) = expected {
+            if open.id != id || open.entry.id != id || open.ws.confirmed_seq() != seq {
+                self.notice(
+                    Severity::Warning,
+                    "The confirmed project revision changed. Select Export again.",
+                );
+                return;
+            }
+            if open.ws.pending_batches() > 0 {
+                self.notice(
+                    Severity::Warning,
+                    "Wait for the server to confirm pending edits before exporting evidence.",
+                );
+                return;
+            }
+            Some(EvidenceRevision::ServerConfirmed(seq))
+        } else {
+            None
+        };
+        let evidence = revision.is_some();
         if profile.figures.is_empty() {
             profile.figures = open.figures.clone();
         }
@@ -1545,10 +1588,12 @@ impl<P: CredentialProvider> Actor<P> {
             self.notice(Severity::Warning, "Open an attack tree first.");
             return;
         }
-        if matches!(
-            kind,
-            ExportKind::Report | ExportKind::ReportPdf | ExportKind::ReportXlsx
-        ) {
+        if !evidence
+            && matches!(
+                kind,
+                ExportKind::Report | ExportKind::ReportPdf | ExportKind::ReportXlsx
+            )
+        {
             let missing =
                 crate::systems::missing_system_names(open.ws.project(), &profile.filters.systems);
             if !missing.is_empty() {
@@ -1566,17 +1611,28 @@ impl<P: CredentialProvider> Actor<P> {
                 return;
             }
         }
-        let project = open.ws.project().clone();
+        // Only live systems reach the audit detail and the report.
+        let project = open.ws.project();
+        let selected = &profile.filters.systems;
+        let view = crate::systems::view_of_names(project, selected);
+        if evidence
+            && !selected.is_empty()
+            && (view.is_all()
+                || !crate::systems::missing_system_names(project, selected).is_empty())
+        {
+            self.notice(
+                Severity::Warning,
+                "Select existing systems or clear the system scope before exporting evidence.",
+            );
+            return;
+        }
+        profile.filters.systems = crate::systems::view_names(project, &view);
+        let detail = profile.audit_summary();
+        let project = project.clone();
         let seq = open.ws.confirmed_seq();
         let (epoch, id) = (open.epoch, open.id.clone());
         let conn = self.conn.clone();
         let events = self.events.clone();
-        // Only live systems reach the audit detail and the report.
-        profile.filters.systems = crate::systems::view_names(
-            open.ws.project(),
-            &crate::systems::view_of_names(open.ws.project(), &profile.filters.systems),
-        );
-        let detail = profile.audit_summary();
         tokio::spawn(async move {
             if profile.review_notes
                 && let Some(conn) = &conn
@@ -1589,7 +1645,13 @@ impl<P: CredentialProvider> Actor<P> {
                     Ok(threads) => profile.review = threads,
                     Err(why) => {
                         let result = Err(why);
-                        let _ = events.send(Internal::Exported { epoch, result }).await;
+                        let _ = events
+                            .send(Internal::Exported {
+                                epoch,
+                                evidence,
+                                result,
+                            })
+                            .await;
                         return;
                     }
                 }
@@ -1601,23 +1663,43 @@ impl<P: CredentialProvider> Actor<P> {
                     profile,
                     baseline_project: None,
                 };
-                let bytes = export_bytes(&ws, kind, &ctx, &opts, tree, residual)?;
+                let bytes = match revision {
+                    Some(revision) => export_evidence_bytes(&ws, kind, &ctx, &opts, revision)?,
+                    None => export_bytes(&ws, kind, &ctx, &opts, tree, residual)?,
+                };
                 crate::settings::write_private_file(&path, &bytes)
                     .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
                 Ok::<_, String>(path.display().to_string())
             })
             .await
             .unwrap_or_else(|_| Err("the export was interrupted".to_owned()));
-            if written.is_ok()
-                && let Some(conn) = conn
-                && let Err(e) = conn.record_export(&id, kind.audit_name(), &detail).await
-            {
-                // The file is written either way; a failed audit call is
-                // logged, not shown.
-                tracing::warn!(error = %e, "the export was not recorded on the server");
+            let mut result = written;
+            if let Ok(path) = &result {
+                let audit_error = match conn {
+                    Some(conn) => conn
+                        .record_export(&id, kind.audit_name(), &detail)
+                        .await
+                        .err()
+                        .map(|err| err.to_string()),
+                    None if evidence => Some("the server connection is unavailable".to_owned()),
+                    None => None,
+                };
+                if let Some(error) = audit_error {
+                    tracing::warn!(%error, "the export was not recorded on the server");
+                    if evidence {
+                        result = Err(format!(
+                            "The file was written to {path}, but its server event could not be recorded: {error}"
+                        ));
+                    }
+                }
             }
-            let result = written;
-            let _ = events.send(Internal::Exported { epoch, result }).await;
+            let _ = events
+                .send(Internal::Exported {
+                    epoch,
+                    evidence,
+                    result,
+                })
+                .await;
         });
     }
 
@@ -2704,7 +2786,14 @@ impl<P: CredentialProvider> Actor<P> {
                 kind,
                 path,
                 profile,
-            } => self.export(kind, path, *profile),
+            } => self.export(kind, path, *profile, None),
+            Command::ExportEvidence {
+                kind,
+                path,
+                profile,
+                project_id,
+                confirmed_seq,
+            } => self.export(kind, path, *profile, Some((&project_id, confirmed_seq))),
             Command::CheckForUpdates => self.check_for_updates(),
             Command::DownloadUpdate => self.download_update(),
             Command::LoadEvents => self.load_events(),
