@@ -18,10 +18,15 @@ use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{problems, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
 use aegis_client::report::preview::ReportPreview;
-use aegis_client::report::{ExportKind, ReportContext, ReportOptions, export_report_bytes};
+use aegis_client::report::{
+    EvidenceRevision, ExportKind, ReportContext, ReportOptions, ReportProfile,
+    export_evidence_bytes,
+};
 use aegis_client::sample::can_add_sample;
-use aegis_client::settings::{Appearance, Settings, WorkbenchLayout, default_export_dir};
-use aegis_client::systems::system_rows;
+use aegis_client::settings::{
+    Appearance, Settings, WorkbenchLayout, default_export_dir, write_private_file,
+};
+use aegis_client::systems::{missing_system_names, system_rows};
 use aegis_client::table::table_for_folder;
 use aegis_client::view::{ColumnSpec, Selection, TableId};
 use aegis_client::workspace::Workspace;
@@ -53,8 +58,9 @@ use super::item_text_page::EntryView;
 use super::layout::{apply_layout, default_layout, read_layout};
 use super::overview_tab::OverviewTab;
 use super::panels::{ElementTab, ExplorerPanel, ListTab, ShortcutGroup, ShortcutsTab};
+use super::project_settings_tab::ProjectSettingsTab;
 use super::reports_tab::ReportsTab;
-use super::settings_tab::{SettingsTab, SettingsViews};
+use super::settings_tab::{AnalysisPage, SettingsTab, SettingsViews};
 use super::status_bar::{
     RiskPill, StatusSnapshot, render_notice_bar, render_status_bar, render_top_bar,
 };
@@ -72,6 +78,9 @@ use crate::theme::{Tokens, dark, light};
 pub(super) const OVERVIEW: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::Overview);
 /// The one problems tab every Problems folder opens.
 const PROBLEMS: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::Problems);
+const PROJECT_SETTINGS: ExplorerKey = ExplorerKey::Folder(Owner::Project, Folder::ProjectSettings);
+pub(super) const ATTACKER_PROFILE: ExplorerKey =
+    ExplorerKey::Folder(Owner::Project, Folder::AttackerProfile);
 
 /// The most results the palette shows.
 const PALETTE_LIMIT: usize = 12;
@@ -92,6 +101,8 @@ pub(super) enum Body {
     Table(Entity<TableTab>),
     Tree(Entity<TreeTab>),
     Item(Entity<super::item_tab::ItemTab>),
+    Analysis(Entity<SettingsTab>),
+    ProjectSettings(Entity<ProjectSettingsTab>),
     Element(Entity<ElementTab>),
 }
 
@@ -121,6 +132,33 @@ pub(super) struct ItemView {
     pub read_only: bool,
 }
 
+#[derive(PartialEq, Eq)]
+enum ReportStamp {
+    Local(u64, PathBuf, u64),
+    Hosted(u64, String, u64),
+}
+
+impl ReportStamp {
+    fn generation(&self) -> u64 {
+        match self {
+            Self::Local(g, ..) | Self::Hosted(g, ..) => *g,
+        }
+    }
+}
+
+fn write_local_evidence(
+    workspace: &Workspace,
+    kind: ExportKind,
+    context: &ReportContext,
+    options: &ReportOptions,
+    path: &Path,
+) -> Result<usize, String> {
+    let rev = EvidenceRevision::LocalSaved;
+    let bytes = export_evidence_bytes(workspace, kind, context, options, rev)?;
+    write_private_file(path, &bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.len())
+}
+
 /// The window's root view.
 pub struct Workbench {
     pub(super) workspace: Workspace,
@@ -136,14 +174,14 @@ pub struct Workbench {
     pub(super) area: Entity<DockArea>,
     pub(super) tabs: HashMap<ExplorerKey, Tab>,
     shortcuts: Option<Entity<ShortcutsTab>>,
-    reports: Option<Entity<ReportsTab>>,
+    pub(super) reports: Option<Entity<ReportsTab>>,
+    pub(super) workspace_generation: u64,
     pub(super) excel_import: Option<Entity<ExcelImportTab>>,
     pub(super) figures: Option<Entity<FiguresTab>>,
     pub(super) versions: Option<Entity<VersionsTab>>,
     trace: Option<Entity<TraceTab>>,
     what_if: Option<Entity<WhatIfTab>>,
     summary: Option<Entity<SummaryTab>>,
-    project_settings: Option<Entity<SettingsTab>>,
     palette: Option<Palette>,
     appearance: Appearance,
     pub(super) picked: Option<(ExplorerKey, String)>,
@@ -190,6 +228,8 @@ pub enum WorkbenchEvent {
     BackToStart,
     /// Open the App settings window.
     OpenAppSettings,
+    /// Open App settings on the current hosted project.
+    OpenProjectManagement,
     /// Open App settings on Updates and check.
     CheckForUpdates,
 }
@@ -327,6 +367,11 @@ impl Workbench {
         });
         let changed = cx.subscribe(&area, |this, _, ev: &DockEvent, cx| {
             if let DockEvent::LayoutChanged = ev {
+                let area = this.area.read(cx);
+                this.tabs.retain(|_, tab| {
+                    !matches!(&tab.body, Body::Analysis(_) | Body::ProjectSettings(_))
+                        || area.panel(tab.handle.panel_id(cx)).is_some()
+                });
                 this.save_layout(cx);
             }
         });
@@ -373,13 +418,13 @@ impl Workbench {
             tabs: HashMap::from([(OVERVIEW, overview)]),
             shortcuts: None,
             reports: None,
+            workspace_generation: 0,
             excel_import: None,
             figures: None,
             versions: None,
             trace: None,
             what_if: None,
             summary: None,
-            project_settings: None,
             palette: None,
             appearance,
             picked: None,
@@ -505,6 +550,10 @@ impl Workbench {
         let changes = self.changes_snapshot();
         self.bottom
             .update(cx, |b, cx| b.refresh(&self.workspace, changes, cx));
+        if let Some(tab) = &self.reports {
+            let status = self.report_source_error();
+            tab.update(cx, |t, cx| t.set_source_status(status, cx));
+        }
     }
 
     /// Whether "Add the sample TARA" is offered: an editable server project
@@ -948,23 +997,50 @@ impl Workbench {
             );
         }
         if !self.tabs.contains_key(&key) {
-            let Some((title, lines)) = self.content(key) else {
-                return;
-            };
-            let tab = if let ExplorerKey::Element(..) = key {
-                let e = cx.new(|cx| ElementTab::new(title, None, lines, cx));
-                let handle = panel_handle(e.clone());
+            let tab = if key == PROJECT_SETTINGS {
+                let wb = cx.weak_entity();
+                let name = self.name.clone().into();
+                let catalog = &self.catalog;
+                let e = cx.new(|cx| ProjectSettingsTab::new(name, catalog.clone(), wb, cx));
                 Tab {
-                    handle,
-                    body: Body::Element(e),
+                    handle: panel_handle(e.clone()),
+                    body: Body::ProjectSettings(e),
+                }
+            } else if let ExplorerKey::Folder(
+                Owner::Project,
+                folder @ (Folder::Configurations | Folder::AttackerProfile),
+            ) = key
+            {
+                let (page, label) = if folder == Folder::Configurations {
+                    (AnalysisPage::Configurations, "explorer-configurations")
+                } else {
+                    (AnalysisPage::AttackerProfile, "explorer-attacker-profile")
+                };
+                let title = self.catalog.tr(label).into();
+                let name = self.name.clone().into();
+                let views = self.settings_views();
+                let wb = cx.weak_entity();
+                let e = cx.new(|cx| SettingsTab::new(title, name, page, views, wb, cx));
+                Tab {
+                    handle: panel_handle(e.clone()),
+                    body: Body::Analysis(e),
+                }
+            } else if let Some((title, lines)) = self.content(key) {
+                if matches!(key, ExplorerKey::Element(..)) {
+                    let e = cx.new(|cx| ElementTab::new(title, None, lines, cx));
+                    Tab {
+                        handle: panel_handle(e.clone()),
+                        body: Body::Element(e),
+                    }
+                } else {
+                    let l = cx.new(|cx| ListTab::new(title, None, lines, cx));
+                    Tab {
+                        handle: panel_handle(l.clone()),
+                        body: Body::List(l),
+                    }
                 }
             } else {
-                let l = cx.new(|cx| ListTab::new(title, None, lines, cx));
-                let handle = panel_handle(l.clone());
-                Tab {
-                    handle,
-                    body: Body::List(l),
-                }
+                return;
             };
             self.tabs.insert(key, tab);
         }
@@ -1053,7 +1129,7 @@ impl Workbench {
         for ((title, lines), body) in updates {
             match body {
                 Body::Overview(_) | Body::Table(_) | Body::Tree(_) => {}
-                Body::Item(_) => {}
+                Body::Item(_) | Body::Analysis(_) | Body::ProjectSettings(_) => {}
                 Body::List(e) if skip != Some(e.entity_id()) => {
                     e.update(cx, |t, cx| t.set(title, None, lines, cx));
                 }
@@ -1081,12 +1157,18 @@ impl Workbench {
         }
         self.refresh_tables(None, skip, cx);
         self.refresh_trees(skip, cx);
-        if let Some(tab) = self.project_settings.clone()
-            && skip != Some(tab.entity_id())
-        {
-            let views = self.settings_views();
-            let pname = project_name.clone();
-            tab.update(cx, |t, cx| t.set_views(pname, views, cx));
+        let mut views = None;
+        for tab in self.tabs.values() {
+            match &tab.body {
+                Body::Analysis(e) if skip != Some(e.entity_id()) => {
+                    let views = views.get_or_insert_with(|| self.settings_views()).clone();
+                    e.update(cx, |t, cx| t.set_views(project_name.clone(), views, cx));
+                }
+                Body::ProjectSettings(e) => {
+                    e.update(cx, |t, cx| t.set_project_name(project_name.clone(), cx));
+                }
+                _ => {}
+            }
         }
         if let Some(tab) = self.reports.clone() {
             let opts = ReportOptions {
@@ -1385,7 +1467,7 @@ impl Workbench {
             }
             "show-shortcuts" => self.show_shortcuts(window, cx),
             "show-reports" => self.show_reports(window, cx),
-            "show-settings" => self.show_settings(window, cx),
+            "show-settings" => self.open(PROJECT_SETTINGS, window, cx),
             "show-traceability" => self.show_traceability(window, cx),
             "show-what-if" => self.show_what_if(window, cx),
             "show-summary" => self.show_summary(window, cx),
@@ -1416,6 +1498,9 @@ impl Workbench {
             "back-to-start" => self.leave(Leave::Start, window, cx),
             "quit" => self.leave(Leave::Quit, window, cx),
             "app-settings" => cx.emit(WorkbenchEvent::OpenAppSettings),
+            "project-management" if self.hosted.is_some() => {
+                cx.emit(WorkbenchEvent::OpenProjectManagement);
+            }
             "check-for-updates" => cx.emit(WorkbenchEvent::CheckForUpdates),
             "add-sample" if self.hosted.is_none() => {
                 self.set_note(Some(self.catalog.tr("workbench-sample-server-only")), cx);
@@ -1639,12 +1724,6 @@ impl Workbench {
         {
             return remove(&self.area, e, window, cx);
         }
-        if let Some(e) = self.project_settings.clone()
-            && panel_handle(e.clone()).panel_id(cx) == id
-        {
-            self.project_settings = None;
-            return remove(&self.area, &e, window, cx);
-        }
         if let Some(e) = self.reports.clone()
             && panel_handle(e.clone()).panel_id(cx) == id
         {
@@ -1694,6 +1773,8 @@ impl Workbench {
             Some(Body::Table(e)) => remove(area, e, window, cx),
             Some(Body::Tree(e)) => remove(area, e, window, cx),
             Some(Body::Item(e)) => remove(area, e, window, cx),
+            Some(Body::Analysis(e)) => remove(area, e, window, cx),
+            Some(Body::ProjectSettings(e)) => remove(area, e, window, cx),
             Some(Body::Element(e)) => remove(area, e, window, cx),
             None => {}
         }
@@ -1779,6 +1860,13 @@ impl Workbench {
     /// What the report of `opts` would print, for the Reports tab.
     #[must_use]
     pub fn report_preview(&self, opts: &ReportOptions) -> ReportPreview {
+        if let Some(problem) = self.report_scope_error(&opts.profile) {
+            return ReportPreview {
+                title: problem,
+                watermark: String::new(),
+                sections: Vec::new(),
+            };
+        }
         let ctx = self.report_context();
         aegis_client::report::preview::report_preview(&self.workspace, &ctx, opts)
     }
@@ -1790,6 +1878,49 @@ impl Workbench {
             .into_iter()
             .map(|r| r.name)
             .collect()
+    }
+
+    pub(super) fn report_source_error(&self) -> Option<String> {
+        if self.hosted.is_some() {
+            self.has_unsaved_changes()
+                .then(|| self.catalog.tr("workbench-report-pending"))
+        } else {
+            (self.folder().is_none() || self.has_unsaved_changes())
+                .then(|| self.catalog.tr("workbench-report-save"))
+        }
+    }
+
+    pub(super) fn report_scope_error(&self, profile: &ReportProfile) -> Option<String> {
+        let missing = missing_system_names(self.workspace.project(), &profile.filters.systems);
+        if missing.is_empty() {
+            return None;
+        }
+        let names: String = format!("{missing:?}").chars().take(240).collect();
+        Some(
+            self.catalog
+                .tr_with("workbench-report-invalid-scope", &[("names", &names)]),
+        )
+    }
+
+    pub(super) fn report_export_error(&self, profile: &ReportProfile) -> Option<String> {
+        self.report_source_error()
+            .or_else(|| self.report_scope_error(profile))
+    }
+
+    fn report_stamp(&self) -> Option<ReportStamp> {
+        let g = self.workspace_generation;
+        match &self.hosted {
+            Some(link) => Some(ReportStamp::Hosted(
+                g,
+                link.project_id.clone(),
+                link.confirmed_seq,
+            )),
+            None => Some(ReportStamp::Local(
+                g,
+                self.folder()?.to_path_buf(),
+                self.workspace.confirmed_seq(),
+            )),
+        }
     }
 
     /// Exports `kind` using `opts` to `path`, returning the written byte count.
@@ -1807,10 +1938,10 @@ impl Workbench {
             // Writing it here would leave the server's event log without it.
             return Err("a server project is exported through its session".to_owned());
         }
-        let ctx = self.report_context();
-        let bytes = export_report_bytes(&self.workspace, kind, &ctx, opts, None, true)?;
-        std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
-        Ok(bytes.len())
+        if let Some(problem) = self.report_export_error(&opts.profile) {
+            return Err(problem);
+        }
+        write_local_evidence(&self.workspace, kind, &self.report_context(), opts, path)
     }
 
     /// Prompts for a save path and writes the selected report export format.
@@ -1821,6 +1952,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(problem) = self.report_export_error(&opts.profile) {
+            self.set_note(Some(problem), cx);
+            return;
+        }
+        let Some(stamp) = self.report_stamp() else {
+            return;
+        };
         let stem: String = self
             .name
             .chars()
@@ -1840,56 +1978,82 @@ impl Workbench {
             .map(Path::to_path_buf)
             .unwrap_or_else(default_export_dir);
         let rx = cx.prompt_for_new_path(&dir, Some(&filename));
+        let executor = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(path))) = rx.await {
-                let _ = this.update_in(cx, |w, _, cx| {
-                    if w.hosted.is_some() {
-                        w.export_hosted(kind, opts, path, cx);
-                        return;
-                    }
-                    match w.export_report_to_path(kind, &opts, &path) {
+            let Ok(Ok(Some(path))) = rx.await else {
+                return;
+            };
+            let Ok(Some(task)) = this.update_in(cx, |w, _, cx| {
+                if w.report_stamp().as_ref() != Some(&stamp) {
+                    w.set_note(Some(w.catalog.tr("workbench-report-source-changed")), cx);
+                    return None;
+                }
+                if let Some(problem) = w.report_export_error(&opts.profile) {
+                    w.set_note(Some(problem), cx);
+                    return None;
+                }
+                if w.hosted.is_some() {
+                    w.export_hosted(kind, opts, path, cx);
+                    return None;
+                }
+                let project = w.workspace.project().clone();
+                let context = w.report_context();
+                Some(executor.spawn(async move {
+                    let workspace = Workspace::new(project, context.seq);
+                    match write_local_evidence(&workspace, kind, &context, &opts, &path) {
                         Ok(_) => {
                             let label = path
                                 .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| path.display().to_string());
-                            w.set_note(Some(format!("Exported {label}")), cx);
+                                .unwrap_or(path.as_os_str())
+                                .to_string_lossy();
+                            format!("Exported {label}")
                         }
-                        Err(err) => w.set_note(Some(err), cx),
+                        Err(error) => error,
                     }
-                });
-            }
+                }))
+            }) else {
+                return;
+            };
+            let note = task.await;
+            let _ = this.update_in(cx, |w, _, cx| {
+                if w.workspace_generation == stamp.generation() {
+                    w.set_note(Some(note), cx);
+                }
+            });
         })
         .detach();
     }
 
-    /// The attacker profile and conditions, for the settings tab.
+    /// The attacker profile and conditions for the analysis tabs.
     #[must_use]
     pub fn settings_views(&self) -> SettingsViews {
         SettingsViews::build(&self.workspace, &self.catalog)
     }
 
-    /// The settings tab, when it is open.
+    /// The requested analysis tab, when open.
     #[must_use]
-    pub fn settings_tab(&self) -> Option<&Entity<SettingsTab>> {
-        self.project_settings.as_ref()
+    pub fn analysis_tab(&self, page: AnalysisPage) -> Option<&Entity<SettingsTab>> {
+        let folder = match page {
+            AnalysisPage::Configurations => Folder::Configurations,
+            AnalysisPage::AttackerProfile => Folder::AttackerProfile,
+        };
+        match &self
+            .tabs
+            .get(&ExplorerKey::Folder(Owner::Project, folder))?
+            .body
+        {
+            Body::Analysis(e) => Some(e),
+            _ => None,
+        }
     }
 
-    /// Opens (or shows) the project settings tab.
-    fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let entity = match &self.project_settings {
-            Some(e) => e.clone(),
-            None => {
-                let views = self.settings_views();
-                let title = self.catalog.tr("cmd-show-settings").into();
-                let project_name = SharedString::from(self.name.clone());
-                let wb = cx.weak_entity();
-                let e = cx.new(|cx| SettingsTab::new(title, project_name, views, wb, cx));
-                self.project_settings = Some(e.clone());
-                e
-            }
-        };
-        self.show_tab(panel_handle(entity), window, cx);
+    /// The project settings tab, when open.
+    #[must_use]
+    pub fn project_settings_tab(&self) -> Option<&Entity<ProjectSettingsTab>> {
+        match &self.tabs.get(&PROJECT_SETTINGS)?.body {
+            Body::ProjectSettings(e) => Some(e),
+            _ => None,
+        }
     }
 
     /// Makes a system from system template `item` of the base library and
@@ -2127,17 +2291,33 @@ impl Workbench {
         self.reports.as_ref()
     }
 
+    /// The workstation default for a fresh report in the current project.
+    #[must_use]
+    pub fn default_report_profile(&self) -> ReportProfile {
+        let mut profile = self.settings.report_profile();
+        profile.filters.systems.clear();
+        profile
+    }
+
     /// Opens (or shows) the Reports tab.
     fn show_reports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entity = match &self.reports {
             Some(e) => e.clone(),
             None => {
-                let preview = self.report_preview(&ReportOptions::default());
+                let profile = self.default_report_profile();
+                let preview = self.report_preview(&ReportOptions {
+                    profile: profile.clone(),
+                    ..ReportOptions::default()
+                });
                 let title = self.catalog.tr("cmd-show-reports").into();
                 let project_name = SharedString::from(self.name.clone());
                 let systems = self.system_names();
                 let wb = cx.weak_entity();
-                let e = cx.new(|cx| ReportsTab::new(title, project_name, preview, systems, wb, cx));
+                let status = self.report_source_error();
+                let initial = (profile, preview);
+                let e = cx.new(|cx| {
+                    ReportsTab::new(title, project_name, initial, systems, status, wb, cx)
+                });
                 self.reports = Some(e.clone());
                 e
             }

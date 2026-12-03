@@ -338,6 +338,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.workspace_generation += 1;
+        if let Some(reports) = self.reports.take() {
+            remove(&self.area, &reports, window, cx);
+        }
         let project = ws.project();
         self.methodology = Arc::clone(project.methodology());
         self.names = project.methodology().element_names().clone();
@@ -377,6 +381,8 @@ impl Workbench {
                 Body::Table(e) => remove(&self.area, e, window, cx),
                 Body::Tree(e) => remove(&self.area, e, window, cx),
                 Body::Item(e) => remove(&self.area, e, window, cx),
+                Body::Analysis(e) => remove(&self.area, e, window, cx),
+                Body::ProjectSettings(e) => remove(&self.area, e, window, cx),
                 Body::Element(e) => remove(&self.area, e, window, cx),
             }
         }

@@ -1284,15 +1284,52 @@ pub fn report_pdf_with_options(
     ctx: &ReportContext,
     opts: &ReportOptions,
 ) -> Result<Vec<u8>, PdfError> {
-    let doc = super::doc::report_doc_with_options(ws, ctx, opts);
+    render_pdf(&super::doc::report_doc_with_options(ws, ctx, opts), ctx)
+}
+
+pub(super) fn render_pdf(doc: &ReportDoc, ctx: &ReportContext) -> Result<Vec<u8>, PdfError> {
     let mut fonts = Fonts::new()?;
-    let pages = layout(&doc, &mut fonts);
-    render(&doc, ctx, &pages, &mut fonts)
+    let pages = layout(doc, &mut fonts);
+    render(doc, ctx, &pages, &mut fonts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evidence_identity_reaches_pdf_layout_without_cover() {
+        let ws = Workspace::empty(std::sync::Arc::new(
+            aegis_model::Methodology::iso21434_r155().expect("builtin methodology"),
+        ));
+        let ctx = ReportContext {
+            project: "Vehicle".into(),
+            user: "Mira".into(),
+            now_ms: 0,
+            seq: 42,
+            unsaved: false,
+        };
+        let mut opts = ReportOptions::default();
+        opts.profile.sections.cover = false;
+        let doc = super::super::doc::evidence_doc(
+            &ws,
+            &ctx,
+            &opts,
+            vec![vec!["Confirmed server sequence".into(), "42".into()]],
+        );
+        let mut fonts = Fonts::new().expect("fonts load");
+        let pages = layout(&doc, &mut fonts);
+        let first = &pages.pages[0];
+        for expected in ["Evidence identity", "Confirmed server sequence", "42"] {
+            assert!(
+                first.iter().any(|item| matches!(
+                    item,
+                    Item::Text { text, .. } if text == expected
+                )),
+                "missing PDF text: {expected}"
+            );
+        }
+    }
 
     #[test]
     fn the_cjk_fallback_maps_japanese_without_a_question_mark() {
