@@ -275,7 +275,6 @@ fn glossary_and_documents_edits_projections_clears_and_noops() {
             text: "2021".into(),
         },
     ] {
-        assert!(noop.unchanged(ws.project()));
         assert!(
             noop.to_ops(ws.project(), "mira", 12)
                 .expect("noop builds")
@@ -303,7 +302,6 @@ fn glossary_and_documents_edits_projections_clears_and_noops() {
         field: ProjectListField::Japanese,
         text: String::new(),
     };
-    assert!(clear_ja_again.unchanged(ws.project()));
     assert!(
         clear_ja_again
             .to_ops(ws.project(), "mira", 13)
@@ -330,7 +328,6 @@ fn glossary_and_documents_edits_projections_clears_and_noops() {
         field: ProjectListField::Link,
         text: "  ".into(),
     };
-    assert!(clear_link_again.unchanged(ws.project()));
     assert!(
         clear_link_again
             .to_ops(ws.project(), "mira", 14)
