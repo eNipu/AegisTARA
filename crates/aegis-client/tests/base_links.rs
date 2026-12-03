@@ -3,12 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use aegis_client::commands::Edit;
-use aegis_client::templates::derive_ops;
+use aegis_client::base::{base_links, target_live};
+use aegis_client::commands::{Edit, EditError};
+use aegis_client::templates::{
+    TEMPLATE_KEY, TEMPLATE_VERSION_KEY, derive_ops, integration_rows, template_of,
+};
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::library::LibraryPack;
 use aegis_model::{
-    AttrValue, Element, ElementId, ElementKind, Methodology, OpCodec, Project, PropertySet,
+    AttrValue, ComponentId, Element, ElementId, ElementKind, ElementRef, InterfaceId, Methodology,
+    OpCodec, Project, PropertySet,
 };
 
 fn methodology() -> Arc<Methodology> {
@@ -191,6 +195,196 @@ fn undo_derive_restores_bytes() {
     assert_ne!(saved(&ws), before);
     ws.undo().expect("undo");
     assert_eq!(saved(&ws), before);
+}
+
+fn derive_into(system: ElementId) -> Edit {
+    let pack = pack();
+    Edit::DeriveIntoSystem {
+        item: item(&pack, "ecu-template"),
+        pack,
+        system,
+    }
+}
+
+fn assert_storage_round_trip(ws: &Workspace) {
+    let p = ws.project();
+    assert_eq!(
+        Project::load(saved(ws).as_slice(), methodology()).expect("loads snapshot"),
+        *p
+    );
+    let files = p.to_workspace_files().expect("saves workspace");
+    assert_eq!(
+        Project::from_workspace_files(
+            files.iter().map(|f| (f.path.as_str(), f.bytes.as_slice())),
+            methodology(),
+        )
+        .expect("loads workspace"),
+        *p
+    );
+}
+
+#[test]
+fn attach_to_existing_system_and_refuse_a_second_attachment() {
+    let mut ws = workspace();
+    let system = ElementId::new_v7();
+    let local = ComponentId::new_v7();
+    run(
+        &mut ws,
+        &Edit::AddSystem {
+            id: system,
+            name: "Existing gateway".into(),
+        },
+    );
+    run(
+        &mut ws,
+        &Edit::AddSystemComponent {
+            id: local,
+            name: "ECU".into(),
+            system: Some(system),
+        },
+    );
+    let before = saved(&ws);
+    let edit = derive_into(system);
+    run(&mut ws, &edit);
+    let p = ws.project();
+    assert_eq!(
+        p.element(system).expect("system").name(),
+        "Existing gateway"
+    );
+    assert_eq!(p.elements(ElementKind::System).count(), 1);
+    assert!(template_of(p, system).is_some());
+    assert_eq!(links(p).len(), 19);
+    assert_eq!(p.components().count(), 2);
+    assert!(
+        p.components()
+            .all(|(_, _, c)| c.name() == "ECU" && c.system() == Some(system))
+    );
+    assert_ne!(
+        text(link(p, "component", "ECU"), "target"),
+        Some(local.to_string().as_str())
+    );
+    assert_eq!(p.conditions().count(), 5);
+    assert!(
+        p.conditions()
+            .all(|(_, _, c)| c.name().starts_with("Existing gateway: "))
+    );
+    assert_eq!(
+        edit.to_ops(p, "mira", 1).expect_err("already attached"),
+        EditError::Library("this system already has a base; review it or use Detach first".into())
+    );
+    assert_storage_round_trip(&ws);
+    ws.undo().expect("undo attachment");
+    assert_eq!(saved(&ws), before);
+}
+
+#[test]
+fn detach_with_local_changes_and_derive_again() {
+    let mut ws = workspace();
+    let system = derive(&mut ws);
+    let p = ws.project();
+    let (_, component, _) = p.components().next().expect("component");
+    let (_, tree, t) = p.attack_trees().next().expect("tree");
+    let (_, dead_node, _) = t
+        .iter()
+        .find(|(_, _, n)| n.label() == "Exploit the Bluetooth stack")
+        .expect("Bluetooth node");
+    let old_interface: InterfaceId = text(link(p, "interface", "Diagnostic port"), "target")
+        .expect("target")
+        .parse()
+        .expect("interface ID");
+    let old_interface = ElementRef::Interface(old_interface);
+    let old_answer = integration_rows(p, &pack(), system)
+        .into_iter()
+        .find(|row| row.label == "Physical diagnostic access (OBD)")
+        .expect("OBD")
+        .condition;
+    run(
+        &mut ws,
+        &Edit::RenameComponent {
+            component,
+            name: "Local ECU".into(),
+        },
+    );
+    run(
+        &mut ws,
+        &Edit::SetConditionPresent {
+            condition: old_answer,
+            present: false,
+        },
+    );
+    run(
+        &mut ws,
+        &Edit::RemoveTreeNode {
+            tree,
+            node: dead_node,
+        },
+    );
+    let old_links = base_links(ws.project());
+    assert_eq!(old_links.len(), 19);
+    assert_eq!(
+        old_links
+            .iter()
+            .filter(|l| !target_live(ws.project(), l))
+            .count(),
+        1
+    );
+    let old_conditions: BTreeSet<_> = ws.project().conditions().map(|(_, id, _)| id).collect();
+    let attached = saved(&ws);
+    let detach = Edit::DetachBase { system };
+    run(&mut ws, &detach);
+    let p = ws.project();
+    let el = p.element(system).expect("system");
+    assert!(el.attribute(TEMPLATE_KEY).is_none());
+    assert!(el.attribute(TEMPLATE_VERSION_KEY).is_none());
+    assert!(
+        el.attributes()
+            .iter()
+            .all(|(key, _)| !key.starts_with("ip-"))
+    );
+    assert!(links(p).is_empty());
+    assert_eq!(
+        p.conditions().map(|(_, id, _)| id).collect::<BTreeSet<_>>(),
+        old_conditions
+    );
+    assert!(p.applicability().is_excluded(old_interface));
+    assert_storage_round_trip(&ws);
+    let detached = saved(&ws);
+    ws.undo().expect("undo detach");
+    assert_eq!(saved(&ws), attached);
+    run(&mut ws, &detach);
+    assert_eq!(saved(&ws), detached);
+
+    run(&mut ws, &derive_into(system));
+    let p = ws.project();
+    assert!(template_of(p, system).is_some());
+    let new_links = base_links(p);
+    assert_eq!(new_links.len(), 19);
+    assert!(new_links.iter().all(|new| {
+        new.system == system
+            && target_live(p, new)
+            && old_links
+                .iter()
+                .all(|old| old.id != new.id && old.target != new.target)
+    }));
+    let rows = integration_rows(p, &pack(), system);
+    assert_eq!(rows.len(), 5);
+    assert!(
+        rows.iter()
+            .all(|row| !old_conditions.contains(&row.condition))
+    );
+    assert_eq!(p.conditions().count(), old_conditions.len() + rows.len());
+    assert!(
+        old_conditions
+            .iter()
+            .all(|id| p.condition_idx(id).is_some())
+    );
+    assert!(p.applicability().is_excluded(old_interface));
+    assert_eq!(p.attack_trees().count(), 2);
+    assert!(p.components().any(|(_, id, c)| {
+        id == component && c.name() == "Local ECU" && c.system() == Some(system)
+    }));
+    ws.undo().expect("undo reattachment");
+    assert_eq!(saved(&ws), detached);
 }
 
 #[test]
