@@ -516,9 +516,8 @@ impl Workbench {
                 }
                 Ok(folder)
             })
-            .map_err(|error| {
+            .inspect_err(|error| {
                 self.set_note(Some(error.clone()), cx);
-                error
             })?;
         self.name = folder.name();
         self.folder = Some(folder);
