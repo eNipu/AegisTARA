@@ -56,6 +56,15 @@ impl ReviewThreadBody {
         self.target
     }
 
+    /// Localized change status shown next to the note's author and time.
+    pub fn note_change_label(&self, workbench: &Workbench, entry_id: &str) -> String {
+        self.catalog.tr(match workbench.review_change(entry_id) {
+            ReviewChange::Changed => "review-changed",
+            ReviewChange::Unchanged => "review-unchanged",
+            ReviewChange::Unknown => "review-unknown",
+        })
+    }
+
     /// Opens a composer for a new thread or a reply.
     pub fn compose(&mut self, thread: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.pending.is_none() && self.draft.is_none() {
@@ -173,18 +182,14 @@ impl Render for ReviewThreadBody {
                             .gap_1()
                             .child(div().font_semibold().child(tr(status)))
                             .children(thread.notes.iter().map(|note| {
-                                let status = match workbench.review_change(&note.entry_id) {
-                                    ReviewChange::Changed => "review-changed",
-                                    ReviewChange::Unchanged => "review-unchanged",
-                                    ReviewChange::Unknown => "review-unknown",
-                                };
+                                let status = self.note_change_label(workbench, &note.entry_id);
                                 let when = format_ms_lang(note.created_ms, self.catalog.language());
                                 v_flex()
-                                    .child(div().text_xs().child(format!(
-                                        "{} · {when} · {}",
-                                        note.author,
-                                        tr(status)
-                                    )))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .child(format!("{} · {when} · {status}", note.author)),
+                                    )
                                     .child(div().child(note.text.clone()))
                             }))
                             .child(
