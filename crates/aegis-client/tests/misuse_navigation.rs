@@ -69,7 +69,7 @@ fn pack_visibility_controls_navigation_and_preserves_saved_cases() {
             Edit::AddAsset {
                 id: asset,
                 name: "Receiver".into(),
-                properties: vec![0],
+                properties: (0..methodology.properties().count()).collect(),
             },
             Edit::AddThreat {
                 id: threat,
