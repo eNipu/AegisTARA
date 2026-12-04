@@ -27,6 +27,7 @@ use std::{collections::HashMap, rc::Rc};
 use super::color;
 use super::external_refs_editor::ExternalRefsEditor;
 use super::panels::dock_panel;
+use super::trace_links_editor::TraceLinksEditor;
 use super::widgets::{breadcrumb_bar, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
@@ -71,6 +72,7 @@ enum TraceMode {
     Matrix,
     Graph,
     ExternalRefs,
+    TraceLinks,
 }
 
 /// The matrix with its coverage numbers.
@@ -83,6 +85,7 @@ pub struct TraceTab {
     graph_view: TraceGraphView,
     mode: TraceMode,
     external_refs: Option<Entity<ExternalRefsEditor>>,
+    trace_links: Option<Entity<TraceLinksEditor>>,
     graph_scroll: ScrollHandle,
     /// The graph box whose chain is lit: its column and element.
     lit: Option<(usize, Selection)>,
@@ -116,6 +119,7 @@ impl TraceTab {
             graph_view,
             mode: TraceMode::Matrix,
             external_refs: None,
+            trace_links: None,
             graph_scroll: ScrollHandle::new(),
             lit: None,
             baseline: None,
@@ -288,6 +292,16 @@ impl TraceTab {
         let wb = self.workbench.clone();
         self.external_refs
             .get_or_insert_with(|| cx.new(|cx| ExternalRefsEditor::new(catalog, wb, window, cx)))
+    }
+
+    fn show_trace_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mode = TraceMode::TraceLinks;
+        if self.trace_links.is_none() {
+            let catalog = Rc::clone(&self.catalog);
+            let wb = self.workbench.clone();
+            self.trace_links = Some(cx.new(|cx| TraceLinksEditor::new(catalog, wb, window, cx)));
+        }
+        cx.notify();
     }
 
     /// The number of the box whose chain is lit.
@@ -561,7 +575,7 @@ impl TraceTab {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == TraceMode::ExternalRefs {
+        if matches!(self.mode, TraceMode::ExternalRefs | TraceMode::TraceLinks) {
             return;
         }
         if self.mode == TraceMode::Graph {
@@ -691,11 +705,26 @@ impl Render for TraceTab {
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.set_external_refs_mode(window, cx);
                 })),
+            )
+            .child(
+                mode_chip(
+                    "trace-mode-links",
+                    "section-trace-links",
+                    self.mode == TraceMode::TraceLinks,
+                )
+                .debug_selector(|| "trace-mode-links".into())
+                .on_click(cx.listener(|this, _, window, cx| this.show_trace_links(window, cx))),
             );
         let body = match self.mode {
             TraceMode::Graph => vec![self.render_graph(&t, cx)],
             TraceMode::ExternalRefs => self
                 .external_refs
+                .iter()
+                .cloned()
+                .map(IntoElement::into_any_element)
+                .collect(),
+            TraceMode::TraceLinks => self
+                .trace_links
                 .iter()
                 .cloned()
                 .map(IntoElement::into_any_element)
@@ -731,16 +760,19 @@ impl Render for TraceTab {
                     )
                 }))
             })
-            .when(self.mode != TraceMode::ExternalRefs, |d| {
-                d.child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap_1()
-                        .px_3()
-                        .py_2()
-                        .children(coverage),
-                )
-            })
+            .when(
+                matches!(self.mode, TraceMode::Matrix | TraceMode::Graph),
+                |d| {
+                    d.child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_1()
+                            .px_3()
+                            .py_2()
+                            .children(coverage),
+                    )
+                },
+            )
             .children(body)
     }
 }

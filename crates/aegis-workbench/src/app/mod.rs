@@ -41,6 +41,7 @@ mod table_chrome;
 mod table_edit;
 mod table_popovers;
 mod table_tab;
+mod trace_links_editor;
 mod trace_tab;
 mod trace_targets;
 mod tree_edit;
