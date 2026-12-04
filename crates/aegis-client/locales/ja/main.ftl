@@ -710,6 +710,16 @@ workbench-trace-export-hosted = SVG のエクスポートはローカルプロ�
 workbench-trace-export-saved = トレーサビリティの SVG をエクスポートしました。
 workbench-trace-export-error = トレーサビリティの SVG をエクスポートできませんでした: { $error }
 
+trace-add-requirement = 要求事項を追加
+trace-add-verification = 検証を追加
+trace-edit-description = 説明を編集
+trace-allocated-to-item = アイテムに割り当てる
+trace-verification-method = 検証方法
+trace-verification-result = 検証結果
+trace-edit-field = 編集
+trace-link-components = コンポーネント
+trace-unlink-target = リンクを解除
+
 # App settings (job 213)
 app-settings-title = アプリ設定
 app-settings-search = 設定を検索

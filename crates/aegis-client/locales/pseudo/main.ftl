@@ -711,6 +711,16 @@ workbench-trace-export-hosted = ⟦SVG éxpôrt îs âvâîlâblé fôr lôcâl 
 workbench-trace-export-saved = ⟦Trâcéâbîlîtý SVG éxpôrtéd.␣⟧
 workbench-trace-export-error = ⟦Côûld nôt éxpôrt trâcéâbîlîtý SVG: { $error }␣⟧
 
+trace-add-requirement = ⟦Âdd réqûîrémént␣⟧
+trace-add-verification = ⟦Âdd vérîfîcâtîôn␣⟧
+trace-edit-description = ⟦Édît déscrîptîôn␣⟧
+trace-allocated-to-item = ⟦Âllôcâté tô îtém␣⟧
+trace-verification-method = ⟦Vérîfîcâtîôn méthôd␣⟧
+trace-verification-result = ⟦Vérîfîcâtîôn résûlt␣⟧
+trace-edit-field = ⟦Édît␣⟧
+trace-link-components = ⟦Cômpônénts␣⟧
+trace-unlink-target = ⟦Ûnlînk␣⟧
+
 # App settings (job 213)
 app-settings-title = ⟦App séttîngs␣⟧
 app-settings-search = ⟦Séârch séttîngs␣⟧

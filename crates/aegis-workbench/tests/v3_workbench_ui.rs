@@ -2988,3 +2988,523 @@ fn glossary_documents_opens_from_outputs_edits_both_lists_and_respects_read_only
         assert!(t.rows(ProjectListKind::Documents).is_empty());
     });
 }
+
+fn requirement_editor_fields_project(
+    cx: &mut TestAppContext,
+    declared_choices: bool,
+) -> (Entity<Workbench>, &mut VisualTestContext) {
+    use std::sync::Arc;
+
+    use aegis_model::{Methodology, Project};
+    use serde_json::json;
+
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        bind_all(cx);
+    });
+    let (wb, vcx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Workbench::new(
+            Rc::new(Catalog::load(Language::Ja)),
+            Appearance::Light,
+            None,
+            window,
+            cx,
+        )
+    });
+    let mut pack: serde_json::Value =
+        serde_json::from_str(Methodology::iso21434_r155_pack()).expect("built-in pack JSON");
+    let definition = pack["methodology"].as_object_mut().expect("definition");
+    definition.remove("translations");
+    definition.remove("verification_methods");
+    definition.remove("verification_results");
+    if declared_choices {
+        definition.insert(
+            "verification_methods".into(),
+            json!([{"key": "bench", "label": "Bench test"}]),
+        );
+        definition.insert(
+            "verification_results".into(),
+            json!([{"key": "pass", "label": "Pass"}]),
+        );
+        definition.insert(
+            "translations".into(),
+            json!({"ja": {
+                "verification_methods": {"bench": "実機試験"},
+                "verification_results": {"pass": "合格"}
+            }}),
+        );
+    }
+    let project = Project::new(Arc::new(
+        Methodology::read_pack(pack.to_string().as_bytes()).expect("fixture pack"),
+    ));
+    wb.update_in(vcx, |w, window, cx| {
+        w.show_project(project, "Requirements fixture", None, window, cx);
+        w.run("show-traceability", window, cx);
+    });
+    (wb, vcx)
+}
+
+fn requirement_editor_fields_draw(vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn requirement_editor_fields_click(vcx: &mut VisualTestContext, selector: &'static str) {
+    requirement_editor_fields_draw(vcx);
+    let bounds = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("missing {selector}"));
+    vcx.simulate_click(bounds.center(), gpui::Modifiers::default());
+    requirement_editor_fields_draw(vcx);
+}
+
+#[gpui::test]
+fn requirement_editor_fields_edit_records_and_store_pack_keys(cx: &mut TestAppContext) {
+    use aegis_client::commands::VerificationField::{Method, Result};
+    use aegis_model::{AttrValue, ElementKind, ElementRef};
+
+    let (wb, vcx) = requirement_editor_fields_project(cx, true);
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.trace_tab().cloned())
+        .expect("Traceability");
+    let editor = vcx.read_entity(&tab, |t, _| t.requirements_editor().clone());
+    let click = requirement_editor_fields_click;
+    click(vcx, "trace-mode-requirements");
+    assert!(vcx.debug_bounds("trace-requirements-editor").is_some());
+    let type_draft = |vcx: &mut VisualTestContext, text: &str| {
+        editor.update_in(vcx, |e, window, cx| e.set_draft_text(text, window, cx));
+    };
+    let first = |vcx: &mut VisualTestContext, kind| {
+        vcx.read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .elements(kind)
+                .next()
+                .expect("added record")
+                .0
+        })
+    };
+
+    click(vcx, "trace-add-requirement");
+    click(vcx, "trace-apply");
+    assert!(
+        vcx.debug_bounds("trace-apply").is_some(),
+        "invalid name keeps the draft"
+    );
+    type_draft(vcx, "Authenticate updates");
+    click(vcx, "trace-apply");
+    let requirement = first(vcx, ElementKind::Requirement);
+    click(vcx, "trace-description");
+    type_draft(vcx, "Validate the signature.\nReject an unsigned update.");
+    click(vcx, "trace-apply");
+    click(vcx, "trace-allocate");
+
+    click(vcx, "trace-add-verification");
+    type_draft(vcx, "Test update rejection");
+    click(vcx, "trace-apply");
+    let verification = first(vcx, ElementKind::Verification);
+    assert!(wb.update(vcx, |w, cx| {
+        w.apply_edit(
+            &Edit::SetVerificationField {
+                id: verification,
+                field: Method,
+                value: "legacy-review".into(),
+            },
+            cx,
+        )
+    }));
+    vcx.read_entity(&editor, |e, cx| {
+        assert_eq!(
+            e.verification_choices(Method, cx),
+            [("bench".into(), "実機試験".into())]
+        );
+        assert_eq!(
+            e.verification_choices(Result, cx),
+            [("pass".into(), "合格".into())]
+        );
+    });
+    click(vcx, "trace-result-1");
+    click(vcx, "trace-rename");
+    type_draft(vcx, "Discard this");
+    click(vcx, "trace-cancel");
+    vcx.read_entity(&wb, |w, _| {
+        let project = w.workspace().project();
+        let req = project.element(requirement).expect("requirement");
+        assert_eq!(req.name(), "Authenticate updates");
+        assert_eq!(
+            req.attribute("allocated-item"),
+            Some(&AttrValue::Choice("yes".into()))
+        );
+        assert_eq!(
+            project.description(ElementRef::Element(requirement)),
+            Some("Validate the signature.\nReject an unsigned update.")
+        );
+        let ver = project.element(verification).expect("verification");
+        assert_eq!(ver.name(), "Test update rejection");
+        assert_eq!(
+            ver.attribute("method"),
+            Some(&AttrValue::Text("legacy-review".into()))
+        );
+        assert_eq!(
+            ver.attribute("result"),
+            Some(&AttrValue::Choice("pass".into()))
+        );
+    });
+    click(vcx, "trace-method-1");
+    click(vcx, "trace-result-0");
+    click(vcx, "trace-rename");
+    type_draft(vcx, "Test unsigned updates");
+    click(vcx, "trace-apply");
+    vcx.read_entity(&wb, |w, _| {
+        let ver = w
+            .workspace()
+            .project()
+            .element(verification)
+            .expect("verification");
+        assert_eq!(ver.name(), "Test unsigned updates");
+        assert_eq!(
+            ver.attribute("method"),
+            Some(&AttrValue::Choice("bench".into()))
+        );
+        assert_eq!(ver.attribute("result"), None);
+    });
+
+    click(vcx, "trace-rename");
+    type_draft(vcx, "Discard when selecting a different list");
+    editor.update_in(vcx, |e, window, cx| {
+        e.select(ElementKind::Requirement, requirement, window, cx)
+    });
+    requirement_editor_fields_draw(vcx);
+    assert!(vcx.debug_bounds("trace-apply").is_none());
+    editor.update_in(vcx, |e, window, cx| {
+        e.select(ElementKind::Verification, verification, window, cx)
+    });
+    click(vcx, "trace-rename");
+    type_draft(vcx, "Forbidden rename");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.set_read_only(Some("Review access".into()), cx)
+        });
+        assert!(!editor.update(cx, |e, cx| e.apply_draft(window, cx)));
+    });
+    requirement_editor_fields_draw(vcx);
+    assert!(vcx.debug_bounds("trace-requirements-detail").is_some());
+    assert!(vcx.debug_bounds("trace-rename").is_none());
+    assert!(vcx.debug_bounds("trace-add-requirement").is_none());
+    assert!(vcx.debug_bounds("trace-apply").is_none());
+    vcx.read_entity(&wb, |w, _| {
+        assert_eq!(
+            w.workspace()
+                .project()
+                .element(verification)
+                .expect("verification")
+                .name(),
+            "Test unsigned updates"
+        );
+    });
+    click(vcx, "trace-mode-graph");
+    assert!(vcx.read_entity(&tab, |t, _| t.graph_mode()));
+    assert!(vcx.debug_bounds("trace-requirements-editor").is_none());
+    click(vcx, "trace-mode-requirements");
+    click(vcx, "trace-mode-matrix");
+    assert!(!vcx.read_entity(&tab, |t, _| t.graph_mode()));
+    assert!(vcx.debug_bounds("trace-requirements-editor").is_none());
+}
+
+#[gpui::test]
+fn requirement_editor_fields_allow_free_text_and_remove_records(cx: &mut TestAppContext) {
+    use aegis_model::{AttrValue, ElementKind};
+
+    let (wb, vcx) = requirement_editor_fields_project(cx, false);
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.trace_tab().cloned())
+        .expect("Traceability");
+    let editor = vcx.read_entity(&tab, |t, _| t.requirements_editor().clone());
+    tab.update(vcx, |t, cx| t.show_requirements(cx));
+    let click = requirement_editor_fields_click;
+    for (selector, value) in [
+        ("trace-add-verification", "Workshop review"),
+        ("method", "Manual inspection"),
+        ("result", "Needs a second reviewer"),
+    ] {
+        click(vcx, selector);
+        editor.update_in(vcx, |e, window, cx| e.set_draft_text(value, window, cx));
+        click(vcx, "trace-apply");
+    }
+    let id = vcx.read_entity(&wb, |w, _| {
+        let (id, record) = w
+            .workspace()
+            .project()
+            .elements(ElementKind::Verification)
+            .next()
+            .expect("added verification");
+        assert_eq!(record.name(), "Workshop review");
+        assert_eq!(
+            record.attribute("method"),
+            Some(&AttrValue::Text("Manual inspection".into()))
+        );
+        assert_eq!(
+            record.attribute("result"),
+            Some(&AttrValue::Text("Needs a second reviewer".into()))
+        );
+        id
+    });
+    click(vcx, "trace-remove");
+    assert!(vcx.read_entity(&wb, |w, _| w.workspace().project().element(id).is_none()));
+}
+
+#[gpui::test]
+fn requirement_editor_links_follow_the_selected_record_and_undo(cx: &mut TestAppContext) {
+    use aegis_model::ElementKind::{Requirement, Verification};
+    use aegis_model::LinkTarget::{Component, Control, Goal, Requirement as Requires};
+    use aegis_model::{AttrValue, ControlId, GoalId};
+
+    let (wb, vcx) = requirement_editor_fields_project(cx, false);
+    let tab = vcx.read_entity(&wb, |w, _| w.trace_tab().cloned()).unwrap();
+    let editor = vcx.read_entity(&tab, |t, _| t.requirements_editor().clone());
+    tab.update(vcx, |t, cx| t.show_requirements(cx));
+    let (req, other, ver) = (
+        ElementId::new_v7(),
+        ElementId::new_v7(),
+        ElementId::new_v7(),
+    );
+    let (ecu, gateway) = (ComponentId::new_v7(), ComponentId::new_v7());
+    let (goal, control) = (GoalId::new_v7(), ControlId::new_v7());
+    let apply = |vcx: &mut VisualTestContext, edit: Edit| {
+        assert!(wb.update(vcx, |w, cx| w.apply_edit(&edit, cx)));
+    };
+    for (kind, id, name) in [
+        (Requirement, req, "Authenticate updates"),
+        (Requirement, other, "Record update failures"),
+        (Verification, ver, "Review updates"),
+    ] {
+        apply(
+            vcx,
+            Edit::AddRequirementRecord {
+                kind,
+                id,
+                name: name.into(),
+            },
+        );
+    }
+    for (id, name) in [(ecu, "ECU"), (gateway, "Gateway")] {
+        apply(
+            vcx,
+            Edit::AddComponent {
+                id,
+                name: name.into(),
+                parent: None,
+            },
+        );
+    }
+    apply(
+        vcx,
+        Edit::AddGoal {
+            id: goal,
+            name: "Trusted updates".into(),
+        },
+    );
+    apply(
+        vcx,
+        Edit::AddControl {
+            id: control,
+            name: "Signature check".into(),
+        },
+    );
+
+    let select = |vcx: &mut VisualTestContext, kind, id| {
+        editor.update_in(vcx, |e, window, cx| e.select(kind, id, window, cx));
+        requirement_editor_fields_draw(vcx);
+    };
+    let click = requirement_editor_fields_click;
+    let row = |target| format!("trace-target-{target:?}");
+    let toggle =
+        |vcx: &mut VisualTestContext, target| click(vcx, format!("{}-toggle", row(target)).leak());
+    let shown =
+        |vcx: &mut VisualTestContext, target| vcx.debug_bounds(row(target).leak()).is_some();
+    let read_links = |vcx: &mut VisualTestContext, id| {
+        vcx.read_entity(&wb, |w, _| {
+            w.workspace()
+                .project()
+                .element(id)
+                .unwrap()
+                .links()
+                .to_vec()
+        })
+    };
+    let undo = |vcx: &mut VisualTestContext| {
+        wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+        requirement_editor_fields_draw(vcx);
+    };
+
+    select(vcx, Requirement, req);
+    assert!(shown(vcx, Goal(goal)));
+    assert!(!shown(vcx, Requires(other)));
+    assert!(!shown(vcx, Control(control)));
+    toggle(vcx, Goal(goal));
+    click(vcx, "trace-target-controls");
+    toggle(vcx, Control(control));
+    click(vcx, "trace-target-components");
+    wb.update(vcx, |w, cx| {
+        w.select_element(Some(Selection::Component(ecu)), cx)
+    });
+    toggle(vcx, Component(ecu));
+    toggle(vcx, Component(gateway));
+    click(vcx, "trace-allocate");
+    let allocated = [
+        Component(ecu),
+        Component(gateway),
+        Goal(goal),
+        Control(control),
+    ];
+    let mut expected = allocated.to_vec();
+    expected.sort_unstable();
+    assert_eq!(read_links(vcx, req), expected);
+    assert!(read_links(vcx, other).is_empty());
+    vcx.read_entity(&wb, |w, _| {
+        assert_eq!(
+            w.workspace()
+                .project()
+                .element(req)
+                .unwrap()
+                .attribute("allocated-item"),
+            Some(&AttrValue::Choice("yes".into()))
+        );
+    });
+
+    vcx.read_entity(&wb, |w, cx| {
+        let id = w.workspace().project().element_visual_id(req).unwrap();
+        let inspector = w.inspector().read(cx).view().unwrap();
+        assert!(
+            inspector
+                .fields
+                .iter()
+                .any(|field| field.value == format!("{id} · Authenticate updates"))
+        );
+    });
+
+    click(vcx, "trace-target-filter");
+    vcx.simulate_input("no matches");
+    requirement_editor_fields_draw(vcx);
+    assert!(shown(vcx, Component(ecu)));
+    toggle(vcx, Component(ecu));
+    assert!(
+        !shown(vcx, Component(ecu)),
+        "the filter excludes the unlinked target"
+    );
+    assert_eq!(
+        read_links(vcx, req),
+        expected
+            .iter()
+            .copied()
+            .filter(|&t| t != Component(ecu))
+            .collect::<Vec<_>>()
+    );
+    undo(vcx);
+    assert!(shown(vcx, Component(ecu)));
+    assert_eq!(read_links(vcx, req), expected);
+    apply(vcx, Edit::RemoveComponent { component: ecu });
+    requirement_editor_fields_draw(vcx);
+    assert!(!shown(vcx, Component(ecu)));
+    assert!(!read_links(vcx, req).contains(&Component(ecu)));
+    undo(vcx);
+    assert!(shown(vcx, Component(ecu)));
+    assert_eq!(read_links(vcx, req), expected);
+
+    select(vcx, Verification, ver);
+    assert!(vcx.debug_bounds("trace-target-goals").is_none());
+    assert!(!shown(vcx, Goal(goal)));
+    assert!(!shown(vcx, Control(control)));
+    assert!(!shown(vcx, Component(ecu)));
+    toggle(vcx, Requires(req));
+    toggle(vcx, Requires(other));
+    let mut verified = [Requires(req), Requires(other)];
+    verified.sort_unstable();
+    assert_eq!(read_links(vcx, ver), verified);
+    assert_eq!(read_links(vcx, req), expected);
+    assert!(read_links(vcx, other).is_empty());
+
+    wb.update(vcx, |w, cx| {
+        w.set_read_only(Some("Review access".into()), cx)
+    });
+    requirement_editor_fields_draw(vcx);
+    assert!(shown(vcx, Requires(req)));
+    assert!(shown(vcx, Requires(other)));
+    assert!(
+        vcx.debug_bounds(format!("{}-toggle", row(Requires(req))).leak())
+            .is_none()
+    );
+    let seq = vcx.read_entity(&wb, |w, _| w.workspace().confirmed_seq());
+    assert!(!editor.update(vcx, |e, cx| e.set_link(
+        Verification,
+        ver,
+        Requires(req),
+        false,
+        cx
+    )));
+    assert_eq!(read_links(vcx, ver), verified);
+    assert_eq!(
+        vcx.read_entity(&wb, |w, _| w.workspace().confirmed_seq()),
+        seq
+    );
+}
+
+#[gpui::test]
+fn requirement_editor_links_restore_removed_requirement(cx: &mut TestAppContext) {
+    use aegis_model::ElementKind::{Requirement, Verification};
+    use aegis_model::LinkTarget;
+
+    let (wb, vcx) = requirement_editor_fields_project(cx, false);
+    let tab = vcx.read_entity(&wb, |w, _| w.trace_tab().cloned()).unwrap();
+    let editor = vcx.read_entity(&tab, |t, _| t.requirements_editor().clone());
+    tab.update(vcx, |t, cx| t.show_requirements(cx));
+    let (req, ver) = (ElementId::new_v7(), ElementId::new_v7());
+    for (kind, id, name) in [
+        (Requirement, req, "Retain records"),
+        (Verification, ver, "Audit records"),
+    ] {
+        assert!(wb.update(vcx, |w, cx| {
+            w.apply_edit(
+                &Edit::AddRequirementRecord {
+                    kind,
+                    id,
+                    name: name.into(),
+                },
+                cx,
+            )
+        }));
+    }
+    let target = LinkTarget::Requirement(req);
+    editor.update_in(vcx, |e, window, cx| e.select(Verification, ver, window, cx));
+    assert!(editor.update(vcx, |e, cx| e.set_link(Verification, ver, target, true, cx)));
+    let selector: &'static str = format!("trace-target-{target:?}").leak();
+    requirement_editor_fields_draw(vcx);
+    assert!(vcx.debug_bounds(selector).is_some());
+
+    assert!(wb.update(vcx, |w, cx| {
+        w.apply_edit(
+            &Edit::RemoveRequirementRecord {
+                kind: Requirement,
+                id: req,
+            },
+            cx,
+        )
+    }));
+    requirement_editor_fields_draw(vcx);
+    assert!(vcx.debug_bounds(selector).is_none());
+    vcx.read_entity(&wb, |w, _| {
+        let project = w.workspace().project();
+        assert!(project.element(req).is_none());
+        assert!(project.element(ver).unwrap().links().is_empty());
+    });
+
+    wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    requirement_editor_fields_draw(vcx);
+    assert!(vcx.debug_bounds(selector).is_some());
+    vcx.read_entity(&wb, |w, _| {
+        let project = w.workspace().project();
+        assert!(project.element(req).is_some());
+        assert_eq!(project.element(ver).unwrap().links(), &[target]);
+    });
+}

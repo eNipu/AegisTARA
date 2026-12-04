@@ -686,6 +686,23 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             if !sys.is_empty() {
                 fields.push(field(catalog.tr("report-systems"), sys, None));
             }
+            let target = aegis_model::LinkTarget::Component(id);
+            let mut requirements: Vec<_> = project
+                .elements(aegis_model::ElementKind::Requirement)
+                .filter(|(_, requirement)| requirement.links().binary_search(&target).is_ok())
+                .filter_map(|(id, requirement)| {
+                    let visual = project.element_visual_id(id)?;
+                    Some(format!("{visual} · {}", requirement.name()))
+                })
+                .collect();
+            if !requirements.is_empty() {
+                requirements.sort_unstable();
+                fields.push(field(
+                    catalog.tr("requirements"),
+                    requirements.join(", "),
+                    None,
+                ));
+            }
             (names.component.singular.to_string(), d.changed)
         }
         Selection::Interface(id) => {

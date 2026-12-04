@@ -14,9 +14,9 @@ use aegis_client::relations::RelationKey;
 use aegis_client::settings::Appearance;
 use aegis_client::view::{Selection, TableId};
 use aegis_model::{
-    AssetId, AttackTree, ComponentId, ConditionId, ControlId, DamageId, ElementId, ElementKind,
-    ElementRef, GateKind, GoalId, ItemRef, Methodology, Node, NodeId, Op, Project, Provenance,
-    RiskTreatment, SharedStepId, StepTarget, ThreatId, TreeId, TreeRole,
+    AssetId, AttackTree, AttrValue, ComponentId, ConditionId, ControlId, DamageId, ElementId,
+    ElementKind, ElementRef, GateKind, GoalId, ItemRef, LinkTarget, Methodology, Node, NodeId, Op,
+    Project, Provenance, RiskTreatment, SharedStepId, StepTarget, ThreatId, TreeId, TreeRole,
 };
 use aegis_workbench::app::{InspectorPanel, Workbench, apply_appearance, bind_all};
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
@@ -246,6 +246,91 @@ fn open_workbench(
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     let inspector = vcx.read_entity(&wb, |w, _| w.inspector().clone());
     (wb, inspector, vcx)
+}
+
+#[gpui::test]
+fn component_inspector_lists_allocated_requirements(cx: &mut TestAppContext) {
+    let fx = build_fixture();
+    let mut project = fx.project;
+    let other = ComponentId::new_v7();
+    project
+        .apply(Op::AddComponent {
+            id: other,
+            name: "Other component".into(),
+            parent: None,
+            provenance: prov(),
+        })
+        .expect("other component");
+    let (component_only, dual) = (ElementId::new_v7(), ElementId::new_v7());
+    for (id, name, item, component) in [
+        (ElementId::new_v7(), "Item only", true, None),
+        (ElementId::new_v7(), "Other allocation", false, Some(other)),
+        (component_only, "Component only", false, Some(fx.comp)),
+        (dual, "Dual allocation", true, Some(fx.comp)),
+    ] {
+        project
+            .apply(Op::AddElement {
+                id,
+                kind: ElementKind::Requirement,
+                name: name.into(),
+                provenance: prov(),
+            })
+            .expect("requirement");
+        if item {
+            project
+                .apply(Op::SetElementAttribute {
+                    id,
+                    key: "allocated-item".into(),
+                    value: Some(AttrValue::Choice("yes".into())),
+                    provenance: prov(),
+                })
+                .expect("item allocation");
+        }
+        if let Some(component) = component {
+            project
+                .apply(Op::LinkElement {
+                    id,
+                    target: LinkTarget::Component(component),
+                    provenance: prov(),
+                })
+                .expect("component allocation");
+        }
+    }
+
+    let (wb, inspector, vcx) = open_workbench(cx, Language::En, Appearance::Light);
+    wb.update_in(vcx, |w, window, cx| {
+        w.show_project(project, "Requirement allocations", None, window, cx);
+        w.select_element(Some(Selection::Component(fx.comp)), cx);
+    });
+    let check = |vcx: &mut VisualTestContext, expected: &[&str]| {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.read_entity(&inspector, |i, _| {
+            assert_eq!(i.selection(), Some(Selection::Component(fx.comp)));
+            let view = i.view().expect("component inspector");
+            let values: Vec<_> = view
+                .fields
+                .iter()
+                .filter(|f| f.label == "Requirements")
+                .map(|f| f.value.as_str())
+                .collect();
+            assert_eq!(values, expected);
+        });
+    };
+    check(vcx, &["RQ02 · Component only, RQ03 · Dual allocation"]);
+    let unlink = |id| Edit::SetRequirementRecordLink {
+        kind: ElementKind::Requirement,
+        id,
+        target: LinkTarget::Component(fx.comp),
+        linked: false,
+    };
+    wb.update(vcx, |w, cx| {
+        assert!(w.apply_edit(&unlink(component_only), cx))
+    });
+    check(vcx, &["RQ03 · Dual allocation"]);
+    wb.update(vcx, |w, cx| assert!(w.apply_edit(&unlink(dual), cx)));
+    check(vcx, &[]);
+    wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    check(vcx, &["RQ03 · Dual allocation"]);
 }
 
 #[gpui::test]

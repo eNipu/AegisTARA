@@ -719,6 +719,16 @@ workbench-trace-export-hosted = SVG export is available for local projects only.
 workbench-trace-export-saved = Traceability SVG exported.
 workbench-trace-export-error = Could not export traceability SVG: { $error }
 
+trace-add-requirement = Add requirement
+trace-add-verification = Add verification
+trace-edit-description = Edit description
+trace-allocated-to-item = Allocate to item
+trace-verification-method = Verification method
+trace-verification-result = Verification result
+trace-edit-field = Edit
+trace-link-components = Components
+trace-unlink-target = Unlink
+
 # App settings (job 213)
 app-settings-title = App settings
 app-settings-search = Search settings
