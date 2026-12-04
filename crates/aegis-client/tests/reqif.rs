@@ -301,7 +301,10 @@ fn a_doors_export_imports_requirements_and_skips_its_links() {
     assert_eq!(
         p.description(target),
         Some(
-            "The airplane\nshall be able to detect structural and aerodynamic effects\nresulting from gusts loads as specified in FARxx (or corresponding standard) while in dynamic, unanticipated atmospheric turbulence conditions."
+            "The airplane\nshall be able to detect structural and aerodynamic effects\n\
+             resulting from gusts loads as specified in FARxx (or corresponding\n\
+             standard) while in dynamic, unanticipated atmospheric turbulence\n\
+             conditions."
         )
     );
     let reference = &p.external_refs(target)[0];

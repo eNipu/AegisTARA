@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use aegis_client::reqif::{Import, MAX_REQIF_BYTES, export_reqif, import_reqif};
 use aegis_client::settings::{default_export_dir, write_private_file};
 use aegis_model::Project;
-use gpui::{AppContext as _, Context, PathPromptOptions, Window};
+use gpui::{Context, PathPromptOptions, Window};
 
 use super::workbench::{Workbench, now_ms};
 use crate::local;
@@ -37,9 +37,10 @@ impl Workbench {
         });
         let executor = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await
-                && let Some(path) = paths.first().cloned()
-            else {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
                 return;
             };
             let name = path.file_name().map_or_else(
@@ -51,6 +52,9 @@ impl Workbench {
                 Ok(text) => text,
                 Err(error) => {
                     let _ = this.update_in(cx, |w, _, cx| {
+                        if !can_land_reqif_import(w, generation, revision, cx) {
+                            return;
+                        }
                         let note = w.catalog.tr_with(
                             "workbench-reqif-import-read",
                             &[("file", &name), ("error", &error.to_string())],
@@ -95,7 +99,12 @@ impl Workbench {
                 }
                 pick
             });
-            let Ok(ExportPick::Write { project, name, path }) = pick else {
+            let Ok(ExportPick::Write {
+                project,
+                name,
+                path,
+            }) = pick
+            else {
                 return;
             };
             let result = executor
@@ -133,7 +142,10 @@ fn read_reqif_file(path: &Path) -> std::io::Result<String> {
         ));
     }
     String::from_utf8(bytes).map_err(|_| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "the file is not UTF-8 text")
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the file is not UTF-8 text",
+        )
     })
 }
 
@@ -144,7 +156,7 @@ enum ExportPick {
     Nothing,
     Invalid(String),
     Write {
-        project: Project,
+        project: Box<Project>,
         name: String,
         path: PathBuf,
     },
@@ -152,17 +164,17 @@ enum ExportPick {
 
 /// Checks a chosen export destination against the current workspace.
 fn export_pick(w: &Workbench, generation: u64, picked: Option<&Path>) -> ExportPick {
+    if w.workspace_generation != generation || w.hosted.is_some() {
+        return ExportPick::Nothing;
+    }
     let Some(path) = picked else {
         return ExportPick::Nothing;
     };
     if !is_reqif_path(path) {
         return ExportPick::Invalid(w.catalog.tr("workbench-reqif-export-invalid"));
     }
-    if w.workspace_generation != generation || w.hosted.is_some() {
-        return ExportPick::Nothing;
-    }
     ExportPick::Write {
-        project: w.workspace.project().clone(),
+        project: Box::new(w.workspace.project().clone()),
         name: w.name.clone(),
         path: path.to_path_buf(),
     }
@@ -191,25 +203,19 @@ fn land_reqif_import(
     parsed: Result<Import, String>,
     cx: &mut Context<Workbench>,
 ) {
-    if w.workspace_generation != generation || w.hosted.is_some() {
+    if !can_land_reqif_import(w, generation, revision, cx) {
         return;
     }
     let import = match parsed {
         Ok(import) => import,
         Err(error) => {
-            let note = w.catalog.tr_with("workbench-reqif-import-parse", &[("error", &error)]);
+            let note = w
+                .catalog
+                .tr_with("workbench-reqif-import-parse", &[("error", &error)]);
             w.set_note(Some(note), cx);
             return;
         }
     };
-    if w.workspace.revision() != revision {
-        let note = w.catalog.tr("workbench-reqif-import-retry");
-        w.set_note(Some(note), cx);
-        return;
-    }
-    if w.refuse_read_only(cx) {
-        return;
-    }
     let counts = reqif_counts(w, &import);
     if import.ops.is_empty() {
         w.set_note(Some(counts), cx);
@@ -221,6 +227,23 @@ fn land_reqif_import(
     if w.note.is_none() {
         w.set_note(Some(counts), cx);
     }
+}
+
+fn can_land_reqif_import(
+    w: &mut Workbench,
+    generation: u64,
+    revision: u64,
+    cx: &mut Context<Workbench>,
+) -> bool {
+    if w.workspace_generation != generation || w.hosted.is_some() {
+        return false;
+    }
+    if w.workspace.revision() != revision {
+        let note = w.catalog.tr("workbench-reqif-import-retry");
+        w.set_note(Some(note), cx);
+        return false;
+    }
+    !w.refuse_read_only(cx)
 }
 
 /// The note that reports an import's counts.
@@ -243,7 +266,7 @@ mod tests {
     use aegis_client::i18n::{Catalog, Language};
     use aegis_client::settings::Appearance;
     use aegis_model::{ElementKind, ElementRef, ExternalSystem};
-    use gpui::{AppContext as _, TestAppContext};
+    use gpui::{AppContext as _, TestAppContext, VisualTestContext};
 
     use super::*;
 
@@ -274,8 +297,8 @@ mod tests {
 </SPEC-RELATIONS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>";
 
     /// The workbench over the sample project.
-    fn open(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, gpui::TestWindowContext) {
-        let (wb, vcx) = cx.add_window_view(|window, cx| {
+    fn open(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, &mut VisualTestContext) {
+        cx.add_window_view(|window, cx| {
             Workbench::new(
                 Rc::new(Catalog::load(Language::En)),
                 Appearance::Light,
@@ -283,8 +306,7 @@ mod tests {
                 window,
                 cx,
             )
-        });
-        (wb, vcx)
+        })
     }
 
     /// Parses the sample file against the workbench's project, as the
@@ -297,7 +319,10 @@ mod tests {
     /// revision.
     fn counts(w: &Workbench) -> (usize, usize, u64) {
         (
-            w.workspace.project().elements(ElementKind::Requirement).count(),
+            w.workspace
+                .project()
+                .elements(ElementKind::Requirement)
+                .count(),
             w.workspace.project().cybersecurity_goals().count(),
             w.workspace.revision(),
         )
@@ -370,7 +395,8 @@ mod tests {
                 .project()
                 .all_external_refs()
                 .any(|(_, refs, _)| {
-                    refs.iter().any(|r| r.system == ExternalSystem::ReqIf && &*r.key == "REQ-1")
+                    refs.iter()
+                        .any(|r| r.system == ExternalSystem::ReqIf && &*r.key == "REQ-1")
                 })
         });
         assert!(gone, "the tool's identifier left with the objects");
@@ -390,7 +416,10 @@ mod tests {
             let revision = w.workspace.revision();
             land_reqif_import(w, w.workspace_generation + 1, revision, parse(w, 1), cx);
         });
-        assert_eq!(vcx.read_entity(&wb, |w, _| w.workspace().revision()), before);
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.workspace().revision()),
+            before
+        );
 
         // A project that changed meanwhile asks for a retry.
         wb.update_in(vcx, |w, _, cx| {
@@ -403,7 +432,10 @@ mod tests {
             );
         });
         assert!(vcx.read_entity(&wb, |w, _| w.note().is_some()));
-        assert_eq!(vcx.read_entity(&wb, |w, _| w.workspace().revision()), before);
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.workspace().revision()),
+            before
+        );
 
         // A read-only project refuses the import and keeps its reason.
         wb.update_in(vcx, |w, _, cx| {
@@ -418,11 +450,15 @@ mod tests {
                 cx,
             );
         });
-        assert_eq!(vcx.read_entity(&wb, |w, _| w.note()), Some("locked"));
-        assert_eq!(vcx.read_entity(&wb, |w, _| w.workspace().revision()), before);
+        assert!(vcx.read_entity(&wb, |w, _| w.note() == Some("locked")));
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.workspace().revision()),
+            before
+        );
 
         // A file that cannot be parsed reports the failure.
         wb.update_in(vcx, |w, _, cx| {
+            w.set_read_only(None, cx);
             land_reqif_import(
                 w,
                 w.workspace_generation,
@@ -431,8 +467,14 @@ mod tests {
                 cx,
             );
         });
-        assert!(vcx.read_entity(&wb, |w, _| w.note().is_some()));
-        assert_eq!(vcx.read_entity(&wb, |w, _| w.workspace().revision()), before);
+        assert!(vcx.read_entity(&wb, |w, _| {
+            w.note()
+                .is_some_and(|note| note.contains("not a ReqIF document"))
+        }));
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.workspace().revision()),
+            before
+        );
 
         // An empty batch reports its counts and leaves undo and redo alone.
         let marks = vcx.read_entity(&wb, |w, _| {
@@ -460,7 +502,10 @@ mod tests {
             }),
             marks
         );
-        assert_eq!(vcx.read_entity(&wb, |w, _| w.workspace().revision()), before);
+        assert_eq!(
+            vcx.read_entity(&wb, |w, _| w.workspace().revision()),
+            before
+        );
     }
 
     /// An export writes only a `.reqif` destination: an invalid name or a
@@ -483,10 +528,11 @@ mod tests {
         let destination = dir.join("project.reqif");
 
         // A destination without the extension is refused and not touched.
-        let pick =
-            wb.update(vcx, |w, _| export_pick(w, w.workspace_generation, Some(&sentinel)));
+        let pick = wb.update(vcx, |w, _| {
+            export_pick(w, w.workspace_generation, Some(&sentinel))
+        });
         assert!(matches!(pick, ExportPick::Invalid(_)));
-        assert_eq!(std::fs::read_to_string(&sentinel).as_deref(), Ok("keep"));
+        assert!(matches!(std::fs::read_to_string(&sentinel), Ok(text) if text == "keep"));
 
         // A cancelled picker and a stale workspace write nothing.
         assert!(matches!(
@@ -505,14 +551,19 @@ mod tests {
         let pick = wb.update(vcx, |w, _| {
             export_pick(w, w.workspace_generation, Some(&destination))
         });
-        let ExportPick::Write { project, name, path } = pick else {
+        let ExportPick::Write {
+            project,
+            name,
+            path,
+        } = pick
+        else {
             panic!("the export should write");
         };
         write_reqif(&project, &name, &path).unwrap_or_else(|error| panic!("write: {error}"));
         let written =
             std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read: {error}"));
         assert!(written.contains("IDENTIFIER=\"REQ-1\""));
-        assert_eq!(std::fs::read_to_string(&sentinel).as_deref(), Ok("keep"));
+        assert!(matches!(std::fs::read_to_string(&sentinel), Ok(text) if text == "keep"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
