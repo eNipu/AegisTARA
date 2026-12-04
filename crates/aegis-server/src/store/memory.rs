@@ -1,10 +1,14 @@
 //! In-memory [`ProjectStore`]: tests, development, and the reference
 //! behaviour every backend is compared against.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
 use std::sync::Mutex;
 
+use aegis_model::library::company::MAX_COMPANY_ITEMS;
+use uuid::Uuid;
+
 use super::audit::{ChainReport, ChainVerifier, Hash, genesis, link};
+use super::company_library::{CompanyRecord, CompanyState, CompanySummary};
 use super::review::{ReviewDraft, ReviewEntry, seal};
 use super::{
     BaselineMeta, FigureMeta, LoadedProject, MAX_PROJECT_MEMBERSHIPS, ProjectMembership,
@@ -38,6 +42,7 @@ struct Entry {
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     projects: Mutex<BTreeMap<ProjectId, Entry>>,
+    company_items: Mutex<BTreeMap<Uuid, CompanyRecord>>,
 }
 
 impl MemoryStore {
@@ -62,9 +67,67 @@ impl MemoryStore {
     pub fn history(&self, id: ProjectId) -> Vec<StoredOp> {
         self.with(|m| m.get(&id).map(|e| e.ops.clone()).unwrap_or_default())
     }
+
+    fn with_company<R>(&self, f: impl FnOnce(&mut BTreeMap<Uuid, CompanyRecord>) -> R) -> R {
+        let mut guard = match self.company_items.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        f(&mut guard)
+    }
 }
 
 impl ProjectStore for MemoryStore {
+    async fn create_company_item(&self, record: &CompanyRecord) -> Result<(), StoreFault> {
+        record.validate_new()?;
+        self.with_company(|items| {
+            let full = items.len() >= MAX_COMPANY_ITEMS;
+            match items.entry(record.summary.id) {
+                MapEntry::Occupied(_) => Err(StoreFault::Exists),
+                MapEntry::Vacant(_) if full => {
+                    Err(StoreFault::QuotaExceeded("company library is full".into()))
+                }
+                MapEntry::Vacant(entry) => {
+                    entry.insert(record.clone());
+                    Ok(())
+                }
+            }
+        })
+    }
+
+    async fn list_company_items(&self) -> Result<Vec<CompanySummary>, StoreFault> {
+        Ok(self.with_company(|items| {
+            items
+                .values()
+                .map(|record| record.summary.clone())
+                .collect()
+        }))
+    }
+
+    async fn get_company_item(&self, id: Uuid) -> Result<Option<CompanyRecord>, StoreFault> {
+        Ok(self.with_company(|items| items.get(&id).cloned()))
+    }
+
+    async fn transition_company_item(
+        &self,
+        id: Uuid,
+        expected: CompanyState,
+        next: CompanyState,
+    ) -> Result<bool, StoreFault> {
+        if !expected.can_transition_to(next) {
+            return Ok(false);
+        }
+        Ok(self.with_company(|items| {
+            if let Some(record) = items.get_mut(&id)
+                && record.summary.state == expected
+            {
+                record.summary.state = next;
+                return true;
+            }
+            false
+        }))
+    }
+
     async fn create(&self, meta: &ProjectMeta, snapshot: &[u8]) -> Result<(), StoreFault> {
         self.with(|m| {
             if m.contains_key(&meta.id) {
