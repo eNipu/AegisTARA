@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use aegis_client::commands::Edit;
+use aegis_client::commands::{Edit, EditError, VerificationField};
 use aegis_client::excel::read_workbook;
 use aegis_client::pages;
 use aegis_client::report::{Block, ReportContext, report_doc, report_workbook_xlsx};
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
     AttrValue, ComponentId, ConditionId, ControlId, ElementId, ElementKind, ElementRef, GoalId,
-    LinkTarget, Methodology, ModelError, Op, Project, Provenance,
+    LinkTarget, LintCode, Methodology, ModelError, Op, Project, Provenance,
 };
 
 fn methodology() -> Arc<Methodology> {
@@ -215,6 +215,247 @@ fn removing_a_linked_target_unlinks_it_and_undo_restores_the_link() {
         f.ws.undo().expect("undo");
     }
     assert_eq!(f.ws.project(), &before);
+}
+
+#[test]
+fn removing_requirement_records_and_undo_restores_the_project() {
+    let mut f = fixture();
+    let verification =
+        f.ws.project()
+            .elements(ElementKind::Verification)
+            .next()
+            .expect("verification")
+            .0;
+    let records = [
+        (ElementKind::Requirement, f.requirement),
+        (ElementKind::Verification, verification),
+    ];
+    run(
+        &mut f.ws,
+        &Edit::SetRequirementItemAllocation {
+            id: f.requirement,
+            allocated: true,
+        },
+    );
+    for (_, id) in records {
+        let target = ElementRef::Element(id);
+        run(
+            &mut f.ws,
+            &Edit::SetDescription {
+                target,
+                text: "Review evidence".into(),
+            },
+        );
+        run(
+            &mut f.ws,
+            &Edit::SetDescriptionTranslation {
+                target,
+                lang: "ja".into(),
+                text: "証拠".into(),
+            },
+        );
+        run(
+            &mut f.ws,
+            &Edit::SetExternalRefs {
+                target,
+                refs: vec![aegis_model::ExternalRef {
+                    system: aegis_model::ExternalSystem::Polarion,
+                    key: "REQ-9".into(),
+                    title: "".into(),
+                    url: "".into(),
+                    synced_ms: None,
+                }],
+            },
+        );
+    }
+    let before = f.ws.project().clone();
+    for (kind, id) in records {
+        run(&mut f.ws, &Edit::RemoveRequirementRecord { kind, id });
+        assert!(f.ws.project().element(id).is_none());
+        if kind == ElementKind::Requirement {
+            assert!(
+                f.ws.project()
+                    .element(verification)
+                    .expect("surviving verification")
+                    .links()
+                    .is_empty()
+            );
+        }
+        f.ws.undo().expect("undo removal");
+        assert_eq!(f.ws.project(), &before);
+        assert_eq!(
+            f.ws.project().element_visual_id(id),
+            before.element_visual_id(id)
+        );
+    }
+
+    run(
+        &mut f.ws,
+        &Edit::SetRequirementRecordLink {
+            kind: ElementKind::Verification,
+            id: verification,
+            target: LinkTarget::Requirement(f.requirement),
+            linked: false,
+        },
+    );
+    assert!(f.ws.project().element(f.requirement).is_some());
+    assert!(
+        f.ws.project()
+            .element(verification)
+            .expect("unlinked verification")
+            .links()
+            .is_empty()
+    );
+    f.ws.undo().expect("undo unlink");
+    assert_eq!(f.ws.project(), &before);
+}
+
+#[test]
+fn requirement_record_edits_validate_normalize_and_round_trip() {
+    let lists = r#""verification_methods": [{"key": "test", "label": "Test"}],
+"verification_results": [{"key": "passed", "label": "Passed"}],"#;
+    let methodology = Arc::new(Methodology::read_pack(pack(lists).as_bytes()).expect("valid"));
+    let mut ws = Workspace::empty(methodology.clone());
+    let (requirement, verification) = (ElementId::new_v7(), ElementId::new_v7());
+    for (kind, id) in [
+        (ElementKind::Requirement, requirement),
+        (ElementKind::Verification, verification),
+    ] {
+        run(
+            &mut ws,
+            &Edit::AddRequirementRecord {
+                kind,
+                id,
+                name: " New ".into(),
+            },
+        );
+        assert_eq!(ws.project().element(id).expect("created").name(), "New");
+    }
+    let rename = Edit::RenameRequirementRecord {
+        kind: ElementKind::Requirement,
+        id: requirement,
+        name: " Sign updates ".into(),
+    };
+    let allocate = Edit::SetRequirementItemAllocation {
+        id: requirement,
+        allocated: true,
+    };
+    let field = |field, value: &str| Edit::SetVerificationField {
+        id: verification,
+        field,
+        value: value.into(),
+    };
+    let method = field(VerificationField::Method, " test ");
+    let result = field(VerificationField::Result, " needs review ");
+    let link = Edit::SetRequirementRecordLink {
+        kind: ElementKind::Verification,
+        id: verification,
+        target: LinkTarget::Requirement(requirement),
+        linked: true,
+    };
+    for edit in [&rename, &allocate, &method, &result, &link] {
+        run(&mut ws, edit);
+    }
+    let req = ws.project().element(requirement).expect("requirement");
+    assert_eq!(req.name(), "Sign updates");
+    assert_eq!(
+        req.attribute("allocated-item"),
+        Some(&AttrValue::Choice("yes".into()))
+    );
+    assert!(req.links().is_empty());
+    let ver = ws.project().element(verification).expect("verification");
+    assert_eq!(
+        ver.attribute("method"),
+        Some(&AttrValue::Choice("test".into()))
+    );
+    assert_eq!(
+        ver.attribute("result"),
+        Some(&AttrValue::Text("needs review".into()))
+    );
+    assert_eq!(ver.links(), &[LinkTarget::Requirement(requirement)]);
+    let has_lint = |ws: &Workspace, code| ws.project().lint().iter().any(|f| f.code() == code);
+    let unallocated = LintCode::RequirementNotAllocated { requirement };
+    let undeclared = LintCode::UndeclaredVerificationValue { verification };
+    assert!(!has_lint(&ws, unallocated));
+    assert!(has_lint(&ws, undeclared));
+
+    let mut bytes = Vec::new();
+    ws.project().save(&mut bytes).expect("save edited project");
+    let loaded = Project::load(bytes.as_slice(), methodology).expect("load edited project");
+    assert_eq!(&loaded, ws.project());
+
+    ws.apply(
+        vec![Op::SetElementAttribute {
+            id: verification,
+            key: "method".into(),
+            value: Some(AttrValue::Text("test".into())),
+            provenance: who(),
+        }],
+        Origin::Edit,
+    )
+    .expect("legacy representation");
+    for edit in [rename, allocate, method, result] {
+        assert!(
+            edit.to_ops(ws.project(), "reviewer", 2)
+                .expect("valid no-op")
+                .is_empty()
+        );
+    }
+
+    let wrong_kind = Edit::RenameRequirementRecord {
+        kind: ElementKind::Verification,
+        id: requirement,
+        name: "Sign updates".into(),
+    };
+    assert_eq!(
+        wrong_kind.to_ops(ws.project(), "mira", 1),
+        Err(EditError::Missing)
+    );
+    let invalid_kind = Edit::AddRequirementRecord {
+        kind: ElementKind::MisuseCase,
+        id: ElementId::new_v7(),
+        name: "Misuse".into(),
+    };
+    assert_eq!(
+        invalid_kind.to_ops(ws.project(), "mira", 1),
+        Err(EditError::UnknownChoice)
+    );
+
+    let before = ws.project().clone();
+    let clear = field(VerificationField::Result, " \t ");
+    run(&mut ws, &clear);
+    assert!(
+        ws.project()
+            .element(verification)
+            .expect("verification")
+            .attribute("result")
+            .is_none()
+    );
+    assert!(!has_lint(&ws, undeclared));
+    assert!(
+        clear
+            .to_ops(ws.project(), "mira", 1)
+            .expect("already clear")
+            .is_empty()
+    );
+    ws.undo().expect("undo clearing");
+    assert_eq!(ws.project(), &before);
+
+    run(
+        &mut ws,
+        &Edit::SetRequirementItemAllocation {
+            id: requirement,
+            allocated: false,
+        },
+    );
+    assert!(
+        ws.project()
+            .element(requirement)
+            .expect("requirement")
+            .attribute("allocated-item")
+            .is_none()
+    );
+    assert!(has_lint(&ws, unallocated));
 }
 
 #[test]

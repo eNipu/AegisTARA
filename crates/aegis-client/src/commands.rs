@@ -17,8 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use aegis_model::{
     AssetId, AssumptionId, AttackTree, AttackType, AttackerType, AttrValue, ClaimId, ComponentId,
     ControlId, DamageId, DataFlowId, ElementId, ElementKind, FeasibilityFactor, FeasibilityLevel,
-    GateKind, GoalId, InterfaceId, ItemRef, NodeId, Op, Project, PropertySet, Provenance,
-    RiskTreatment, SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole, TrustBoundaryId,
+    GateKind, GoalId, InterfaceId, ItemRef, LinkTarget, NodeId, Op, Project, PropertySet,
+    Provenance, RiskTreatment, SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole,
+    TrustBoundaryId, Vocabulary,
 };
 
 use crate::outline::{Block, OutlineError, ResolvedNote, parse_outline_annotated, resolve_notes};
@@ -53,6 +54,24 @@ pub enum ProjectListField {
     Link,
 }
 
+/// Editable field of a verification record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerificationField {
+    /// How the requirement was verified.
+    Method,
+    /// The outcome of the verification.
+    Result,
+}
+
+impl VerificationField {
+    fn definition(self) -> (&'static str, Vocabulary) {
+        match self {
+            Self::Method => ("method", Vocabulary::VerificationMethod),
+            Self::Result => ("result", Vocabulary::VerificationResult),
+        }
+    }
+}
+
 /// A change to the project, as the UI states it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edit {
@@ -62,6 +81,58 @@ pub enum Edit {
     /// (removing an asset and the threats on it) is refused; remove those in
     /// the order the model needs.
     Batch(Vec<Edit>),
+    /// Creates a requirement or verification record.
+    AddRequirementRecord {
+        /// The record kind.
+        kind: ElementKind,
+        /// The new record ID.
+        id: ElementId,
+        /// The record name.
+        name: String,
+    },
+    /// Renames a requirement or verification record.
+    RenameRequirementRecord {
+        /// The expected record kind.
+        kind: ElementKind,
+        /// The record to rename.
+        id: ElementId,
+        /// The new name.
+        name: String,
+    },
+    /// Removes a requirement or verification record and its links.
+    RemoveRequirementRecord {
+        /// The expected record kind.
+        kind: ElementKind,
+        /// The record to remove.
+        id: ElementId,
+    },
+    /// Sets whether a requirement is allocated to the item.
+    SetRequirementItemAllocation {
+        /// The requirement to edit.
+        id: ElementId,
+        /// Whether it is allocated to the item.
+        allocated: bool,
+    },
+    /// Sets a verification method or result. Blank values clear the field.
+    SetVerificationField {
+        /// The verification to edit.
+        id: ElementId,
+        /// The field to edit.
+        field: VerificationField,
+        /// The pack key or free text.
+        value: String,
+    },
+    /// Links or unlinks a requirement or verification record.
+    SetRequirementRecordLink {
+        /// The expected source kind.
+        kind: ElementKind,
+        /// The source record.
+        id: ElementId,
+        /// The link target.
+        target: LinkTarget,
+        /// Whether to add the link.
+        linked: bool,
+    },
     // ---- descriptions and notes ----
     /// Sets the description of an element, or the notes of the project
     /// ([`ElementRef::Project`]). Empty text clears it.
@@ -2319,6 +2390,21 @@ fn live_misuse_case(project: &Project, id: ElementId) -> Result<&aegis_model::El
         .ok_or(EditError::Missing)
 }
 
+fn is_requirement_record(kind: ElementKind) -> bool {
+    matches!(kind, ElementKind::Requirement | ElementKind::Verification)
+}
+
+fn requirement_record(
+    project: &Project,
+    kind: ElementKind,
+    id: ElementId,
+) -> Result<&aegis_model::Element, EditError> {
+    project
+        .element(id)
+        .filter(|e| is_requirement_record(kind) && e.kind() == kind)
+        .ok_or(EditError::Missing)
+}
+
 /// Attribute key for a project-list field, or `None` for the element's name.
 fn project_list_attr_key(
     list: ProjectListKind,
@@ -3406,6 +3492,77 @@ impl Edit {
                 tree: *tree,
                 provenance: p,
             }],
+            Edit::AddRequirementRecord { kind, id, name: n } => {
+                if !is_requirement_record(*kind) {
+                    return Err(EditError::UnknownChoice);
+                }
+                vec![Op::AddElement {
+                    id: *id,
+                    kind: *kind,
+                    name: name(n)?,
+                    provenance: p,
+                }]
+            }
+            Edit::RenameRequirementRecord { kind, id, name: n } => {
+                requirement_record(project, *kind, *id)?;
+                vec![Op::RenameElement {
+                    id: *id,
+                    name: name(n)?,
+                    provenance: p,
+                }]
+            }
+            Edit::SetRequirementItemAllocation { id, allocated } => {
+                requirement_record(project, ElementKind::Requirement, *id)?;
+                vec![Op::SetElementAttribute {
+                    id: *id,
+                    key: "allocated-item".into(),
+                    value: allocated.then(|| AttrValue::Choice("yes".into())),
+                    provenance: p,
+                }]
+            }
+            Edit::SetVerificationField { id, field, value } => {
+                requirement_record(project, ElementKind::Verification, *id)?;
+                let (key, vocabulary) = field.definition();
+                let value = value.trim();
+                let value = (!value.is_empty()).then(|| {
+                    if m.vocabulary(vocabulary)
+                        .iter()
+                        .any(|entry| &*entry.key == value)
+                    {
+                        AttrValue::Choice(value.into())
+                    } else {
+                        AttrValue::Text(value.into())
+                    }
+                });
+                vec![Op::SetElementAttribute {
+                    id: *id,
+                    key: key.into(),
+                    value,
+                    provenance: p,
+                }]
+            }
+            Edit::SetRequirementRecordLink {
+                kind,
+                id,
+                target,
+                linked,
+            } => {
+                requirement_record(project, *kind, *id)?;
+                let (id, target) = (*id, *target);
+                vec![if *linked {
+                    Op::LinkElement {
+                        id,
+                        target,
+                        provenance: p,
+                    }
+                } else {
+                    Op::UnlinkElement {
+                        id,
+                        target,
+                        provenance: p,
+                    }
+                }]
+            }
             Edit::AddMisuseCase { id, name: n } => vec![Op::AddElement {
                 id: *id,
                 kind: ElementKind::MisuseCase,
@@ -3431,8 +3588,12 @@ impl Edit {
                     provenance: p,
                 }]
             }
-            Edit::RemoveMisuseCase { id } => {
-                let el = live_misuse_case(project, *id)?;
+            Edit::RemoveMisuseCase { id } | Edit::RemoveRequirementRecord { id, .. } => {
+                let el = if let Edit::RemoveRequirementRecord { kind, .. } = self {
+                    requirement_record(project, *kind, *id)?
+                } else {
+                    live_misuse_case(project, *id)?
+                };
                 let mut ops = Vec::with_capacity(el.attributes().len() + el.links().len() + 1);
                 for (key, _) in el.attributes() {
                     ops.push(Op::SetElementAttribute {
@@ -4914,6 +5075,30 @@ impl Edit {
                 .and_then(|i| project.security_control(i))
                 .is_some_and(|c| c.bypass().and_then(|t| project.attack_tree_id(t)) == *tree),
             Edit::CreateBypassFromSelection { .. } => false,
+            Edit::RenameRequirementRecord { kind, id, name } => {
+                requirement_record(project, *kind, *id).is_ok_and(|e| e.name() == name.trim())
+            }
+            Edit::SetRequirementItemAllocation { id, allocated } => {
+                requirement_record(project, ElementKind::Requirement, *id).is_ok_and(|e| {
+                    match e.attribute("allocated-item") {
+                        Some(AttrValue::Choice(v)) if &**v == "yes" => *allocated,
+                        None => !*allocated,
+                        _ => false,
+                    }
+                })
+            }
+            Edit::SetVerificationField { id, field, value } => {
+                requirement_record(project, ElementKind::Verification, *id).is_ok_and(|e| {
+                    let value = value.trim();
+                    match e.attribute(field.definition().0) {
+                        Some(AttrValue::Text(s) | AttrValue::Choice(s) | AttrValue::Level(s)) => {
+                            !value.is_empty() && s.as_ref() == value
+                        }
+                        None => value.is_empty(),
+                        _ => false,
+                    }
+                })
+            }
             Edit::RenameMisuseCase { id, name } => project
                 .element(*id)
                 .filter(|e| e.kind() == ElementKind::MisuseCase)

@@ -12,9 +12,10 @@ use aegis_client::view::Selection;
 use aegis_model::ElementId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Bounds, Context, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, PathBuilder, Pixels, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, point, px,
+    AnyElement, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, PathBuilder, Pixels, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div,
+    point, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{
@@ -28,6 +29,10 @@ use super::panels::dock_panel;
 use super::widgets::{breadcrumb_bar, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
+
+#[path = "requirements_editor.rs"]
+mod requirements_editor;
+use requirements_editor::RequirementsEditor;
 
 #[cfg(test)]
 #[path = "../../tests/support/trace_graph_frame.rs"]
@@ -73,6 +78,8 @@ pub struct TraceTab {
     selected: Option<usize>,
     graph_view: TraceGraphView,
     graph_mode: bool,
+    requirements_mode: bool,
+    requirements_editor: Entity<RequirementsEditor>,
     graph_scroll: ScrollHandle,
     /// The graph box whose chain is lit: its column and element.
     lit: Option<(usize, Selection)>,
@@ -97,6 +104,8 @@ impl TraceTab {
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let requirements_editor =
+            cx.new(|cx| RequirementsEditor::new(catalog.clone(), workbench.clone(), cx));
         Self {
             focus_handle: cx.focus_handle(),
             title,
@@ -105,6 +114,8 @@ impl TraceTab {
             selected: None,
             graph_view,
             graph_mode: false,
+            requirements_mode: false,
+            requirements_editor,
             graph_scroll: ScrollHandle::new(),
             lit: None,
             baseline: None,
@@ -242,6 +253,19 @@ impl TraceTab {
     /// Switches between the matrix and the graph.
     pub fn set_graph_mode(&mut self, on: bool, cx: &mut Context<Self>) {
         self.graph_mode = on;
+        self.requirements_mode = false;
+        cx.notify();
+    }
+
+    /// The record editor hosted in this tab.
+    pub fn requirements_editor(&self) -> &Entity<RequirementsEditor> {
+        &self.requirements_editor
+    }
+
+    /// Shows the requirements and verification records.
+    pub fn show_requirements(&mut self, cx: &mut Context<Self>) {
+        self.requirements_mode = true;
+        self.graph_mode = false;
         cx.notify();
     }
 
@@ -516,6 +540,9 @@ impl TraceTab {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.requirements_mode {
+            return;
+        }
         if self.graph_mode {
             if self.focus_handle.is_focused(window) {
                 self.on_graph_key(ev.keystroke.key.as_str(), window, cx);
@@ -615,7 +642,10 @@ impl Render for TraceTab {
             } else {
                 styled_chip(color(&t.surface), color(&t.line))
             };
-            base.id(id).cursor_pointer().child(self.catalog.tr(key))
+            base.id(id)
+                .debug_selector(|| id.into())
+                .cursor_pointer()
+                .child(self.catalog.tr(key))
         };
         let modes = h_flex()
             .gap_1()
@@ -625,15 +655,25 @@ impl Render for TraceTab {
                 mode_chip(
                     "trace-mode-matrix",
                     "workbench-trace-matrix",
-                    !self.graph_mode,
+                    !self.graph_mode && !self.requirements_mode,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.set_graph_mode(false, cx))),
             )
             .child(
                 mode_chip("trace-mode-graph", "workbench-trace-graph", self.graph_mode)
                     .on_click(cx.listener(|this, _, _, cx| this.set_graph_mode(true, cx))),
+            )
+            .child(
+                mode_chip(
+                    "trace-mode-requirements",
+                    "requirements",
+                    self.requirements_mode,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.show_requirements(cx))),
             );
-        let body = if self.graph_mode {
+        let body = if self.requirements_mode {
+            vec![self.requirements_editor.clone().into_any_element()]
+        } else if self.graph_mode {
             vec![self.render_graph(&t, cx)]
         } else {
             vec![
@@ -667,14 +707,16 @@ impl Render for TraceTab {
                     )
                 }))
             })
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .px_3()
-                    .py_2()
-                    .children(coverage),
-            )
+            .when(!self.graph_mode && !self.requirements_mode, |d| {
+                d.child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .px_3()
+                        .py_2()
+                        .children(coverage),
+                )
+            })
             .children(body)
     }
 }
