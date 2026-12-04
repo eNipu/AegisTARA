@@ -403,7 +403,7 @@ fn external_refs_editor_search_beyond_40_and_stale_or_deleted_owner_guards(
             w.workspace()
                 .project()
                 .external_refs(ElementRef::Condition(deep)),
-            [concurrent.clone()]
+            std::slice::from_ref(&concurrent)
         );
     });
 
