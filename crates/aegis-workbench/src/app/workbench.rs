@@ -1823,6 +1823,8 @@ impl Workbench {
                 }
             }
             "import-excel" => self.prompt_excel_import(window, cx),
+            "import-reqif" => self.prompt_reqif_import(window, cx),
+            "export-reqif" => self.prompt_reqif_export(window, cx),
             "show-figures" => self.show_figures(window, cx),
             "show-versions" => self.show_versions(window, cx),
             _ => {}

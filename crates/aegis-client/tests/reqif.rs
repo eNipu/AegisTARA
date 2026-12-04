@@ -2,7 +2,11 @@
 
 use std::sync::Arc;
 
-use aegis_client::reqif::{MAX_REQIF_BYTES, ReqifError, export_reqif, import_reqif};
+use std::fmt::Write as _;
+
+use aegis_client::reqif::{
+    MAX_REQIF_BYTES, MAX_REQIF_OBJECTS, ReqifError, export_reqif, import_reqif,
+};
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
     ClaimId, ControlId, ElementId, ElementKind, ElementRef, ExternalSystem, GoalId, LinkTarget,
@@ -78,6 +82,19 @@ fn applied(into: Project, ops: Vec<Op>) -> Project {
     let mut ws = Workspace::new(into, 0);
     ws.apply(ops, Origin::Edit).expect("applies");
     ws.project().clone()
+}
+
+/// A fixture a real requirements tool exported, byte for byte; see
+/// `tests/fixtures/reqif/README.md` for where each file came from.
+fn fixture(name: &str) -> String {
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("reqif")
+            .join(name),
+    )
+    .unwrap_or_else(|error| panic!("fixture {name}: {error}"))
 }
 
 #[test]
@@ -184,4 +201,128 @@ fn hostile_and_wrong_files_are_refused() {
         read(&twice),
         Err(ReqifError::RepeatedIdentifier(_))
     ));
+    // The parser's own caps: nodes, objects and changes per edit.
+    let deeper = format!(
+        "<REQ-IF>{}{}</REQ-IF>",
+        "<a>".repeat(500_002),
+        "</a>".repeat(500_002)
+    );
+    assert!(matches!(read(&deeper), Err(ReqifError::Xml(_))));
+    let mut many = String::from("<REQ-IF><CORE-CONTENT><REQ-IF-CONTENT><SPEC-OBJECTS>");
+    for i in 0..=MAX_REQIF_OBJECTS {
+        let _ = write!(many, "<SPEC-OBJECT IDENTIFIER=\"O{i}\"/>");
+    }
+    many.push_str("</SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>");
+    assert!(matches!(read(&many), Err(ReqifError::TooManyObjects)));
+    let mut heavy = String::from(
+        "<REQ-IF><CORE-CONTENT><REQ-IF-CONTENT><SPEC-TYPES>\
+         <SPEC-OBJECT-TYPE IDENTIFIER=\"t\" LONG-NAME=\"Requirement\"/>\
+         </SPEC-TYPES><SPEC-OBJECTS>",
+    );
+    for i in 0..600 {
+        let _ = write!(
+            heavy,
+            "<SPEC-OBJECT IDENTIFIER=\"X{i}\"><TYPE><SPEC-OBJECT-TYPE-REF>t\
+             </SPEC-OBJECT-TYPE-REF></TYPE></SPEC-OBJECT>"
+        );
+    }
+    heavy.push_str("</SPEC-OBJECTS></REQ-IF-CONTENT></CORE-CONTENT></REQ-IF>");
+    assert!(matches!(read(&heavy), Err(ReqifError::TooManyChanges(_))));
+}
+
+/// The file Siemens Polarion's ReqIF Round-trip extension exported: the
+/// System Requirement arrives with its chapter name and text under the
+/// tool's own identifier, the Heading is counted as a skipped kind, an
+/// identical re-read changes nothing, and the export keeps the tool's
+/// identifier — parsed independently of the import.
+#[test]
+fn a_polarion_export_imports_its_requirement() {
+    let file = fixture("tool-a.reqif");
+    let import = import_reqif(&empty(), &file, "mira", 2).expect("reads");
+    assert_eq!(
+        (
+            import.added,
+            import.updated,
+            import.skipped,
+            import.shortened
+        ),
+        (1, 0, 1, 0)
+    );
+    let p = applied(empty(), import.ops);
+    let (id, requirement) = p
+        .elements(ElementKind::Requirement)
+        .next()
+        .expect("requirement");
+    let target = ElementRef::Element(id);
+    assert_eq!(requirement.name(), "SW: Lorem Ipsum");
+    assert_eq!(
+        p.description(target),
+        Some("The Lorem Ipsum shall do something.")
+    );
+    let reference = &p.external_refs(target)[0];
+    assert_eq!(
+        (reference.system, &*reference.key),
+        (
+            ExternalSystem::ReqIf,
+            "rmf-1d312f18-fa7c-4de3-b8f3-ab105179fddf"
+        )
+    );
+
+    let again = import_reqif(&p, &file, "mira", 3).expect("reads");
+    assert!(again.ops.is_empty(), "{:?}", again.ops);
+
+    let written = export_reqif(&p, "Polarion", 4);
+    let doc = roxmltree::Document::parse(&written).expect("well formed");
+    let kept: Vec<&str> = doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "SPEC-OBJECT")
+        .filter_map(|n| n.attribute("IDENTIFIER"))
+        .collect();
+    assert_eq!(kept, ["rmf-1d312f18-fa7c-4de3-b8f3-ab105179fddf"]);
+}
+
+/// The file IBM Rational DOORS exported: every requirement arrives with
+/// its name and text under the tool's identifier, while objects of a kind
+/// this product does not take and links that join two requirements — which
+/// no project op can hold — are counted as skipped. An identical re-read
+/// changes nothing, and the export keeps the tool's identifier.
+#[test]
+fn a_doors_export_imports_requirements_and_skips_its_links() {
+    let file = fixture("tool-b.reqif");
+    let import = import_reqif(&empty(), &file, "mira", 2).expect("reads");
+    assert_eq!((import.added, import.updated, import.skipped), (90, 0, 58));
+    let p = applied(empty(), import.ops);
+    assert_eq!(p.elements(ElementKind::Requirement).count(), 90);
+    let (id, ail) = p
+        .elements(ElementKind::Requirement)
+        .find(|(_, e)| e.name() == "AIL-LAF-0001")
+        .expect("AIL-LAF-0001");
+    let target = ElementRef::Element(id);
+    assert_eq!(
+        p.description(target),
+        Some(
+            "The airplane\nshall be able to detect structural and aerodynamic effects\nresulting from gusts loads as specified in FARxx (or corresponding standard) while in dynamic, unanticipated atmospheric turbulence conditions."
+        )
+    );
+    let reference = &p.external_refs(target)[0];
+    assert_eq!(
+        (reference.system, &*reference.key),
+        (
+            ExternalSystem::ReqIf,
+            "_19_0_3_62c020b_1582743343371_6696_42336"
+        )
+    );
+    assert!(ail.links().is_empty());
+
+    let again = import_reqif(&p, &file, "mira", 3).expect("reads");
+    assert!(again.ops.is_empty(), "{:?}", again.ops);
+
+    let written = export_reqif(&p, "Doors", 4);
+    let doc = roxmltree::Document::parse(&written).expect("well formed");
+    let kept: Vec<&str> = doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "SPEC-OBJECT")
+        .filter_map(|n| n.attribute("IDENTIFIER"))
+        .collect();
+    assert!(kept.contains(&"_19_0_3_62c020b_1582743343371_6696_42336"));
 }
