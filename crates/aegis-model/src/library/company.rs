@@ -26,7 +26,7 @@ pub fn make_pack(
 ) -> Result<LibraryPack, LibraryError> {
     uuid::Uuid::parse_str(id)
         .map_err(|_| LibraryError::Invalid("company item id is not a UUID"))?;
-    item.id = id.to_owned();
+    id.clone_into(&mut item.id);
     let pack = LibraryPack::new(
         PackMeta {
             id: PACK_ID.to_owned(),
