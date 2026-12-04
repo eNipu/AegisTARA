@@ -32,6 +32,8 @@ use crate::pb;
 use crate::registry::{Registry, missing};
 use crate::store::{BaselineMeta, FigureMeta, ProjectMembership, ProjectMeta, ProjectStore};
 
+mod company_library;
+
 /// Largest gRPC message the server accepts. A `SubmitOps` batch has at most
 /// 1024 ops (`max_batch_ops`); typical ops are a few hundred bytes, and this
 /// cap bounds the whole request whatever the op sizes.
@@ -1343,6 +1345,34 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         self.audit(&who, AuditKind::Export, &id.to_string(), &recorded)
             .await;
         Ok(Response::new(pb::RecordExportResponse {}))
+    }
+
+    async fn list_company_library(
+        &self,
+        request: Request<pb::ListCompanyLibraryRequest>,
+    ) -> Result<Response<pb::ListCompanyLibraryResponse>, Status> {
+        self.company_list(&request).await.map(Response::new)
+    }
+
+    async fn get_company_library_item(
+        &self,
+        request: Request<pb::GetCompanyLibraryItemRequest>,
+    ) -> Result<Response<pb::GetCompanyLibraryItemResponse>, Status> {
+        self.company_get(&request).await.map(Response::new)
+    }
+
+    async fn create_company_library_draft(
+        &self,
+        request: Request<pb::CreateCompanyLibraryDraftRequest>,
+    ) -> Result<Response<pb::CompanyLibrarySummary>, Status> {
+        self.company_create(&request).await.map(Response::new)
+    }
+
+    async fn set_company_library_state(
+        &self,
+        request: Request<pb::SetCompanyLibraryStateRequest>,
+    ) -> Result<Response<pb::CompanyLibrarySummary>, Status> {
+        self.company_set_state(&request).await.map(Response::new)
     }
 
     async fn list_memberships(
