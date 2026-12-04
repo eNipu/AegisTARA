@@ -436,7 +436,10 @@ async fn lifecycle_visibility_and_transitions_follow_source_grants() {
         .into_inner();
     assert_eq!(deprecated.state, i32::from(Deprecated));
     assert!(!deprecated.can_transition);
-    assert_eq!(c.list(&reader, &c.other).await, [&deprecated]);
+    assert_eq!(
+        c.list(&reader, &c.other).await.as_slice(),
+        std::slice::from_ref(&deprecated)
+    );
     let retired = service
         .get_company_library_item(by(&reader, get(&c.other, id)))
         .await
