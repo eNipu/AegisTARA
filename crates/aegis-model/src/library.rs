@@ -46,6 +46,8 @@
 //! katakana becomes hiragana before it is cut into grams. Results are ordered
 //! by score, then by position in the pack, so a search is deterministic (P4).
 
+pub mod company;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 

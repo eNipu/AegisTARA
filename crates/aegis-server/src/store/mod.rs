@@ -21,12 +21,16 @@
 
 pub(crate) mod audit;
 pub mod blob;
+pub mod company_library;
 mod folder;
 mod memory;
 mod postgres;
 pub mod review;
 
-use std::future::Future;
+use std::future::{Future, ready};
+
+use company_library::{CompanyRecord, CompanyState, CompanySummary};
+use uuid::Uuid;
 
 pub use audit::{
     ChainReport, ChainVerifier, EventChainVerifier, Hash, event_genesis, event_link, genesis, link,
@@ -189,6 +193,64 @@ impl StoreFault {
 /// Every method is async because real backends do I/O. Callers never hold
 /// a lock across a call (C2).
 pub trait ProjectStore: Send + Sync + 'static {
+    /// Creates a new draft company item.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault for invalid records, duplicate IDs, full catalogs or backend failures.
+    fn create_company_item(
+        &self,
+        _record: &CompanyRecord,
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        ready(Err(StoreFault::Backend(
+            "company library is unsupported".into(),
+        )))
+    }
+
+    /// Lists the company's item summaries.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault if the catalog cannot be listed.
+    fn list_company_items(
+        &self,
+    ) -> impl Future<Output = Result<Vec<CompanySummary>, StoreFault>> + Send {
+        ready(Err(StoreFault::Backend(
+            "company library is unsupported".into(),
+        )))
+    }
+
+    /// Loads a company item by ID, including its pack.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault if the catalog cannot be read.
+    fn get_company_item(
+        &self,
+        _id: Uuid,
+    ) -> impl Future<Output = Result<Option<CompanyRecord>, StoreFault>> + Send {
+        ready(Err(StoreFault::Backend(
+            "company library is unsupported".into(),
+        )))
+    }
+
+    /// Applies Draft → Approved or Approved → Deprecated if the expected state matches.
+    /// Returns whether an item changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault if the backend cannot perform the update.
+    fn transition_company_item(
+        &self,
+        _id: Uuid,
+        _expected: CompanyState,
+        _next: CompanyState,
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        ready(Err(StoreFault::Backend(
+            "company library is unsupported".into(),
+        )))
+    }
+
     /// Stores a new project with its empty snapshot at sequence 0.
     ///
     /// # Errors

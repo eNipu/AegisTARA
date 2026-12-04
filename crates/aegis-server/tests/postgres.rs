@@ -12,10 +12,13 @@ mod common;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use aegis_model::library::LibraryItem;
+use aegis_model::library::company::{MAX_COMPANY_ITEMS, make_pack};
 use aegis_server::ProjectId;
 use aegis_server::accounts::{
     AccountBackend, Accounts, AccountsConfig, AuditKind, PostgresAccounts, UserUpdate,
 };
+use aegis_server::store::company_library::{CompanyRecord, CompanyState, CompanySummary};
 use aegis_server::store::{
     BaselineMeta, PostgresOptions, PostgresStore, ProjectMeta, ProjectStore, StoreFault, StoredOp,
     StoredSnapshot,
@@ -295,7 +298,7 @@ async fn migrations_are_idempotent_and_refuse_newer_databases() {
         .query("SELECT version FROM aegis_schema_migration", &[])
         .await
         .expect("rows");
-    assert_eq!(rows.len(), 8);
+    assert_eq!(rows.len(), 9);
 
     // A database migrated by a newer build is refused.
     f.raw
@@ -331,6 +334,191 @@ async fn projects_of_another_org_are_invisible() {
     assert!(matches!(
         other.append(m.id, &[op(1)]).await,
         Err(StoreFault::Missing)
+    ));
+}
+
+fn company_record(source_project: ProjectId) -> CompanyRecord {
+    let id = Uuid::new_v4();
+    let item: LibraryItem = serde_json::from_str(
+        r#"{"id":"old","kind":"leaf","name":"Same name","facets":{"attack":["tamper"]},"tree":{"label":"Step"}}"#,
+    )
+    .expect("fixture item");
+    let pack = make_pack(&id.to_string(), item.clone(), "Internal model")
+        .expect("pack")
+        .to_bytes();
+    CompanyRecord {
+        summary: CompanySummary {
+            id,
+            source_project,
+            author: "alice".into(),
+            state: CompanyState::Draft,
+            uses: 0,
+            name: item.name,
+            kind: item.kind,
+            facets: item.facets,
+        },
+        pack,
+    }
+}
+
+#[tokio::test]
+async fn company_library_isolates_organizations_and_persists_across_restart() {
+    use CompanyState::{Approved, Deprecated, Draft};
+    let Some(f) = fresh().await else { return };
+    let other = PostgresStore::connect_config(
+        f.config.clone(),
+        &PostgresOptions {
+            org_id: Uuid::new_v4(),
+            ..PostgresOptions::default()
+        },
+    )
+    .await
+    .expect("other organization");
+    let project = meta();
+    f.store
+        .create(&project, b"s")
+        .await
+        .expect("source project");
+    let mut record = company_record(project.id);
+    let id = record.summary.id;
+    f.store
+        .create_company_item(&record)
+        .await
+        .expect("create draft");
+    assert!(matches!(
+        f.store.create_company_item(&record).await,
+        Err(StoreFault::Exists)
+    ));
+    assert_eq!(
+        f.store.list_company_items().await.expect("list"),
+        vec![record.summary.clone()]
+    );
+    assert!(
+        other
+            .list_company_items()
+            .await
+            .expect("other list")
+            .is_empty()
+    );
+    assert!(
+        other
+            .get_company_item(id)
+            .await
+            .expect("other get")
+            .is_none()
+    );
+    assert!(
+        !other
+            .transition_company_item(id, Draft, Approved)
+            .await
+            .expect("other transition")
+    );
+    let mut other_record = record.clone();
+    other_record.summary.author = "bob".into();
+    other
+        .create_company_item(&other_record)
+        .await
+        .expect("same UUID in other organization");
+
+    assert!(
+        !f.store
+            .transition_company_item(id, Draft, Deprecated)
+            .await
+            .expect("skip")
+    );
+    assert!(
+        !f.store
+            .transition_company_item(id, Approved, Deprecated)
+            .await
+            .expect("stale")
+    );
+    let (a, b) = tokio::join!(
+        f.store.transition_company_item(id, Draft, Approved),
+        f.store.transition_company_item(id, Draft, Approved),
+    );
+    assert_ne!(a.expect("first transition"), b.expect("second transition"));
+    let approved = f.store.list_company_items().await.expect("approved list");
+    assert_eq!(approved[0].state, Approved);
+    assert!(
+        f.store
+            .transition_company_item(id, Approved, Deprecated)
+            .await
+            .expect("retire")
+    );
+    assert_eq!(
+        other.get_company_item(id).await.expect("other get"),
+        Some(other_record)
+    );
+
+    f.raw
+        .execute(
+            "DELETE FROM aegis_project WHERE org_id = $1 AND project_id = $2",
+            &[&f.store.org(), &project.id.as_uuid()],
+        )
+        .await
+        .expect("delete source project");
+    drop(f.store);
+    let restarted = PostgresStore::connect_config(f.config, &PostgresOptions::default())
+        .await
+        .expect("restart");
+    record.summary.state = Deprecated;
+    assert_eq!(
+        restarted
+            .list_company_items()
+            .await
+            .expect("list after restart"),
+        vec![record.summary.clone()]
+    );
+    assert_eq!(
+        restarted
+            .get_company_item(id)
+            .await
+            .expect("get after restart"),
+        Some(record)
+    );
+    assert!(
+        !restarted
+            .transition_company_item(id, Deprecated, Approved)
+            .await
+            .expect("retired")
+    );
+}
+
+#[tokio::test]
+async fn company_library_enforces_capacity_during_concurrent_creates() {
+    let Some(f) = fresh().await else { return };
+    let project = ProjectId::new_v7();
+    for _ in 0..MAX_COMPANY_ITEMS - 1 {
+        f.store
+            .create_company_item(&company_record(project))
+            .await
+            .expect("room");
+    }
+    let a = company_record(project);
+    let b = company_record(project);
+    let (a, b) = tokio::join!(
+        f.store.create_company_item(&a),
+        f.store.create_company_item(&b)
+    );
+    assert!(
+        matches!(
+            (&a, &b),
+            (Ok(()), Err(StoreFault::QuotaExceeded(_)))
+                | (Err(StoreFault::QuotaExceeded(_)), Ok(()))
+        ),
+        "{a:?} {b:?}"
+    );
+    assert_eq!(
+        f.store
+            .list_company_items()
+            .await
+            .expect("exact capacity")
+            .len(),
+        MAX_COMPANY_ITEMS
+    );
+    assert!(matches!(
+        f.store.create_company_item(&company_record(project)).await,
+        Err(StoreFault::QuotaExceeded(_))
     ));
 }
 
