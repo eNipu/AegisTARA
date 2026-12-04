@@ -91,7 +91,18 @@ pub struct Component {
     pub(crate) name: Arc<str>,
     pub(crate) parent: Option<ComponentIdx>,
     pub(crate) system: Option<ElementId>,
+    pub(crate) position: Option<ComponentPosition>,
     pub(crate) provenance: Provenance,
+}
+
+/// A component's saved diagram origin, in whole pixels of the schematic's
+/// own coordinates. Every `u16` pair is valid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ComponentPosition {
+    /// Horizontal coordinate in whole pixels.
+    pub x: u16,
+    /// Vertical coordinate in whole pixels.
+    pub y: u16,
 }
 
 impl Component {
@@ -179,6 +190,13 @@ impl Component {
     #[must_use]
     pub fn system(&self) -> Option<ElementId> {
         self.system
+    }
+
+    /// Returns the component's saved diagram origin, or `None` when its
+    /// layout is automatic. Time O(1).
+    #[must_use]
+    pub const fn diagram_position(&self) -> Option<ComponentPosition> {
+        self.position
     }
 
     /// Returns the provenance of the last [`Op`](crate::Op) that created or

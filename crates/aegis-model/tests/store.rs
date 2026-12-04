@@ -7,9 +7,9 @@ mod common;
 use std::sync::Arc;
 
 use aegis_model::{
-    AttackTree, ElementRef, GateKind, Methodology, ModelError, Node, Op, OpLogReader, OpLogWriter,
-    PartyKind, Project, Provenance, ProvenanceSource, RiskTreatment, StepTarget, StoreError,
-    VocabKind,
+    AttackTree, ComponentId, ComponentPosition, ElementRef, GateKind, Methodology, ModelError,
+    Node, Op, OpLogReader, OpLogWriter, PartyKind, Project, Provenance, ProvenanceSource,
+    RiskTreatment, StepTarget, StoreError, VocabKind,
 };
 use common::{
     SENTINEL, asset_id, builtin, cat, claim_id, component_id, condition_id, control_id, cref,
@@ -2579,4 +2579,270 @@ fn control_bypass_guards_reject_wrong_role_cycles_depth_and_removals() {
             max: MAX_FRAGMENT_DEPTH,
         })
     );
+}
+
+// ---------------------------------------------------------------------------
+// Component diagram positions (075a).
+// ---------------------------------------------------------------------------
+
+fn component_project(m: &Arc<Methodology>) -> (Project, ComponentId) {
+    let mut p = Project::new(Arc::clone(m));
+    let id = component_id(41);
+    p.apply(Op::AddComponent {
+        id,
+        name: "ECU".into(),
+        parent: None,
+        provenance: Provenance::human("alice", 1_700_000_000_000),
+    })
+    .expect("add component");
+    (p, id)
+}
+
+fn position_of(p: &Project, id: &ComponentId) -> Option<ComponentPosition> {
+    p.component(p.component_idx(id).expect("idx"))
+        .expect("live")
+        .diagram_position()
+}
+
+#[test]
+fn component_position_set_clear_inverse_diff_and_removal_refusal() {
+    let m = builtin();
+    let (mut p, id) = component_project(&m);
+    let prov = Provenance::human("alice", 1_700_000_000_000);
+    assert_eq!(position_of(&p, &id), None);
+
+    // Set: the inverse is the same op with the old position, the op keeps its
+    // provenance, and the component's own provenance is preserved.
+    let pos = ComponentPosition { x: 40, y: 120 };
+    let set_prov = Provenance::human("bob", 1_700_000_000_100);
+    let inverse = p
+        .apply(Op::SetComponentPosition {
+            id,
+            position: Some(pos),
+            provenance: set_prov.clone(),
+        })
+        .expect("set");
+    assert_eq!(
+        inverse,
+        Op::SetComponentPosition {
+            id,
+            position: None,
+            provenance: set_prov.clone(),
+        }
+    );
+    assert_eq!(inverse.provenance(), Some(&set_prov));
+    assert_eq!(position_of(&p, &id), Some(pos));
+    let c = p
+        .component(p.component_idx(&id).expect("idx"))
+        .expect("live");
+    assert_eq!(c.provenance(), &prov, "position edit must not touch it");
+
+    // Clear: the inverse restores the position.
+    let clear_prov = Provenance::human("bob", 1_700_000_000_200);
+    let inverse = p
+        .apply(Op::SetComponentPosition {
+            id,
+            position: None,
+            provenance: clear_prov,
+        })
+        .expect("clear");
+    assert_eq!(
+        inverse,
+        Op::SetComponentPosition {
+            id,
+            position: Some(pos),
+            provenance: Provenance::human("bob", 1_700_000_000_200),
+        }
+    );
+    assert_eq!(position_of(&p, &id), None);
+    p.apply(inverse).expect("restore");
+    assert_eq!(position_of(&p, &id), Some(pos));
+
+    // The position participates in equality and component diffs.
+    let mut q = p.clone();
+    assert_eq!(p, q);
+    q.apply(Op::SetComponentPosition {
+        id,
+        position: Some(ComponentPosition { x: 41, y: 120 }),
+        provenance: prov.clone(),
+    })
+    .expect("move");
+    assert_ne!(p, q);
+    q.apply(Op::SetComponentPosition {
+        id,
+        position: Some(pos),
+        provenance: prov.clone(),
+    })
+    .expect("back");
+    assert_eq!(p, q);
+
+    // A still-positioned component cannot be removed directly.
+    assert!(matches!(
+        p.apply(Op::RemoveComponent { id }).err(),
+        Some(ModelError::ComponentHasPosition { component }) if component == id
+    ));
+    // An unknown component is refused by validation.
+    let missing = component_id(42);
+    assert!(matches!(
+        p.apply(Op::SetComponentPosition {
+            id: missing,
+            position: Some(pos),
+            provenance: prov.clone(),
+        })
+        .err(),
+        Some(ModelError::UnknownComponent(c)) if c == missing
+    ));
+    // After clearing, removal works.
+    p.apply(Op::SetComponentPosition {
+        id,
+        position: None,
+        provenance: prov,
+    })
+    .expect("clear");
+    p.apply(Op::RemoveComponent { id }).expect("remove");
+    assert!(p.component_idx(&id).is_none());
+}
+
+#[test]
+fn component_position_snapshot_round_trip_and_old_shape() {
+    let m = builtin();
+    let (mut p, id) = component_project(&m);
+
+    // The old shape has no `diagram_position` field and loads as automatic.
+    let bytes = save(&p);
+    let v: Value = serde_json::from_slice(&bytes).expect("json");
+    assert!(v["components"][0].get("diagram_position").is_none());
+    let loaded = load(&bytes, &m).expect("loads");
+    assert_eq!(loaded, p);
+    assert_eq!(position_of(&loaded, &id), None);
+
+    // A set position is saved as `[x, y]` and round-trips exactly.
+    let pos = ComponentPosition { x: 65535, y: 0 };
+    p.apply(Op::SetComponentPosition {
+        id,
+        position: Some(pos),
+        provenance: Provenance::human("alice", 1_700_000_000_000),
+    })
+    .expect("set");
+    let bytes = save(&p);
+    let v: Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(v["components"][0]["diagram_position"], json!([65535, 0]));
+    let loaded = load(&bytes, &m).expect("loads");
+    assert_eq!(loaded, p);
+    assert_eq!(save(&loaded), bytes);
+    assert_eq!(position_of(&loaded, &id), Some(pos));
+
+    // A cleared position is omitted again.
+    let mut cleared = loaded.clone();
+    cleared
+        .apply(Op::SetComponentPosition {
+            id,
+            position: None,
+            provenance: Provenance::human("alice", 1_700_000_000_000),
+        })
+        .expect("clear");
+    let v: Value = serde_json::from_slice(&save(&cleared)).expect("json");
+    assert!(v["components"][0].get("diagram_position").is_none());
+    assert_eq!(load(&save(&cleared), &m).expect("loads"), cleared);
+}
+
+#[test]
+fn component_position_rejects_malformed_snapshot_arrays() {
+    let m = builtin();
+    let (p, id) = component_project(&m);
+    let snap = String::from_utf8(save(&p)).expect("utf8");
+    let anchor = format!("\"id\":\"{id}\"");
+    assert!(snap.contains(&anchor), "{snap}");
+    for bad in [
+        "[7]",
+        "[7,8,9]",
+        "[-1,8]",
+        "[7.5,8]",
+        "[65536,8]",
+        "\"7,8\"",
+        "null",
+    ] {
+        // `null` is rejected too: an omitted field means automatic, an
+        // explicit one must be a two-u16 array.
+        let text = snap.replacen(&anchor, &format!("{anchor},\"diagram_position\":{bad}"), 1);
+        assert!(
+            load(text.as_bytes(), &m).is_err(),
+            "snapshot must reject diagram_position {bad}"
+        );
+    }
+}
+
+#[test]
+fn component_position_log_replay_and_strict_op_decoding() {
+    let m = builtin();
+    let (p0, id) = component_project(&m);
+    let prov = Provenance::human("alice", 1_700_000_000_000);
+    let pos = ComponentPosition { x: 7, y: 9 };
+    let ops = vec![
+        Op::AddComponent {
+            id,
+            name: "ECU".into(),
+            parent: None,
+            provenance: prov.clone(),
+        },
+        Op::SetComponentPosition {
+            id,
+            position: Some(pos),
+            provenance: prov.clone(),
+        },
+        Op::SetComponentPosition {
+            id,
+            position: None,
+            provenance: prov.clone(),
+        },
+    ];
+    let _ = p0;
+
+    // The log replays a set and a clear, byte for byte.
+    let bytes = write_log(&m, &ops);
+    let text = String::from_utf8(bytes.clone()).expect("utf8");
+    assert!(text.contains(r#""op":"set_component_position""#), "{text}");
+    assert!(text.contains(r#""position":[7,9]"#), "{text}");
+    assert!(text.contains(r#""position":null"#), "{text}");
+    let records = read_log(&m, &bytes);
+    let read_ops: Vec<Op> = records.iter().map(|r| r.op.clone()).collect();
+    assert_eq!(read_ops, ops);
+    assert_eq!(write_log(&m, &read_ops), bytes);
+    let replayed = apply_all(&m, &read_ops);
+    assert_eq!(position_of(&replayed, &id), None);
+    let mid = apply_all(&m, &read_ops[..2]);
+    assert_eq!(position_of(&mid, &id), Some(pos));
+    let mid_bytes = save(&mid);
+    assert_eq!(load(&mid_bytes, &m).expect("loads"), mid);
+
+    // The op decoder accepts `[x, y]` and `null`, and rejects everything else.
+    let header = log_text(&m, &[]);
+    let rec = |position: &str| {
+        format!(
+            "{header}{{\"seq\":1,\"op\":{{\"op\":\"set_component_position\",\"id\":\"{id}\",\"position\":{position}}}}}\n"
+        )
+    };
+    let (ok, err) = read_until_error(&m, &rec("[7,9]"));
+    assert_eq!((ok, err.is_some()), (1, false));
+    let (ok, err) = read_until_error(&m, &rec("null"));
+    assert_eq!((ok, err.is_some()), (1, false));
+    for bad in [
+        "[7]",
+        "[7,8,9]",
+        "[-1,8]",
+        "[7.5,8]",
+        "[65536,8]",
+        "\"7,8\"",
+    ] {
+        let (ok, err) = read_until_error(&m, &rec(bad));
+        assert_eq!(ok, 0, "position {bad} decoded");
+        assert!(err.is_some(), "position {bad} must be rejected");
+    }
+    // The nullable field is required: omitting it is an error.
+    let missing = format!(
+        "{header}{{\"seq\":1,\"op\":{{\"op\":\"set_component_position\",\"id\":\"{id}\"}}}}\n"
+    );
+    let (ok, err) = read_until_error(&m, &missing);
+    assert_eq!(ok, 0);
+    assert!(err.is_some(), "a missing position field must be rejected");
 }

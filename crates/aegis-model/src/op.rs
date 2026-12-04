@@ -13,7 +13,7 @@ use crate::id::{
     ElementId, GoalId, InterfaceId, NodeId, PartyId, SharedStepId, ThreatId, TreeId,
     TrustBoundaryId,
 };
-use crate::item::ItemRef;
+use crate::item::{ComponentPosition, ItemRef};
 use crate::methodology::{
     AttackType, AttackerType, CatalogRef, ControlKind, FactorLevel, FeasibilityFactor,
     FeasibilityLevel, ImpactCategory, InterfaceKind, Level, ThreatCategory,
@@ -1186,8 +1186,19 @@ pub enum Op {
         /// Provenance of the change.
         provenance: Provenance,
     },
+    /// Sets, replaces, or clears (`None`) a component's saved diagram
+    /// position.
+    SetComponentPosition {
+        /// Existing component.
+        id: ComponentId,
+        /// Diagram origin in whole schematic pixels, or `None` for automatic.
+        position: Option<ComponentPosition>,
+        /// Provenance of the position change.
+        provenance: Provenance,
+    },
     /// Removes a component that has no child components, no interfaces, no
-    /// data flows, no trust boundary membership, and no bound assets.
+    /// data flows, no trust boundary membership, no bound assets, and no
+    /// saved diagram position (clear its position first).
     RemoveComponent {
         /// Existing component.
         id: ComponentId,
@@ -1494,6 +1505,7 @@ impl Op {
             | Self::RenameComponent { provenance, .. }
             | Self::SetComponentParent { provenance, .. }
             | Self::SetComponentSystem { provenance, .. }
+            | Self::SetComponentPosition { provenance, .. }
             | Self::AddInterface { provenance, .. }
             | Self::RenameInterface { provenance, .. }
             | Self::SetInterfaceKind { provenance, .. }
@@ -1641,6 +1653,7 @@ impl Op {
             | Self::RenameComponent { provenance, .. }
             | Self::SetComponentParent { provenance, .. }
             | Self::SetComponentSystem { provenance, .. }
+            | Self::SetComponentPosition { provenance, .. }
             | Self::AddInterface { provenance, .. }
             | Self::RenameInterface { provenance, .. }
             | Self::SetInterfaceKind { provenance, .. }
