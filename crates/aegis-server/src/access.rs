@@ -160,6 +160,14 @@ impl Access {
         found
     }
 
+    /// Whether the project explicitly grants `role` to the caller or their group.
+    #[must_use]
+    pub fn has_role(&self, project: ProjectId, who: &Principal, role: &str) -> bool {
+        self.roles_for(project, who)
+            .iter()
+            .any(|granted| granted.as_ref() == role)
+    }
+
     /// Whether `who` may `permission` on `project`.
     #[must_use]
     pub fn allows(&self, project: ProjectId, who: &Principal, permission: Permission) -> bool {
