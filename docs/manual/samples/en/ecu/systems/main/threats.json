@@ -1,0 +1,23 @@
+{
+  "format": "aegis-workspace",
+  "version": 1,
+  "kind": "threats",
+  "threat_scenarios": [
+    {
+      "id": "0199c82c-c001-7000-8000-000000000004",
+      "name": "Brake request altered",
+      "asset": "0199c82c-c001-7000-8000-000000000002",
+      "category": "tampering",
+      "catalog_refs": [],
+      "damages": [
+        "0199c82c-c001-7000-8000-000000000003"
+      ],
+      "attack_tree": "0199c82c-c001-7000-8000-000000000005",
+      "provenance": {
+        "actor": "manual-samples",
+        "timestamp_ms": 1760000000000,
+        "source": "human"
+      }
+    }
+  ]
+}

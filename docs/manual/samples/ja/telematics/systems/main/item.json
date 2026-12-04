@@ -1,0 +1,16 @@
+{
+  "format": "aegis-workspace",
+  "version": 1,
+  "kind": "item",
+  "components": [
+    {
+      "id": "0199c82c-c001-7000-8000-000000000021",
+      "name": "テレマティクスユニット",
+      "provenance": {
+        "actor": "manual-samples",
+        "timestamp_ms": 1760000000000,
+        "source": "human"
+      }
+    }
+  ]
+}
