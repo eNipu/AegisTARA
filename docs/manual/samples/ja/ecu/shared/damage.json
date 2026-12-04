@@ -1,0 +1,19 @@
+{
+  "format": "aegis-workspace",
+  "version": 1,
+  "kind": "damage",
+  "damage_scenarios": [
+    {
+      "id": "0199c82c-c001-7000-8000-000000000003",
+      "name": "制動の遅れ",
+      "impacts": {
+        "safety": "severe"
+      },
+      "provenance": {
+        "actor": "manual-samples",
+        "timestamp_ms": 1760000000000,
+        "source": "human"
+      }
+    }
+  ]
+}

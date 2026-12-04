@@ -1,0 +1,32 @@
+{
+  "format": "aegis-workspace",
+  "version": 1,
+  "kind": "tree",
+  "attack_trees": [
+    {
+      "id": "0199c82c-c001-7000-8000-000000000005",
+      "nodes": [
+        {
+          "id": "0199c82c-c001-7000-8000-000000000006",
+          "label": "ECUに届くまでに改変された制動要求",
+          "gate": "or",
+          "children": [
+            "0199c82c-c001-7000-8000-000000000007"
+          ]
+        },
+        {
+          "id": "0199c82c-c001-7000-8000-000000000007",
+          "label": "改変された制動要求をECUが受理する"
+        }
+      ],
+      "step_feasibility": {
+        "0199c82c-c001-7000-8000-000000000007": "high"
+      },
+      "provenance": {
+        "actor": "manual-samples",
+        "timestamp_ms": 1760000000000,
+        "source": "human"
+      }
+    }
+  ]
+}

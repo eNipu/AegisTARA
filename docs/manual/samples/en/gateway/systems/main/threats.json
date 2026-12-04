@@ -1,0 +1,23 @@
+{
+  "format": "aegis-workspace",
+  "version": 1,
+  "kind": "threats",
+  "threat_scenarios": [
+    {
+      "id": "0199c82c-c001-7000-8000-000000000014",
+      "name": "Routing policy altered",
+      "asset": "0199c82c-c001-7000-8000-000000000012",
+      "category": "tampering",
+      "catalog_refs": [],
+      "damages": [
+        "0199c82c-c001-7000-8000-000000000013"
+      ],
+      "attack_tree": "0199c82c-c001-7000-8000-000000000015",
+      "provenance": {
+        "actor": "manual-samples",
+        "timestamp_ms": 1760000000000,
+        "source": "human"
+      }
+    }
+  ]
+}

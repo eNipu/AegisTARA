@@ -1,0 +1,10 @@
+{
+  "format": "aegis-workspace",
+  "version": 1,
+  "kind": "workspace",
+  "methodology": {
+    "key": "iso21434-r155",
+    "version": "0.1.0",
+    "digest": "sha256:2a263d512e367fcf911ffa6a4ab1c24dd49fa187eb17db7f1660dd54b3280f45"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "format": "aegis-workspace",
+  "version": 1,
+  "kind": "assets",
+  "assets": [
+    {
+      "id": "0199c82c-c001-7000-8000-000000000022",
+      "name": "Remote status message",
+      "properties": [
+        "authenticity",
+        "integrity"
+      ],
+      "component": "0199c82c-c001-7000-8000-000000000021",
+      "provenance": {
+        "actor": "manual-samples",
+        "timestamp_ms": 1760000000000,
+        "source": "human"
+      }
+    }
+  ]
+}
