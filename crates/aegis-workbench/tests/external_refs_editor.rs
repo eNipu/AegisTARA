@@ -12,7 +12,7 @@ use aegis_model::{
     Project, Provenance,
 };
 use aegis_workbench::app::{ExternalRefsEditor, TraceTab, Workbench, apply_appearance, bind_all};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
 
 fn prov() -> Provenance {
     Provenance::human("ext-ref-test", 1_792_956_600_000)
