@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use aegis_model::{
-    AttackTree, DataFlowId, ElementRef, Limit, MAX_SHARED_STEPS, Methodology, ModelError, Node, Op,
-    Project, Provenance, StoreError, TrustBoundaryId, WorkspaceFile, WorkspaceProblem,
+    AttackTree, ComponentPosition, DataFlowId, ElementRef, Limit, MAX_SHARED_STEPS, Methodology,
+    ModelError, Node, Op, Project, Provenance, StoreError, TrustBoundaryId, WorkspaceFile,
+    WorkspaceProblem,
 };
 use common::{
     asset_id, builtin, component_id, interface_id, linked_shared_project, node_id, props,
@@ -966,4 +967,60 @@ fn control_bypass_workspace_round_trip_and_blame() {
         *source,
         StoreError::Model(ModelError::UnknownSecurityControl(c)) if c == missing_ctrl
     ));
+}
+
+#[test]
+fn component_diagram_position_in_item_json_round_trips() {
+    let m = builtin();
+    let mut p = Project::new(Arc::clone(&m));
+    let prov = Provenance::human("alice", 1_700_000_000_000);
+    let (positioned, plain) = (component_id(41), component_id(42));
+    for (id, name) in [(positioned, "ECU"), (plain, "Gateway")] {
+        p.apply(Op::AddComponent {
+            id,
+            name: name.into(),
+            parent: None,
+            provenance: prov.clone(),
+        })
+        .expect("add component");
+    }
+    let pos = ComponentPosition { x: 12, y: 34 };
+    p.apply(Op::SetComponentPosition {
+        id: positioned,
+        position: Some(pos),
+        provenance: prov,
+    })
+    .expect("set position");
+
+    let all = files(&p);
+    let item = all
+        .iter()
+        .find(|f| f.path == "systems/main/item.json")
+        .expect("item file");
+    let v = json(item);
+    let components = v["components"].as_array().expect("components");
+    let positioned_json = components
+        .iter()
+        .find(|c| c["id"] == positioned.to_string())
+        .expect("positioned component");
+    assert_eq!(positioned_json["diagram_position"], json!([12, 34]));
+    let plain_json = components
+        .iter()
+        .find(|c| c["id"] == plain.to_string())
+        .expect("plain component");
+    assert!(plain_json.get("diagram_position").is_none());
+
+    let back = read(&all, &m).expect("read back");
+    assert_eq!(back, p);
+    let idx = back.component_idx(&positioned).expect("idx");
+    assert_eq!(
+        back.component(idx).expect("live").diagram_position(),
+        Some(pos)
+    );
+    let plain_idx = back.component_idx(&plain).expect("idx");
+    assert_eq!(
+        back.component(plain_idx).expect("live").diagram_position(),
+        None
+    );
+    assert_eq!(save(&back), save(&p));
 }

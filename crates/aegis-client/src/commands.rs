@@ -16,10 +16,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aegis_model::{
     AssetId, AssumptionId, AttackTree, AttackType, AttackerType, AttrValue, ClaimId, ComponentId,
-    ControlId, DamageId, DataFlowId, ElementId, ElementKind, FeasibilityFactor, FeasibilityLevel,
-    GateKind, GoalId, InterfaceId, ItemRef, LinkTarget, NodeId, Op, Project, PropertySet,
-    Provenance, RiskTreatment, SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole,
-    TrustBoundaryId, Vocabulary,
+    ComponentPosition, ControlId, DamageId, DataFlowId, ElementId, ElementKind, FeasibilityFactor,
+    FeasibilityLevel, GateKind, GoalId, InterfaceId, ItemRef, LinkTarget, NodeId, Op, Project,
+    PropertySet, Provenance, RiskTreatment, SharedStepId, StepRef, StepTarget, ThreatId, TreeId,
+    TreeRole, TrustBoundaryId, Vocabulary,
 };
 
 use crate::outline::{Block, OutlineError, ResolvedNote, parse_outline_annotated, resolve_notes};
@@ -425,6 +425,18 @@ pub enum Edit {
     RemoveComponent {
         /// The component.
         component: ComponentId,
+    },
+    /// Sets, replaces, or clears a component's saved diagram position.
+    SetComponentPosition {
+        /// The component.
+        component: ComponentId,
+        /// Diagram origin in whole schematic pixels, or `None` for automatic.
+        position: Option<ComponentPosition>,
+    },
+    /// Clears the saved diagram positions of several components at once.
+    ResetComponentPositions {
+        /// The components.
+        components: Vec<ComponentId>,
     },
     // ---- systems (job 119) ----
     /// Adds a system.
@@ -3202,7 +3214,52 @@ impl Edit {
                         provenance: p.clone(),
                     });
                 }
+                if project
+                    .component(c_idx)
+                    .is_some_and(|c| c.diagram_position().is_some())
+                {
+                    ops.push(Op::SetComponentPosition {
+                        id: *component,
+                        position: None,
+                        provenance: p.clone(),
+                    });
+                }
                 ops.push(Op::RemoveComponent { id: *component });
+                ops
+            }
+            Edit::SetComponentPosition {
+                component,
+                position,
+            } => {
+                if project
+                    .component_idx(component)
+                    .and_then(|i| project.component(i))
+                    .is_none()
+                {
+                    return Err(EditError::Missing);
+                }
+                vec![Op::SetComponentPosition {
+                    id: *component,
+                    position: *position,
+                    provenance: p,
+                }]
+            }
+            Edit::ResetComponentPositions { components } => {
+                let mut ids = components.clone();
+                ids.sort_unstable();
+                ids.dedup();
+                let mut ops = Vec::new();
+                for id in ids {
+                    let idx = project.component_idx(&id).ok_or(EditError::Missing)?;
+                    let c = project.component(idx).ok_or(EditError::Missing)?;
+                    if c.diagram_position().is_some() {
+                        ops.push(Op::SetComponentPosition {
+                            id,
+                            position: None,
+                            provenance: p.clone(),
+                        });
+                    }
+                }
                 ops
             }
             Edit::AddInterface {
@@ -5122,6 +5179,19 @@ impl Edit {
                         .contains(&aegis_model::LinkTarget::Threat(*threat))
                         == *linked
                 }),
+            Edit::SetComponentPosition {
+                component,
+                position,
+            } => project
+                .component_idx(component)
+                .and_then(|i| project.component(i))
+                .is_some_and(|c| c.diagram_position() == *position),
+            Edit::ResetComponentPositions { components } => components.iter().all(|c| {
+                project
+                    .component_idx(c)
+                    .and_then(|i| project.component(i))
+                    .is_some_and(|comp| comp.diagram_position().is_none())
+            }),
             _ => false,
         }
     }

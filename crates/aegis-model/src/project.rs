@@ -39,7 +39,7 @@ use crate::id::{
     TrustBoundaryId, TrustBoundaryIdx, VisualPrefix,
 };
 use crate::item::{
-    Component, DataFlow, Interface, ItemIdx, ItemRef, MAX_COMPONENT_DEPTH,
+    Component, ComponentPosition, DataFlow, Interface, ItemIdx, ItemRef, MAX_COMPONENT_DEPTH,
     MAX_TRUST_BOUNDARY_MEMBERS, TrustBoundary,
 };
 use crate::lint::{LintCode, LintFinding};
@@ -8355,6 +8355,9 @@ impl Project {
                 system,
                 provenance,
             } => return self.check_set_component_system(*id, *system, provenance),
+            Op::SetComponentPosition { id, .. } => {
+                self.live_component(*id)?;
+            }
             Op::RemoveComponent { id } => return self.check_remove_component(*id),
             Op::AddInterface {
                 id,
@@ -9157,6 +9160,11 @@ impl Project {
                 system,
                 provenance,
             } => self.commit_set_component_system(id, system, provenance),
+            Op::SetComponentPosition {
+                id,
+                position,
+                provenance,
+            } => self.commit_set_component_position(id, position, provenance),
             Op::RemoveComponent { id } => self.commit_remove_component(id),
             Op::AddInterface {
                 id,
@@ -12044,6 +12052,9 @@ impl Project {
         if c.system.is_some() {
             return Err(ModelError::ComponentHasSystem { component: id });
         }
+        if c.position.is_some() {
+            return Err(ModelError::ComponentHasPosition { component: id });
+        }
         let pos = idx.index();
         let children = self.refs.component_children.get(pos).copied().unwrap_or(0);
         if children > 0 {
@@ -14235,6 +14246,7 @@ impl Project {
             name,
             parent: parent_idx,
             system: None,
+            position: None,
             provenance,
         };
         self.components.push(id, comp, self.slot_limit).ok_or(
@@ -14321,6 +14333,21 @@ impl Project {
         Ok(Op::SetComponentSystem {
             id,
             system: old,
+            provenance,
+        })
+    }
+
+    fn commit_set_component_position(
+        &mut self,
+        id: ComponentId,
+        position: Option<ComponentPosition>,
+        provenance: Provenance,
+    ) -> Result<Op, ModelError> {
+        let c = self.component_mut(id)?;
+        let old = std::mem::replace(&mut c.position, position);
+        Ok(Op::SetComponentPosition {
+            id,
+            position: old,
             provenance,
         })
     }
@@ -14866,6 +14893,7 @@ impl Project {
     fn same_component(&self, x: &Component, other: &Project, y: &Component) -> bool {
         x.name == y.name
             && x.system == y.system
+            && x.position == y.position
             && x.provenance == y.provenance
             && self.component_opt_key(x.parent) == other.component_opt_key(y.parent)
     }
@@ -15996,6 +16024,7 @@ const fn may_change_applicability(op: &Op, filter: &AttackFilter) -> bool {
         | Op::SetDamageLinkRationale { .. }
         | Op::RenameComponent { .. }
         | Op::SetComponentSystem { .. }
+        | Op::SetComponentPosition { .. }
         | Op::RenameInterface { .. }
         | Op::SetInterfaceKind { .. }
         | Op::AddDataFlow { .. }
@@ -16459,6 +16488,7 @@ impl ProjectEvalCache {
             | Op::RenameComponent { .. }
             | Op::SetComponentParent { .. }
             | Op::SetComponentSystem { .. }
+            | Op::SetComponentPosition { .. }
             | Op::RemoveComponent { .. }
             | Op::AddInterface { .. }
             | Op::RenameInterface { .. }

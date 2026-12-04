@@ -23,7 +23,7 @@ use crate::id::{
     ElementId, GoalId, InterfaceId, NodeId, PartyId, SharedStepId, ThreatId, TreeId,
     TrustBoundaryId,
 };
-use crate::item::MAX_TRUST_BOUNDARY_MEMBERS;
+use crate::item::{ComponentPosition, MAX_TRUST_BOUNDARY_MEMBERS};
 use crate::methodology::Methodology;
 use crate::op::{Op, StepTarget};
 use crate::threat::{MAX_CATALOG_REFS, MAX_DAMAGE_LINKS};
@@ -690,6 +690,12 @@ enum OpView<'a> {
     SetComponentSystem {
         id: Text<ComponentId>,
         system: Option<Text<ElementId>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provenance: Option<ProvenanceView<'a>>,
+    },
+    SetComponentPosition {
+        id: Text<ComponentId>,
+        position: Option<[u16; 2]>,
         #[serde(skip_serializing_if = "Option::is_none")]
         provenance: Option<ProvenanceView<'a>>,
     },
@@ -1914,6 +1920,15 @@ fn op_view<'a>(m: &'a Methodology, order: &'a KeyOrder, op: &'a Op) -> OpView<'a
             system: system.map(Text),
             provenance: ProvenanceView::of(provenance),
         },
+        Op::SetComponentPosition {
+            id,
+            position,
+            provenance,
+        } => OpView::SetComponentPosition {
+            id: Text(*id),
+            position: position.map(|p| [p.x, p.y]),
+            provenance: ProvenanceView::of(provenance),
+        },
         Op::RemoveComponent { id } => OpView::RemoveComponent { id: Text(*id) },
         Op::AddInterface {
             id,
@@ -3042,6 +3057,15 @@ fn op_from_wire(m: &Methodology, w: OpWire, line: u64) -> Result<Op, StoreError>
         } => Op::SetComponentSystem {
             id: id.0,
             system: system.map(|s| s.0),
+            provenance: wire::unwrap_provenance(provenance),
+        },
+        OpWire::SetComponentPosition {
+            id,
+            position,
+            provenance,
+        } => Op::SetComponentPosition {
+            id: id.0,
+            position: position.map(|[x, y]| ComponentPosition { x, y }),
             provenance: wire::unwrap_provenance(provenance),
         },
         OpWire::RemoveComponent { id } => Op::RemoveComponent { id: id.0 },
