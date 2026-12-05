@@ -456,6 +456,80 @@ impl<P: CredentialProvider> Connection<P> {
             .into_inner())
     }
 
+    /// The company library rows the caller may see for `project` (job 087).
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn list_company_library(
+        &self,
+        project: &str,
+    ) -> Result<pb::ListCompanyLibraryResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_company_library(pb::ListCompanyLibraryRequest {
+                project_id: project.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    /// One company library item with its encoded pack.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn get_company_library_item(
+        &self,
+        project: &str,
+        item_id: &str,
+    ) -> Result<pb::GetCompanyLibraryItemResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .get_company_library_item(pb::GetCompanyLibraryItemRequest {
+                project_id: project.to_owned(),
+                item_id: item_id.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    /// Saves a company library draft.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn create_company_library_draft(
+        &self,
+        request: pb::CreateCompanyLibraryDraftRequest,
+    ) -> Result<pb::CompanyLibrarySummary, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .create_company_library_draft(self.write_request(request))
+            .await?
+            .into_inner())
+    }
+
+    /// Approves or deprecates a company library item.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn set_company_library_state(
+        &self,
+        request: pb::SetCompanyLibraryStateRequest,
+    ) -> Result<pb::CompanyLibrarySummary, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .set_company_library_state(self.write_request(request))
+            .await?
+            .into_inner())
+    }
+
     /// Breaks another user's edit lease (admin).
     ///
     /// # Errors
