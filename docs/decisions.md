@@ -342,6 +342,15 @@ Details live in [direction-v1.md](direction-v1.md) and [ai-backlog.md](ai-backlo
 - **Platforms:** the app runs on macOS and Windows only; there is no Linux desktop app. GitHub CI runs on Linux and so tests no GUI; GUI tests run in the local pre-push check on macOS (234).
 - **Details:** [ADR 0077](adr/0077-gpui-replaces-slint.md).
 
+## D45. Weavon (Pandoc-compatible Rust converter) for document import and DOCX export
+
+- **Date:** 2026-12-05
+- **Status:** proposed for the owner to approve or amend.
+- **Decision:** document conversion between report files and Markdown uses [weavon](https://github.com/weavon/weavon) (v0.2.0, MIT or Apache-2.0) as a pinned library dependency of `aegis-client`, built with `default-features = false` and only the needed format features (`format-docx`, `format-markdown`, opt-in `reader-pdf`). It provides: (1) import of an existing PDF or DOCX report into Markdown text for element descriptions and the item definition, through the same provenance-`Import` batch path as the Excel and ReqIF imports; (2) DOCX export when a customer orders it (RPT-08), so no separate `docx-rs` dependency is needed; (3) Markdown parse, lint and format helpers available to the Markdown editor of job 195.
+- **Why:** one safe-Rust converter covers both import directions and DOCX export; its license and its ported third-party notices (BSD-3-Clause pandoc-types and companions) pass the D5 allow list and `deny.toml` unchanged; it needs the same Rust 1.99.1 toolchain; its readers treat every input as untrusted with work limits, matching standard R3; per-format Cargo features keep the binary-size cost bounded.
+- **Limits and conditions:** weavon's PDF reader is born-digital only (no scanned documents) and text-fidelity, not layout-fidelity: imported Markdown keeps the text and extracted media, but not pixel layout. The project is young (v0.2.0), so a spike on real customer PDFs and DOCX — including Japanese text in PDFs with subsetted Noto fonts — must pass before the import ships. All conversion runs in `spawn_blocking` with our own size caps on top of weavon's limits.
+- **Consequence:** one new backlog line in [factory/backlog.md](../factory/backlog.md) Phase 6 for the PDF/DOCX import. The report document model (D17) and the krilla PDF path are unchanged; weavon's embedded PDF engine is not adopted now.
+
 ## Open
 
 - Delete the four merged remote branches listed in D9.
