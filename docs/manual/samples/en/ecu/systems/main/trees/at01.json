@@ -7,26 +7,27 @@
       "id": "0199c82c-c001-7000-8000-000000000005",
       "nodes": [
         {
-          "id": "0199c82c-c001-7000-8000-000000000006",
-          "label": "Brake request altered on the way to the ECU",
-          "gate": "or",
           "children": [
             "0199c82c-c001-7000-8000-000000000007"
-          ]
+          ],
+          "gate": "or",
+          "id": "0199c82c-c001-7000-8000-000000000006",
+          "label": "Brake request altered on the way to the ECU"
         },
         {
           "id": "0199c82c-c001-7000-8000-000000000007",
           "label": "Altered brake request accepted by the ECU"
         }
       ],
+      "provenance": {
+        "actor": "manual-samples",
+        "source": "human",
+        "timestamp_ms": 1760000000000
+      },
       "step_feasibility": {
         "0199c82c-c001-7000-8000-000000000007": "high"
       },
-      "provenance": {
-        "actor": "manual-samples",
-        "timestamp_ms": 1760000000000,
-        "source": "human"
-      }
+      "visual_id": "AT01"
     }
   ]
 }
