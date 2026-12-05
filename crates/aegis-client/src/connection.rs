@@ -989,6 +989,23 @@ impl<P: CredentialProvider> Connection<P> {
         base_seq: u64,
         ops: Vec<Bytes>,
     ) -> Result<u64, ClientError> {
+        self.submit_with_library_uses(project, token, base_seq, ops, Vec::new())
+            .await
+    }
+
+    /// Submits a batch of encoded ops with attributed company library item IDs.
+    ///
+    /// # Errors
+    ///
+    /// The server's refusal, with its code.
+    pub async fn submit_with_library_uses(
+        &self,
+        project: &str,
+        token: &str,
+        base_seq: u64,
+        ops: Vec<Bytes>,
+        company_library_item_ids: Vec<String>,
+    ) -> Result<u64, ClientError> {
         Ok(self
             .client
             .clone()
@@ -997,6 +1014,7 @@ impl<P: CredentialProvider> Connection<P> {
                 lock_token: token.to_owned(),
                 base_seq,
                 ops,
+                company_library_item_ids,
             }))
             .await?
             .into_inner()

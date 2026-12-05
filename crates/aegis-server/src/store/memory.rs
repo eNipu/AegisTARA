@@ -75,6 +75,22 @@ impl MemoryStore {
         };
         f(&mut guard)
     }
+
+    fn with_projects_and_company<R>(
+        &self,
+        f: impl FnOnce(&mut BTreeMap<ProjectId, Entry>, &mut BTreeMap<Uuid, CompanyRecord>) -> R,
+    ) -> R {
+        // Consistent lock order: `projects` before `company_items`.
+        let mut projects = self
+            .projects
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut items = self
+            .company_items
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&mut projects, &mut items)
+    }
 }
 
 impl ProjectStore for MemoryStore {
@@ -193,6 +209,77 @@ impl ProjectStore for MemoryStore {
                 entry.links.push((prev, entry.head));
             }
             entry.ops.extend_from_slice(ops);
+            Ok(())
+        })
+    }
+
+    async fn append_with_company_uses(
+        &self,
+        id: ProjectId,
+        ops: &[StoredOp],
+        uses: &[Uuid],
+    ) -> Result<(), StoreFault> {
+        if uses.is_empty() {
+            return self.append(id, ops).await;
+        }
+        if ops.is_empty() {
+            return Err(StoreFault::Invalid(
+                "company library uses require ops".into(),
+            ));
+        }
+        let mut counts = BTreeMap::<Uuid, u64>::new();
+        for &item_id in uses {
+            let count = counts.entry(item_id).or_insert(0);
+            *count = count
+                .checked_add(1)
+                .ok_or_else(|| StoreFault::Invalid("company library use count overflow".into()))?;
+        }
+        self.with_projects_and_company(|projects, items| {
+            let entry = projects.get(&id).ok_or(StoreFault::Missing)?;
+            let first = entry.ops.len() as u64 + 1;
+            for (expected, op) in (first..).zip(ops) {
+                if op.seq != expected {
+                    return Err(StoreFault::Sequence {
+                        expected,
+                        found: op.seq,
+                    });
+                }
+            }
+            for (&item_id, &delta) in &counts {
+                let Some(record) = items.get(&item_id) else {
+                    return Err(StoreFault::Invalid(
+                        "company library item is unavailable".into(),
+                    ));
+                };
+                if record.summary.state != CompanyState::Approved {
+                    return Err(StoreFault::Invalid(
+                        "company library item is unavailable".into(),
+                    ));
+                }
+                let next = record
+                    .summary
+                    .uses
+                    .checked_add(delta)
+                    .filter(|&n| i64::try_from(n).is_ok());
+                if next.is_none() {
+                    return Err(StoreFault::Invalid(
+                        "company library use count overflow".into(),
+                    ));
+                }
+            }
+
+            let entry = projects.get_mut(&id).ok_or(StoreFault::Missing)?;
+            for op in ops {
+                let prev = entry.head;
+                entry.head = link(&prev, op);
+                entry.links.push((prev, entry.head));
+            }
+            entry.ops.extend_from_slice(ops);
+            for (&item_id, &delta) in &counts {
+                if let Some(record) = items.get_mut(&item_id) {
+                    record.summary.uses += delta;
+                }
+            }
             Ok(())
         })
     }
