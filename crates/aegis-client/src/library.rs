@@ -363,6 +363,10 @@ fn origin_note(pack: &LibraryPack, item: &LibraryItem, typed: usize) -> String {
             " Suggested attack types were filled in on {typed} step(s); check them in the step inspector."
         ));
     }
+    if pack.id() == aegis_model::library::company::PACK_ID && !pack.sources().trim().is_empty() {
+        let sources: Vec<&str> = pack.sources().split_whitespace().collect();
+        note.push_str(&format!(" Sources: {}", sources.join(" ")));
+    }
     note
 }
 

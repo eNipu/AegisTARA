@@ -161,7 +161,8 @@ impl Workbench {
             self.renamed(window, cx);
             renamed = true;
         }
-        renamed || figures || versions || notice.is_some() || changed
+        let company = self.sync_company_drawers(cx);
+        renamed || figures || versions || company || notice.is_some() || changed
     }
 
     /// Sets how long leaving a server project waits for the server to

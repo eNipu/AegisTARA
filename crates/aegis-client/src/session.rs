@@ -72,7 +72,10 @@ use crate::view::{
     AdminAction, DraftKind, Page, UiState, inspector, page_descriptions, risks_differ, shown_tree,
     threat_rows, tree_view_cached, use_server_risks,
 };
-use crate::workspace::{Origin, Replica, Workspace, WorkspaceError};
+use crate::workspace::{BatchMetadata, Origin, Replica, Workspace, WorkspaceError};
+
+mod company_library;
+use company_library::{CompanyEvent, CompanyLibrary};
 
 /// Most notices kept.
 const MAX_NOTICES: usize = 5;
@@ -269,6 +272,7 @@ impl Session {
             replica_rev: 0,
             leave_failed: None,
             review_writes: Default::default(),
+            company_writing: false,
         };
         let task = tokio::spawn(actor.run());
         (
@@ -474,6 +478,7 @@ struct Open {
     /// Figures attached to the project or its elements (job 073).
     figures: Vec<FigureAttachment>,
     reviews: Reviews,
+    company: CompanyLibrary,
     /// Current dry-run preview of an Excel TARA import (job 080).
     excel_preview: Option<crate::excel::ExcelPreview>,
     /// The last published copy of `ws` and the workspace revision it was
@@ -543,6 +548,7 @@ enum Internal<P> {
         epoch: u64,
         result: Result<Vec<pb::HistoryEntry>, ClientError>,
     },
+    Company(u64, CompanyEvent),
     ReviewsLoaded(u64, u64, ReviewRecord),
     ReviewAppended(String, ReviewWrite, Result<(), ClientError>),
     Figures {
@@ -661,6 +667,7 @@ struct Actor<P: CredentialProvider> {
     /// Why the last close or switch of the project could not save.
     leave_failed: Option<String>,
     review_writes: std::collections::HashMap<String, ReviewWrite>,
+    company_writing: bool,
 }
 
 impl<P: CredentialProvider> Actor<P> {
@@ -1028,6 +1035,7 @@ impl<P: CredentialProvider> Actor<P> {
                 Ok(_) => {}
                 Err(e) => self.on_failure("Could not load the history", &e),
             },
+            Internal::Company(epoch, event) => self.on_company_event(epoch, event),
             Internal::ReviewsLoaded(epoch, generation, result) => {
                 if !current(&self.open, epoch) {
                     tracing::debug!(target: "aegis_client::review::stale_list", "Received a review list from a previous project view");
@@ -1935,6 +1943,7 @@ impl<P: CredentialProvider> Actor<P> {
                     had_pending: false,
                     figures: Vec::new(),
                     reviews: Reviews::default(),
+                    company: CompanyLibrary::default(),
                     excel_preview: None,
                     replica: None,
                 });
@@ -1985,6 +1994,7 @@ impl<P: CredentialProvider> Actor<P> {
         // The old workspace goes away with its undo history (UI-10.7).
         let steps = open.ws.take_cleared();
         open.resyncing = true;
+        open.company = CompanyLibrary::default();
         open.reviews.refresh(true);
         open.reviews.loading = false;
         open.reviews.write_result = self
@@ -2542,10 +2552,13 @@ impl<P: CredentialProvider> Actor<P> {
             lease.token.clone(),
             submission.base_seq,
         );
+        let uses = submission.company_library_item_ids.clone();
         self.spawn(move |conn| async move {
             Internal::Submitted {
                 epoch,
-                result: conn.submit(&id, &token, base, ops).await,
+                result: conn
+                    .submit_with_library_uses(&id, &token, base, ops, uses)
+                    .await,
             }
         });
     }
@@ -2558,11 +2571,22 @@ impl<P: CredentialProvider> Actor<P> {
             Ok(last_seq) => {
                 let accepted = self.open.as_mut().map(|o| {
                     o.reviews.refresh(true);
-                    o.ws.on_accepted(last_seq)
+                    o.ws.accept_with_company_metadata(last_seq)
                 });
                 if matches!(accepted, Some(Err(WorkspaceError::Desync { .. }))) {
                     self.resync("the server's sequence does not match");
                     return;
+                }
+                if let Some(Ok((Some(tree), _))) = accepted
+                    && let Some(open) = self.open.as_mut()
+                {
+                    open.company.offer = Some(crate::state::CompanyLibraryOffer {
+                        tree,
+                        token: self.revision + 1,
+                    });
+                }
+                if matches!(accepted, Some(Ok((_, true)))) {
+                    self.load_company_library();
                 }
                 self.pump();
                 self.compare_server_risks();
@@ -2855,6 +2879,26 @@ impl<P: CredentialProvider> Actor<P> {
             }
             Command::CompareWith(Some(baseline)) => self.compare_with(baseline),
             Command::LoadHistory => self.load_history(),
+            Command::LoadCompanyLibrary => self.load_company_library(),
+            Command::LoadCompanyLibraryItem { item_id } => self.load_company_item(item_id),
+            Command::SaveCompanyLibraryDraft {
+                item,
+                sources,
+                confirm_internal_sharing,
+            } => {
+                self.save_company_draft(*item, sources, confirm_internal_sharing);
+            }
+            Command::SetCompanyLibraryState { item_id, state } => {
+                self.set_company_state(item_id, state)
+            }
+            Command::InsertCompanyLibrary {
+                item_id,
+                mode,
+                options,
+                slots,
+            } => {
+                self.insert_company_item(item_id, mode, options, &slots);
+            }
             Command::LoadFigures => self.load_figures(),
             Command::LoadReviews => {
                 if let Some(open) = self.open.as_mut()
@@ -3295,7 +3339,7 @@ impl<P: CredentialProvider> Actor<P> {
         build: impl FnOnce(&Project) -> Result<Vec<aegis_model::Op>, String>,
         origin: Origin,
     ) -> bool {
-        self.apply_edit_as(build, origin, None)
+        self.apply_edit_as(build, origin, None, None)
     }
 
     /// [`apply_edit`](Self::apply_edit) with the label the undo step gets.
@@ -3304,6 +3348,7 @@ impl<P: CredentialProvider> Actor<P> {
         build: impl FnOnce(&Project) -> Result<Vec<aegis_model::Op>, String>,
         origin: Origin,
         label: Option<Label>,
+        mut metadata: Option<BatchMetadata>,
     ) -> bool {
         if !self.can_edit() {
             return false;
@@ -3331,7 +3376,17 @@ impl<P: CredentialProvider> Actor<P> {
         let condition_snap = (origin == Origin::Edit)
             .then(|| crate::exclusion::ConditionSnapshot::capture(&open.ws, &ops))
             .flatten();
-        match open.ws.apply_labeled(ops, origin, label) {
+        if let Some(meta) = metadata.as_mut() {
+            meta.offer_tree = meta.offer_tree.filter(|tree| {
+                ops.iter()
+                    .any(|op| company_library::affects_tree(op, *tree))
+            });
+        }
+        let result = match metadata {
+            Some(meta) => open.ws.apply_attributed(ops, origin, label, Some(meta)),
+            None => open.ws.apply_labeled(ops, origin, label),
+        };
+        match result {
             Ok(()) => {
                 open.cached_scene = None;
                 open.cached_lint_count = None;
@@ -3366,6 +3421,10 @@ impl<P: CredentialProvider> Actor<P> {
 
     /// Applies one edit as the user; true if it was applied.
     fn edit(&mut self, edit: &Edit) -> bool {
+        self.edit_with_company_use(edit, None)
+    }
+
+    fn edit_with_company_use(&mut self, edit: &Edit, company_item_id: Option<String>) -> bool {
         let (user, now) = (self.config.user.clone(), (self.config.clock_ms)());
         // A bulk edit counts only the elements it changes (UI-04).
         let pruned = matches!(edit, Edit::Batch(_))
@@ -3375,11 +3434,26 @@ impl<P: CredentialProvider> Actor<P> {
             })
             .flatten();
         let edit = pruned.as_ref().unwrap_or(edit);
+        let offer_tree = match edit {
+            Edit::InsertLibraryItem { mode, .. } => Some(company_library::insert_tree(mode)),
+            Edit::Batch(items) if items.len() >= 5 => self
+                .open
+                .as_ref()
+                .filter(|o| o.ui.page == Page::Trees)
+                .and_then(|o| o.ui.selected_tree),
+            _ => None,
+        };
+        let metadata =
+            (company_item_id.is_some() || offer_tree.is_some()).then_some(BatchMetadata {
+                company_item_id,
+                offer_tree,
+            });
         let created = edit.created();
         let applied = self.apply_edit_as(
             |project| edit.to_ops(project, &user, now).map_err(|e| e.to_string()),
             Origin::Edit,
             edit.bulk_label(),
+            metadata,
         );
         if applied
             && let Some(selection) = created
@@ -3951,6 +4025,16 @@ impl<P: CredentialProvider> Actor<P> {
                 suggestion_branch: open.ws.suggestions().cloned(),
                 selected_suggestion,
                 figures: open.figures.clone(),
+                company_library: crate::state::CompanyLibraryView {
+                    writing: self.company_writing,
+                    can_insert: self.conn.is_some()
+                        && self.drain.is_none()
+                        && open.mode == Mode::Editing
+                        && !open.resyncing
+                        && !open.ending,
+                    ..open.company.view.clone()
+                },
+                company_library_offer: open.company.offer,
                 reviews: open.reviews.snapshot.clone(),
                 review_write_result: open.reviews.write_result.clone(),
                 can_append_review: self.conn.is_some()
