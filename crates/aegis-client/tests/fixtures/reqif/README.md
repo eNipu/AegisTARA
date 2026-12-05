@@ -1,8 +1,8 @@
 # ReqIF fixtures
 
-Two files that real requirements tools exported, used by `tests/reqif.rs` to
+These exports from requirements tools are used by `tests/reqif.rs` to
 check that a standalone project can exchange requirements with external
-systems. Both are redistributed unchanged under the Apache License 2.0.
+systems. They are redistributed unchanged under the Apache License 2.0.
 
 ## tool-a.reqif — Siemens Polarion
 
@@ -39,3 +39,14 @@ carrying redistribution permission could be verified: the DOORS Next-labelled
 files found in public repositories were hand-authored samples that only
 carry the tool id (future-dated `LAST-CHANGE` values, invented identifiers),
 so tool-b uses an IBM Rational DOORS export instead.
+
+## strictdoc.reqif — StrictDoc
+
+- Tool: StrictDoc 0.33.0, ReqIF 1.0 export. Both tool IDs in the header
+  are `strictdoc`.
+- Source: `strictdoc.sdoc` in this directory. It defines a synthetic
+  requirement, a goal, and a directed `Refines` relation between them.
+  Both files are distributed under this repository's Apache License 2.0.
+- To reproduce the structure, run
+  `uvx --from strictdoc==0.33.0 strictdoc export --formats=reqif-sdoc --output-dir out strictdoc.sdoc`.
+  The exporter generates fresh IDs and timestamps on each run.

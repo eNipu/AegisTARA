@@ -329,3 +329,57 @@ fn a_doors_export_imports_requirements_and_skips_its_links() {
         .collect();
     assert!(kept.contains(&"_19_0_3_62c020b_1582743343371_6696_42336"));
 }
+
+#[test]
+fn a_strictdoc_export_preserves_the_requirement_to_goal_relation() {
+    const REQ_ID: &str = "REQUIREMENT-3c99991f-9e99-4fae-8f0e-f4a4309f1dfa";
+    const GOAL_ID: &str = "GOAL-c373f73e-31cb-4e06-b45e-822f2d81fb82";
+    let file = fixture("strictdoc.reqif");
+    let import = import_reqif(&empty(), &file, "mira", 2).expect("reads");
+    assert_eq!((import.added, import.updated, import.skipped), (2, 0, 0));
+
+    let p = applied(empty(), import.ops);
+    let (req_id, requirement) = p
+        .elements(ElementKind::Requirement)
+        .next()
+        .expect("requirement");
+    let (_, goal_id, goal) = p.cybersecurity_goals().next().expect("goal");
+    let req_target = ElementRef::Element(req_id);
+    let goal_target = ElementRef::Goal(goal_id);
+    assert_eq!(requirement.name(), "Report status once per minute");
+    assert_eq!(goal.name(), "Preserve availability of status updates");
+    assert_eq!(
+        p.description(req_target),
+        Some("Publish a status update at least once per minute.")
+    );
+    assert_eq!(
+        p.description(goal_target),
+        Some("Status updates remain available during routine operation.")
+    );
+    for (target, key) in [(req_target, REQ_ID), (goal_target, GOAL_ID)] {
+        let reference = &p.external_refs(target)[0];
+        assert_eq!(
+            (reference.system, &*reference.key),
+            (ExternalSystem::ReqIf, key)
+        );
+    }
+    assert_eq!(requirement.links(), [LinkTarget::Goal(goal_id)]);
+
+    let again = import_reqif(&p, &file, "mira", 3).expect("reads");
+    assert!(again.ops.is_empty(), "{:?}", again.ops);
+    let written = export_reqif(&p, "StrictDoc", 4);
+    let doc = roxmltree::Document::parse(&written).expect("well formed");
+    let relation = doc
+        .descendants()
+        .find(|n| n.has_tag_name("SPEC-RELATION"))
+        .expect("exported relation");
+    let endpoint = |name| {
+        relation
+            .children()
+            .find(|n| n.has_tag_name(name))
+            .and_then(|n| n.first_element_child())
+            .and_then(|n| n.text())
+    };
+    assert_eq!(endpoint("SOURCE"), Some(REQ_ID));
+    assert_eq!(endpoint("TARGET"), Some(GOAL_ID));
+}
