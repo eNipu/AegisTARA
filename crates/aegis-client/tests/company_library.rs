@@ -45,9 +45,11 @@ fn tree(p: &mut Project, role: TreeRole, rows: &[(usize, &str, bool)]) -> (TreeI
             Node::step(l)
         }
     };
+    // One op carries at most 32 nodes; the rest are added one by one.
+    let first = rows.len().min(32);
     let mut t = AttackTree::new(ids[0], node(&rows[0])).expect("tree");
     let mut idx = vec![t.root()];
-    for (row, id) in rows.iter().zip(&ids).skip(1) {
+    for (row, id) in rows.iter().zip(&ids).take(first).skip(1) {
         let parent = idx[row.0];
         idx.push(t.add_child(parent, *id, node(row)).expect("node"));
     }
@@ -63,6 +65,21 @@ fn tree(p: &mut Project, role: TreeRole, rows: &[(usize, &str, bool)]) -> (TreeI
             provenance,
         },
     );
+    for (i, row) in rows.iter().enumerate().skip(first) {
+        let position = rows[1..i].iter().filter(|r| r.0 == row.0).count() as u32;
+        apply(
+            p,
+            Op::AddTreeNode {
+                tree: id,
+                parent: ids[row.0],
+                id: ids[i],
+                node: node(row),
+                index: i as u32,
+                position,
+                provenance: prov(),
+            },
+        );
+    }
     (id, ids)
 }
 
