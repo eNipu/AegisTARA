@@ -114,7 +114,7 @@ macro_rules! command_table {
     };
 }
 
-static COMMANDS: [CommandSpec; 52] = command_table! {
+static COMMANDS: [CommandSpec; 54] = command_table! {
     "palette"            General  "search"           -          "cmd-k"          -        false;
     "open-folder"        File     "folder-open"      -          "cmd-o"          -        true;
     "save"               File     "hard-drive"       -          "cmd-s"          -        true;
@@ -162,6 +162,8 @@ static COMMANDS: [CommandSpec; 52] = command_table! {
     "check-for-updates"       General "refresh-cw"   -          -                -             true;
     "add-sample"              Edit "plus"            -          -                -             true;
     "import-excel"            File "inbox"           -          -                -             true;
+    "import-reqif"            File "inbox"           -          -                -             true;
+    "export-reqif"            File "external-link"   -          -                -             true;
     "show-figures"            View "file"            -          -                -             true;
     "show-versions"           View "book-open"       -          -                -             true;
     "show-reviews"            View "inbox"           -          -                -             true;

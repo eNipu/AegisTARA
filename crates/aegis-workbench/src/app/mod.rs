@@ -28,6 +28,7 @@ mod panels;
 mod picker_view;
 mod project_settings_tab;
 mod reports_tab;
+mod reqif_exchange;
 mod review_state;
 mod review_thread;
 mod reviews_tab;

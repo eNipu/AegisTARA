@@ -84,6 +84,8 @@ command_actions! {
     "check-for-updates" => CheckForUpdates,
     "add-sample" => AddSample,
     "import-excel" => ImportExcel,
+    "import-reqif" => ImportReqif,
+    "export-reqif" => ExportReqif,
     "show-figures" => ShowFigures,
     "show-versions" => ShowVersions,
     "show-reviews" => ShowReviews,
@@ -170,7 +172,14 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
         ),
         menu(
             CommandGroup::File.name(),
-            &["open-folder", "save", "save-as", "import-excel"],
+            &[
+                "open-folder",
+                "save",
+                "save-as",
+                "import-excel",
+                "import-reqif",
+                "export-reqif",
+            ],
         ),
         menu(CommandGroup::Edit.name(), &["undo", "redo"]),
         menu(
