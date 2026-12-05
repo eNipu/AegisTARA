@@ -435,6 +435,8 @@ fn target_of(op: &Op) -> Option<Selection> {
             ElementRef::TrustBoundary(id) => Selection::TrustBoundary(*id),
             ElementRef::Assumption(id) => Selection::Assumption(*id),
             ElementRef::SharedStep(id) => Selection::SharedStep(*id),
+            ElementRef::Condition(id) => Selection::Condition(*id),
+            ElementRef::Party(id) => Selection::Party(*id),
             _ => return None,
         },
         _ => return None,
@@ -737,6 +739,8 @@ fn name_of(p: &Project, e: &ElementRef) -> Option<String> {
         ElementRef::Assumption(id) => p.assumption(p.assumption_idx(id)?)?.name(),
         ElementRef::SharedStep(id) => p.shared_step(p.shared_step_idx(id)?)?.name(),
         ElementRef::Element(id) => p.element(*id)?.name(),
+        ElementRef::Condition(id) => p.condition(p.condition_idx(id)?)?.name(),
+        ElementRef::Party(id) => p.party(p.party_idx(id)?)?.name(),
         _ => return None,
     };
     Some(name.to_owned())
