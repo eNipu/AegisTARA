@@ -71,6 +71,8 @@ pub const MAX_UNDO_STEPS: usize = 1000;
 /// refused before it is applied, and queued edits are sent in submissions of
 /// at most this many ops.
 pub const MAX_SUBMIT_OPS: usize = 1024;
+/// Server limit on counted company inserts in a single submission.
+const MAX_SUBMIT_COMPANY_USES: usize = 32;
 
 /// Why an operation on the workspace was refused.
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -130,10 +132,23 @@ struct Step {
     at_ms: u64,
 }
 
+/// Company attribution carried only by a pending edit.
+pub(crate) struct BatchMetadata {
+    pub(crate) company_item_id: Option<String>,
+    pub(crate) offer_tree: Option<aegis_model::TreeId>,
+}
+
 struct Batch {
     ops: Vec<Op>,
     /// Inverses in the order the ops were applied.
     inverses: Vec<Op>,
+    metadata: Option<BatchMetadata>,
+}
+
+impl Batch {
+    fn company_item_id(&self) -> Option<&String> {
+        self.metadata.as_ref()?.company_item_id.as_ref()
+    }
 }
 
 /// What to send to the server.
@@ -143,6 +158,8 @@ pub struct Submission {
     pub base_seq: u64,
     /// The ops, oldest first.
     pub ops: Vec<Op>,
+    /// Company item UUIDs, once per new attributed edit in order.
+    pub company_library_item_ids: Vec<String>,
 }
 
 /// The local project plus the machinery around it.
@@ -312,6 +329,16 @@ impl Workspace {
         origin: Origin,
         label: Option<Label>,
     ) -> Result<(), WorkspaceError> {
+        self.apply_attributed(ops, origin, label, None)
+    }
+
+    pub(crate) fn apply_attributed(
+        &mut self,
+        ops: Vec<Op>,
+        origin: Origin,
+        label: Option<Label>,
+        metadata: Option<BatchMetadata>,
+    ) -> Result<(), WorkspaceError> {
         if self.pending.len() >= MAX_PENDING_BATCHES {
             return Err(WorkspaceError::TooManyPending);
         }
@@ -345,7 +372,11 @@ impl Workspace {
             Origin::Undo => push_bounded(&mut self.redo, step),
             Origin::Redo => push_bounded(&mut self.undo, step),
         }
-        self.pending.push_back(Batch { ops, inverses });
+        self.pending.push_back(Batch {
+            ops,
+            inverses,
+            metadata,
+        });
         // Covers `apply`, `undo`, `undo_to`, `redo` and accepting
         // suggestions, which all change the project through here.
         self.revision = fresh_revision();
@@ -544,35 +575,35 @@ impl Workspace {
         if self.in_flight > 0 || self.pending.is_empty() {
             return None;
         }
-        let mut ops = Vec::new();
-        let mut batches = 0;
+        let mut ops = 0;
+        let mut uses = 0;
         for batch in &self.pending {
-            // Every batch fits on its own (checked in `apply`).
-            if batches > 0 && ops.len() + batch.ops.len() > MAX_SUBMIT_OPS {
+            let counted = batch.company_item_id().is_some();
+            if ops + batch.ops.len() > MAX_SUBMIT_OPS
+                || (counted && uses == MAX_SUBMIT_COMPANY_USES)
+            {
                 break;
             }
-            ops.extend(batch.ops.iter().cloned());
-            batches += 1;
+            ops += batch.ops.len();
+            uses += usize::from(counted);
+            self.in_flight += 1;
         }
-        self.in_flight = batches;
-        Some(Submission {
-            base_seq: self.confirmed_seq,
-            ops,
-        })
+        self.in_flight_submission()
     }
 
-    /// The submission that is in flight, again, for a retry after a network
-    /// failure. If the first attempt did reach the server, the retry is
-    /// refused as stale and the session resyncs, which is safe.
+    /// Rebuilds the same in-flight submission after a transient failure.
     #[must_use]
     pub fn in_flight_submission(&self) -> Option<Submission> {
+        let batches = self.pending.iter().take(self.in_flight);
         (self.in_flight > 0).then(|| Submission {
             base_seq: self.confirmed_seq,
-            ops: self
-                .pending
-                .iter()
-                .take(self.in_flight)
+            ops: batches
+                .clone()
                 .flat_map(|b| b.ops.iter().cloned())
+                .collect(),
+            company_library_item_ids: batches
+                .filter_map(Batch::company_item_id)
+                .cloned()
                 .collect(),
         })
     }
@@ -585,6 +616,13 @@ impl Workspace {
     /// `last_seq` is not the confirmed sequence plus the number of ops sent
     /// (the caller should resync).
     pub fn on_accepted(&mut self, last_seq: u64) -> Result<(), WorkspaceError> {
+        self.accept_with_company_metadata(last_seq).map(|_| ())
+    }
+
+    pub(crate) fn accept_with_company_metadata(
+        &mut self,
+        last_seq: u64,
+    ) -> Result<(Option<aegis_model::TreeId>, bool), WorkspaceError> {
         if self.in_flight == 0 {
             return Err(WorkspaceError::NothingPending);
         }
@@ -601,10 +639,17 @@ impl Workspace {
                 found: last_seq,
             });
         }
-        self.pending.drain(..self.in_flight);
+        let mut offer = None;
+        let mut counted = false;
+        for batch in self.pending.drain(..self.in_flight) {
+            if let Some(metadata) = batch.metadata {
+                offer = metadata.offer_tree.or(offer);
+                counted |= metadata.company_item_id.is_some();
+            }
+        }
         self.in_flight = 0;
         self.confirmed_seq = last_seq;
-        Ok(())
+        Ok((offer, counted))
     }
 
     /// The server refused the submission (or it can no longer be trusted):

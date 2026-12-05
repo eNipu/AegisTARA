@@ -5417,6 +5417,40 @@ pub enum Command {
     RejectSuggestion(usize),
     /// Rejects all pending suggestions in the active branch.
     RejectAllSuggestions,
+    /// Loads the company catalog visible from the open project.
+    LoadCompanyLibrary,
+    /// Loads and validates the selected company's item pack.
+    LoadCompanyLibraryItem {
+        /// The item's UUID.
+        item_id: String,
+    },
+    /// Saves a company item draft for review.
+    SaveCompanyLibraryDraft {
+        /// Portable item to submit.
+        item: Box<aegis_model::library::LibraryItem>,
+        /// Source attribution to retain in the pack.
+        sources: String,
+        /// Whether the author confirmed internal sharing.
+        confirm_internal_sharing: bool,
+    },
+    /// Changes the lifecycle of a company item.
+    SetCompanyLibraryState {
+        /// The item's UUID.
+        item_id: String,
+        /// The requested lifecycle state.
+        state: aegis_proto::CompanyLibraryState,
+    },
+    /// Copies an approved company item into the open project.
+    InsertCompanyLibrary {
+        /// The item's UUID.
+        item_id: String,
+        /// Where to insert the copy.
+        mode: crate::library::InsertMode,
+        /// How to copy ratings and sharing.
+        options: crate::library::InsertOptions,
+        /// Plain-text values for the item's slots.
+        slots: std::collections::BTreeMap<String, String>,
+    },
     /// Loads figure attachments of the open project (job 073).
     LoadFigures,
     /// Refreshes the open project's review record.

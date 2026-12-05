@@ -537,6 +537,10 @@ pub struct ProjectView {
     /// Attached figures (PNG, JPEG, or sanitized static SVG) on the project or
     /// elements (job 073, ARC-01, RPT-06).
     pub figures: Vec<crate::report::FigureAttachment>,
+    /// Company catalog, selected pack and write status for this project.
+    pub company_library: CompanyLibraryView,
+    /// Latest confirmed edit that qualifies for an offer to save the tree.
+    pub company_library_offer: Option<CompanyLibraryOffer>,
     /// Checked review record or the latest load error.
     pub reviews: Option<Result<Arc<crate::review::ReviewSnapshot>, String>>,
     /// Latest identified append outcome in the open project.
@@ -549,6 +553,47 @@ pub struct ProjectView {
     pub excel_preview: Option<crate::excel::ExcelPreview>,
     /// All project elements indexed by visual ID and name for the command palette (FND-07).
     pub palette_elements: Vec<crate::pages::PaletteElement>,
+}
+
+/// State of a company catalog request.
+#[derive(Clone, Debug, Default)]
+pub enum CompanyLibraryLoad<T> {
+    /// No request has been made.
+    #[default]
+    Idle,
+    /// Waiting for the server.
+    Loading,
+    /// A successful response.
+    Ready(T),
+    /// The request failed.
+    Failed(String),
+}
+
+/// Company catalog state scoped to the open project.
+#[derive(Clone, Debug, Default)]
+pub struct CompanyLibraryView {
+    /// Latest visible rows, including per-item transition permissions.
+    pub list: CompanyLibraryLoad<Arc<Vec<aegis_proto::CompanyLibrarySummary>>>,
+    /// Selected item UUID and its checked pack.
+    pub item: Option<(
+        String,
+        CompanyLibraryLoad<Arc<aegis_model::library::LibraryPack>>,
+    )>,
+    /// A draft or lifecycle write is waiting on the server.
+    pub writing: bool,
+    /// Outcome of the latest draft or lifecycle write.
+    pub write_result: Option<Result<aegis_proto::CompanyLibrarySummary, String>>,
+    /// Whether the session can currently queue a project insert.
+    pub can_insert: bool,
+}
+
+/// Identifies a confirmed edit that the drawer can offer to save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompanyLibraryOffer {
+    /// Tree affected by the edit.
+    pub tree: aegis_model::TreeId,
+    /// Increases with each published offer during the session.
+    pub token: u64,
 }
 
 impl ProjectView {
