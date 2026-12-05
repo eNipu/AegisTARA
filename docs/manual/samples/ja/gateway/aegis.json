@@ -3,8 +3,8 @@
   "version": 1,
   "kind": "workspace",
   "methodology": {
+    "digest": "sha256:83c85509905a2ec7357128eaa12e61d8451a0b8bcaf02e6fe66e1cc482f78d69",
     "key": "iso21434-r155",
-    "version": "0.1.0",
-    "digest": "sha256:2a263d512e367fcf911ffa6a4ab1c24dd49fa187eb17db7f1660dd54b3280f45"
+    "version": "0.1.0"
   }
 }
