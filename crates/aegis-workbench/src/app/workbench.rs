@@ -398,6 +398,7 @@ impl Workbench {
                     !matches!(&tab.body, Body::Analysis(_) | Body::ProjectSettings(_))
                         || area.panel(tab.handle.panel_id(cx)).is_some()
                 });
+                this.sync_company_drawers(cx);
                 this.save_layout(cx);
             }
         });
@@ -3490,6 +3491,36 @@ impl Workbench {
                 Body::Tree(e) => Some(e.clone()),
                 _ => None,
             })
+    }
+
+    pub(super) fn sync_company_drawers(&self, cx: &mut Context<Self>) -> bool {
+        let Some(link) = &self.hosted else {
+            return false;
+        };
+        let vm = link.session.view();
+        let Some(project) = vm
+            .project
+            .as_ref()
+            .filter(|p| p.entry.id == link.project_id)
+        else {
+            return false;
+        };
+        let active = self.active_tree_tab(cx).map(|tab| tab.entity_id());
+        let mut changed = false;
+        for tab in self.tabs.values() {
+            if let Body::Tree(tree) = &tab.body {
+                changed |= tree.update(cx, |tree, cx| {
+                    tree.sync_company(
+                        project,
+                        vm.revision,
+                        vm.handled,
+                        active == Some(cx.entity_id()),
+                        cx,
+                    )
+                });
+            }
+        }
+        changed
     }
 
     pub(super) fn refresh_trees(&self, skip: Option<gpui::EntityId>, cx: &mut Context<Self>) {
