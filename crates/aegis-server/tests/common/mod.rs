@@ -241,6 +241,7 @@ pub async fn submit(
             lock_token: lease.token.clone(),
             base_seq,
             ops,
+            company_library_item_ids: Vec::new(),
         })
         .await
         .map(|r| r.into_inner().last_seq)

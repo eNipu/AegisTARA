@@ -150,6 +150,11 @@ service Aegis {
   // Removes a membership row. Requires `manage` on the project. The last
   // owner row cannot be removed.
   rpc RemoveMembership(RemoveMembershipRequest) returns (RemoveMembershipResponse);
+
+  rpc ListCompanyLibrary(ListCompanyLibraryRequest) returns (ListCompanyLibraryResponse);
+  rpc GetCompanyLibraryItem(GetCompanyLibraryItemRequest) returns (GetCompanyLibraryItemResponse);
+  rpc CreateCompanyLibraryDraft(CreateCompanyLibraryDraftRequest) returns (CompanyLibrarySummary);
+  rpc SetCompanyLibraryState(SetCompanyLibraryStateRequest) returns (CompanyLibrarySummary);
 }
 
 // Login. Callable without credentials: a client learns how to log in from
@@ -559,6 +564,8 @@ message SubmitOpsRequest {
   // FAILED_PRECONDITION if the project has moved on.
   uint64 base_seq = 3;
   repeated bytes ops = 4;
+  // Company library item UUIDs attributed to inserts in this batch.
+  repeated string company_library_item_ids = 5;
 }
 
 message SubmitOpsResponse {
@@ -718,4 +725,57 @@ message EventInfo {
 
 message ListEventsResponse {
   repeated EventInfo events = 1;
+}
+
+enum CompanyLibraryState {
+  COMPANY_LIBRARY_STATE_UNSPECIFIED = 0;
+  COMPANY_LIBRARY_STATE_DRAFT = 1;
+  COMPANY_LIBRARY_STATE_APPROVED = 2;
+  COMPANY_LIBRARY_STATE_DEPRECATED = 3;
+}
+
+message CompanyLibraryFacet {
+  string facet = 1;
+  string value = 2;
+}
+
+message CompanyLibrarySummary {
+  string item_id = 1;
+  string name = 2;
+  string kind = 3;
+  repeated CompanyLibraryFacet facets = 4;
+  CompanyLibraryState state = 5;
+  uint64 uses = 6;
+  bool can_transition = 7;
+}
+
+message ListCompanyLibraryRequest {
+  string project_id = 1;
+}
+
+message ListCompanyLibraryResponse {
+  repeated CompanyLibrarySummary items = 1;
+}
+
+message GetCompanyLibraryItemRequest {
+  string project_id = 1;
+  string item_id = 2;
+}
+
+message GetCompanyLibraryItemResponse {
+  CompanyLibrarySummary item = 1;
+  bytes pack = 2;
+}
+
+message CreateCompanyLibraryDraftRequest {
+  string project_id = 1;
+  bytes item_json = 2;
+  string attribution = 3;
+  bool confirm_internal_sharing = 4;
+}
+
+message SetCompanyLibraryStateRequest {
+  string project_id = 1;
+  string item_id = 2;
+  CompanyLibraryState state = 3;
 }

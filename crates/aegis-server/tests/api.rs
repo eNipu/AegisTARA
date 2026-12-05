@@ -497,6 +497,7 @@ async fn bad_requests_are_refused_with_reasons() {
         lock_token: lease.token.clone(),
         base_seq: 1,
         ops,
+        company_library_item_ids: Vec::new(),
     };
     // Malformed op: position only, never the text.
     let err = alice

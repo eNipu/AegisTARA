@@ -12,10 +12,13 @@ mod common;
 use std::str::FromStr;
 use std::sync::Arc;
 
+use aegis_model::library::LibraryItem;
+use aegis_model::library::company::{MAX_COMPANY_ITEMS, make_pack};
 use aegis_server::ProjectId;
 use aegis_server::accounts::{
     AccountBackend, Accounts, AccountsConfig, AuditKind, PostgresAccounts, UserUpdate,
 };
+use aegis_server::store::company_library::{CompanyRecord, CompanyState, CompanySummary};
 use aegis_server::store::{
     BaselineMeta, PostgresOptions, PostgresStore, ProjectMeta, ProjectStore, StoreFault, StoredOp,
     StoredSnapshot,
@@ -295,7 +298,7 @@ async fn migrations_are_idempotent_and_refuse_newer_databases() {
         .query("SELECT version FROM aegis_schema_migration", &[])
         .await
         .expect("rows");
-    assert_eq!(rows.len(), 8);
+    assert_eq!(rows.len(), 9);
 
     // A database migrated by a newer build is refused.
     f.raw
@@ -332,6 +335,535 @@ async fn projects_of_another_org_are_invisible() {
         other.append(m.id, &[op(1)]).await,
         Err(StoreFault::Missing)
     ));
+}
+
+fn company_record(source_project: ProjectId) -> CompanyRecord {
+    let id = Uuid::new_v4();
+    let item: LibraryItem = serde_json::from_str(
+        r#"{"id":"old","kind":"leaf","name":"Same name","facets":{"attack":["tamper"]},"tree":{"label":"Step"}}"#,
+    )
+    .expect("fixture item");
+    let pack = make_pack(&id.to_string(), item.clone(), "Internal model")
+        .expect("pack")
+        .to_bytes();
+    CompanyRecord {
+        summary: CompanySummary {
+            id,
+            source_project,
+            author: "alice".into(),
+            state: CompanyState::Draft,
+            uses: 0,
+            name: item.name,
+            kind: item.kind,
+            facets: item.facets,
+        },
+        pack,
+    }
+}
+
+#[tokio::test]
+async fn company_library_isolates_organizations_and_persists_across_restart() {
+    use CompanyState::{Approved, Deprecated, Draft};
+    let Some(f) = fresh().await else { return };
+    let other = PostgresStore::connect_config(
+        f.config.clone(),
+        &PostgresOptions {
+            org_id: Uuid::new_v4(),
+            ..PostgresOptions::default()
+        },
+    )
+    .await
+    .expect("other organization");
+    let project = meta();
+    f.store
+        .create(&project, b"s")
+        .await
+        .expect("source project");
+    let mut record = company_record(project.id);
+    let id = record.summary.id;
+    f.store
+        .create_company_item(&record)
+        .await
+        .expect("create draft");
+    assert!(matches!(
+        f.store.create_company_item(&record).await,
+        Err(StoreFault::Exists)
+    ));
+    assert_eq!(
+        f.store.list_company_items().await.expect("list"),
+        vec![record.summary.clone()]
+    );
+    assert!(
+        other
+            .list_company_items()
+            .await
+            .expect("other list")
+            .is_empty()
+    );
+    assert!(
+        other
+            .get_company_item(id)
+            .await
+            .expect("other get")
+            .is_none()
+    );
+    assert!(
+        !other
+            .transition_company_item(id, Draft, Approved)
+            .await
+            .expect("other transition")
+    );
+    let mut other_record = record.clone();
+    other_record.summary.author = "bob".into();
+    other
+        .create_company_item(&other_record)
+        .await
+        .expect("same UUID in other organization");
+
+    assert!(
+        !f.store
+            .transition_company_item(id, Draft, Deprecated)
+            .await
+            .expect("skip")
+    );
+    assert!(
+        !f.store
+            .transition_company_item(id, Approved, Deprecated)
+            .await
+            .expect("stale")
+    );
+    let (a, b) = tokio::join!(
+        f.store.transition_company_item(id, Draft, Approved),
+        f.store.transition_company_item(id, Draft, Approved),
+    );
+    assert_ne!(a.expect("first transition"), b.expect("second transition"));
+    let approved = f.store.list_company_items().await.expect("approved list");
+    assert_eq!(approved[0].state, Approved);
+    assert!(
+        f.store
+            .transition_company_item(id, Approved, Deprecated)
+            .await
+            .expect("retire")
+    );
+    assert_eq!(
+        other.get_company_item(id).await.expect("other get"),
+        Some(other_record)
+    );
+
+    f.raw
+        .execute(
+            "DELETE FROM aegis_project WHERE org_id = $1 AND project_id = $2",
+            &[&f.store.org(), &project.id.as_uuid()],
+        )
+        .await
+        .expect("delete source project");
+    drop(f.store);
+    let restarted = PostgresStore::connect_config(f.config, &PostgresOptions::default())
+        .await
+        .expect("restart");
+    record.summary.state = Deprecated;
+    assert_eq!(
+        restarted
+            .list_company_items()
+            .await
+            .expect("list after restart"),
+        vec![record.summary.clone()]
+    );
+    assert_eq!(
+        restarted
+            .get_company_item(id)
+            .await
+            .expect("get after restart"),
+        Some(record)
+    );
+    assert!(
+        !restarted
+            .transition_company_item(id, Deprecated, Approved)
+            .await
+            .expect("retired")
+    );
+}
+
+#[tokio::test]
+async fn company_library_enforces_capacity_during_concurrent_creates() {
+    let Some(f) = fresh().await else { return };
+    let project = ProjectId::new_v7();
+    for _ in 0..MAX_COMPANY_ITEMS - 1 {
+        f.store
+            .create_company_item(&company_record(project))
+            .await
+            .expect("room");
+    }
+    let a = company_record(project);
+    let b = company_record(project);
+    let (a, b) = tokio::join!(
+        f.store.create_company_item(&a),
+        f.store.create_company_item(&b)
+    );
+    assert!(
+        matches!(
+            (&a, &b),
+            (Ok(()), Err(StoreFault::QuotaExceeded(_)))
+                | (Err(StoreFault::QuotaExceeded(_)), Ok(()))
+        ),
+        "{a:?} {b:?}"
+    );
+    assert_eq!(
+        f.store
+            .list_company_items()
+            .await
+            .expect("exact capacity")
+            .len(),
+        MAX_COMPANY_ITEMS
+    );
+    assert!(matches!(
+        f.store.create_company_item(&company_record(project)).await,
+        Err(StoreFault::QuotaExceeded(_))
+    ));
+}
+
+#[tokio::test]
+async fn company_library_counts_uses_atomically_with_project_ops_and_retries() {
+    use CompanyState::{Approved, Deprecated, Draft};
+    use aegis_model::{
+        AttackTree, ElementRef, GateKind, Node, NodeId, Op, OpCodec, Provenance, TreeId,
+    };
+    use aegis_server::methodologies::Methodologies;
+    use aegis_server::pb::aegis_server::Aegis;
+    use aegis_server::{AegisService, Principal, Registry, pb};
+    use tonic::{Code, Request};
+
+    let Some(f) = fresh().await else { return };
+    let other_org = PostgresStore::connect_config(
+        f.config.clone(),
+        &PostgresOptions {
+            org_id: Uuid::new_v4(),
+            ..PostgresOptions::default()
+        },
+    )
+    .await
+    .expect("other org");
+    let store = Arc::new(f.store);
+    let registry = Arc::new(Registry::new(
+        Arc::clone(&store),
+        Arc::new(Methodologies::builtin().expect("builtin")),
+        Arc::new(common::fast_config()),
+    ));
+    let service = AegisService::new(Arc::clone(&registry));
+    let who = Principal::user("alice");
+    fn req<T>(who: &Principal, message: T) -> Request<T> {
+        let mut contract = Request::new(());
+        common::add_contract_headers(&mut contract);
+        let mut request = Request::new(message);
+        *request.metadata_mut() = contract.metadata().clone();
+        request.extensions_mut().insert(who.clone());
+        request
+    }
+    let project = registry
+        .create("Company PG", common::METHODOLOGY)
+        .await
+        .expect("project")
+        .id;
+    let project_str = project.to_string();
+
+    let rec_a = company_record(project);
+    let rec_b = company_record(project);
+    let rec_draft = company_record(project);
+    let rec_deprecated = company_record(project);
+    let rec_other = company_record(project);
+    let (id_a, id_b, id_draft, id_deprecated, id_other) = (
+        rec_a.summary.id,
+        rec_b.summary.id,
+        rec_draft.summary.id,
+        rec_deprecated.summary.id,
+        rec_other.summary.id,
+    );
+    for rec in [&rec_a, &rec_b, &rec_draft, &rec_deprecated] {
+        store.create_company_item(rec).await.expect("create item");
+    }
+    for id in [id_a, id_b, id_deprecated] {
+        assert!(
+            store
+                .transition_company_item(id, Draft, Approved)
+                .await
+                .expect("approve")
+        );
+    }
+    assert!(
+        store
+            .transition_company_item(id_deprecated, Approved, Deprecated)
+            .await
+            .expect("deprecate")
+    );
+    other_org
+        .create_company_item(&rec_other)
+        .await
+        .expect("create other org item");
+    assert!(
+        other_org
+            .transition_company_item(id_other, Draft, Approved)
+            .await
+            .expect("approve other org")
+    );
+
+    let lease = service
+        .acquire_lock(req(
+            &who,
+            pb::LockRequest {
+                project_id: project_str.clone(),
+            },
+        ))
+        .await
+        .expect("lease")
+        .into_inner();
+    let codec = OpCodec::new(common::methodology());
+    let insert_ops = |item_id: Uuid| {
+        let tree = TreeId::new_v7();
+        let root = NodeId::new_v7();
+        vec![
+            Op::AddAttackTree {
+                role: Default::default(),
+                id: tree,
+                tree: AttackTree::new(root, Node::gate(GateKind::Or, "Goal")).expect("tree"),
+                step_feasibility: vec![],
+                provenance: Provenance::catalog("alice", 1),
+            },
+            Op::SetDescription {
+                target: ElementRef::Tree(tree),
+                text: format!(
+                    "Copied from library \"Company library\" (company-library 1, item {item_id}), license Company internal."
+                )
+                .into(),
+                provenance: Provenance::human("alice", 1),
+            },
+        ]
+    };
+    let encode = |ops: &[Op]| -> Vec<bytes::Bytes> {
+        ops.iter()
+            .map(|op| codec.encode(op).expect("encode").into())
+            .collect()
+    };
+
+    // Commit two uses of A and one use of B together.
+    let mut batch = insert_ops(id_a);
+    batch.extend(insert_ops(id_b));
+    batch.extend(insert_ops(id_a));
+    let commit_req = pb::SubmitOpsRequest {
+        project_id: project_str.clone(),
+        lock_token: lease.token.clone(),
+        base_seq: 0,
+        ops: encode(&batch),
+        company_library_item_ids: vec![id_a.to_string(), id_b.to_string(), id_a.to_string()],
+    };
+    let seq = service
+        .submit_ops(req(&who, commit_req.clone()))
+        .await
+        .expect("commit")
+        .into_inner()
+        .last_seq;
+    assert_eq!(seq, 6);
+    assert_eq!(
+        store
+            .load(project)
+            .await
+            .expect("load")
+            .expect("exists")
+            .ops
+            .len(),
+        6
+    );
+    assert_eq!(
+        store
+            .get_company_item(id_a)
+            .await
+            .expect("get a")
+            .expect("a")
+            .summary
+            .uses,
+        2
+    );
+    assert_eq!(
+        store
+            .get_company_item(id_b)
+            .await
+            .expect("get b")
+            .expect("b")
+            .summary
+            .uses,
+        1
+    );
+
+    // Retry of the exact same bytes leaves persisted sequence and counters stable.
+    let retry = service
+        .submit_ops(req(&who, commit_req))
+        .await
+        .expect("retry")
+        .into_inner()
+        .last_seq;
+    assert_eq!(retry, 6);
+    assert_eq!(
+        store
+            .load(project)
+            .await
+            .expect("load")
+            .expect("exists")
+            .ops
+            .len(),
+        6
+    );
+    assert_eq!(
+        store
+            .get_company_item(id_a)
+            .await
+            .expect("get a")
+            .expect("a")
+            .summary
+            .uses,
+        2
+    );
+    assert_eq!(
+        store
+            .get_company_item(id_b)
+            .await
+            .expect("get b")
+            .expect("b")
+            .summary
+            .uses,
+        1
+    );
+
+    // Failed appends (deprecated, draft, wrong org) roll back both ops and counters.
+    for (label, bad_id) in [
+        ("deprecated", id_deprecated),
+        ("draft", id_draft),
+        ("other org", id_other),
+    ] {
+        let mut bad_batch = insert_ops(id_a);
+        bad_batch.extend(insert_ops(bad_id));
+        let err = service
+            .submit_ops(req(
+                &who,
+                pb::SubmitOpsRequest {
+                    project_id: project_str.clone(),
+                    lock_token: lease.token.clone(),
+                    base_seq: 6,
+                    ops: encode(&bad_batch),
+                    company_library_item_ids: vec![id_a.to_string(), bad_id.to_string()],
+                },
+            ))
+            .await
+            .expect_err(label);
+        assert_eq!(err.code(), Code::FailedPrecondition, "{label}: {err}");
+        assert_eq!(
+            store
+                .load(project)
+                .await
+                .expect("load")
+                .expect("exists")
+                .ops
+                .len(),
+            6,
+            "{label}"
+        );
+        assert_eq!(
+            store
+                .get_company_item(id_a)
+                .await
+                .expect("get a")
+                .expect("a")
+                .summary
+                .uses,
+            2,
+            "{label}"
+        );
+    }
+    assert_eq!(
+        other_org
+            .get_company_item(id_other)
+            .await
+            .expect("get other")
+            .expect("other")
+            .summary
+            .uses,
+        0
+    );
+
+    // Store-level sequence failure rolls back counters too.
+    assert!(matches!(
+        store
+            .append_with_company_uses(project, &[op(99)], &[id_a])
+            .await,
+        Err(StoreFault::Sequence {
+            expected: 7,
+            found: 99
+        })
+    ));
+    assert_eq!(
+        store
+            .load(project)
+            .await
+            .expect("load")
+            .expect("exists")
+            .ops
+            .len(),
+        6
+    );
+    assert_eq!(
+        store
+            .get_company_item(id_a)
+            .await
+            .expect("get a")
+            .expect("a")
+            .summary
+            .uses,
+        2
+    );
+
+    // Overflow on item B rolls back both the project append and item A's increment.
+    f.raw
+        .execute(
+            "UPDATE aegis_company_library SET uses = $3 WHERE org_id = $1 AND item_id = $2",
+            &[&store.org(), &id_b, &i64::MAX],
+        )
+        .await
+        .expect("set max uses");
+    assert!(matches!(
+        store
+            .append_with_company_uses(project, &[op(7)], &[id_a, id_b])
+            .await,
+        Err(StoreFault::Invalid(_))
+    ));
+    assert_eq!(
+        store
+            .load(project)
+            .await
+            .expect("load")
+            .expect("exists")
+            .ops
+            .len(),
+        6
+    );
+    assert_eq!(
+        store
+            .get_company_item(id_a)
+            .await
+            .expect("get a")
+            .expect("a")
+            .summary
+            .uses,
+        2
+    );
+    assert_eq!(
+        store
+            .get_company_item(id_b)
+            .await
+            .expect("get b")
+            .expect("b")
+            .summary
+            .uses,
+        u64::try_from(i64::MAX).expect("positive")
+    );
+    registry.shutdown().await;
 }
 
 #[tokio::test]
@@ -1117,6 +1649,7 @@ async fn review_notes_are_kept_and_tampering_shows() {
                 lock_token: lease.token.clone(),
                 base_seq: 0,
                 ops: encode(&[fx.ops[0].clone(), fx.ops[1].clone(), add_tree]),
+                company_library_item_ids: Vec::new(),
             },
         ))
         .await
@@ -1166,6 +1699,7 @@ async fn review_notes_are_kept_and_tampering_shows() {
                     },
                     Op::RemoveAttackTree { id: tree },
                 ]),
+                company_library_item_ids: Vec::new(),
             },
         ))
         .await
