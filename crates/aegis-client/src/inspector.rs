@@ -148,6 +148,8 @@ pub(crate) fn reason_target(reason: Reason) -> Option<Selection> {
             ElementRef::TrustBoundary(id) => Some(Selection::TrustBoundary(id)),
             ElementRef::Assumption(id) => Some(Selection::Assumption(id)),
             ElementRef::SharedStep(_) => None,
+            ElementRef::Condition(id) => Some(Selection::Condition(id)),
+            ElementRef::Party(id) => Some(Selection::Party(id)),
             _ => None,
         },
         Reason::ViaExcluded(ItemRef::Component(cid)) => Some(Selection::Component(cid)),

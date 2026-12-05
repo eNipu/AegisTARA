@@ -11,6 +11,7 @@ mod app_settings_updates;
 mod bottom_dock;
 mod commands;
 mod excel_import;
+mod external_refs_editor;
 mod figures_tab;
 mod files;
 mod glossary_documents_tab;
@@ -40,7 +41,9 @@ mod table_chrome;
 mod table_edit;
 mod table_popovers;
 mod table_tab;
+mod trace_links_editor;
 mod trace_tab;
+mod trace_targets;
 mod tree_edit;
 mod tree_folder_tab;
 mod tree_suggestions;
@@ -73,6 +76,7 @@ pub use commands::{
     CheckForUpdates, OpenAppSettings, bind_all, bindings, dispatch_id, init_keymap,
 };
 pub use excel_import::ExcelImportTab;
+pub use external_refs_editor::ExternalRefsEditor;
 pub use figures_tab::FiguresTab;
 pub use files::Leave;
 pub use glossary_documents_tab::GlossaryDocumentsTab;

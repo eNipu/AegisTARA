@@ -295,6 +295,44 @@ pub(crate) fn element_label(
     )
 }
 
+/// Human-readable `visual id · name` label for a live [`aegis_model::ElementRef`]
+/// owner, or `None` when the owner does not exist in `project`. Time O(log n).
+#[must_use]
+pub fn trace_target_label(
+    project: &aegis_model::Project,
+    target: aegis_model::ElementRef,
+    catalog: &crate::i18n::Catalog,
+) -> Option<String> {
+    use aegis_model::{ElementRef, Reason};
+    if let ElementRef::SharedStep(id) = target {
+        let idx = project.shared_step_idx(&id)?;
+        return Some(format!(
+            "{} · {}",
+            project.shared_step_visual_id(idx).unwrap_or_default(),
+            project.shared_step(idx)?.name()
+        ));
+    }
+    match crate::inspector::reason_target(Reason::OwnerExcluded(target)) {
+        Some(s) if selection_exists(project, s) => Some(format!(
+            "{} · {}",
+            pages::selection_visual_id(project, s),
+            table::selection_label(project, s)
+        )),
+        Some(_) => None,
+        None => match target {
+            ElementRef::Element(id) => Some(format!(
+                "{} · {}",
+                project.element_visual_id(id).unwrap_or_default(),
+                project.element(id)?.name()
+            )),
+            ElementRef::ItemDescription => Some(catalog.tr("item-description")),
+            ElementRef::ItemScope => Some(catalog.tr("item-scope")),
+            ElementRef::Project => Some(catalog.tr("review-target-project")),
+            _ => None,
+        },
+    }
+}
+
 /// Whether `sel` currently exists in `project`. Time O(1).
 #[must_use]
 pub fn selection_exists(project: &aegis_model::Project, sel: Selection) -> bool {
