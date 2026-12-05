@@ -1,0 +1,44 @@
+[DOCUMENT]
+TITLE: ReqIF trace interoperability sample
+
+[GRAMMAR]
+ELEMENTS:
+- TAG: GOAL
+  FIELDS:
+  - TITLE: UID
+    TYPE: String
+    REQUIRED: True
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
+- TAG: REQUIREMENT
+  FIELDS:
+  - TITLE: UID
+    TYPE: String
+    REQUIRED: True
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
+  RELATIONS:
+  - TYPE: Parent
+    ROLE: Refines
+
+[GOAL]
+UID: DEMO-GOAL-1
+TITLE: Preserve availability of status updates
+STATEMENT: Status updates remain available during routine operation.
+
+[REQUIREMENT]
+UID: DEMO-REQ-1
+TITLE: Report status once per minute
+STATEMENT: Publish a status update at least once per minute.
+RELATIONS:
+- TYPE: Parent
+  VALUE: DEMO-GOAL-1
+  ROLE: Refines
