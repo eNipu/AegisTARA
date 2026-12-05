@@ -33,6 +33,14 @@ fn every_command_has_an_icon_and_a_handler() {
     assert!(dispatch_id("no-such-command").is_none());
 }
 
+/// The ReqIF exchange commands have native actions, like every command.
+#[test]
+fn reqif_exchange_commands_have_native_actions() {
+    for id in ["import-reqif", "export-reqif"] {
+        assert!(dispatch_id(id).is_some(), "{id} has no native action");
+    }
+}
+
 #[gpui::test]
 fn every_command_with_keys_gets_one_binding(cx: &mut TestAppContext) {
     let mac = cfg!(target_os = "macos");

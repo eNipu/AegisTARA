@@ -309,6 +309,19 @@ fn developer_source_toggle_in_palette_and_grid_commands_hidden() {
     }
 }
 
+/// The ReqIF exchange commands are discoverable in the palette.
+#[test]
+fn reqif_exchange_commands_are_in_the_palette() {
+    let catalog = Catalog::load(Language::En);
+    let list = entries(None, &catalog, true);
+    for id in ["import-reqif", "export-reqif"] {
+        assert!(
+            list.iter().any(|e| e.target == PaletteTarget::Command(id)),
+            "{id} should appear in the palette"
+        );
+    }
+}
+
 #[test]
 fn template_entries_offer_one_new_system_per_system_template() {
     use aegis_client::palette::{PaletteSection, template_entries};
