@@ -26,6 +26,7 @@
 //! private certificate authority. Both use rustls with ring
 //! (`aegis_auth::tls`).
 
+use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -334,6 +335,116 @@ impl PostgresStore {
         self.org
     }
 
+    async fn append_inner(
+        &self,
+        id: ProjectId,
+        ops: &[StoredOp],
+        uses: &[Uuid],
+    ) -> Result<(), StoreFault> {
+        if ops.is_empty() {
+            if uses.is_empty() {
+                return Ok(());
+            }
+            return Err(StoreFault::Invalid(
+                "company library uses require ops".into(),
+            ));
+        }
+        let mut counts = BTreeMap::<Uuid, i64>::new();
+        for &item_id in uses {
+            let count = counts.entry(item_id).or_insert(0);
+            *count = count
+                .checked_add(1)
+                .ok_or_else(|| StoreFault::Invalid("company library use count overflow".into()))?;
+        }
+        let mut client = self.client().await?;
+        let tx = client.transaction().await.map_err(backend)?;
+        let row = tx
+            .query_opt(
+                "SELECT last_seq, last_hash FROM aegis_project
+                 WHERE project_id = $1 AND org_id = $2 FOR UPDATE",
+                &[&id.as_uuid(), &self.org],
+            )
+            .await
+            .map_err(backend)?
+            .ok_or(StoreFault::Missing)?;
+        let last_seq = to_u64(row.try_get(0).map_err(backend)?)?;
+        let mut prev = hash_col(&row, 1)?;
+
+        let n = ops.len();
+        let (mut seqs, mut actors, mut times) = (
+            Vec::with_capacity(n),
+            Vec::with_capacity(n),
+            Vec::with_capacity(n),
+        );
+        let (mut bodies, mut prevs, mut hashes) = (
+            Vec::with_capacity(n),
+            Vec::with_capacity(n),
+            Vec::with_capacity(n),
+        );
+        for (expected, op) in (last_seq + 1..).zip(ops) {
+            if op.seq != expected {
+                return Err(StoreFault::Sequence {
+                    expected,
+                    found: op.seq,
+                });
+            }
+            let hash = link(&prev, op);
+            seqs.push(to_i64(op.seq)?);
+            actors.push(op.actor.as_str());
+            times.push(to_i64(op.timestamp_ms)?);
+            bodies.push(op.op.as_slice());
+            prevs.push(prev.to_vec());
+            hashes.push(hash.to_vec());
+            prev = hash;
+        }
+        let new_last = to_i64(last_seq + n as u64)?;
+        tx.execute(
+            "INSERT INTO aegis_project_op
+                 (project_id, seq, actor, timestamp_ms, op, prev_hash, hash)
+             SELECT $1::uuid, u.seq, u.actor, u.ts, u.op, u.prev, u.hash
+             FROM UNNEST($2::bigint[], $3::text[], $4::bigint[], $5::bytea[], $6::bytea[], $7::bytea[])
+                  AS u(seq, actor, ts, op, prev, hash)",
+            &[&id.as_uuid(), &seqs, &actors, &times, &bodies, &prevs, &hashes],
+        )
+        .await
+        .map_err(backend)?;
+        tx.execute(
+            "UPDATE aegis_project SET last_seq = $2, last_hash = $3 WHERE project_id = $1",
+            &[&id.as_uuid(), &new_last, &prev.to_vec()],
+        )
+        .await
+        .map_err(backend)?;
+        for (item_id, delta) in counts {
+            let max_before = i64::MAX - delta;
+            let changed = tx
+                .execute(
+                    "UPDATE aegis_company_library
+                     SET uses = uses + $3
+                     WHERE org_id = $1 AND item_id = $2 AND status = $4 AND uses <= $5",
+                    &[
+                        &self.org,
+                        &item_id,
+                        &delta,
+                        &CompanyState::Approved.as_str(),
+                        &max_before,
+                    ],
+                )
+                .await
+                .map_err(backend)?;
+            if changed != 1 {
+                return Err(StoreFault::Invalid(
+                    "company library item is unavailable".into(),
+                ));
+            }
+        }
+        // Every error above aborts the transaction (definite rejection). Once
+        // COMMIT is sent, a transport or timeout failure leaves the outcome
+        // unknown, so surface `Uncertain` to force actor reconciliation.
+        tx.commit()
+            .await
+            .map_err(|error| StoreFault::Uncertain(error.to_string()))
+    }
+
     /// Applies the migrations this build knows and the database lacks.
     async fn migrate(&self) -> Result<(), StoreFault> {
         let mut client = self.client().await?;
@@ -626,73 +737,16 @@ impl ProjectStore for PostgresStore {
     }
 
     async fn append(&self, id: ProjectId, ops: &[StoredOp]) -> Result<(), StoreFault> {
-        if ops.is_empty() {
-            return Ok(());
-        }
-        let mut client = self.client().await?;
-        let tx = client.transaction().await.map_err(backend)?;
-        let row = tx
-            .query_opt(
-                "SELECT last_seq, last_hash FROM aegis_project
-                 WHERE project_id = $1 AND org_id = $2 FOR UPDATE",
-                &[&id.as_uuid(), &self.org],
-            )
-            .await
-            .map_err(backend)?
-            .ok_or(StoreFault::Missing)?;
-        let last_seq = to_u64(row.try_get(0).map_err(backend)?)?;
-        let mut prev = hash_col(&row, 1)?;
+        self.append_inner(id, ops, &[]).await
+    }
 
-        let n = ops.len();
-        let (mut seqs, mut actors, mut times) = (
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-        );
-        let (mut bodies, mut prevs, mut hashes) = (
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-            Vec::with_capacity(n),
-        );
-        for (expected, op) in (last_seq + 1..).zip(ops) {
-            if op.seq != expected {
-                return Err(StoreFault::Sequence {
-                    expected,
-                    found: op.seq,
-                });
-            }
-            let hash = link(&prev, op);
-            seqs.push(to_i64(op.seq)?);
-            actors.push(op.actor.as_str());
-            times.push(to_i64(op.timestamp_ms)?);
-            bodies.push(op.op.as_slice());
-            prevs.push(prev.to_vec());
-            hashes.push(hash.to_vec());
-            prev = hash;
-        }
-        let new_last = to_i64(last_seq + n as u64)?;
-        tx.execute(
-            "INSERT INTO aegis_project_op
-                 (project_id, seq, actor, timestamp_ms, op, prev_hash, hash)
-             SELECT $1::uuid, u.seq, u.actor, u.ts, u.op, u.prev, u.hash
-             FROM UNNEST($2::bigint[], $3::text[], $4::bigint[], $5::bytea[], $6::bytea[], $7::bytea[])
-                  AS u(seq, actor, ts, op, prev, hash)",
-            &[&id.as_uuid(), &seqs, &actors, &times, &bodies, &prevs, &hashes],
-        )
-        .await
-        .map_err(backend)?;
-        tx.execute(
-            "UPDATE aegis_project SET last_seq = $2, last_hash = $3 WHERE project_id = $1",
-            &[&id.as_uuid(), &new_last, &prev.to_vec()],
-        )
-        .await
-        .map_err(backend)?;
-        // Every error above aborts the transaction (definite rejection). Once
-        // COMMIT is sent, a transport or timeout failure leaves the outcome
-        // unknown, so surface `Uncertain` to force actor reconciliation.
-        tx.commit()
-            .await
-            .map_err(|error| StoreFault::Uncertain(error.to_string()))
+    async fn append_with_company_uses(
+        &self,
+        id: ProjectId,
+        ops: &[StoredOp],
+        uses: &[Uuid],
+    ) -> Result<(), StoreFault> {
+        self.append_inner(id, ops, uses).await
     }
 
     async fn save_snapshot(

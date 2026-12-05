@@ -22,7 +22,7 @@ use crate::store::{ReviewDraft, ReviewEntry, ReviewKind, StoreFault};
 const DEFAULT_EVENTS: usize = 200;
 use crate::access::{Access, Member, Permission, check_role};
 use crate::accounts::{Accounts, AuditKind, EventLog, UserUpdate, bearer};
-use crate::actor::{OpenData, RiskReport};
+use crate::actor::{MAX_COMPANY_LIBRARY_USES, OpenData, RiskReport};
 use crate::auth::{AuthMethod, Principal};
 use crate::error::ServerError;
 use crate::ids::ProjectId;
@@ -669,14 +669,25 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         let who = self.require_access(&request, id, Permission::Write)?;
         let req = request.into_inner();
         let tok = token(&req.lock_token)?;
+        let uses = company_library_uses(&req.company_library_item_ids, req.ops.len())?;
+        let has_uses = !uses.is_empty();
         let (base_seq, ops) = (req.base_seq, req.ops);
         let last_seq = self
             .registry
             .with(id, |h| {
-                let (who, tok, ops) = (who.clone(), tok.clone(), ops.clone());
-                async move { h.submit(who, tok, base_seq, ops).await }
+                let (who, tok, ops, uses) = (who.clone(), tok.clone(), ops.clone(), uses.clone());
+                async move {
+                    h.submit_with_library_uses(who, tok, base_seq, ops, uses)
+                        .await
+                }
             })
-            .await?;
+            .await
+            .map_err(|err| match err {
+                ServerError::Store(StoreFault::Invalid(_)) if has_uses => {
+                    Status::failed_precondition("company library item is unavailable")
+                }
+                other => other.into(),
+            })?;
         Ok(Response::new(pb::SubmitOpsResponse { last_seq }))
     }
 
@@ -1490,6 +1501,35 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         .await;
         Ok(Response::new(pb::RemoveMembershipResponse {}))
     }
+}
+
+fn company_library_uses(raw: &[String], op_count: usize) -> Result<Vec<uuid::Uuid>, ServerError> {
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    if raw.len() > MAX_COMPANY_LIBRARY_USES {
+        return Err(ServerError::InvalidRequest("too many company library uses"));
+    }
+    if op_count == 0 {
+        return Err(ServerError::InvalidRequest(
+            "company library uses require ops",
+        ));
+    }
+    if raw.len() > op_count {
+        return Err(ServerError::InvalidRequest(
+            "more company library uses than ops",
+        ));
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    for value in raw {
+        let id = uuid::Uuid::parse_str(value)
+            .map_err(|_| ServerError::InvalidRequest("company_library_item_ids"))?;
+        if id.to_string() != *value {
+            return Err(ServerError::InvalidRequest("company_library_item_ids"));
+        }
+        out.push(id);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

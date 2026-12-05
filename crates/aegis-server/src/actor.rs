@@ -26,13 +26,18 @@
 //!
 //! The actor unloads itself after `idle_unload` without a lease, writing a final snapshot first. A new request loads it again.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use aegis_model::{OpCodec, Project, ProjectEvalCache, ThreatId};
+use aegis_model::{ElementRef, Op, OpCodec, Project, ProjectEvalCache, ThreatId, TreeId};
 use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
+use uuid::Uuid;
+
+/// Most company library item uses accepted in one `SubmitOps` batch.
+pub(crate) const MAX_COMPANY_LIBRARY_USES: usize = 32;
 
 use crate::auth::Principal;
 use crate::config::ServerConfig;
@@ -101,6 +106,7 @@ enum Cmd {
         token: String,
         base_seq: u64,
         ops: Vec<Bytes>,
+        company_library_uses: Vec<Uuid>,
         reply: Reply<u64>,
     },
     Status(Reply<Status>),
@@ -243,11 +249,33 @@ impl ProjectHandle {
         base_seq: u64,
         ops: Vec<Bytes>,
     ) -> Result<u64, ServerError> {
+        self.submit_with_library_uses(who, token, base_seq, ops, Vec::new())
+            .await
+    }
+
+    /// Validates, applies, and stores a batch of ops with attributed company
+    /// library uses atomically. Returns the sequence number of the last
+    /// accepted op.
+    ///
+    /// # Errors
+    ///
+    /// Lease errors, [`ServerError::StaleBase`], [`ServerError::MalformedOp`],
+    /// [`ServerError::RejectedOp`], [`ServerError::InvalidRequest`], or a
+    /// storage failure.
+    pub async fn submit_with_library_uses(
+        &self,
+        who: Principal,
+        token: String,
+        base_seq: u64,
+        ops: Vec<Bytes>,
+        company_library_uses: Vec<Uuid>,
+    ) -> Result<u64, ServerError> {
         self.call(|reply| Cmd::Submit {
             who,
             token,
             base_seq,
             ops,
+            company_library_uses,
             reply,
         })
         .await
@@ -624,9 +652,12 @@ impl<S: ProjectStore> Actor<S> {
                 token,
                 base_seq,
                 ops,
+                company_library_uses,
                 reply,
             } => {
-                let r = self.submit(&who, &token, base_seq, &ops).await;
+                let r = self
+                    .submit(&who, &token, base_seq, &ops, &company_library_uses)
+                    .await;
                 let _ = reply.send(r);
             }
             Cmd::Status(reply) => {
@@ -801,6 +832,7 @@ impl<S: ProjectStore> Actor<S> {
         token: &str,
         base_seq: u64,
         raw: &[Bytes],
+        uses: &[Uuid],
     ) -> Result<u64, ServerError> {
         self.lease.require(Instant::now(), who, token)?;
         if raw.is_empty() {
@@ -808,6 +840,14 @@ impl<S: ProjectStore> Actor<S> {
         }
         if raw.len() > self.max_batch {
             return Err(ServerError::InvalidRequest("too many ops"));
+        }
+        if uses.len() > MAX_COMPANY_LIBRARY_USES {
+            return Err(ServerError::InvalidRequest("too many company library uses"));
+        }
+        if uses.len() > raw.len() {
+            return Err(ServerError::InvalidRequest(
+                "more company library uses than ops",
+            ));
         }
         if base_seq != self.seq {
             if base_seq < self.seq
@@ -830,6 +870,7 @@ impl<S: ProjectStore> Actor<S> {
                 .map_err(|source| ServerError::MalformedOp { index, source })?;
             ops.push(op);
         }
+        validate_company_library_uses(&ops, uses)?;
 
         // Apply in order; keep the canonical bytes and the inverses.
         let timestamp_ms = (self.wall_clock)();
@@ -859,7 +900,14 @@ impl<S: ProjectStore> Actor<S> {
             });
         }
 
-        if let Err(fault) = self.store.append(self.id, &stored).await {
+        let append = if uses.is_empty() {
+            self.store.append(self.id, &stored).await
+        } else {
+            self.store
+                .append_with_company_uses(self.id, &stored, uses)
+                .await
+        };
+        if let Err(fault) = append {
             if fault.invalidates_actor() {
                 // Commit outcome is unknown or storage diverged: unload the
                 // actor without writing a snapshot so the next request reloads
@@ -1003,4 +1051,56 @@ impl<S: ProjectStore> Actor<S> {
             Err(e) => tracing::warn!(project = %self.id, error = %e, "snapshot not saved"),
         }
     }
+}
+
+fn attributed_company_item(text: &str) -> Option<Uuid> {
+    let line = text.rsplit('\n').next()?;
+    let rest = line.strip_prefix("Copied from library ")?;
+    let (title, after_marker) = rest.split_once(" (company-library 1, item ")?;
+    if title.trim().is_empty() {
+        return None;
+    }
+    let (raw_id, after_id) = after_marker.split_once(')')?;
+    if !(after_id.is_empty() || after_id.starts_with(", ") || after_id.starts_with('.')) {
+        return None;
+    }
+    let id = Uuid::parse_str(raw_id).ok()?;
+    (id.to_string() == raw_id).then_some(id)
+}
+
+fn validate_company_library_uses(ops: &[Op], uses: &[Uuid]) -> Result<(), ServerError> {
+    if uses.is_empty() {
+        return Ok(());
+    }
+    let mut added_trees = BTreeSet::<TreeId>::new();
+    let mut attributed = BTreeMap::<Uuid, usize>::new();
+    for op in ops {
+        match op {
+            Op::AddAttackTree { id, .. } => {
+                added_trees.insert(*id);
+            }
+            Op::AddTreeNode { tree, .. } => {
+                added_trees.insert(*tree);
+            }
+            Op::SetDescription {
+                target: ElementRef::Tree(tree),
+                text,
+                ..
+            } if added_trees.contains(tree) => {
+                if let Some(item_id) = attributed_company_item(text) {
+                    *attributed.entry(item_id).or_insert(0) += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    for &item_id in uses {
+        let Some(remaining) = attributed.get_mut(&item_id).filter(|n| **n > 0) else {
+            return Err(ServerError::InvalidRequest(
+                "unattributed company library use",
+            ));
+        };
+        *remaining -= 1;
+    }
+    Ok(())
 }

@@ -285,6 +285,29 @@ pub trait ProjectStore: Send + Sync + 'static {
         ops: &[StoredOp],
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
+    /// Appends `ops` and increments approved company library item use counts
+    /// atomically.
+    ///
+    /// # Errors
+    ///
+    /// Returns the faults of [`append`](Self::append), or [`StoreFault::Invalid`]
+    /// if any referenced company library item is missing, not approved, or would
+    /// overflow its use count.
+    fn append_with_company_uses(
+        &self,
+        id: ProjectId,
+        ops: &[StoredOp],
+        uses: &[Uuid],
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        async move {
+            if uses.is_empty() {
+                self.append(id, ops).await
+            } else {
+                Err(StoreFault::Backend("company library is unsupported".into()))
+            }
+        }
+    }
+
     /// Recomputes the project's audit hash chain from its stored ops.
     /// Streams the history; memory use does not grow with its length.
     ///

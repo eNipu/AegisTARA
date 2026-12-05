@@ -564,6 +564,8 @@ message SubmitOpsRequest {
   // FAILED_PRECONDITION if the project has moved on.
   uint64 base_seq = 3;
   repeated bytes ops = 4;
+  // Company library item UUIDs attributed to inserts in this batch.
+  repeated string company_library_item_ids = 5;
 }
 
 message SubmitOpsResponse {

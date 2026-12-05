@@ -323,6 +323,7 @@ async fn change_positions_survive_compaction_and_folder_restart() {
                     .iter()
                     .map(|op| codec.encode(op).expect("encode").into())
                     .collect(),
+                company_library_item_ids: Vec::new(),
             },
         );
         let service = &service;
