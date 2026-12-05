@@ -8,6 +8,7 @@ pub mod base;
 pub mod combined;
 pub mod command_table;
 pub mod commands;
+pub mod company_library;
 pub mod configuration;
 pub mod connection;
 pub mod error;
