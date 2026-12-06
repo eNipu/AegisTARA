@@ -1127,6 +1127,359 @@ impl<P: CredentialProvider> Connection<P> {
             .await?
             .into_inner())
     }
+    // ---- external connectors (job 094, INT-03, INT-04) ----
+
+    /// Admin only. Creates or updates a server-side external connector.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn set_connector(
+        &self,
+        request: pb::SetConnectorRequest,
+    ) -> Result<pb::ConnectorInfo, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .set_connector(request)
+            .await?
+            .into_inner())
+    }
+
+    /// Admin only. Removes a configured connector by ID.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn remove_connector(&self, id: &str) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .remove_connector(pb::RemoveConnectorRequest { id: id.to_owned() })
+            .await?;
+        Ok(())
+    }
+
+    /// Admin only. Lists redacted summaries of configured connectors.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn list_connectors(&self) -> Result<Vec<pb::ConnectorInfo>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_connectors(pb::ListConnectorsRequest {})
+            .await?
+            .into_inner()
+            .connectors)
+    }
+
+    /// Admin only. Sets a project's field mapping for a connector.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn set_project_connector_mapping(
+        &self,
+        request: pb::SetProjectConnectorMappingRequest,
+    ) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .set_project_connector_mapping(request)
+            .await?;
+        Ok(())
+    }
+
+    /// Pushes a requirement or security control to the mapped connector and links
+    /// the created issue in the project. Needs the edit lease.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn push_connector_item(
+        &self,
+        project_id: &str,
+        lock_token: &str,
+        target_kind: &str,
+        target_id: &str,
+    ) -> Result<pb::PushConnectorItemResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .push_connector_item(self.write_request(pb::PushConnectorItemRequest {
+                project_id: project_id.to_owned(),
+                lock_token: lock_token.to_owned(),
+                target_kind: target_kind.to_owned(),
+                target_id: target_id.to_owned(),
+            }))
+            .await?
+            .into_inner())
+    }
+
+    /// Pulls current statuses for linked issues and updates their external refs.
+    /// Needs the edit lease.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn pull_connector_statuses(
+        &self,
+        project_id: &str,
+        lock_token: &str,
+    ) -> Result<pb::PullConnectorStatusesResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .pull_connector_statuses(self.write_request(pb::PullConnectorStatusesRequest {
+                project_id: project_id.to_owned(),
+                lock_token: lock_token.to_owned(),
+            }))
+            .await?
+            .into_inner())
+    }
+
+    // ---- service accounts (job 106, INT-07) ----
+
+    /// Admin only. Issues a scoped API token (`read`, `propose`, `write`).
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn create_service_token(
+        &self,
+        request: pb::CreateServiceTokenRequest,
+    ) -> Result<pb::CreateServiceTokenResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .create_service_token(request)
+            .await?
+            .into_inner())
+    }
+
+    /// Admin only. Lists redacted metadata for all service tokens.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn list_service_tokens(&self) -> Result<Vec<pb::ServiceTokenInfo>, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_service_tokens(pb::ListServiceTokensRequest {})
+            .await?
+            .into_inner()
+            .tokens)
+    }
+
+    /// Admin only. Revokes a service token by ID.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn revoke_service_token(&self, id: &str) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .revoke_service_token(pb::RevokeServiceTokenRequest { id: id.to_owned() })
+            .await?;
+        Ok(())
+    }
+
+    // ---- AI gateway (jobs 088, 090, 091, 093) ----
+
+    /// Admin only. Enables or disables the server-side AI gateway.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn set_ai_gateway_enabled(&self, enabled: bool) -> Result<bool, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .set_ai_gateway_enabled(pb::SetAiGatewayEnabledRequest { enabled })
+            .await?
+            .into_inner()
+            .enabled)
+    }
+
+    /// Admin only. Configures an AI provider with an encrypted API key.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn set_ai_provider(
+        &self,
+        request: pb::SetAiProviderRequest,
+    ) -> Result<pb::AiProviderInfo, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .set_ai_provider(request)
+            .await?
+            .into_inner())
+    }
+
+    /// Admin only. Lists redacted summaries of configured AI providers.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn list_ai_providers(&self) -> Result<pb::ListAiProvidersResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .list_ai_providers(pb::ListAiProvidersRequest {})
+            .await?
+            .into_inner())
+    }
+
+    /// Admin only. Sets a routing policy rule for a classification and feature.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn set_ai_policy(&self, request: pb::SetAiPolicyRequest) -> Result<(), ClientError> {
+        self.client.clone().set_ai_policy(request).await?;
+        Ok(())
+    }
+
+    /// Drafts a damage scenario proposal grounded in readable project context.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn draft_ai_damage(
+        &self,
+        project_id: &str,
+        classification: &str,
+        asset_name: &str,
+        hint: &str,
+    ) -> Result<pb::DraftAiDamageResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .draft_ai_damage(pb::DraftAiDamageRequest {
+                project_id: project_id.to_owned(),
+                classification: classification.to_owned(),
+                asset_name: asset_name.to_owned(),
+                hint: hint.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    /// Suggests threat scenarios with STRIDE categories and catalog citations.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn suggest_ai_threats(
+        &self,
+        project_id: &str,
+        classification: &str,
+        scope_hint: &str,
+    ) -> Result<pb::SuggestAiThreatsResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .suggest_ai_threats(pb::SuggestAiThreatsRequest {
+                project_id: project_id.to_owned(),
+                classification: classification.to_owned(),
+                scope_hint: scope_hint.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    /// Drafts a rating rationale proposal.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn draft_ai_rating_rationale(
+        &self,
+        project_id: &str,
+        classification: &str,
+        subject_name: &str,
+        rating_summary: &str,
+    ) -> Result<pb::DraftAiRatingRationaleResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .draft_ai_rating_rationale(pb::DraftAiRatingRationaleRequest {
+                project_id: project_id.to_owned(),
+                classification: classification.to_owned(),
+                subject_name: subject_name.to_owned(),
+                rating_summary: rating_summary.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    /// Drafts a report executive summary verified against deterministic engine counts.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn draft_ai_report_summary(
+        &self,
+        project_id: &str,
+        classification: &str,
+    ) -> Result<pb::DraftAiReportSummaryResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .draft_ai_report_summary(pb::DraftAiReportSummaryRequest {
+                project_id: project_id.to_owned(),
+                classification: classification.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    /// Proposes a description translation for human review without modifying the project.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn translate_ai_description(
+        &self,
+        project_id: &str,
+        classification: &str,
+        target_kind: &str,
+        target_id: &str,
+        target_lang: &str,
+    ) -> Result<pb::TranslateAiDescriptionResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .translate_ai_description(pb::TranslateAiDescriptionRequest {
+                project_id: project_id.to_owned(),
+                classification: classification.to_owned(),
+                target_kind: target_kind.to_owned(),
+                target_id: target_id.to_owned(),
+                target_lang: target_lang.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    /// Records whether a human accepted or rejected an AI proposal in the audit log.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn record_ai_decision(
+        &self,
+        audit_id: u64,
+        accepted: bool,
+    ) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .record_ai_decision(pb::RecordAiDecisionRequest { audit_id, accepted })
+            .await?;
+        Ok(())
+    }
 }
 
 /// The unauthenticated part of the API: how to log in, and logging in.
