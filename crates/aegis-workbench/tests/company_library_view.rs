@@ -22,7 +22,7 @@ use aegis_server::methodologies::Methodologies;
 use aegis_server::pb::CompanyLibraryState as State;
 use aegis_server::{AegisService, MemoryStore, Registry, server};
 use aegis_workbench::app::{Workbench, apply_appearance, bind_all};
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
 
