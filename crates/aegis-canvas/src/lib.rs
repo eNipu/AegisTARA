@@ -58,7 +58,7 @@ pub mod trace_graph;
 pub mod viewport;
 
 pub use detail::{DetailLevel, DetailMode, NodeDetail, detail_layout};
-pub use diagram::{DiagramConfig, Flow, Part, data_flow_diagram};
+pub use diagram::{DiagramConfig, Flow, Part, data_flow_diagram, data_flow_diagram_with_positions};
 pub use display::{Align, DisplayList, Item};
 pub use geometry::{Point, Rect, Size};
 pub use minimap::Minimap;
