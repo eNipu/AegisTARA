@@ -835,6 +835,7 @@ impl Render for TreeTab {
                     }))
                 }),
             )
+            .children(self.fragment_save_button(cx))
             .child(
                 tool_btn("tree-move-up", "Up", can_delete).when(can_delete, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.move_selected(-1, cx)))
@@ -1441,6 +1442,7 @@ impl Render for TreeTab {
             .text_color(color(&t.ink))
             .child(breadcrumb_bar(&self.breadcrumb, sys_color, &t))
             .child(toolbar)
+            .children(self.fragment_save_bar(cx))
             .child(
                 h_flex()
                     .flex_1()

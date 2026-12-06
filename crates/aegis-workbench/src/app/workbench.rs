@@ -1143,7 +1143,7 @@ impl Workbench {
         if !self.tabs.contains_key(&key)
             && let ExplorerKey::Element(
                 _,
-                Folder::Trees,
+                Folder::Trees | Folder::Fragments,
                 sel @ (Selection::Tree(_) | Selection::TreeNode(_, _)),
             ) = key
         {
