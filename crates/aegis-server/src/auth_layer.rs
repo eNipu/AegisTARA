@@ -27,6 +27,7 @@ use tower::{Layer, Service};
 use crate::accounts::service::PUBLIC_PATH_PREFIX;
 use crate::accounts::{Accounts, bearer};
 use crate::auth::{AuthMethod, DEV_ADMIN_HEADER, DEV_USER_HEADER, Principal};
+use crate::service_accounts::{ServiceAccountStore, TOKEN_PREFIX as SA_TOKEN_PREFIX};
 
 /// What an authentication method may look at: the headers, the method, and
 /// the URL the client signed.
@@ -117,6 +118,29 @@ impl<H: HttpClient> Authn for HybridAuthn<H> {
         } else {
             self.oidc.authenticate(request).await
         }
+    }
+}
+
+/// Wraps any [`Authn`] backend so scoped service account bearer tokens
+/// (`aegis_sa_...`) authenticate directly without colliding with OIDC JWTs
+/// or password sessions (`ats_...`) (INT-07, D20).
+pub struct WithServiceTokens<A> {
+    /// Underlying user authentication backend.
+    pub inner: A,
+    /// Service account token store.
+    pub tokens: ServiceAccountStore,
+}
+
+impl<A: Authn> Authn for WithServiceTokens<A> {
+    async fn authenticate(&self, request: &RequestInfo) -> Result<Principal, String> {
+        if let Some(tok) = bearer(&request.headers).filter(|t| t.starts_with(SA_TOKEN_PREFIX)) {
+            return self
+                .tokens
+                .authenticate(tok, crate::config::system_clock_ms())
+                .map(|auth| auth.principal)
+                .map_err(|e| e.to_string());
+        }
+        self.inner.authenticate(request).await
     }
 }
 
