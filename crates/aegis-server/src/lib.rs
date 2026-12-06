@@ -27,6 +27,7 @@ pub mod actor;
 pub mod auth;
 pub mod auth_layer;
 pub mod config;
+pub mod connector;
 pub mod error;
 pub mod golden;
 pub mod health;

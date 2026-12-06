@@ -5,11 +5,13 @@
 //! (Q4), call the project's actor through the [`Registry`], and map the
 //! result or [`ServerError`] to a response or status.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::io::Cursor;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use aegis_model::{Op, OpCodec, ReviewTarget};
+use aegis_auth::http::HyperClient;
+use aegis_model::{ControlId, ElementId, Op, OpCodec, Project, ReviewTarget};
 use bytes::Bytes;
 use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
@@ -24,6 +26,10 @@ use crate::access::{Access, Member, Permission, check_role};
 use crate::accounts::{Accounts, AuditKind, EventLog, UserUpdate, bearer};
 use crate::actor::{MAX_COMPANY_LIBRARY_USES, OpenData, RiskReport};
 use crate::auth::{AuthMethod, Principal};
+use crate::connector::jira::{JiraConnector, PushTarget};
+use crate::connector::queue::{BoundedQueue, DEFAULT_MAX_INFLIGHT, RetryPolicy};
+use crate::connector::secret::ConnectorCredentials;
+use crate::connector::{ConnectorError, ConnectorKind, ConnectorRegistry, ProjectMapping};
 use crate::error::ServerError;
 use crate::ids::ProjectId;
 use crate::lease::Grant;
@@ -59,6 +65,9 @@ pub struct AegisService<S> {
     /// The role and membership table, rebuilt from the store before serving
     /// and kept current by the membership RPCs (`ACC-01`).
     access: Access,
+    /// Server-side external connector registry and Jira client (`INT-03`, `INT-04`).
+    connectors: Option<ConnectorRegistry>,
+    jira: Option<Arc<JiraConnector<HyperClient>>>,
 }
 
 impl<S: ProjectStore> AegisService<S> {
@@ -70,7 +79,23 @@ impl<S: ProjectStore> AegisService<S> {
             accounts: None,
             events: None,
             access: Access::new(),
+            connectors: None,
+            jira: None,
         }
+    }
+
+    /// Enables server-side external connectors (`INT-03`, `INT-04`).
+    #[must_use]
+    pub fn with_connectors(mut self, connectors: ConnectorRegistry) -> Self {
+        let queue = BoundedQueue::new(DEFAULT_MAX_INFLIGHT, RetryPolicy::default());
+        let jira = Arc::new(JiraConnector::new(
+            HyperClient::new(),
+            connectors.clone(),
+            queue,
+        ));
+        self.connectors = Some(connectors);
+        self.jira = Some(jira);
+        self
     }
 
     /// Adds password accounts: enables the user administration calls and
@@ -1500,6 +1525,286 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         )
         .await;
         Ok(Response::new(pb::RemoveMembershipResponse {}))
+    }
+
+    async fn set_connector(
+        &self,
+        request: Request<pb::SetConnectorRequest>,
+    ) -> Result<Response<pb::ConnectorInfo>, Status> {
+        let who = Principal::of(&request)?.clone();
+        let reg = self
+            .connectors
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("connectors not enabled"))?;
+        let req = request.into_inner();
+        let (kind, creds) = match req.kind.as_str() {
+            "jira_cloud" => (
+                ConnectorKind::JiraCloud,
+                ConnectorCredentials::JiraCloud {
+                    email: req.email,
+                    api_token: req.secret_token,
+                },
+            ),
+            "jira_data_center" => (
+                ConnectorKind::JiraDataCenter,
+                ConnectorCredentials::JiraDataCenter {
+                    personal_access_token: req.secret_token,
+                },
+            ),
+            _ => return Err(Status::invalid_argument("unknown connector kind")),
+        };
+        let summary = reg
+            .set_connector(
+                &who,
+                &req.id,
+                kind,
+                &req.base_url,
+                req.timeout_ms,
+                req.enabled,
+                &creds,
+            )
+            .await
+            .map_err(connector_status)?;
+        Ok(Response::new(connector_info(summary)))
+    }
+
+    async fn remove_connector(
+        &self,
+        request: Request<pb::RemoveConnectorRequest>,
+    ) -> Result<Response<pb::RemoveConnectorResponse>, Status> {
+        let who = Principal::of(&request)?.clone();
+        let reg = self
+            .connectors
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("connectors not enabled"))?;
+        reg.remove_connector(&who, &request.into_inner().id)
+            .await
+            .map_err(connector_status)?;
+        Ok(Response::new(pb::RemoveConnectorResponse {}))
+    }
+
+    async fn list_connectors(
+        &self,
+        request: Request<pb::ListConnectorsRequest>,
+    ) -> Result<Response<pb::ListConnectorsResponse>, Status> {
+        let who = Principal::of(&request)?;
+        if !who.admin {
+            return Err(Status::permission_denied("admin permission required"));
+        }
+        let reg = self
+            .connectors
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("connectors not enabled"))?;
+        let connectors = reg
+            .list_connectors()
+            .into_iter()
+            .map(connector_info)
+            .collect();
+        Ok(Response::new(pb::ListConnectorsResponse { connectors }))
+    }
+
+    async fn set_project_connector_mapping(
+        &self,
+        request: Request<pb::SetProjectConnectorMappingRequest>,
+    ) -> Result<Response<pb::SetProjectConnectorMappingResponse>, Status> {
+        let who = Principal::of(&request)?.clone();
+        let reg = self
+            .connectors
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("connectors not enabled"))?;
+        let req = request.into_inner();
+        let id = project_id(&req.project_id)?;
+        let extra_fields: BTreeMap<String, String> = req.extra_fields.into_iter().collect();
+        reg.set_project_mapping(
+            &who,
+            ProjectMapping {
+                project_id: id,
+                connector_id: req.connector_id,
+                remote_project_key: req.remote_project_key,
+                requirement_issue_type: req.requirement_issue_type,
+                control_issue_type: req.control_issue_type,
+                extra_fields,
+            },
+        )
+        .await
+        .map_err(connector_status)?;
+        Ok(Response::new(pb::SetProjectConnectorMappingResponse {}))
+    }
+
+    async fn push_connector_item(
+        &self,
+        request: Request<pb::PushConnectorItemRequest>,
+    ) -> Result<Response<pb::PushConnectorItemResponse>, Status> {
+        self.require_compatible_write(&request)?;
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Write)?;
+        let jira = self
+            .jira
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("connectors not enabled"))?
+            .clone();
+        let req = request.into_inner();
+        let tok = token(&req.lock_token)?;
+        let target = parse_push_target(&req.target_kind, &req.target_id)?;
+
+        let open = self
+            .registry
+            .with(id, |h| async move { h.open().await })
+            .await?;
+        let meth = Arc::clone(
+            &self
+                .registry
+                .methodologies()
+                .get(&open.meta.methodology_key)
+                .ok_or_else(|| Status::internal("unknown project methodology"))?
+                .methodology,
+        );
+        let project = Project::load(Cursor::new(&open.snapshot), Arc::clone(&meth))
+            .map_err(|e| Status::internal(e.to_string()))?;
+
+        let now_ms = crate::config::system_clock_ms();
+        let outcome = jira
+            .push_and_link(id, &project, target, &who.subject, now_ms)
+            .await
+            .map_err(connector_status)?;
+        let codec = OpCodec::new(meth);
+        let encoded = Bytes::from(
+            codec
+                .encode(&outcome.op)
+                .map_err(|e| Status::internal(e.to_string()))?,
+        );
+        let last_seq = self
+            .registry
+            .with(id, |h| {
+                let (who, tok, ops) = (who.clone(), tok.clone(), vec![encoded.clone()]);
+                async move { h.submit(who, tok, open.last_seq, ops).await }
+            })
+            .await?;
+        Ok(Response::new(pb::PushConnectorItemResponse {
+            issue_key: outcome.issue_key,
+            issue_url: outcome.issue_url,
+            last_seq,
+        }))
+    }
+
+    async fn pull_connector_statuses(
+        &self,
+        request: Request<pb::PullConnectorStatusesRequest>,
+    ) -> Result<Response<pb::PullConnectorStatusesResponse>, Status> {
+        self.require_compatible_write(&request)?;
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Write)?;
+        let jira = self
+            .jira
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("connectors not enabled"))?
+            .clone();
+        let req = request.into_inner();
+        let tok = token(&req.lock_token)?;
+
+        let open = self
+            .registry
+            .with(id, |h| async move { h.open().await })
+            .await?;
+        let meth = Arc::clone(
+            &self
+                .registry
+                .methodologies()
+                .get(&open.meta.methodology_key)
+                .ok_or_else(|| Status::internal("unknown project methodology"))?
+                .methodology,
+        );
+        let project = Project::load(Cursor::new(&open.snapshot), Arc::clone(&meth))
+            .map_err(|e| Status::internal(e.to_string()))?;
+
+        let now_ms = crate::config::system_clock_ms();
+        let outcome = jira
+            .pull_statuses(id, &project, &[], &who.subject, now_ms)
+            .await
+            .map_err(connector_status)?;
+        let last_seq = if outcome.ops.is_empty() {
+            open.last_seq
+        } else {
+            let codec = OpCodec::new(meth);
+            let encoded: Vec<Bytes> = outcome
+                .ops
+                .iter()
+                .map(|op| {
+                    codec
+                        .encode(op)
+                        .map(Bytes::from)
+                        .map_err(|e| Status::internal(e.to_string()))
+                })
+                .collect::<Result<_, _>>()?;
+            self.registry
+                .with(id, |h| {
+                    let (who, tok, ops) = (who.clone(), tok.clone(), encoded.clone());
+                    async move { h.submit(who, tok, open.last_seq, ops).await }
+                })
+                .await?
+        };
+        let statuses = outcome
+            .statuses
+            .into_iter()
+            .map(|s| pb::PulledIssueStatus {
+                issue_key: s.issue_key,
+                summary: s.summary,
+                status: s.status,
+                synced_ms: s.synced_ms,
+            })
+            .collect();
+        Ok(Response::new(pb::PullConnectorStatusesResponse {
+            statuses,
+            last_seq,
+        }))
+    }
+}
+
+fn connector_info(s: crate::connector::ConnectorSummary) -> pb::ConnectorInfo {
+    pb::ConnectorInfo {
+        id: s.id,
+        kind: match s.kind {
+            ConnectorKind::JiraCloud => "jira_cloud".into(),
+            ConnectorKind::JiraDataCenter => "jira_data_center".into(),
+        },
+        base_url: s.base_url,
+        timeout_ms: s.timeout_ms,
+        enabled: s.enabled,
+    }
+}
+
+fn parse_push_target(kind: &str, id_str: &str) -> Result<PushTarget, Status> {
+    let uuid = uuid::Uuid::parse_str(id_str)
+        .map_err(|_| Status::invalid_argument("invalid target_id UUID"))?;
+    match kind {
+        "requirement" => Ok(PushTarget::Requirement(
+            ElementId::from_uuid(uuid)
+                .map_err(|_| Status::invalid_argument("invalid requirement ID"))?,
+        )),
+        "control" => Ok(PushTarget::Control(
+            ControlId::from_uuid(uuid)
+                .map_err(|_| Status::invalid_argument("invalid control ID"))?,
+        )),
+        _ => Err(Status::invalid_argument("unknown target_kind")),
+    }
+}
+
+fn connector_status(err: ConnectorError) -> Status {
+    match err {
+        ConnectorError::Forbidden => Status::permission_denied(err.to_string()),
+        ConnectorError::InvalidInput(_) => Status::invalid_argument(err.to_string()),
+        ConnectorError::NotFound | ConnectorError::TargetNotFound => {
+            Status::not_found(err.to_string())
+        }
+        ConnectorError::Disabled => Status::failed_precondition(err.to_string()),
+        ConnectorError::CapacityExceeded | ConnectorError::QueueFull => {
+            Status::resource_exhausted(err.to_string())
+        }
+        ConnectorError::Timeout => Status::deadline_exceeded(err.to_string()),
+        ConnectorError::RateLimited { .. } => Status::resource_exhausted(err.to_string()),
+        ConnectorError::Crypto | ConnectorError::Transport(_) | ConnectorError::Remote { .. } => {
+            Status::unavailable(err.to_string())
+        }
     }
 }
 
