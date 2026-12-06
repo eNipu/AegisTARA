@@ -51,6 +51,27 @@ impl SecretKey {
         Ok(Self(bytes))
     }
 
+    /// Derives a domain-separated 256-bit key from a 64-character hex master
+    /// secret using HKDF-SHA-256 (`ring::hkdf`), preventing key reuse across
+    /// independent AES-256-GCM domains.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConnectorError::InvalidInput`] if `hex` is invalid, or
+    /// [`ConnectorError::Crypto`] if HKDF expansion fails.
+    pub fn derive_from_master_hex(hex: &str, domain: &[u8]) -> Result<Self, ConnectorError> {
+        let master = Self::from_hex(hex)?;
+        let salt = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"aegis-tara-master-kdf-v1");
+        let prk = salt.extract(&master.0);
+        let info = [domain];
+        let okm = prk
+            .expand(&info, ring::hkdf::HKDF_SHA256)
+            .map_err(|_| ConnectorError::Crypto)?;
+        let mut derived = [0_u8; 32];
+        okm.fill(&mut derived).map_err(|_| ConnectorError::Crypto)?;
+        Ok(Self(derived))
+    }
+
     /// Generates a fresh random key from the OS CSPRNG.
     ///
     /// # Errors

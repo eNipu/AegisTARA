@@ -98,13 +98,33 @@ across server restarts, set both:
 
 - `AEGIS_STATE_DIR`: directory path where the server writes atomic `0600` state
   files (`connectors.json`, `service_accounts.json`, `ai_gateway.json`).
-- `AEGIS_SECRET_KEY`: 64-character hex string (256-bit key) used with
-  AES-256-GCM to encrypt connector credentials and AI provider API keys at rest.
-  Generate one with `openssl rand -hex 32`.
+- `AEGIS_SECRET_KEY`: 64-character hex string (256-bit master key) derived via
+  HKDF-SHA-256 into domain-separated AES-256-GCM subkeys for connector
+  credentials and AI provider API keys at rest. Generate one with
+  `openssl rand -hex 32`.
 
 The server refuses to start if `AEGIS_STATE_DIR` is set without
 `AEGIS_SECRET_KEY`, and never writes plaintext API keys, Jira tokens, or
 service-account bearer secrets to disk.
+
+## Hybrid Post-Quantum TLS & Certificates (ADR 0077)
+
+Every outgoing TLS connection (`aegis-client` and `aegis-server`) negotiates
+**IETF `X25519MLKEM768` (`0x11EC`, NIST FIPS 203 ML-KEM-768 + X25519)** by
+default and verifies **ITU-T X.509 Catalyst** post-quantum dual-signature
+extensions (`SLH-DSA-SHA2-128f`, NIST FIPS 205) whenever present:
+
+- `AEGIS_TLS_PQ_POLICY=hybrid_preferred` *(default)*: offers `X25519MLKEM768`
+  first with classical fallback for legacy peers; verifies Catalyst PQ
+  certificate extensions if present.
+- `AEGIS_TLS_PQ_POLICY=hybrid_required`: enforces TLS 1.3 with
+  `X25519MLKEM768` only (no classical KEX downgrade) and requires peer
+  certificates to carry a verified Catalyst PQ dual signature or recognized
+  PQ/composite algorithm OID.
+
+Offline licenses and update manifests also support hybrid dual signatures
+(`Ed25519 + SLH-DSA-SHA2-128f`) via `slh-dsa-sha2-128f:<key>` entries in
+`vendor.keys` / `update.keys`. See [ADR 0077](adr/0077-hybrid-post-quantum-cryptography.md).
 
 ## Event log size
 

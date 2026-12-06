@@ -27,7 +27,7 @@ use crate::keys::TrustedKeys;
 /// The start of every manifest file.
 pub const MANIFEST_PREFIX: &str = "AEGIS-UPDATE-1";
 /// Largest manifest accepted.
-pub const MAX_MANIFEST_BYTES: usize = 32 * 1024;
+pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 /// Most artifacts in one manifest.
 pub const MAX_ARTIFACTS: usize = 16;
 /// Largest installer a manifest may announce (4 GiB).
@@ -277,14 +277,24 @@ impl Manifest {
     ///
     /// A [`ManifestError`] naming the first thing wrong.
     pub fn verify(file: &str, keys: &TrustedKeys) -> Result<Manifest, ManifestError> {
-        let (payload, signature) = envelope::split(file, MANIFEST_PREFIX, MAX_MANIFEST_BYTES)?;
+        let env = envelope::split(file, MANIFEST_PREFIX, MAX_MANIFEST_BYTES)?;
         let manifest: Manifest =
-            serde_json::from_slice(&payload).map_err(|_| ManifestError::Malformed)?;
+            serde_json::from_slice(&env.payload).map_err(|_| ManifestError::Malformed)?;
         if manifest.version != FORMAT_VERSION {
             return Err(ManifestError::UnsupportedVersion(manifest.version));
         }
-        let key = keys.get(&manifest.kid).ok_or(ManifestError::UnknownKey)?;
-        envelope::verify(key, DOMAIN, &payload, &signature)?;
+        let (key, pq_key) = keys
+            .get_pair(&manifest.kid)
+            .ok_or(ManifestError::UnknownKey)?;
+        envelope::verify(
+            key,
+            pq_key,
+            keys.pq_required(),
+            DOMAIN,
+            &env.payload,
+            &env.signature,
+            env.pq_signature.as_deref(),
+        )?;
         manifest.check()?;
         Ok(manifest)
     }
