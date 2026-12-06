@@ -39,6 +39,7 @@ unic-langid.workspace = true
 base64.workspace = true
 flate2.workspace = true
 gix.workspace = true
+weavon.workspace = true
 
 [features]
 # The OS keychain for remembered logins; the desktop apps turn it on.

@@ -342,6 +342,13 @@ Details live in [direction-v1.md](direction-v1.md) and [ai-backlog.md](ai-backlo
 - **Platforms:** the app runs on macOS and Windows only; there is no Linux desktop app. GitHub CI runs on Linux and so tests no GUI; GUI tests run in the local pre-push check on macOS (234).
 - **Details:** [ADR 0077](adr/0077-gpui-replaces-slint.md).
 
+## D45. Weavon (Pandoc-compatible Rust converter) for document import, Markdown fmt/lint, and DOCX export
+
+- **Date:** 2026-12-06
+- **Status:** adopted (amended from PR #36: `weavon 0.2.0` uses feature `format-office` rather than `format-docx`).
+- **Decision:** document conversion between report files and Markdown uses `weavon = "=0.2.0"` (MIT OR Apache-2.0, `#![forbid(unsafe_code)]`, passes D5 and `cargo-deny`) as a pinned library dependency of `aegis-client` with `default-features = false, features = ["format-markdown", "format-office", "reader-pdf"]`. It powers: (1) DOCX and born-digital PDF import into canonical Markdown + RAG chunks (`crates/aegis-client/src/doc_import.rs`) with 16 MiB size caps (R3) and provenance `Import`; (2) `ReportDoc` → DOCX export (`crates/aegis-client/src/report/docx.rs`, RPT-08); (3) AST-verified Markdown formatting (`weavon::fmt`) and live structural linting (`weavon::lint`) in `aegis-client::item_text` and the GPUI `MarkdownEditor`.
+- **Limits:** Weavon's PDF reader is born-digital only (scanned pages are detected and reported via `SCANNED_PAGE_DIAGNOSTIC_CODE`). The `ReportDoc` model (D17) and krilla PDF export remain unchanged.
+
 ## Open
 
 - Delete the four merged remote branches listed in D9.

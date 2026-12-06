@@ -309,11 +309,13 @@ Lines here are marked `[owner]`. They need a person, money or a contract, not co
 - [owner] Ask the first customer which ALM tool they use (decides 095 or 096)
 - [owner] User manual and sample projects in English and Japanese (an ECU, a gateway, a telematics unit), built from the app's own screenshots (NFR-07) (103-manual-and-samples; EN/JA manuals and all 6 validated sample projects are merged on `master`, remaining gate requires genuine EN/JA Workbench GUI window captures per `docs/manual/capture.md` — see `manual_screenshot_pngs` ignored test)
 
+- [x] PDF and DOCX report import into Markdown text, Markdown fmt/lint, and DOCX export (D45, weavon 0.2.0): `aegis_client::doc_import` (bounded 16 MiB DOCX/PDF/Markdown → canonical Markdown + RAG chunks with scanned-page diagnostics), `aegis_client::report::report_docx` (RPT-08), and Weavon AST-verified formatting (`Cmd/Ctrl+Shift+F`) + live structural linting in `MarkdownEditor` (237-document-import)
+
 ## Flagged for owner review
 
 All engineering tasks executable without external hardware, GPU training, or owner sign-off are complete and verified. The items below require a human decision, physical hardware, or commercial action:
 
-- [review] **Draft PR #36 (`vibe/weavon-doc-import-4289f8`)**: approve or amend decision D45 (`weavon` v0.2.0 PDF/DOCX import into Markdown and DOCX export) before rebasing/merging.
+- [review] **Draft PR #36 (`vibe/weavon-doc-import-4289f8`)**: D45 has been adopted on `master` (fixing PR #36's `format-docx` → `format-office` feature typo) and implemented via `237-document-import`; Draft PR #36 can now be closed.
 - [review] **Multi-TARA defaults (`158-external-results` & `159-composite-projects`)**: review and confirm the defaults implemented in `crates/aegis-model/src/multi_tara.rs` against `docs/design/reference-ui-review.md` section 4 (strict same-methodology pin matching vs cross-pack mapping, `ALIAS:ID` cross-member naming, `NdaScope::SummaryOnly` factor redaction, explicit diff-before-update pin policy, and who may update member pins).
 - [review] **User manual GUI screenshots (`103-manual-and-samples`)**: capture genuine EN/JA Workbench window screenshots per `docs/manual/capture.md` and un-ignore `manual_screenshot_pngs` in `crates/aegis-client/tests/manual_samples.rs`.
 - [review] **GPUI Windows/RDP spike**: run `measure.ps1` on a physical Windows machine and over RDP from branch `factory/181-shell-spike` to finalize ADR 0066 and D37 before claiming Windows/RDP support.
