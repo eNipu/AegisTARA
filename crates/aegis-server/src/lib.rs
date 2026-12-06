@@ -29,6 +29,7 @@ pub mod auth_layer;
 pub mod config;
 pub mod connector;
 pub mod error;
+pub mod github_bridge;
 pub mod golden;
 pub mod health;
 pub mod identity;
@@ -40,6 +41,7 @@ pub mod methodologies;
 pub mod registry;
 pub mod server;
 pub mod service;
+pub mod service_accounts;
 pub mod store;
 
 pub use auth::Principal;
