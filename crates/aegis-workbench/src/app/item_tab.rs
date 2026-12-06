@@ -89,6 +89,8 @@ pub enum ItemPage {
 }
 
 const DRAG_THRESHOLD_PX: f32 = 4.0;
+const ITEM_ZOOM_MIN: f32 = 0.4;
+const ITEM_ZOOM_MAX: f32 = 2.5;
 
 struct BoxDrag {
     component: ComponentId,
@@ -126,6 +128,7 @@ pub struct ItemTab {
     pub(super) connecting: Option<ComponentId>,
     drag: Option<BoxDrag>,
     suppress_click: bool,
+    zoom: f32,
     pub(super) refocus: bool,
     light: Tokens,
     dark: Tokens,
@@ -170,6 +173,7 @@ impl ItemTab {
             connecting: None,
             drag: None,
             suppress_click: false,
+            zoom: 1.0,
             refocus: false,
             light: light(),
             dark: dark(),
@@ -180,6 +184,37 @@ impl ItemTab {
     #[must_use]
     pub fn page(&self) -> ItemPage {
         self.page
+    }
+
+    /// Current schematic zoom percentage (e.g. `100` for 1:1).
+    #[must_use]
+    pub fn zoom_percent(&self) -> u32 {
+        (self.zoom * 100.0).round().max(1.0) as u32
+    }
+
+    /// Zooms the schematic in by 20%.
+    pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        self.zoom = (self.zoom * 1.2).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
+        cx.notify();
+    }
+
+    /// Zooms the schematic out by 20%.
+    pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
+        self.zoom = (self.zoom / 1.2).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
+        cx.notify();
+    }
+
+    /// Resets schematic zoom to 100%.
+    pub fn zoom_reset(&mut self, cx: &mut Context<Self>) {
+        self.zoom = 1.0;
+        cx.notify();
+    }
+
+    /// Zooms the schematic smoothly from a touchpad pinch gesture.
+    pub fn zoom_by_pinch(&mut self, delta: f32, cx: &mut Context<Self>) {
+        let factor = (1.0 + delta).clamp(0.5, 2.0);
+        self.zoom = (self.zoom * factor).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
+        cx.notify();
     }
 
     /// Shows `page`; leaving the Text page stores every open text.
@@ -278,6 +313,9 @@ impl ItemTab {
                 self.picked = None;
                 cx.notify();
             }
+            "+" | "=" => self.zoom_in(cx),
+            "-" => self.zoom_out(cx),
+            "0" => self.zoom_reset(cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -587,10 +625,13 @@ impl Render for ItemTab {
                     .child("No components yet."),
             );
         };
+        let z = self.zoom;
+        let zoom_pct = self.zoom_percent();
         let header = h_flex()
             .gap_3()
             .px_3()
             .py_1p5()
+            .items_center()
             .bg(color(&t.raised))
             .border_b_1()
             .border_color(line)
@@ -598,7 +639,34 @@ impl Render for ItemTab {
             .text_color(muted)
             .child(format!("{} components", d.components))
             .child(format!("{} trust boundaries", d.boundaries))
-            .child(format!("{} data flows", d.flows));
+            .child(format!("{} data flows", d.flows))
+            .child(div().flex_1())
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        Button::new("item-zoom-out")
+                            .ghost()
+                            .xsmall()
+                            .label("-")
+                            .on_click(cx.listener(|this, _, _, cx| this.zoom_out(cx))),
+                    )
+                    .child(
+                        Button::new("item-zoom-reset")
+                            .ghost()
+                            .xsmall()
+                            .label(format!("{zoom_pct}%"))
+                            .on_click(cx.listener(|this, _, _, cx| this.zoom_reset(cx))),
+                    )
+                    .child(
+                        Button::new("item-zoom-in")
+                            .ghost()
+                            .xsmall()
+                            .label("+")
+                            .on_click(cx.listener(|this, _, _, cx| this.zoom_in(cx))),
+                    ),
+            );
 
         let lines: Vec<(Vec<Point>, Hsla, f32)> = d
             .list
@@ -627,9 +695,10 @@ impl Render for ItemTab {
         let layer = canvas(
             move |_, _, _| {},
             move |bounds: Bounds<Pixels>, (), window, _| {
-                let at = |p: &Point| point(bounds.origin.x + px(p.x), bounds.origin.y + px(p.y));
+                let at =
+                    |p: &Point| point(bounds.origin.x + px(p.x * z), bounds.origin.y + px(p.y * z));
                 for (pts, col, w) in &lines {
-                    let mut pb = PathBuilder::stroke(px(w.abs()));
+                    let mut pb = PathBuilder::stroke(px((w.abs() * z).max(0.75)));
                     if *w < 0.0 && pts.len() == 4 {
                         pb.move_to(at(&pts[0]));
                         pb.cubic_bezier_to(at(&pts[3]), at(&pts[1]), at(&pts[2]));
@@ -652,8 +721,8 @@ impl Render for ItemTab {
 
         let mut surface = div()
             .relative()
-            .w(px(d.size.w))
-            .h(px(d.size.h))
+            .w(px(d.size.w * z))
+            .h(px(d.size.h * z))
             .child(layer);
         for (n, item) in d.list.items.iter().enumerate() {
             match item {
@@ -666,11 +735,11 @@ impl Render for ItemTab {
                 } => {
                     let mut el = div()
                         .absolute()
-                        .left(px(rect.origin.x))
-                        .top(px(rect.origin.y))
-                        .w(px(rect.size.w))
-                        .h(px(rect.size.h))
-                        .rounded(px(*radius));
+                        .left(px(rect.origin.x * z))
+                        .top(px(rect.origin.y * z))
+                        .w(px(rect.size.w * z))
+                        .h(px(rect.size.h * z))
+                        .rounded(px(*radius * z));
                     if let Some(f) = fill {
                         el = el.bg(paint_color(*f, &t));
                     }
@@ -694,13 +763,13 @@ impl Render for ItemTab {
                     let mut el = div()
                         .id(("item-text", n))
                         .absolute()
-                        .top(px(at.y - size))
-                        .text_size(px(*size))
+                        .top(px((at.y - size) * z))
+                        .text_size(px((*size * z).max(6.0)))
                         .text_color(paint_color(*paint, &t))
                         .child(text.clone());
                     el = match align {
-                        Align::Start => el.left(px(at.x)),
-                        Align::End => el.right(px(d.size.w - at.x)),
+                        Align::Start => el.left(px(at.x * z)),
+                        Align::End => el.right(px((d.size.w - at.x) * z)),
                     };
                     if *bold {
                         el = el.font_semibold();
@@ -727,10 +796,10 @@ impl Render for ItemTab {
                     .id(("item-hit", n))
                     .debug_selector(move || format!("item-hit-{at}"))
                     .absolute()
-                    .left(px(rect.origin.x))
-                    .top(px(rect.origin.y))
-                    .w(px(rect.size.w))
-                    .h(px(rect.size.h))
+                    .left(px(rect.origin.x * z))
+                    .top(px(rect.origin.y * z))
+                    .w(px(rect.size.w * z))
+                    .h(px(rect.size.h * z))
                     .cursor_pointer()
                     .when_some(mark, |el, mark| {
                         el.child(
@@ -794,11 +863,11 @@ impl Render for ItemTab {
                     .id("item-drag-preview")
                     .debug_selector(|| "item-drag-preview".to_owned())
                     .absolute()
-                    .left(px(f32::from(pos.x)))
-                    .top(px(f32::from(pos.y)))
-                    .w(px(drag.original_rect.size.w))
-                    .h(px(drag.original_rect.size.h))
-                    .rounded(px(4.0))
+                    .left(px(f32::from(pos.x) * z))
+                    .top(px(f32::from(pos.y) * z))
+                    .w(px(drag.original_rect.size.w * z))
+                    .h(px(drag.original_rect.size.h * z))
+                    .rounded(px(4.0 * z))
                     .border_2()
                     .border_dashed()
                     .border_color(color(&t.accent)),
@@ -869,6 +938,18 @@ impl Render for ItemTab {
                         .h_full()
                         .overflow_scroll()
                         .p_3()
+                        .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, _, cx| {
+                            this.zoom_by_pinch(ev.delta, cx);
+                            cx.stop_propagation();
+                        }))
+                        .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
+                            if ev.modifiers.control || ev.modifiers.secondary(cx) {
+                                let d = ev.delta.pixel_delta(px(16.));
+                                let delta = (f32::from(d.y) * 0.008).clamp(-0.15, 0.18);
+                                this.zoom_by_pinch(delta, cx);
+                                cx.stop_propagation();
+                            }
+                        }))
                         .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                             let Some(drag) = this.drag.as_mut() else {
                                 return;
@@ -878,9 +959,12 @@ impl Render for ItemTab {
                                 cx.notify();
                                 return;
                             }
-                            let dx = f32::from(ev.position.x - drag.press.x);
-                            let dy = f32::from(ev.position.y - drag.press.y);
-                            if drag.preview.is_some() || dx.hypot(dy) >= DRAG_THRESHOLD_PX {
+                            let scale = this.zoom.max(ITEM_ZOOM_MIN);
+                            let dx = f32::from(ev.position.x - drag.press.x) / scale;
+                            let dy = f32::from(ev.position.y - drag.press.y) / scale;
+                            if drag.preview.is_some()
+                                || (dx * scale).hypot(dy * scale) >= DRAG_THRESHOLD_PX
+                            {
                                 drag.preview = Some(ComponentPosition {
                                     x: clamp_coord(drag.original_rect.origin.x + dx),
                                     y: clamp_coord(drag.original_rect.origin.y + dy),

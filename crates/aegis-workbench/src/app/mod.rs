@@ -112,60 +112,62 @@ pub use workbench::{Workbench, WorkbenchEvent};
 /// `folder` under the remembered license when given, and runs until it
 /// closes.
 pub fn run(folder: Option<PathBuf>) {
-    gpui_platform::application().run(move |cx| {
-        gpui_component::init(cx);
-        let path = config_dir().map(|dir| Settings::path_in(&dir));
-        let settings = path.as_deref().map(Settings::load).unwrap_or_default();
-        init_keymap(&settings, cx);
-        bind_all(cx);
-        let appearance = settings.appearance();
-        let catalog = Rc::new(Catalog::load(settings.language()));
-        commands::set_menus(&catalog, cx);
-        let server = match tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-        {
-            Ok(rt) => Some(ServerSetup {
-                runtime: rt.handle().clone(),
-                secrets: secrets(),
-                keep: Some(Arc::new(rt)),
-            }),
-            Err(err) => {
-                eprintln!("could not start the server runtime: {err}");
-                None
-            }
-        };
-        let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("AegisTARA".into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let opened = cx.open_window(options, |window, cx| {
-            let config = StartConfig {
-                catalog,
-                appearance,
-                settings_path: path,
-                keys: TrustedKeys::vendor(),
-                server,
+    gpui_platform::application()
+        .with_assets(gpui_kit_assets::AllAssets)
+        .run(move |cx| {
+            gpui_component::init(cx);
+            let path = config_dir().map(|dir| Settings::path_in(&dir));
+            let settings = path.as_deref().map(Settings::load).unwrap_or_default();
+            init_keymap(&settings, cx);
+            bind_all(cx);
+            let appearance = settings.appearance();
+            let catalog = Rc::new(Catalog::load(settings.language()));
+            commands::set_menus(&catalog, cx);
+            let server = match tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => Some(ServerSetup {
+                    runtime: rt.handle().clone(),
+                    secrets: secrets(),
+                    keep: Some(Arc::new(rt)),
+                }),
+                Err(err) => {
+                    eprintln!("could not start the server runtime: {err}");
+                    None
+                }
             };
-            let shell = cx.new(|cx| Shell::with_launch_settings(config, &settings, window, cx));
-            shell.update(cx, |s, cx| s.start_polling(window, cx));
-            if let Some(dir) = &folder {
-                shell.update(cx, |s, cx| s.open_path(dir, window, cx));
+            let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("AegisTARA".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let opened = cx.open_window(options, |window, cx| {
+                let config = StartConfig {
+                    catalog,
+                    appearance,
+                    settings_path: path,
+                    keys: TrustedKeys::vendor(),
+                    server,
+                };
+                let shell = cx.new(|cx| Shell::with_launch_settings(config, &settings, window, cx));
+                shell.update(cx, |s, cx| s.start_polling(window, cx));
+                if let Some(dir) = &folder {
+                    shell.update(cx, |s, cx| s.open_path(dir, window, cx));
+                }
+                cx.new(|cx| Root::new(shell, window, cx))
+            });
+            if let Err(err) = opened {
+                eprintln!("could not open the window: {err:#}");
+                cx.quit();
+                return;
             }
-            cx.new(|cx| Root::new(shell, window, cx))
+            cx.activate(true);
         });
-        if let Err(err) = opened {
-            eprintln!("could not open the window: {err:#}");
-            cx.quit();
-            return;
-        }
-        cx.activate(true);
-    });
 }
 
 /// Switches GPUI's theme to the mode the setting asks for (System follows

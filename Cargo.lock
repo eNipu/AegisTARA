@@ -227,6 +227,7 @@ dependencies = [
  "aegis-model",
  "aegis-server",
  "gpui-component",
+ "gpui-kit-assets",
  "gpui-pre",
  "gpui-pre-platform",
  "serde",

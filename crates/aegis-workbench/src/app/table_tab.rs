@@ -15,7 +15,8 @@ use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EntityId, FocusHandle, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -87,6 +88,19 @@ pub(super) fn excluded_stripe(excluded: bool, tokens: &Tokens) -> Div {
     slot.child(stripes)
 }
 
+/// Minimum and maximum draggable column width in logical pixels.
+pub(super) const MIN_COL_WIDTH: u16 = 48;
+pub(super) const MAX_COL_WIDTH: u16 = 640;
+
+/// In-progress mouse drag resizing a single column header.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ColResize {
+    pub(super) key: &'static str,
+    pub(super) start_x: f32,
+    pub(super) start_width: u16,
+    pub(super) live_width: u16,
+}
+
 /// Center dock tab rendering one [`TableId`] table driven by [`ColumnSpec`].
 pub struct TableTab {
     pub(super) focus_handle: FocusHandle,
@@ -111,6 +125,8 @@ pub struct TableTab {
     pub(super) chooser_cursor: usize,
     /// The user's column widths, by key.
     pub(super) widths: BTreeMap<&'static str, u16>,
+    /// Active mouse drag resizing a column, if any.
+    pub(super) col_resize: Option<ColResize>,
     pub(super) filter_col: Option<&'static str>,
     pub(super) filter_input: Entity<InputState>,
     pub(super) syncing_filter: bool,
@@ -187,6 +203,7 @@ impl TableTab {
             chooser_open: false,
             chooser_cursor: 0,
             widths: BTreeMap::new(),
+            col_resize: None,
             filter_col: None,
             filter_input,
             syncing_filter: false,
@@ -339,9 +356,15 @@ impl TableTab {
         self.owner
     }
 
-    /// The width of `col`: the user's choice or the spec's.
+    /// The width of `col`: live drag width if currently resizing, otherwise the
+    /// user's choice or the spec's default.
     #[must_use]
     pub fn width_of(&self, col: &ColumnSpec) -> u16 {
+        if let Some(r) = self.col_resize
+            && r.key == col.key
+        {
+            return r.live_width;
+        }
         self.widths.get(col.key).copied().unwrap_or(col.width)
     }
 
@@ -639,7 +662,39 @@ impl TableTab {
             .map(|(vis_col, (col, heading))| {
                 let key = col.key;
                 let active = self.filters.column(key).is_some() || self.filter_col == Some(key);
-                cell_box(self.width_of(col), line)
+                let resizing = self.col_resize.is_some_and(|r| r.key == key);
+                let default_width = col.width;
+                let current_width = self.width_of(col);
+                let handle = div()
+                    .id(("table-col-resize", vis_col))
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .w(px(6.))
+                    .cursor_col_resize()
+                    .when(resizing, |d| d.bg(accent.opacity(0.6)))
+                    .when(!resizing, |d| d.hover(move |s| s.bg(accent.opacity(0.35))))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            if ev.click_count >= 2 {
+                                this.col_resize = None;
+                                this.set_column_width(key, default_width, cx);
+                            } else {
+                                this.col_resize = Some(ColResize {
+                                    key,
+                                    start_x: f32::from(ev.position.x),
+                                    start_width: current_width,
+                                    live_width: current_width,
+                                });
+                                cx.notify();
+                            }
+                        }),
+                    );
+                cell_box(current_width, line)
+                    .relative()
                     .when(self.compact_density, |d| d.py_0p5())
                     .when(!self.compact_density, |d| d.py_1p5())
                     .flex()
@@ -666,6 +721,7 @@ impl TableTab {
                             }))
                             .child(Icon::new(IconName::Search).xsmall()),
                     )
+                    .child(handle)
             });
         h_flex()
             .min_w_full()
@@ -700,6 +756,8 @@ impl Render for TableTab {
             return v_flex()
                 .id("table-tab")
                 .track_focus(&self.focus_handle)
+                .capture_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, true, w, cx)))
+                .on_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, false, w, cx)))
                 .size_full()
                 .bg(color(&t.surface))
                 .text_color(color(&t.ink))
@@ -749,6 +807,25 @@ impl Render for TableTab {
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, true, w, cx)))
             .on_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, false, w, cx)))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if let Some(r) = &mut this.col_resize {
+                    let dx = f32::from(ev.position.x) - r.start_x;
+                    let raw = (f32::from(r.start_width) + dx).round();
+                    let next = raw.clamp(f32::from(MIN_COL_WIDTH), f32::from(MAX_COL_WIDTH)) as u16;
+                    if next != r.live_width {
+                        r.live_width = next;
+                        cx.notify();
+                    }
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    if let Some(r) = this.col_resize.take() {
+                        this.set_column_width(r.key, r.live_width, cx);
+                    }
+                }),
+            )
             .size_full()
             .bg(color(&t.surface))
             .text_color(color(&t.ink))

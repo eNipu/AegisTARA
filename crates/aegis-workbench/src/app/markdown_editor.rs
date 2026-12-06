@@ -5,7 +5,10 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use aegis_client::i18n::Catalog;
-use aegis_client::item_text::{Format, Mention, format_change, mention_query, parse_mention};
+use aegis_client::item_text::{
+    Format, Mention, format_change, indent_line_change, mention_query, parse_mention,
+    smart_enter_change,
+};
 use aegis_client::spell_check::{MAX_DRAFT_BYTES, SpellError, WordList};
 use aegis_client::view::Selection;
 use gpui::prelude::FluentBuilder as _;
@@ -20,6 +23,7 @@ use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
 
 use super::color;
+use super::icons::lucide_icon;
 use crate::theme::{Tokens, dark, light};
 
 /// What the editor reports to its host.
@@ -46,6 +50,10 @@ pub enum Tool {
     Bullets,
     /// `1. ` list.
     Numbers,
+    /// `- [ ] ` checklist.
+    Checklist,
+    /// `` `code` `` inline code.
+    Code,
     /// `[text](url)`.
     Link,
     /// A two-column table.
@@ -56,28 +64,48 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, in toolbar order.
-    pub const ALL: [Tool; 8] = [
+    pub const ALL: [Tool; 10] = [
         Tool::Bold,
         Tool::Italic,
         Tool::Heading,
         Tool::Bullets,
         Tool::Numbers,
+        Tool::Checklist,
+        Tool::Code,
         Tool::Link,
         Tool::Table,
         Tool::Mention,
     ];
 
-    /// Message id of the button label.
-    fn label(self) -> &'static str {
+    /// Lucide SVG icon name for this tool.
+    fn icon_name(self) -> &'static str {
         match self {
-            Tool::Bold => "md-bold",
-            Tool::Italic => "md-italic",
-            Tool::Heading => "md-heading",
-            Tool::Bullets => "md-bullets",
-            Tool::Numbers => "md-numbers",
-            Tool::Link => "md-link",
-            Tool::Table => "md-table",
-            Tool::Mention => "md-mention",
+            Tool::Bold => "bold",
+            Tool::Italic => "italic",
+            Tool::Heading => "heading",
+            Tool::Bullets => "list",
+            Tool::Numbers => "list-ordered",
+            Tool::Checklist => "list-todo",
+            Tool::Code => "code",
+            Tool::Link => "link",
+            Tool::Table => "table",
+            Tool::Mention => "at-sign",
+        }
+    }
+
+    /// Tooltip label for this tool.
+    fn tooltip(self, catalog: &Catalog) -> String {
+        match self {
+            Tool::Bold => format!("{} (Ctrl/Cmd+B)", catalog.tr("md-bold")),
+            Tool::Italic => format!("{} (Ctrl/Cmd+I)", catalog.tr("md-italic")),
+            Tool::Heading => catalog.tr("md-heading"),
+            Tool::Bullets => catalog.tr("md-bullets"),
+            Tool::Numbers => catalog.tr("md-numbers"),
+            Tool::Checklist => "Checklist (Ctrl/Cmd+Shift+L)".to_owned(),
+            Tool::Code => "Inline code (Ctrl/Cmd+E)".to_owned(),
+            Tool::Link => format!("{} (Ctrl/Cmd+K)", catalog.tr("md-link")),
+            Tool::Table => catalog.tr("md-table"),
+            Tool::Mention => catalog.tr("md-mention"),
         }
     }
 }
@@ -120,6 +148,7 @@ pub struct MarkdownEditor {
     text: String,
     display: String,
     editing: bool,
+    preview: bool,
     source: bool,
     source_default: bool,
     spell_check: bool,
@@ -153,6 +182,7 @@ impl MarkdownEditor {
             text: String::new(),
             display: String::new(),
             editing: false,
+            preview: false,
             source: false,
             source_default: false,
             spell_check: false,
@@ -185,6 +215,18 @@ impl MarkdownEditor {
     #[must_use]
     pub fn is_editing(&self) -> bool {
         self.editing
+    }
+
+    /// Whether the live formatted preview pane is shown while editing.
+    #[must_use]
+    pub fn is_preview(&self) -> bool {
+        self.preview
+    }
+
+    /// Toggles the live formatted preview pane while editing.
+    pub fn toggle_preview(&mut self, cx: &mut Context<Self>) {
+        self.preview = !self.preview;
+        cx.notify();
     }
 
     /// Whether the plain Markdown switch is on.
@@ -427,6 +469,8 @@ impl MarkdownEditor {
             Tool::Heading => Format::Heading,
             Tool::Bullets => Format::BulletList,
             Tool::Numbers => Format::NumberedList,
+            Tool::Checklist => Format::TaskList,
+            Tool::Code => Format::InlineCode,
             Tool::Link => Format::Link { label: &label },
             Tool::Table | Tool::Mention => Format::Table { header: &header },
         };
@@ -528,18 +572,91 @@ impl MarkdownEditor {
             cx.stop_propagation();
             return;
         }
-        if key == "escape" || (key == "enter" && (m.platform || m.control)) {
+        if key == "escape" {
+            if self.error.is_some() {
+                self.cancel(cx);
+            } else {
+                self.commit(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        let primary = (m.platform || m.control) && !m.alt;
+        if primary && key == "enter" {
             self.commit(cx);
             cx.stop_propagation();
+            return;
+        }
+        if primary {
+            let tool = match (key, m.shift) {
+                ("b", false) => Some(Tool::Bold),
+                ("i", false) => Some(Tool::Italic),
+                ("k", false) => Some(Tool::Link),
+                ("e", false) => Some(Tool::Code),
+                ("l", true) => Some(Tool::Checklist),
+                ("p", true) => {
+                    self.toggle_preview(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => None,
+            };
+            if let Some(tool) = tool {
+                self.apply_tool(tool, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
+        if key == "tab"
+            && !m.platform
+            && !m.control
+            && !m.alt
+            && let Some(input) = self.input.as_ref().map(|(i, _)| i.clone())
+        {
+            let (value, range) = {
+                let s = input.read(cx);
+                (s.value().to_string(), s.selected_range())
+            };
+            if let Some(change) = indent_line_change(&value, range, m.shift) {
+                input.update(cx, |s, cx| {
+                    s.set_selected_range(change.range, cx);
+                    s.replace(change.text, window, cx);
+                    s.set_selected_range(change.select, cx);
+                });
+                cx.stop_propagation();
+            }
         }
     }
 
     /// The text box binds the platform Enter to its own action, which runs
     /// before any key-down listener; catch it on the way down instead.
-    fn on_enter(&mut self, action: &Enter, _: &mut Window, cx: &mut Context<Self>) {
-        if self.editing && action.secondary {
+    fn on_enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editing {
+            return;
+        }
+        if action.secondary {
             self.commit(cx);
             cx.stop_propagation();
+            return;
+        }
+        if self.popup.is_some() {
+            return;
+        }
+        if let Some(input) = self.input.as_ref().map(|(i, _)| i.clone()) {
+            let (value, range) = {
+                let s = input.read(cx);
+                (s.value().to_string(), s.selected_range())
+            };
+            if range.start == range.end
+                && let Some(change) = smart_enter_change(&value, range.start)
+            {
+                input.update(cx, |s, cx| {
+                    s.set_selected_range(change.range, cx);
+                    s.replace(change.text, window, cx);
+                    s.set_selected_range(change.select, cx);
+                });
+                cx.stop_propagation();
+            }
         }
     }
 
@@ -580,16 +697,25 @@ impl MarkdownEditor {
 
     fn render_edit(&self, t: &Tokens, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = &self.id;
-        let mut tools = div().flex().flex_wrap().gap_1();
+        let mut tools = div().flex().flex_wrap().items_center().gap_1();
         for (n, tool) in Tool::ALL.into_iter().enumerate() {
             tools = tools.child(
                 Button::new(SharedString::from(format!("md-tool-{id}-{n}")))
                     .ghost()
                     .small()
-                    .label(self.catalog.tr(tool.label()))
+                    .icon(lucide_icon(tool.icon_name()))
+                    .tooltip(tool.tooltip(&self.catalog))
                     .on_click(cx.listener(move |s, _, window, cx| s.apply_tool(tool, window, cx))),
             );
         }
+        let preview_btn = Button::new(SharedString::from(format!("md-preview-{id}")))
+            .ghost()
+            .small()
+            .icon(lucide_icon("eye"))
+            .tooltip("Toggle live preview (Ctrl/Cmd+Shift+P)")
+            .when(self.preview, |b| b.primary())
+            .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx)));
+        tools = tools.child(preview_btn);
         if self.offers_spell_check(cx) {
             tools = tools.child(
                 Button::new(SharedString::from(format!("md-spell-{id}")))
@@ -608,6 +734,30 @@ impl MarkdownEditor {
         }
         if let Some((input, _)) = &self.input {
             col = col.child(Textarea::new(input));
+            if self.preview {
+                let draft = input.read(cx).value().to_string();
+                col = col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .p_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(color(&t.line))
+                        .bg(color(&t.surface))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(color(&t.ink_muted))
+                                .child("Live preview"),
+                        )
+                        .child(TextView::markdown(
+                            SharedString::from(format!("md-live-preview-{id}")),
+                            SharedString::from(draft),
+                        )),
+                );
+            }
         }
         if let Some(p) = &self.popup {
             let rows = p.items.iter().enumerate().map(|(n, m)| {
@@ -635,14 +785,27 @@ impl MarkdownEditor {
             d.child(div().text_color(color(&t.error)).child(e))
         })
         .child(
-            div().flex().justify_end().child(
-                Button::new(SharedString::from(format!("md-done-{id}")))
-                    .small()
-                    .label(self.catalog.tr("md-done"))
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.commit(cx);
-                    })),
-            ),
+            div()
+                .flex()
+                .justify_end()
+                .gap_1()
+                .child(
+                    Button::new(SharedString::from(format!("md-cancel-{id}")))
+                        .ghost()
+                        .small()
+                        .label("Cancel")
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.cancel(cx);
+                        })),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("md-done-{id}")))
+                        .small()
+                        .label(self.catalog.tr("md-done"))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.commit(cx);
+                        })),
+                ),
         )
         .into_any_element()
     }

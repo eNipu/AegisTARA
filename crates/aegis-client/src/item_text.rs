@@ -353,6 +353,10 @@ pub enum Format<'a> {
     BulletList,
     /// `1. `, `2. `, ... before each touched line, toggled.
     NumberedList,
+    /// `- [ ] ` before each touched line, toggled.
+    TaskList,
+    /// `` `code` ``, toggled.
+    InlineCode,
     /// A link around the selection, or around `label` when it is empty.
     Link {
         /// Link text used when nothing is selected.
@@ -404,6 +408,8 @@ pub fn format_change(text: &str, sel: Range<usize>, format: Format<'_>) -> TextC
         Format::Heading => lines(text, s, e, |_| "## ".to_owned(), |l| l.strip_prefix("## ")),
         Format::BulletList => lines(text, s, e, |_| "- ".to_owned(), |l| l.strip_prefix("- ")),
         Format::NumberedList => lines(text, s, e, |n| format!("{n}. "), strip_number),
+        Format::TaskList => lines(text, s, e, |_| "- [ ] ".to_owned(), strip_task),
+        Format::InlineCode => wrap(text, s, e, "`"),
         Format::Link { label } => {
             let shown = if inner.is_empty() { label } else { inner };
             let url = s + shown.len() + 3;
@@ -456,6 +462,167 @@ fn strip_number(line: &str) -> Option<&str> {
     (rest.len() < line.len())
         .then_some(rest)?
         .strip_prefix(". ")
+}
+
+/// `line` without a leading `- [ ] `, `- [x] `, or `- [X] `.
+fn strip_task(line: &str) -> Option<&str> {
+    line.strip_prefix("- [ ] ")
+        .or_else(|| line.strip_prefix("- [x] "))
+        .or_else(|| line.strip_prefix("- [X] "))
+}
+
+/// Whether `line` (ignoring leading spaces/tabs) begins with a Markdown list marker.
+fn is_list_line(line: &str) -> bool {
+    let trimmed = line.trim_start_matches([' ', '\t']);
+    strip_task(trimmed).is_some()
+        || trimmed.starts_with("- ")
+        || trimmed.starts_with("* ")
+        || strip_number(trimmed).is_some()
+}
+
+/// Computes an Obsidian/Logseq-style smart Enter edit at `cursor`:
+/// - On a non-empty list item (`- `, `* `, `N. `, `- [ ] `, `- [x] `), inserts a
+///   newline with the matching continuation prefix (incrementing numbered lists).
+/// - On an empty list item (just the prefix and optional whitespace), clears the
+///   list prefix so a second Enter cleanly exits the list.
+/// - Returns `None` on non-list lines so normal Enter applies.
+#[must_use]
+pub fn smart_enter_change(text: &str, cursor: usize) -> Option<TextChange> {
+    let cursor = floor(text, cursor);
+    let before = text.get(..cursor)?;
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text
+        .get(cursor..)
+        .and_then(|t| t.find('\n'))
+        .map_or(text.len(), |i| cursor + i);
+    let line_before = text.get(line_start..cursor)?;
+    let full_line = text.get(line_start..line_end)?;
+    let indent_len = line_before.len() - line_before.trim_start_matches([' ', '\t']).len();
+    let indent = line_before.get(..indent_len)?;
+    let rest_before = line_before.get(indent_len..)?;
+    let rest_full = full_line.get(indent_len..)?;
+
+    let (continuation, after_prefix_full) = if let Some(after) = strip_task(rest_before) {
+        let _ = after;
+        (
+            format!("{indent}- [ ] "),
+            strip_task(rest_full).unwrap_or(""),
+        )
+    } else if let Some(after) = rest_before.strip_prefix("- ") {
+        let _ = after;
+        (
+            format!("{indent}- "),
+            rest_full.strip_prefix("- ").unwrap_or(""),
+        )
+    } else if let Some(after) = rest_before.strip_prefix("* ") {
+        let _ = after;
+        (
+            format!("{indent}* "),
+            rest_full.strip_prefix("* ").unwrap_or(""),
+        )
+    } else if strip_number(rest_before).is_some() {
+        let digits = rest_before.split_once(". ").map(|(d, _)| d).unwrap_or("1");
+        let next = digits.parse::<usize>().unwrap_or(1).saturating_add(1);
+        (
+            format!("{indent}{next}. "),
+            strip_number(rest_full).unwrap_or(""),
+        )
+    } else {
+        return None;
+    };
+
+    if after_prefix_full.trim().is_empty() {
+        return Some(TextChange {
+            range: line_start..line_end,
+            text: String::new(),
+            select: line_start..line_start,
+        });
+    }
+
+    let inserted = format!("\n{continuation}");
+    let caret = cursor + inserted.len();
+    Some(TextChange {
+        range: cursor..cursor,
+        text: inserted,
+        select: caret..caret,
+    })
+}
+
+/// Computes a 2-space indent (`outdent == false`) or outdent (`outdent == true`)
+/// for every line touched by `sel`, matching Obsidian/Logseq list indentation.
+/// Returns `None` if indenting non-list lines or if outdenting lines with no leading indent.
+#[must_use]
+pub fn indent_line_change(text: &str, sel: Range<usize>, outdent: bool) -> Option<TextChange> {
+    let (a, b) = (floor(text, sel.start), floor(text, sel.end));
+    let (s, e) = (a.min(b), a.max(b));
+    let start = text
+        .get(..s)
+        .and_then(|t| t.rfind('\n'))
+        .map_or(0, |i| i + 1);
+    let end = text
+        .get(e..)
+        .and_then(|t| t.find('\n'))
+        .map_or(text.len(), |i| e + i);
+    let block = text.get(start..end)?;
+    let block_lines: Vec<&str> = block.split('\n').collect();
+
+    if !outdent {
+        if !block_lines.iter().any(|l| is_list_line(l)) {
+            return None;
+        }
+        let new = block_lines
+            .iter()
+            .map(|l| format!("  {l}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let select = if s == e {
+            (s + 2)..(s + 2)
+        } else {
+            start..start + new.len()
+        };
+        return Some(TextChange {
+            range: start..end,
+            text: new,
+            select,
+        });
+    }
+
+    let mut changed = false;
+    let mut first_removed = 0usize;
+    let mut out_lines = Vec::with_capacity(block_lines.len());
+    for (idx, l) in block_lines.iter().enumerate() {
+        let (stripped, removed) = if let Some(rest) = l.strip_prefix("  ") {
+            (rest, 2)
+        } else if let Some(rest) = l.strip_prefix('\t') {
+            (rest, 1)
+        } else if let Some(rest) = l.strip_prefix(' ') {
+            (rest, 1)
+        } else {
+            (*l, 0)
+        };
+        if removed > 0 {
+            changed = true;
+            if idx == 0 {
+                first_removed = removed;
+            }
+        }
+        out_lines.push(stripped);
+    }
+    if !changed {
+        return None;
+    }
+    let new = out_lines.join("\n");
+    let select = if s == e {
+        let pos = s.saturating_sub(first_removed).max(start);
+        pos..pos
+    } else {
+        start..start + new.len()
+    };
+    Some(TextChange {
+        range: start..end,
+        text: new,
+        select,
+    })
 }
 
 /// Toggles a line prefix on every line touched by `s..e`. Empty lines are

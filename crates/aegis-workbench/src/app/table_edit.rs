@@ -643,11 +643,37 @@ impl TableTab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if key == "escape" && self.is_editing() {
-            self.cancel_edit(window, cx);
-            return true;
+        if key == "escape" {
+            if self.col_resize.take().is_some() {
+                cx.notify();
+                return true;
+            }
+            if self.is_editing() {
+                self.cancel_edit(window, cx);
+                return true;
+            }
+            if self.filter_col.take().is_some() {
+                window.focus(&self.focus_handle, cx);
+                cx.notify();
+                return true;
+            }
+            if self.chooser_open {
+                self.toggle_chooser(cx);
+                return true;
+            }
+            if self.source_mode {
+                self.source_mode = false;
+                cx.notify();
+                return true;
+            }
+            if self.selection.take().is_some() {
+                self.sync_workbench_selection(cx);
+                cx.notify();
+                return true;
+            }
+            return false;
         }
-        if key == "escape" || self.is_editing() || self.source_mode || self.filter_col.is_some() {
+        if self.is_editing() || self.source_mode || self.filter_col.is_some() {
             return false;
         }
         match key {
@@ -697,8 +723,11 @@ impl TableTab {
         }
         let handled = if capture {
             key == "escape"
-                && self.editor.is_some()
-                && !matches!(self.editor, Some(ActiveEditor::LinkPicker { .. }))
+                && (self.col_resize.is_some()
+                    || (self.editor.is_some()
+                        && !matches!(self.editor, Some(ActiveEditor::LinkPicker { .. })))
+                    || self.filter_col.is_some()
+                    || self.source_mode)
                 && self.handle_grid_key("escape", false, w, cx)
         } else {
             self.handle_grid_key(key, m.shift, w, cx)

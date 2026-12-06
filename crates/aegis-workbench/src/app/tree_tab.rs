@@ -338,6 +338,41 @@ impl TreeTab {
         cx.notify();
     }
 
+    /// Zooms smoothly from a touchpad pinch gesture (`delta` from `PinchEvent`).
+    pub fn zoom_by_pinch(&mut self, delta: f32, cx: &mut Context<Self>) {
+        let factor = (1.0 + delta).clamp(0.5, 2.0);
+        let c = Point::new(self.viewport.size.w / 2.0, self.viewport.size.h / 2.0);
+        self.viewport.zoom_at(c, factor);
+        cx.notify();
+    }
+
+    /// Dismisses the innermost active overlay on Escape:
+    /// rename -> node menu -> fragment save bar -> library drawer -> company drawer.
+    fn dismiss_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.is_renaming() {
+            self.cancel_rename(window, cx);
+            return true;
+        }
+        if self.menu.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        if self.dismiss_fragment_save() {
+            cx.notify();
+            return true;
+        }
+        if self.library.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        if self.is_company_open() {
+            self.company_close();
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
     /// Moves the selection one step in `dir` and scrolls it into view.
     pub fn navigate(&mut self, dir: Direction, cx: &mut Context<Self>) {
         let from = self.focused_index().or_else(|| self.scene.root());
@@ -1429,8 +1464,7 @@ impl Render for TreeTab {
             .id("tree-tab")
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
-                if this.is_renaming() && ev.keystroke.key == "escape" {
-                    this.cancel_rename(window, cx);
+                if ev.keystroke.key == "escape" && this.dismiss_escape(window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -1452,14 +1486,18 @@ impl Render for TreeTab {
                         div()
                             .id("tree-canvas-viewport")
                             .debug_selector(|| "tree-canvas".to_owned())
+                            .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, _, cx| {
+                                this.zoom_by_pinch(ev.delta, cx);
+                                cx.stop_propagation();
+                            }))
                             .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
                                 let d = ev.delta.pixel_delta(px(16.));
-                                if ev.modifiers.secondary(cx) {
+                                if ev.modifiers.control || ev.modifiers.secondary(cx) {
                                     let c = Point::new(
                                         this.viewport.size.w / 2.0,
                                         this.viewport.size.h / 2.0,
                                     );
-                                    let f = if f32::from(d.y) > 0.0 { 1.1 } else { 1.0 / 1.1 };
+                                    let f = (1.0 + f32::from(d.y) * 0.008).clamp(0.85, 1.18);
                                     this.viewport.zoom_at(c, f);
                                     cx.notify();
                                 } else {

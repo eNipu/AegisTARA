@@ -229,6 +229,46 @@ fn format_examples() {
     assert_eq!(&new[c.select], "H");
     let c = format_change("", 0..0, Format::Table { header: "Name" });
     assert_eq!(c.text, "| Name | Name |\n| --- | --- |\n|  |  |\n");
+
+    let c = format_change("run cmd", 4..7, Format::InlineCode);
+    assert_eq!(apply("run cmd", &c), "run `cmd`");
+    let back = format_change("run `cmd`", c.select, Format::InlineCode);
+    assert_eq!(apply("run `cmd`", &back), "run cmd");
+
+    let c = format_change("one\ntwo", 0..7, Format::TaskList);
+    assert_eq!(apply("one\ntwo", &c), "- [ ] one\n- [ ] two");
+    let back = format_change("- [ ] one\n- [x] two", 0..19, Format::TaskList);
+    assert_eq!(apply("- [ ] one\n- [x] two", &back), "one\ntwo");
+}
+
+#[test]
+fn smart_enter_and_indent_lists() {
+    use aegis_client::item_text::{indent_line_change, smart_enter_change};
+
+    let c = smart_enter_change("- item", 6).expect("bullet continues");
+    assert_eq!(apply("- item", &c), "- item\n- ");
+
+    let c = smart_enter_change("- ", 2).expect("empty bullet exits");
+    assert_eq!(apply("- ", &c), "");
+    assert_eq!(c.select, 0..0);
+
+    let c = smart_enter_change("  2. second", 11).expect("numbered increments");
+    assert_eq!(apply("  2. second", &c), "  2. second\n  3. ");
+
+    let c = smart_enter_change("- [x] done", 10).expect("task continues unchecked");
+    assert_eq!(apply("- [x] done", &c), "- [x] done\n- [ ] ");
+
+    assert!(smart_enter_change("plain text", 10).is_none());
+
+    let c = indent_line_change("- item", 4..4, false).expect("indent list");
+    assert_eq!(apply("- item", &c), "  - item");
+    assert_eq!(c.select, 6..6);
+
+    let c = indent_line_change("  - item", 6..6, true).expect("outdent list");
+    assert_eq!(apply("  - item", &c), "- item");
+    assert_eq!(c.select, 4..4);
+
+    assert!(indent_line_change("plain", 2..2, false).is_none());
 }
 
 fn tricky() -> impl Strategy<Value = String> {

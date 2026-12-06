@@ -1090,6 +1090,38 @@ impl Workbench {
         self.show_rows(cx);
     }
 
+    /// Expands every expandable node in the explorer tree.
+    pub fn expand_all_explorer(&mut self, cx: &mut Context<Self>) {
+        let rows = all_rows(&self.index);
+        for r in rows {
+            if r.has_children {
+                self.state.expanded.insert(r.key);
+            }
+        }
+        self.show_rows(cx);
+    }
+
+    /// Collapses every node below the project root in the explorer tree.
+    pub fn collapse_all_explorer(&mut self, cx: &mut Context<Self>) {
+        self.state
+            .expanded
+            .retain(|k| matches!(k, ExplorerKey::Root));
+        self.show_rows(cx);
+    }
+
+    /// Clears the explorer filter box and restores all rows.
+    pub fn clear_explorer_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.filter.clear();
+        self.filter
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.show_rows(cx);
+    }
+
+    /// Focuses the explorer filter input.
+    pub fn focus_explorer_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter.update(cx, |input, cx| input.focus(window, cx));
+    }
+
     fn can_open(&self, key: ExplorerKey) -> bool {
         shared(key) != MISUSE_CASES
             || Page::MisuseCases.is_visible(self.workspace.project().methodology())
@@ -3608,6 +3640,17 @@ impl Render for Workbench {
             .map(|n| render_notice_bar(&n, &tokens, dark_mode, cx));
         let status = render_status_bar(&snap, &tokens, dark_mode, cx);
         root.relative()
+            .on_key_down(cx.listener(|w, ev: &gpui::KeyDownEvent, window, cx| {
+                if ev.keystroke.key == "escape" {
+                    if w.palette.is_some() {
+                        w.close_palette(window, cx);
+                        cx.stop_propagation();
+                    } else if w.note.is_some() {
+                        w.set_note(None, cx);
+                        cx.stop_propagation();
+                    }
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()

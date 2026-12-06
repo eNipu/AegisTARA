@@ -3508,3 +3508,22 @@ fn requirement_editor_links_restore_removed_requirement(cx: &mut TestAppContext)
         assert_eq!(project.element(ver).unwrap().links(), &[target]);
     });
 }
+
+#[gpui::test]
+fn tree_tab_supports_pinch_zoom(cx: &mut TestAppContext) {
+    let (_wb, tab, vcx) = focused_tree_tab(cx);
+    let before = vcx.read_entity(&tab, |t, _| t.zoom_percent());
+    tab.update(vcx, |t, cx| t.zoom_by_pinch(0.25, cx));
+    let zoomed_in = vcx.read_entity(&tab, |t, _| t.zoom_percent());
+    assert!(zoomed_in > before, "positive pinch delta should zoom in");
+
+    tab.update(vcx, |t, cx| t.zoom_by_pinch(-0.25, cx));
+    let zoomed_out = vcx.read_entity(&tab, |t, _| t.zoom_percent());
+    assert!(
+        zoomed_out < zoomed_in,
+        "negative pinch delta should zoom out"
+    );
+
+    tab.update(vcx, |t, cx| t.zoom_reset(cx));
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.zoom_percent()), 100);
+}
