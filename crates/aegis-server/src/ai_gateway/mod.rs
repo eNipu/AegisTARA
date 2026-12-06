@@ -937,3 +937,227 @@ fn extract_adapter_text(adapter: ProviderAdapter, body: &[u8]) -> Result<String,
             detail: "provider response missing text content".into(),
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+
+    use aegis_auth::error::AuthError;
+    use aegis_auth::http::{HttpClient, HttpRequest, HttpResponse};
+    use aegis_model::{AssetId, ComponentId, Methodology, Op, Project, Provenance};
+
+    use super::context::{FieldType, OutputSchema};
+    use super::*;
+    use crate::golden::{Score, Thresholds};
+
+    #[derive(Clone)]
+    struct StubOpenAiHttp {
+        content_json: String,
+    }
+
+    impl HttpClient for StubOpenAiHttp {
+        fn send(
+            &self,
+            req: HttpRequest,
+        ) -> impl Future<Output = Result<HttpResponse, AuthError>> + Send {
+            let content = self.content_json.clone();
+            async move {
+                assert!(
+                    req.url.ends_with("/v1/chat/completions"),
+                    "unexpected URL: {}",
+                    req.url
+                );
+                let body = serde_json::to_vec(&json!({
+                    "choices": [{
+                        "message": { "content": content }
+                    }]
+                }))
+                .expect("serialize stub response");
+                Ok(HttpResponse {
+                    status: 200,
+                    headers: vec![("content-type".into(), "application/json".into())],
+                    body,
+                })
+            }
+        }
+    }
+
+    fn restricted_project_and_asset_vid() -> (Project, String) {
+        let m = Arc::new(Methodology::iso21434_r155().expect("builtin methodology"));
+        let props = m.all_properties();
+        let mut p = Project::new(m);
+        let prov = Provenance::human("alice", 1_700_000_000_000);
+        let comp = ComponentId::new_v7();
+        let asset = AssetId::new_v7();
+        p.apply(Op::AddComponent {
+            id: comp,
+            name: "Brake ECU".into(),
+            parent: None,
+            provenance: prov.clone(),
+        })
+        .expect("add component");
+        p.apply(Op::AddAsset {
+            id: asset,
+            name: "CAN-FD Braking Command".into(),
+            properties: props,
+            provenance: prov,
+        })
+        .expect("add asset");
+        let vid = p
+            .asset_visual_id(p.asset_idx(&asset).expect("asset idx"))
+            .expect("asset visual id");
+        (p, vid)
+    }
+
+    #[tokio::test]
+    async fn assist_model_restricted_project_enforces_egress_and_golden_gate() {
+        let (project, asset_vid) = restricted_project_and_asset_vid();
+        let stub = StubOpenAiHttp {
+            content_json: json!({
+                "summary": "CAN-FD braking command spoofing threat",
+                "citations": [asset_vid]
+            })
+            .to_string(),
+        };
+        let gw = AiGateway::new(
+            stub,
+            GatewayKey::generate().expect("key"),
+            AiAuditRetention::default(),
+        );
+        let admin = Principal::admin("admin");
+        let project_id = ProjectId::new_v7();
+        let access = Access::default();
+        let schema = OutputSchema {
+            required_fields: vec![("summary".into(), FieldType::NonEmptyString)],
+            require_citations: true,
+        };
+
+        gw.set_enabled(&admin, true).expect("enable gateway");
+        let local_provider = ProviderInput {
+            id: "assist-model".into(),
+            adapter: ProviderAdapter::OpenAiCompatible,
+            base_url: "http://127.0.0.1:8080".into(),
+            model: "qwen3-1.7b-tara-lora".into(),
+            data_leaves_company: false,
+            model_license: "Apache-2.0".into(),
+            api_key: "local-assist-internal-key".into(),
+        };
+        let summary = gw
+            .set_provider(&admin, &local_provider)
+            .expect("register assist-model");
+        assert!(!summary.data_leaves_company);
+        assert_eq!(summary.model_license, "Apache-2.0");
+        assert_eq!(summary.adapter, ProviderAdapter::OpenAiCompatible);
+
+        gw.set_policy(
+            &admin,
+            AiFeature::ThreatSuggestions,
+            ProjectClassification::Restricted,
+            PolicyRule {
+                enabled: true,
+                provider_id: "assist-model".into(),
+                allow_external_data: false,
+            },
+        )
+        .expect("set policy");
+
+        // 1. Blocked when the golden gate is attached and has not passed yet.
+        gw.set_golden_gate(&admin, Some(GoldenGate::default()))
+            .expect("attach empty gate");
+        let blocked_gate = gw
+            .invoke_with_prompt_version(
+                &admin,
+                project_id,
+                ProjectClassification::Restricted,
+                AiFeature::ThreatSuggestions,
+                &project,
+                &access,
+                "Suggest threats for Brake ECU.",
+                "v1",
+                &schema,
+                1_700_000_000_001,
+            )
+            .await;
+        assert_eq!(blocked_gate, Err(AiGatewayError::GoldenGateBlocked));
+
+        // 2. Accepted on Restricted project once the golden gate passes for this version.
+        let mut passed_gate = GoldenGate::default();
+        let shortfalls = passed_gate.record(
+            GoldenVersion {
+                feature: AiFeature::ThreatSuggestions.as_str().into(),
+                prompt: "v1".into(),
+                model: "assist-model/qwen3-1.7b-tara-lora".into(),
+            },
+            Score {
+                expected: 3,
+                produced: 3,
+                matched: 3,
+                rated: 3,
+                agreed: 3,
+                unresolved: 0,
+            },
+            Thresholds {
+                recall: 667,
+                precision: 667,
+                rating_agreement: 667,
+            },
+        );
+        assert!(shortfalls.is_empty());
+        gw.set_golden_gate(&admin, Some(passed_gate))
+            .expect("attach passing gate");
+
+        let ok = gw
+            .invoke_with_prompt_version(
+                &admin,
+                project_id,
+                ProjectClassification::Restricted,
+                AiFeature::ThreatSuggestions,
+                &project,
+                &access,
+                "Suggest threats for Brake ECU.",
+                "v1",
+                &schema,
+                1_700_000_000_002,
+            )
+            .await
+            .expect("local Apache-2.0 assist-model with passing gate should succeed");
+        assert_eq!(ok.provider_id, "assist-model");
+        assert_eq!(ok.model, "qwen3-1.7b-tara-lora");
+        assert_eq!(ok.citations, vec![asset_vid]);
+
+        // 3. Blocked on Restricted project when data_leaves_company is true (even if policy tries to allow external data).
+        let external_provider = ProviderInput {
+            data_leaves_company: true,
+            ..local_provider
+        };
+        gw.set_provider(&admin, &external_provider)
+            .expect("update provider to external");
+        gw.set_policy(
+            &admin,
+            AiFeature::ThreatSuggestions,
+            ProjectClassification::Restricted,
+            PolicyRule {
+                enabled: true,
+                provider_id: "assist-model".into(),
+                allow_external_data: true,
+            },
+        )
+        .expect("update policy");
+
+        let blocked_egress = gw
+            .invoke_with_prompt_version(
+                &admin,
+                project_id,
+                ProjectClassification::Restricted,
+                AiFeature::ThreatSuggestions,
+                &project,
+                &access,
+                "Suggest threats for Brake ECU.",
+                "v1",
+                &schema,
+                1_700_000_000_003,
+            )
+            .await;
+        assert_eq!(blocked_egress, Err(AiGatewayError::DataEgressBlocked));
+    }
+}

@@ -107,6 +107,28 @@ The server refuses to start if `AEGIS_STATE_DIR` is set without
 `AEGIS_SECRET_KEY`, and never writes plaintext API keys, Jira tokens, or
 service-account bearer secrets to disk.
 
+## Local AI assist model sidecar (optional, D12)
+
+To run an Apache-2.0 small model (e.g., Qwen3-1.7B or Qwen3-4B 4-bit GGUF)
+locally with zero cloud egress, layer `deploy/compose.assist.yaml` on top of
+`deploy/compose.yaml`:
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/compose.assist.yaml --env-file deploy/.env up --build
+```
+
+- `assist-model` (built from `deploy/Dockerfile.assist-model`, non-root user,
+  read-only rootfs, `/health` healthcheck) joins **only** the `backend`
+  network (`internal: true`) and publishes no host ports, enforcing
+  `data_leaves_company = false` at the network boundary.
+- Mount your Apache-2.0 GGUF weights read-only via `AEGIS_ASSIST_MODELS_DIR`
+  (default `./models`, mounted at `/models:ro`); weights are never baked into
+  the image or committed to git.
+- Register the provider in `AiGateway` with `adapter = OpenAiCompatible`,
+  `data_leaves_company = false`, `model_license = "Apache-2.0"`, and pass
+  `aegis-golden` before enabling it on `Restricted` projects. See
+  `tools/assist-model/README.md` for MLX QLoRA training and evaluation.
+
 ## Hybrid Post-Quantum TLS & Certificates (ADR 0077)
 
 Every outgoing TLS connection (`aegis-client` and `aegis-server`) negotiates

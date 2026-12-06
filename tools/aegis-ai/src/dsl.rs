@@ -307,6 +307,8 @@ fn parse_single_node_line(line_no: usize, content: &str) -> Result<ItemNode, Dsl
             feasibility,
             attack_type: None,
             children: Vec::new(),
+            needs: Vec::new(),
+            key: None,
         })
     } else {
         Err(DslError::UnknownTag { line: line_no })
@@ -330,6 +332,8 @@ fn parse_gate_rest(line_no: usize, kind: GateKind, rest: &str) -> Result<ItemNod
         feasibility: None,
         attack_type: None,
         children: Vec::new(),
+        needs: Vec::new(),
+        key: None,
     })
 }
 
@@ -494,12 +498,16 @@ mod tests {
             gate: Some(GateKind::SeqAnd),
             feasibility: None,
             attack_type: None,
+            needs: Vec::new(),
+            key: None,
             children: vec![
                 ItemNode {
                     label: "Reach the OBD port".into(),
                     gate: None,
                     feasibility: Some("low".into()),
                     attack_type: None,
+                    needs: Vec::new(),
+                    key: None,
                     children: vec![],
                 },
                 ItemNode {
@@ -507,12 +515,16 @@ mod tests {
                     gate: Some(GateKind::Or),
                     feasibility: None,
                     attack_type: None,
+                    needs: Vec::new(),
+                    key: None,
                     children: vec![
                         ItemNode {
                             label: "Guess a weak diagnostic PIN".into(),
                             gate: None,
                             feasibility: Some("low".into()),
                             attack_type: None,
+                            needs: Vec::new(),
+                            key: None,
                             children: vec![],
                         },
                         ItemNode {
@@ -520,6 +532,8 @@ mod tests {
                             gate: None,
                             feasibility: Some("high".into()),
                             attack_type: None,
+                            needs: Vec::new(),
+                            key: None,
                             children: vec![],
                         },
                     ],

@@ -11,3 +11,5 @@ pub mod dpo;
 pub mod dsl;
 pub mod predictor;
 pub mod verifier;
+
+pub use corpus::DomainProfile;

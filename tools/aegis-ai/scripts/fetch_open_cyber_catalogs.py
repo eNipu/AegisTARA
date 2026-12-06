@@ -18,6 +18,7 @@ Sources & Permissive Licenses (Decision D5 & D14 compliant):
 
 from __future__ import annotations
 
+import argparse
 import html
 import json
 import re
@@ -597,8 +598,303 @@ def extract_capec_scenarios(bundle: dict, max_items: int = 85) -> list[dict]:
     return scenarios
 
 
-def main() -> None:
-    cache_dir = Path("tools/aegis-ai/data/raw_open_catalogs")
+WEB_API_KEYWORDS = (
+    "api",
+    "rest",
+    "graphql",
+    "oauth",
+    "oidc",
+    "jwt",
+    "ssrf",
+    "server-side request forgery",
+    "sql injection",
+    "command injection",
+    "injection",
+    "idor",
+    "object level",
+    "authorization",
+    "authentication",
+    "session",
+    "token",
+    "cookie",
+    "http",
+    "https",
+    "json",
+    "xml",
+    "soap",
+    "webhook",
+    "gateway",
+    "cloud",
+    "iam",
+    "metadata",
+    "imds",
+    "bucket",
+    "storage",
+    "tenant",
+    "rate limit",
+    "web",
+    "csrf",
+    "xss",
+    "cross-site",
+    "deserialization",
+    "path traversal",
+    "directory traversal",
+    "privilege",
+    "cors",
+    "header",
+    "proxy",
+    "redirect",
+    "credential",
+    "brute force",
+    "flood",
+    "denial of service",
+)
+
+EMBEDDED_ONLY_KEYWORDS = (
+    "jtag",
+    "uart",
+    "spi",
+    "i2c",
+    "can bus",
+    "obd",
+    "ecu",
+    "microcontroller",
+    "voltage glitch",
+    "pcb",
+    "silicon",
+    "rfid",
+    "bluetooth",
+    "zigbee",
+    "gps",
+    "gnss",
+    "electromagnetic",
+    "physical access",
+    "hardware trojan",
+    "soldering",
+)
+
+
+def classify_web_api_capec_target(
+    text_lower: str,
+) -> tuple[str, list[str], str, str, str, list[tuple[str, str]]]:
+    """Maps Web/API/Cloud CAPEC text to STRIDE for Services & Cloud TARA fields."""
+    if any(k in text_lower for k in ("ssrf", "server-side request", "metadata", "imds", "redirect", "proxy", "url")):
+        return (
+            "Webhook & Document Fetch Microservice",
+            ["rest-api", "imds", "vpc-internal"],
+            "information-disclosure",
+            "Exfiltration of cloud instance IAM credentials and internal service metadata",
+            "service-impact:severe",
+            [
+                ("Submit crafted external URL or redirect payload to backend fetch endpoint", "high"),
+                ("Bypass egress allowlist using DNS rebinding or alternate IP encoding", "medium"),
+            ],
+        )
+    if any(k in text_lower for k in ("sql", "command injection", "os command", "code injection", "ldap", "xpath", "nosql", "graphql", "xml", "deserializ", "injection")):
+        return (
+            "Public API Gateway & GraphQL Backend-for-Frontend",
+            ["api-gateway", "graphql", "rest-api", "database"],
+            "tampering",
+            "Arbitrary backend database manipulation or remote code execution via API payload",
+            "service-impact:severe",
+            [
+                ("Probe public REST or GraphQL parameters for unescaped query evaluation", "high"),
+                ("Craft injection payload bypassing API gateway schema validation", "medium"),
+            ],
+        )
+    if any(k in text_lower for k in ("oauth", "oidc", "jwt", "token", "session", "cookie", "credential", "authentication", "spoof", "impersonat", "replay", "csrf", "phish")):
+        return (
+            "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+            ["oauth2", "oidc", "rest-api", "tls"],
+            "spoofing",
+            "Impersonation of authenticated users or privileged service accounts",
+            "service-impact:severe",
+            [
+                ("Intercept or obtain an active user session or OAuth2 bearer token", "medium"),
+                ("Probe token validation endpoint for weak signature or audience checks", "high"),
+            ],
+        )
+    if any(k in text_lower for k in ("denial", "flood", "exhaust", "amplification", "rate", "resource", "starvation", "dos", "batch")):
+        return (
+            "Edge API Gateway & GraphQL Query Engine",
+            ["api-gateway", "graphql", "rest-api", "tls"],
+            "denial-of-service",
+            "Service-wide API outage and backend compute or database pool exhaustion",
+            "service-impact:major",
+            [
+                ("Discover unthrottled or compute-intensive API gateway endpoints", "high"),
+                ("Rotate client IPs or headers to evade per-client rate limiting", "medium"),
+            ],
+        )
+    if any(k in text_lower for k in ("iam", "role", "cloud", "bucket", "storage", "tenant", "acl", "permission", "authorization", "privilege", "access control", "idor", "object", "traversal")):
+        return (
+            "Cloud IAM Control Plane & Multi-Tenant Object Storage",
+            ["cloud-iam", "object-storage", "rest-api"],
+            "elevation-of-privilege",
+            "Cross-tenant privilege escalation and unauthorized access to customer cloud data",
+            "service-impact:severe",
+            [
+                ("Authenticate as a low-privilege tenant user or workload identity", "high"),
+                ("Enumerate exposed resource identifiers, IAM roles, or bucket policies", "medium"),
+            ],
+        )
+    return (
+        "Multi-Tenant Customer Account REST API",
+        ["rest-api", "api-gateway", "tls"],
+        "information-disclosure"
+        if any(w in text_lower for w in ("disclos", "sniff", "read", "leak", "exfiltrat", "enumerat", "inspect"))
+        else "tampering",
+        "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+        "service-impact:major",
+        [
+            ("Send crafted HTTPS requests to exposed API gateway endpoints", "high"),
+            ("Bypass input sanitization or API schema validation rules", "medium"),
+        ],
+    )
+
+
+def canonical_web_api_cwe_step(text_lower: str, stride: str) -> str:
+    """Maps Web/API/Cloud CWE descriptions and STRIDE into canonical weakness steps."""
+    if any(k in text_lower for k in ("ssrf", "server-side request", "918", "imds", "metadata")):
+        return "Exploit server-side request forgery weakness (CWE-918)"
+    if any(k in text_lower for k in ("sql", "89", "query", "nosql", "943")):
+        return "Exploit improper neutralization of SQL or query syntax (CWE-89)"
+    if any(k in text_lower for k in ("command", "78", "77", "94", "code injection", "deserializ", "502")):
+        return "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)"
+    if any(k in text_lower for k in ("xss", "cross-site", "79", "csrf", "352")):
+        return "Exploit cross-site scripting or request forgery weakness (CWE-79/CWE-352)"
+    if any(k in text_lower for k in ("idor", "object", "639", "862", "863", "authorization", "access control")):
+        return "Exploit missing or broken object-level authorization (CWE-639/CWE-863)"
+    if any(k in text_lower for k in ("jwt", "oauth", "token", "session", "287", "347", "384", "613", "authentication")):
+        return "Exploit improper authentication or token verification (CWE-287/CWE-347)"
+    if any(k in text_lower for k in ("iam", "role", "privilege", "269", "284", "bucket", "storage", "misconfig")):
+        return "Exploit improper privilege management or cloud ACL misconfiguration (CWE-269/CWE-284)"
+    if any(k in text_lower for k in ("rate", "flood", "exhaust", "denial", "400", "770")):
+        return "Exploit missing rate limiting or unbounded resource allocation (CWE-770/CWE-400)"
+    if stride == "denial-of-service":
+        return "Exploit missing rate limiting or unbounded resource allocation (CWE-770/CWE-400)"
+    if stride == "spoofing":
+        return "Exploit improper authentication or token verification (CWE-287/CWE-347)"
+    return "Exploit improper API input validation or traversal check (CWE-20/CWE-22)"
+
+
+def extract_web_api_capec_scenarios(bundle: dict, max_items: int = 60) -> list[dict]:
+    """Extracts Web/API/Cloud CAPEC execution-flow scenarios for stride-services-cloud."""
+    objects = bundle.get("objects", [])
+    scenarios = []
+
+    for obj in objects:
+        if obj.get("type") != "attack-pattern" or obj.get("revoked") or obj.get("x_capec_status") == "Deprecated":
+            continue
+
+        capec_id = ""
+        cwe_ids: list[str] = []
+        for ref in obj.get("external_references", []):
+            if ref.get("source_name") == "capec":
+                capec_id = ref.get("external_id", "")
+            elif ref.get("source_name") == "cwe":
+                cid = ref.get("external_id", "")
+                if cid and cid not in cwe_ids:
+                    cwe_ids.append(cid)
+        if not capec_id:
+            continue
+
+        name = clean_text(obj.get("name", ""), 68)
+        desc = obj.get("description", "")
+        flows_raw = obj.get("x_capec_execution_flow", "") or ""
+        domains = set(obj.get("x_capec_domains", []) or [])
+
+        combined_lower = f"{name} {desc}".lower()
+        if any(w in combined_lower for w in EMBEDDED_ONLY_KEYWORDS):
+            continue
+        if "Software" not in domains and "Communications" not in domains:
+            continue
+        if not any(kw in combined_lower for kw in WEB_API_KEYWORDS):
+            continue
+
+        phases = PHASE_RE.findall(flows_raw)
+        if not phases:
+            continue
+
+        feas = map_capec_likelihood(obj.get("x_capec_likelihood_of_attack", "Medium"))
+        asset, ifaces, stride, damage, impact, access_steps = classify_web_api_capec_target(combined_lower)
+
+        cwe_step = canonical_web_api_cwe_step(f"{combined_lower} {' '.join(cwe_ids)}", stride)
+        exploit_children = [
+            {
+                "label": f"Enumerate and probe exposed API surface on {asset}",
+                "gate": None,
+                "feasibility": "high",
+                "children": [],
+            },
+            {
+                "label": f"Execute {name} technique ({capec_id})",
+                "gate": None,
+                "feasibility": feas,
+                "children": [],
+            },
+            {
+                "label": cwe_step,
+                "gate": None,
+                "feasibility": feas,
+                "children": [],
+            },
+        ]
+
+        tree = {
+            "label": f"Execute {name} ({capec_id})",
+            "gate": "seq_and",
+            "feasibility": None,
+            "children": [
+                {
+                    "label": f"Reach {asset} attack surface",
+                    "gate": "or",
+                    "feasibility": None,
+                    "children": [
+                        {"label": s_label, "gate": None, "feasibility": s_feas, "children": []}
+                        for s_label, s_feas in access_steps
+                    ],
+                },
+                {
+                    "label": f"Exploit {name} attack pattern ({capec_id})",
+                    "gate": "and",
+                    "feasibility": None,
+                    "children": exploit_children[:3],
+                },
+                {
+                    "label": f"Cause {damage.lower()}",
+                    "gate": None,
+                    "feasibility": "high",
+                    "children": [],
+                },
+            ],
+        }
+
+        catalog_ids = [capec_id] + cwe_ids[:1]
+        scenarios.append(
+            {
+                "id": f"web-capec-{capec_id.lower()}",
+                "source": "MITRE-CAPEC-WEB-API-2.1",
+                "methodology_key": "stride-services-cloud",
+                "lang": "en",
+                "asset_name": asset,
+                "interfaces": ifaces,
+                "properties": ["confidentiality", "integrity", "authorization", "availability"],
+                "threat_name": f"{name} on {asset}",
+                "stride": stride,
+                "catalog_ids": catalog_ids,
+                "damage_name": damage,
+                "impact": impact,
+                "tree": tree,
+            }
+        )
+        if len(scenarios) >= max_items:
+            break
+
+    return scenarios
+
+
+def write_embedded_pack(cache_dir: Path) -> None:
     out_file = Path("tools/aegis-ai/packs/open_cyber_en.json")
 
     emb3d_bundle = download_cached(EMB3D_URL, cache_dir / "emb3d-stix-2.0.1.json")
@@ -625,6 +921,52 @@ def main() -> None:
         f"ok    fetched and compiled {len(emb3d_scenarios)} MITRE EMB3D threats + "
         f"{len(capec_scenarios)} MITRE CAPEC execution-flow trees -> {out_file}"
     )
+
+
+def write_web_api_pack(cache_dir: Path) -> None:
+    out_file = Path("tools/aegis-ai/packs/open_cyber_web_api_en.json")
+
+    capec_bundle = download_cached(CAPEC_URL, cache_dir / "stix-capec.json")
+    capec_scenarios = extract_web_api_capec_scenarios(capec_bundle, max_items=60)
+
+    combined = {
+        "schema_version": 1,
+        "domain": "web-api",
+        "methodology_key": "stride-services-cloud",
+        "attribution": (
+            "Derived from MITRE CAPEC(TM) STIX 2.1 Web/API/Cloud attack patterns. "
+            "(c) 2026 The MITRE Corporation. Reproduced and distributed with the "
+            "permission of The MITRE Corporation."
+        ),
+        "capec_count": len(capec_scenarios),
+        "scenarios": capec_scenarios,
+    }
+
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(json.dumps(combined, indent=2), encoding="utf-8")
+    print(
+        f"ok    fetched and compiled {len(capec_scenarios)} MITRE CAPEC Web/API/Cloud "
+        f"execution-flow trees -> {out_file}"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Fetch and compile open-source MITRE cybersecurity catalogs for aegis-ai."
+    )
+    parser.add_argument(
+        "--domain",
+        choices=("embedded", "web-api", "all"),
+        default="embedded",
+        help="Target domain pack to compile (default: embedded).",
+    )
+    args = parser.parse_args()
+
+    cache_dir = Path("tools/aegis-ai/data/raw_open_catalogs")
+    if args.domain in ("embedded", "all"):
+        write_embedded_pack(cache_dir)
+    if args.domain in ("web-api", "all"):
+        write_web_api_pack(cache_dir)
 
 
 if __name__ == "__main__":

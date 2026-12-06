@@ -23,9 +23,10 @@ use aegis_model::library::{Facet, ItemKind, ItemNode, LibraryItem, LibraryPack};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub use crate::corpus::DomainProfile;
 use crate::corpus::{
-    OpenCatalogScenario, SeedScenario, open_catalog_scenarios, out_of_domain_prompts,
-    seed_scenarios, slot_binding_seeds,
+    OpenCatalogScenario, SeedScenario, open_catalog_scenarios, open_catalog_web_api_scenarios,
+    out_of_domain_prompts, seed_scenarios, slot_binding_seeds, web_api_seed_scenarios,
 };
 use crate::dpo::{DpoPair, build_dpo_pairs};
 use crate::dsl::{
@@ -145,62 +146,127 @@ impl CompiledDataset {
     /// Returns [`VerifyError`] if any synthesized completion fails the
     /// `aegis-model` compiler/linter check.
     pub fn build_verified() -> Result<Self, VerifyError> {
-        Self::build_verified_with_options(false)
+        Self::build_verified_for_domain(DomainProfile::Embedded, false)
     }
 
-    /// Builds and compiler-verifies the dataset, optionally including the
-    /// Japanese (`ja`) seed bank alongside the primary English (`en`) corpus.
+    /// Builds and compiler-verifies the embedded/automotive dataset, optionally
+    /// including the Japanese (`ja`) seed bank alongside the primary English (`en`) corpus.
     ///
     /// # Errors
     ///
     /// Returns [`VerifyError`] if any synthesized completion fails verification.
     pub fn build_verified_with_options(include_japanese: bool) -> Result<Self, VerifyError> {
-        let verifier = Verifier::iso21434_r155();
-        let pack = LibraryPack::builtin_demo();
-        let scenarios = seed_scenarios();
-        let open_scenarios = open_catalog_scenarios();
+        Self::build_verified_for_domain(DomainProfile::Embedded, include_japanese)
+    }
 
+    /// Builds and compiler-verifies the dataset for the requested [`DomainProfile`]
+    /// (`Embedded`, `WebApi`, or `All`), optionally including Japanese (`ja`) seeds.
+    ///
+    /// Every generated tree or threat completion is verified against the matching
+    /// `aegis-model` [`aegis_model::Methodology`] (`iso21434-r155` for embedded,
+    /// `stride-services-cloud` for Web/API/Cloud).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VerifyError`] if any synthesized completion fails verification.
+    pub fn build_verified_for_domain(
+        domain: DomainProfile,
+        include_japanese: bool,
+    ) -> Result<Self, VerifyError> {
         let mut sft = Vec::new();
         let mut gear1 = Vec::new();
+        let mut dpo_pairs = Vec::new();
 
-        // 1. Expand built-in library pack items (`crates/aegis-model/packs/library-demo.json`).
-        for item in pack.items() {
-            compile_library_item(&verifier, item, include_japanese, &mut sft, &mut gear1)?;
-        }
+        if domain.includes_embedded() {
+            let verifier = Verifier::iso21434_r155();
+            let pack = LibraryPack::builtin_demo();
+            let scenarios = seed_scenarios();
+            let open_scenarios = open_catalog_scenarios();
 
-        // 2. Expand curated seed scenarios (`src/corpus.rs`).
-        for scen in scenarios
-            .iter()
-            .filter(|s| include_japanese || s.lang == "en")
-        {
-            compile_seed_scenario(&verifier, scen, &mut sft, &mut gear1)?;
-        }
+            let mut embedded_sft = Vec::new();
 
-        // 3. Expand MITRE EMB3D + MITRE CAPEC open-catalog scenarios (`packs/open_cyber_en.json`).
-        for open_scen in &open_scenarios {
-            compile_open_catalog_scenario(&verifier, open_scen, &mut sft, &mut gear1)?;
-        }
-        compile_open_catalog_threat_groups(&verifier, &open_scenarios, &mut sft)?;
-
-        // 4. Expand template slot-binding examples (`{bus}`, `{ecu}`, `{function}`).
-        for item in pack.items().iter().filter(|i| i.kind == ItemKind::Template) {
-            for binding in slot_binding_seeds()
-                .into_iter()
-                .filter(|b| include_japanese || b.lang == "en")
-            {
-                compile_slot_binding(
+            // 1. Expand built-in library pack items (`crates/aegis-model/packs/library-demo.json`),
+            // skipping `ItemKind::System` architecture templates that carry a placeholder leaf.
+            for item in pack.items().iter().filter(|i| i.kind != ItemKind::System) {
+                compile_library_item(
                     &verifier,
                     item,
-                    binding.lang,
-                    binding.bus,
-                    binding.ecu,
-                    binding.function,
-                    &mut sft,
+                    include_japanese,
+                    &mut embedded_sft,
+                    &mut gear1,
                 )?;
             }
+
+            // 2. Expand curated embedded seed scenarios (`src/corpus.rs`).
+            for scen in scenarios
+                .iter()
+                .filter(|s| include_japanese || s.lang == "en")
+            {
+                compile_seed_scenario(&verifier, scen, &mut embedded_sft, &mut gear1)?;
+            }
+
+            // 3. Expand MITRE EMB3D + MITRE CAPEC open-catalog scenarios (`packs/open_cyber_en.json`).
+            for open_scen in &open_scenarios {
+                compile_open_catalog_scenario(&verifier, open_scen, &mut embedded_sft, &mut gear1)?;
+            }
+            compile_open_catalog_threat_groups(&verifier, &open_scenarios, &mut embedded_sft)?;
+
+            // 4. Expand template slot-binding examples (`{bus}`, `{ecu}`, `{function}`).
+            for item in pack.items().iter().filter(|i| i.kind == ItemKind::Template) {
+                for binding in slot_binding_seeds()
+                    .into_iter()
+                    .filter(|b| include_japanese || b.lang == "en")
+                {
+                    compile_slot_binding(
+                        &verifier,
+                        item,
+                        binding.lang,
+                        binding.bus,
+                        binding.ecu,
+                        binding.function,
+                        &mut embedded_sft,
+                    )?;
+                }
+            }
+
+            let mut seen_embedded = std::collections::BTreeSet::new();
+            embedded_sft.retain(|ex| seen_embedded.insert(ex.id.clone()));
+
+            let embedded_dpo = build_dpo_pairs(&verifier, &embedded_sft)?;
+            sft.extend(embedded_sft);
+            dpo_pairs.extend(embedded_dpo);
         }
 
-        // 5. Add out-of-domain refusal examples (`<|out_of_domain|>`).
+        if domain.includes_web_api() {
+            let verifier = Verifier::stride_services_cloud();
+            let scenarios = web_api_seed_scenarios();
+            let open_scenarios = open_catalog_web_api_scenarios();
+
+            let mut web_sft = Vec::new();
+
+            // 1. Expand curated Web / API / Cloud seed scenarios (`src/corpus.rs`).
+            for scen in scenarios
+                .iter()
+                .filter(|s| include_japanese || s.lang == "en")
+            {
+                compile_seed_scenario(&verifier, scen, &mut web_sft, &mut gear1)?;
+            }
+
+            // 2. Expand MITRE CAPEC Web/API open-catalog scenarios (`packs/open_cyber_web_api_en.json`).
+            for open_scen in &open_scenarios {
+                compile_open_catalog_scenario(&verifier, open_scen, &mut web_sft, &mut gear1)?;
+            }
+            compile_open_catalog_threat_groups(&verifier, &open_scenarios, &mut web_sft)?;
+
+            let mut seen_web = std::collections::BTreeSet::new();
+            web_sft.retain(|ex| seen_web.insert(ex.id.clone()));
+
+            let web_dpo = build_dpo_pairs(&verifier, &web_sft)?;
+            sft.extend(web_sft);
+            dpo_pairs.extend(web_dpo);
+        }
+
+        // Add out-of-domain refusal examples (`<|out_of_domain|>`).
         for (idx, prompt_text) in out_of_domain_prompts().iter().enumerate() {
             let lang = if prompt_text.is_ascii() { "en" } else { "ja" };
             if !include_japanese && lang != "en" {
@@ -225,7 +291,9 @@ impl CompiledDataset {
         let mut seen_g1 = std::collections::BTreeSet::new();
         gear1.retain(|ex| seen_g1.insert(ex.id.clone()));
 
-        let dpo_pairs = build_dpo_pairs(&verifier, &sft)?;
+        let mut seen_dpo = std::collections::BTreeSet::new();
+        dpo_pairs.retain(|pair| seen_dpo.insert(pair.id.clone()));
+
         let stats = compute_stats(&sft, &gear1, &dpo_pairs);
         Ok(Self {
             sft_examples: sft,
@@ -448,6 +516,7 @@ fn compile_library_item(
             let mut path = Vec::new();
             harvest_tree_cuts(
                 verifier,
+                "iso21434-r155",
                 &format!("{}-{}", item.id, ecu_ctx),
                 "en",
                 ecu_ctx,
@@ -536,22 +605,30 @@ fn compile_seed_scenario(
         tree_dsl,
     );
 
-    // 3. Combinatorial cuts (`PredictSibling` and `ExpandStep`) + Gear 1 rows across canonical ECU variants.
-    for (variant_idx, ecu_ctx) in [
-        scen.asset_name,
-        "Electronic Brake Controller (EBC)",
-        "ADAS Compute Module",
-        "Zone Gateway Controller",
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    // 3. Combinatorial cuts (`PredictSibling` and `ExpandStep`) + Gear 1 rows across canonical asset variants.
+    let asset_variants = if scen.methodology_key == "stride-services-cloud" {
+        [
+            scen.asset_name,
+            "Public REST & GraphQL API Gateway",
+            "Multi-Tenant Cloud Backend Service",
+            "OAuth2 Identity & Access Control Service",
+        ]
+    } else {
+        [
+            scen.asset_name,
+            "Electronic Brake Controller (EBC)",
+            "ADAS Compute Module",
+            "Zone Gateway Controller",
+        ]
+    };
+    for (variant_idx, asset_ctx) in asset_variants.into_iter().enumerate() {
         let mut path = Vec::new();
         harvest_tree_cuts(
             verifier,
+            scen.methodology_key,
             &format!("{}-v{variant_idx}", scen.id),
             scen.lang,
-            ecu_ctx,
+            asset_ctx,
             &ifaces_vec,
             scen.stride,
             &cat_str,
@@ -599,6 +676,7 @@ fn compile_open_catalog_scenario(
     let mut path = Vec::new();
     harvest_tree_cuts(
         verifier,
+        &scen.methodology_key,
         &scen.id,
         &scen.lang,
         &scen.asset_name,
@@ -671,6 +749,7 @@ fn compile_open_catalog_threat_groups(
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn harvest_tree_cuts(
     verifier: &Verifier,
+    methodology_key: &str,
     source_id: &str,
     lang: &str,
     asset_name: &str,
@@ -715,7 +794,7 @@ fn harvest_tree_cuts(
         verifier.verify_tree_dsl(&sub_dsl)?;
         let tree_path = format_ancestor_path(ancestors);
         let expand_prompt = format!(
-            "{SYSTEM_PROMPT}\n<|meth|>iso21434-r155<|lang|>{lang}<|asset|>{asset_name}<|interfaces|>{iface_str}<|stride|>{stride}\n<|tree_path|>{tree_path}\n<|step|>{}\n{}",
+            "{SYSTEM_PROMPT}\n<|meth|>{methodology_key}<|lang|>{lang}<|asset|>{asset_name}<|interfaces|>{iface_str}<|stride|>{stride}\n<|tree_path|>{tree_path}\n<|step|>{}\n{}",
             node.label,
             TaskKind::ExpandStep.control_token()
         );
@@ -751,7 +830,7 @@ fn harvest_tree_cuts(
         };
 
         let prefix_prompt = format!(
-            "{SYSTEM_PROMPT}\n<|meth|>iso21434-r155<|lang|>{lang}<|asset|>{asset_name}<|interfaces|>{iface_str}<|stride|>{stride}<|cat|>{catalog_str}\n<|tree_path|>{current_path}\n<|siblings|>{sib_text}\n{}",
+            "{SYSTEM_PROMPT}\n<|meth|>{methodology_key}<|lang|>{lang}<|asset|>{asset_name}<|interfaces|>{iface_str}<|stride|>{stride}<|cat|>{catalog_str}\n<|tree_path|>{current_path}\n<|siblings|>{sib_text}\n{}",
             TaskKind::PredictSibling.control_token()
         );
         push_sft(
@@ -787,7 +866,7 @@ fn harvest_tree_cuts(
                 .collect();
             let loo_sib_text = other_siblings.join(" | ");
             let loo_prompt = format!(
-                "{SYSTEM_PROMPT}\n<|meth|>iso21434-r155<|lang|>{lang}<|asset|>{asset_name}<|interfaces|>{iface_str}<|stride|>{stride}<|cat|>{catalog_str}\n<|tree_path|>{current_path}\n<|siblings|>{loo_sib_text}\n{}",
+                "{SYSTEM_PROMPT}\n<|meth|>{methodology_key}<|lang|>{lang}<|asset|>{asset_name}<|interfaces|>{iface_str}<|stride|>{stride}<|cat|>{catalog_str}\n<|tree_path|>{current_path}\n<|siblings|>{loo_sib_text}\n{}",
                 TaskKind::PredictSibling.control_token()
             );
             push_sft(
@@ -819,6 +898,7 @@ fn harvest_tree_cuts(
         if child.gate.is_some() {
             harvest_tree_cuts(
                 verifier,
+                methodology_key,
                 source_id,
                 lang,
                 asset_name,
@@ -886,6 +966,8 @@ fn bind_node_slots(node: &ItemNode, bus: &str, ecu: &str, function: &str) -> Ite
         feasibility: node.feasibility.clone(),
         attack_type: None,
         children,
+        needs: Vec::new(),
+        key: None,
     }
 }
 
@@ -1027,5 +1109,136 @@ mod tests {
         let bilingual = CompiledDataset::build_verified_with_options(true)
             .expect("bilingual dataset must also pass verification");
         assert!(bilingual.stats.by_lang.contains_key("ja"));
+    }
+
+    #[test]
+    fn embedded_domain_matches_default_with_no_web_api_contamination() {
+        let default_ds = CompiledDataset::build_verified().expect("default dataset builds");
+        let explicit_embedded =
+            CompiledDataset::build_verified_for_domain(DomainProfile::Embedded, false)
+                .expect("explicit embedded dataset builds");
+
+        assert_eq!(default_ds.stats, explicit_embedded.stats);
+        assert_eq!(default_ds.sft_examples, explicit_embedded.sft_examples);
+        assert_eq!(default_ds.gear1_examples, explicit_embedded.gear1_examples);
+        assert_eq!(
+            default_ds.dpo_pairs.len(),
+            explicit_embedded.dpo_pairs.len()
+        );
+        for (a, b) in default_ds
+            .dpo_pairs
+            .iter()
+            .zip(explicit_embedded.dpo_pairs.iter())
+        {
+            assert_eq!(a.id, b.id);
+            assert_eq!(a.task, b.task);
+            assert_eq!(a.lang, b.lang);
+            assert_eq!(a.prompt, b.prompt);
+            assert_eq!(a.chosen, b.chosen);
+            assert_eq!(a.rejected, b.rejected);
+        }
+
+        assert!(
+            !default_ds
+                .sft_examples
+                .iter()
+                .any(|ex| ex.prompt.contains("stride-services-cloud")
+                    || ex.source_id.starts_with("web-")
+                    || ex.source_id.starts_with("cloud-")),
+            "default embedded corpus must not contain web-api examples"
+        );
+    }
+
+    #[test]
+    fn web_api_domain_verifies_strictly_with_stride_services_cloud() {
+        let ds = CompiledDataset::build_verified_for_domain(DomainProfile::WebApi, false)
+            .expect("web-api dataset must pass stride-services-cloud verification");
+        let verifier = Verifier::stride_services_cloud();
+
+        assert!(ds.stats.total_sft > 100);
+        assert!(ds.stats.total_gear1 > 100);
+        assert!(ds.stats.total_dpo > 50);
+        assert!(ds.stats.by_task.contains_key("draft_tree"));
+        assert!(ds.stats.by_task.contains_key("expand_step"));
+        assert!(ds.stats.by_task.contains_key("predict_sibling"));
+        assert!(ds.stats.by_task.contains_key("suggest_threats"));
+        assert!(ds.stats.by_task.contains_key("out_of_domain"));
+
+        for ex in &ds.sft_examples {
+            if ex.task == TaskKind::OutOfDomain {
+                continue;
+            }
+            assert!(
+                ex.prompt.contains("<|meth|>stride-services-cloud"),
+                "every web-api SFT prompt must tag stride-services-cloud: {}",
+                ex.source_id
+            );
+            assert!(
+                !ex.prompt.contains("iso21434-r155"),
+                "web-api SFT prompt must not reference iso21434-r155: {}",
+                ex.source_id
+            );
+            match ex.task {
+                TaskKind::DraftTree | TaskKind::ExpandStep => {
+                    let summary = verifier
+                        .verify_tree_dsl_strict(&ex.completion)
+                        .expect("web-api tree completion must pass strict verifier");
+                    assert!(summary.root_feasibility_key.is_some());
+                }
+                TaskKind::PredictSibling => {
+                    verifier
+                        .verify_tree_dsl(&ex.completion)
+                        .expect("web-api sibling completion must pass verifier");
+                }
+                TaskKind::SuggestThreats => {
+                    let proposals = verifier
+                        .verify_threats_dsl(&ex.completion)
+                        .expect("web-api threat proposal must pass stride-services-cloud verifier");
+                    assert_ne!(proposals.len(), 0);
+                    for p in &proposals {
+                        assert!(p.impact.starts_with("service-impact:"));
+                    }
+                }
+                TaskKind::BindSlots | TaskKind::OutOfDomain => {}
+            }
+        }
+    }
+
+    #[test]
+    fn all_domain_combines_embedded_and_web_api_without_duplicate_ids() {
+        let embedded = CompiledDataset::build_verified_for_domain(DomainProfile::Embedded, false)
+            .expect("embedded builds");
+        let web_api = CompiledDataset::build_verified_for_domain(DomainProfile::WebApi, false)
+            .expect("web-api builds");
+        let all = CompiledDataset::build_verified_for_domain(DomainProfile::All, false)
+            .expect("all domain builds");
+
+        assert!(all.stats.total_sft > embedded.stats.total_sft);
+        assert!(all.stats.total_sft > web_api.stats.total_sft);
+        assert!(all.stats.total_gear1 > embedded.stats.total_gear1);
+        assert!(all.stats.total_dpo > embedded.stats.total_dpo);
+
+        let sft_ids: std::collections::BTreeSet<&str> =
+            all.sft_examples.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(sft_ids.len(), all.sft_examples.len());
+
+        let g1_ids: std::collections::BTreeSet<&str> =
+            all.gear1_examples.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(g1_ids.len(), all.gear1_examples.len());
+
+        let dpo_ids: std::collections::BTreeSet<&str> =
+            all.dpo_pairs.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(dpo_ids.len(), all.dpo_pairs.len());
+
+        assert!(
+            all.sft_examples
+                .iter()
+                .any(|ex| ex.prompt.contains("<|meth|>iso21434-r155"))
+        );
+        assert!(
+            all.sft_examples
+                .iter()
+                .any(|ex| ex.prompt.contains("<|meth|>stride-services-cloud"))
+        );
     }
 }

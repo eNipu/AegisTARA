@@ -202,26 +202,22 @@ impl Gear1Predictor {
             .artifact
             .heads
             .get("target_node_kind")
-            .map(|h| h.predict_top_k(&feats, 3))
-            .unwrap_or_default();
+            .map_or_default(|h| h.predict_top_k(&feats, 3));
         let feasibilities = self
             .artifact
             .heads
             .get("target_feasibility")
-            .map(|h| h.predict_top_k(&feats, 3))
-            .unwrap_or_default();
+            .map_or_default(|h| h.predict_top_k(&feats, 3));
         let catalogs = self
             .artifact
             .heads
             .get("target_catalog")
-            .map(|h| h.predict_top_k(&feats, 3))
-            .unwrap_or_default();
+            .map_or_default(|h| h.predict_top_k(&feats, 3));
         let raw_labels = self
             .artifact
             .heads
             .get("target_label")
-            .map(|h| h.predict_top_k(&feats, 3))
-            .unwrap_or_default();
+            .map_or_default(|h| h.predict_top_k(&feats, 3));
 
         let labels: Vec<(String, f64)> = raw_labels
             .into_iter()

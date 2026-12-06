@@ -1,10 +1,10 @@
 //! CLI entry point for the `aegis-ai` subproject (Tasks AI-05, AI-11, AI-12).
 //!
 //! Subcommands:
-//! - `generate [--out-dir <DIR>]`: Compiles and verifies all Gear 1, Gear 2 SFT,
-//!   and DPO training/validation/test JSONL splits.
-//! - `stats`: Compiles the dataset in memory and prints task, language, and
-//!   node-kind counts.
+//! - `generate [--out-dir <DIR>] [--domain embedded|web-api|all]`: Compiles and
+//!   verifies all Gear 1, Gear 2 SFT, and DPO training/validation/test JSONL splits.
+//! - `stats [--domain embedded|web-api|all]`: Compiles the dataset in memory and
+//!   prints task, language, and node-kind counts.
 //! - `verify-dsl <DSL>`: Parses and validates a candidate model completion
 //!   through `aegis-model` (`AttackTree`, `evaluate(MaxMin)`, and `Project::lint`).
 //! - `predict [OPTIONS] <CONTEXT_TEXT>`: Runs the pure-Rust Gear 1 inference
@@ -15,7 +15,9 @@
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::str::FromStr;
 
+use aegis_ai::DomainProfile;
 use aegis_ai::dataset::CompiledDataset;
 use aegis_ai::predictor::{Gear1Predictor, Gear1Query};
 use aegis_ai::verifier::Verifier;
@@ -24,7 +26,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("generate") => cmd_generate(&args[1..]),
-        Some("stats") => cmd_stats(),
+        Some("stats") => cmd_stats(&args[1..]),
         Some("verify-dsl") => cmd_verify_dsl(&args[1..]),
         Some("predict") => cmd_predict(&args[1..]),
         Some("eval") => cmd_eval(&args[1..]),
@@ -37,10 +39,21 @@ fn main() -> ExitCode {
 
 fn cmd_generate(args: &[String]) -> ExitCode {
     let mut out_dir = PathBuf::from("tools/aegis-ai/data");
+    let mut domain = DomainProfile::Embedded;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--out-dir" && i + 1 < args.len() {
             out_dir = PathBuf::from(&args[i + 1]);
+            i += 2;
+        } else if args[i] == "--domain" && i + 1 < args.len() {
+            match DomainProfile::from_str(&args[i + 1]) {
+                Ok(parsed) => domain = parsed,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    print_usage();
+                    return ExitCode::from(2);
+                }
+            }
             i += 2;
         } else {
             eprintln!("unknown argument: {}", args[i]);
@@ -49,7 +62,7 @@ fn cmd_generate(args: &[String]) -> ExitCode {
         }
     }
 
-    let dataset = match CompiledDataset::build_verified() {
+    let dataset = match CompiledDataset::build_verified_for_domain(domain, false) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("error: dataset verification failed: {e}");
@@ -66,7 +79,7 @@ fn cmd_generate(args: &[String]) -> ExitCode {
     }
 
     println!(
-        "ok    generated and verified {} SFT examples (train={}, valid={}, test={}), {} Gear-1 structural rows, and {} DPO pairs in {}",
+        "ok    generated and verified [{domain}] {} SFT examples (train={}, valid={}, test={}), {} Gear-1 structural rows, and {} DPO pairs in {}",
         dataset.stats.total_sft,
         dataset.stats.train_count,
         dataset.stats.valid_count,
@@ -78,8 +91,28 @@ fn cmd_generate(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cmd_stats() -> ExitCode {
-    let dataset = match CompiledDataset::build_verified() {
+fn cmd_stats(args: &[String]) -> ExitCode {
+    let mut domain = DomainProfile::Embedded;
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--domain" && i + 1 < args.len() {
+            match DomainProfile::from_str(&args[i + 1]) {
+                Ok(parsed) => domain = parsed,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    print_usage();
+                    return ExitCode::from(2);
+                }
+            }
+            i += 2;
+        } else {
+            eprintln!("unknown argument: {}", args[i]);
+            print_usage();
+            return ExitCode::from(2);
+        }
+    }
+
+    let dataset = match CompiledDataset::build_verified_for_domain(domain, false) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("error: {e}");
@@ -290,8 +323,8 @@ fn cmd_eval(args: &[String]) -> ExitCode {
 fn print_usage() {
     eprintln!(
         "Usage:
-  aegis-ai generate [--out-dir <DIR>]
-  aegis-ai stats
+  aegis-ai generate [--out-dir <DIR>] [--domain embedded|web-api|all]
+  aegis-ai stats [--domain embedded|web-api|all]
   aegis-ai verify-dsl <DSL_STRING>
   aegis-ai predict [--model <PATH>] [--interfaces <CSV>] [--stride <STRIDE>] [--parent-gate <GATE>] [--depth <N>] [--sibling-index <N>] <CONTEXT_TEXT>
   aegis-ai eval [--model <PATH>]"

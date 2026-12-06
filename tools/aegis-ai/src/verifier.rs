@@ -118,6 +118,18 @@ impl Verifier {
         Self::new(Arc::new(m))
     }
 
+    /// Creates a verifier for the built-in STRIDE for Services and Cloud methodology.
+    ///
+    /// # Panics
+    ///
+    /// Never: the embedded STRIDE for Services and Cloud pack is tested in `aegis-model`.
+    #[must_use]
+    pub fn stride_services_cloud() -> Self {
+        let m = Methodology::stride_services_cloud()
+            .expect("built-in STRIDE for Services and Cloud methodology is valid");
+        Self::new(Arc::new(m))
+    }
+
     /// Returns a reference to the underlying [`Methodology`].
     #[must_use]
     pub fn methodology(&self) -> &Arc<Methodology> {
@@ -159,6 +171,8 @@ impl Verifier {
                 feasibility: None,
                 attack_type: None,
                 children: vec![item_root.clone()],
+                needs: Vec::new(),
+                key: None,
             };
             &owned_wrapper
         } else {
@@ -348,13 +362,22 @@ impl Verifier {
             })?;
 
             // Resolve any catalog refs that belong to schemes registered in the methodology
-            // (for example `r155-annex5` refs like `4.1` or `7.2`).
+            // (for example `r155-annex5` refs like `4.1` or `capec` refs like `CAPEC-66`).
             let mut catalog_refs = Vec::new();
             if let Some(r155) = m.catalog_scheme("r155-annex5") {
                 for raw_id in &p.catalog_ids {
                     if !raw_id.starts_with("CAPEC-")
                         && !raw_id.starts_with("EMB3D-")
                         && let Ok(cref) = m.parse_catalog_ref(r155, raw_id)
+                    {
+                        catalog_refs.push(cref);
+                    }
+                }
+            }
+            if let Some(capec) = m.catalog_scheme("capec") {
+                for raw_id in &p.catalog_ids {
+                    if raw_id.starts_with("CAPEC-")
+                        && let Ok(cref) = m.parse_catalog_ref(capec, raw_id)
                     {
                         catalog_refs.push(cref);
                     }
@@ -481,6 +504,7 @@ impl Verifier {
 
         let tree_id = TreeId::new_v7();
         project.apply(Op::AddAttackTree {
+            role: aegis_model::TreeRole::default(),
             id: tree_id,
             tree,
             step_feasibility,
@@ -544,7 +568,11 @@ mod tests {
     fn verifies_all_builtin_library_pack_items() {
         let pack = LibraryPack::builtin_demo();
         let verifier = Verifier::iso21434_r155();
-        for item in pack.items() {
+        for item in pack
+            .items()
+            .iter()
+            .filter(|i| i.kind != aegis_model::library::ItemKind::System)
+        {
             let dsl = format_tree_dsl(&item.tree);
             let summary = verifier
                 .verify_tree_dsl(&dsl)

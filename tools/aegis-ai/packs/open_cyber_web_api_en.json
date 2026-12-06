@@ -1,0 +1,5025 @@
+{
+  "schema_version": 1,
+  "domain": "web-api",
+  "methodology_key": "stride-services-cloud",
+  "attribution": "Derived from MITRE CAPEC(TM) STIX 2.1 Web/API/Cloud attack patterns. (c) 2026 The MITRE Corporation. Reproduced and distributed with the permission of The MITRE Corporation.",
+  "capec_count": 60,
+  "scenarios": [
+    {
+      "id": "web-capec-capec-1",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Webhook & Document Fetch Microservice",
+      "interfaces": [
+        "rest-api",
+        "imds",
+        "vpc-internal"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Accessing Functionality Not Properly Constrained by ACLs on Webhook & Document Fetch Microservice",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-1",
+        "CWE-276"
+      ],
+      "damage_name": "Exfiltration of cloud instance IAM credentials and internal service metadata",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Accessing Functionality Not Properly Constrained by ACLs (CAPEC-1)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Webhook & Document Fetch Microservice attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Submit crafted external URL or redirect payload to backend fetch endpoint",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass egress allowlist using DNS rebinding or alternate IP encoding",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Accessing Functionality Not Properly Constrained by ACLs attack pattern (CAPEC-1)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Webhook & Document Fetch Microservice",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Accessing Functionality Not Properly Constrained by ACLs technique (CAPEC-1)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit missing or broken object-level authorization (CWE-639/CWE-863)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause exfiltration of cloud instance iam credentials and internal service metadata",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-102",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Session Sidejacking on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-102",
+        "CWE-294"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Session Sidejacking (CAPEC-102)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Session Sidejacking attack pattern (CAPEC-102)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Session Sidejacking technique (CAPEC-102)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-105",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Webhook & Document Fetch Microservice",
+      "interfaces": [
+        "rest-api",
+        "imds",
+        "vpc-internal"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "HTTP Request Splitting on Webhook & Document Fetch Microservice",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-105",
+        "CWE-74"
+      ],
+      "damage_name": "Exfiltration of cloud instance IAM credentials and internal service metadata",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute HTTP Request Splitting (CAPEC-105)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Webhook & Document Fetch Microservice attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Submit crafted external URL or redirect payload to backend fetch endpoint",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass egress allowlist using DNS rebinding or alternate IP encoding",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit HTTP Request Splitting attack pattern (CAPEC-105)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Webhook & Document Fetch Microservice",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute HTTP Request Splitting technique (CAPEC-105)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause exfiltration of cloud instance iam credentials and internal service metadata",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-107",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Cross Site Tracing on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-107",
+        "CWE-693"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Cross Site Tracing (CAPEC-107)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Cross Site Tracing attack pattern (CAPEC-107)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Cross Site Tracing technique (CAPEC-107)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-11",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Edge API Gateway & GraphQL Query Engine",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Cause Web Server Misclassification on Edge API Gateway & GraphQL Query Engine",
+      "stride": "denial-of-service",
+      "catalog_ids": [
+        "CAPEC-11",
+        "CWE-430"
+      ],
+      "damage_name": "Service-wide API outage and backend compute or database pool exhaustion",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Cause Web Server Misclassification (CAPEC-11)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Edge API Gateway & GraphQL Query Engine attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Discover unthrottled or compute-intensive API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Rotate client IPs or headers to evade per-client rate limiting",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Cause Web Server Misclassification attack pattern (CAPEC-11)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Edge API Gateway & GraphQL Query Engine",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Cause Web Server Misclassification technique (CAPEC-11)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit missing rate limiting or unbounded resource allocation (CWE-770/CWE-400)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause service-wide api outage and backend compute or database pool exhaustion",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-112",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Edge API Gateway & GraphQL Query Engine",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Brute Force on Edge API Gateway & GraphQL Query Engine",
+      "stride": "denial-of-service",
+      "catalog_ids": [
+        "CAPEC-112",
+        "CWE-330"
+      ],
+      "damage_name": "Service-wide API outage and backend compute or database pool exhaustion",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Brute Force (CAPEC-112)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Edge API Gateway & GraphQL Query Engine attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Discover unthrottled or compute-intensive API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Rotate client IPs or headers to evade per-client rate limiting",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Brute Force attack pattern (CAPEC-112)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Edge API Gateway & GraphQL Query Engine",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Brute Force technique (CAPEC-112)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit missing rate limiting or unbounded resource allocation (CWE-770/CWE-400)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause service-wide api outage and backend compute or database pool exhaustion",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-12",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Choosing Message Identifier on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-12",
+        "CWE-201"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Choosing Message Identifier (CAPEC-12)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Choosing Message Identifier attack pattern (CAPEC-12)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Choosing Message Identifier technique (CAPEC-12)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-120",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Webhook & Document Fetch Microservice",
+      "interfaces": [
+        "rest-api",
+        "imds",
+        "vpc-internal"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Double Encoding on Webhook & Document Fetch Microservice",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-120",
+        "CWE-173"
+      ],
+      "damage_name": "Exfiltration of cloud instance IAM credentials and internal service metadata",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Double Encoding (CAPEC-120)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Webhook & Document Fetch Microservice attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Submit crafted external URL or redirect payload to backend fetch endpoint",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass egress allowlist using DNS rebinding or alternate IP encoding",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Double Encoding attack pattern (CAPEC-120)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Webhook & Document Fetch Microservice",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Double Encoding technique (CAPEC-120)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause exfiltration of cloud instance iam credentials and internal service metadata",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-126",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Cloud IAM Control Plane & Multi-Tenant Object Storage",
+      "interfaces": [
+        "cloud-iam",
+        "object-storage",
+        "rest-api"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Path Traversal on Cloud IAM Control Plane & Multi-Tenant Object Storage",
+      "stride": "elevation-of-privilege",
+      "catalog_ids": [
+        "CAPEC-126",
+        "CWE-22"
+      ],
+      "damage_name": "Cross-tenant privilege escalation and unauthorized access to customer cloud data",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Path Traversal (CAPEC-126)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Cloud IAM Control Plane & Multi-Tenant Object Storage attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Authenticate as a low-privilege tenant user or workload identity",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Enumerate exposed resource identifiers, IAM roles, or bucket policies",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Path Traversal attack pattern (CAPEC-126)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Cloud IAM Control Plane & Multi-Tenant Object Storage",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Path Traversal technique (CAPEC-126)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause cross-tenant privilege escalation and unauthorized access to customer cloud data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-133",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Try All Common Switches on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-133",
+        "CWE-912"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Try All Common Switches (CAPEC-133)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Try All Common Switches attack pattern (CAPEC-133)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Try All Common Switches technique (CAPEC-133)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-139",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Edge API Gateway & GraphQL Query Engine",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Relative Path Traversal on Edge API Gateway & GraphQL Query Engine",
+      "stride": "denial-of-service",
+      "catalog_ids": [
+        "CAPEC-139",
+        "CWE-23"
+      ],
+      "damage_name": "Service-wide API outage and backend compute or database pool exhaustion",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Relative Path Traversal (CAPEC-139)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Edge API Gateway & GraphQL Query Engine attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Discover unthrottled or compute-intensive API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Rotate client IPs or headers to evade per-client rate limiting",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Relative Path Traversal attack pattern (CAPEC-139)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Edge API Gateway & GraphQL Query Engine",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Relative Path Traversal technique (CAPEC-139)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit missing rate limiting or unbounded resource allocation (CWE-770/CWE-400)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause service-wide api outage and backend compute or database pool exhaustion",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-14",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Client-side Injection-induced Buffer Overflow on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-14",
+        "CWE-120"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Client-side Injection-induced Buffer Overflow (CAPEC-14)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Client-side Injection-induced Buffer Overflow attack pattern (CAPEC-14)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Client-side Injection-induced Buffer Overflow technique (CAPEC-14)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-141",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Webhook & Document Fetch Microservice",
+      "interfaces": [
+        "rest-api",
+        "imds",
+        "vpc-internal"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Cache Poisoning on Webhook & Document Fetch Microservice",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-141",
+        "CWE-348"
+      ],
+      "damage_name": "Exfiltration of cloud instance IAM credentials and internal service metadata",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Cache Poisoning (CAPEC-141)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Webhook & Document Fetch Microservice attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Submit crafted external URL or redirect payload to backend fetch endpoint",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass egress allowlist using DNS rebinding or alternate IP encoding",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Cache Poisoning attack pattern (CAPEC-141)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Webhook & Document Fetch Microservice",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Cache Poisoning technique (CAPEC-141)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit missing or broken object-level authorization (CWE-639/CWE-863)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause exfiltration of cloud instance iam credentials and internal service metadata",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-143",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Detect Unpublicized Web Pages on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-143",
+        "CWE-425"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Detect Unpublicized Web Pages (CAPEC-143)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Detect Unpublicized Web Pages attack pattern (CAPEC-143)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Detect Unpublicized Web Pages technique (CAPEC-143)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-147",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "XML Ping of the Death on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-147",
+        "CWE-400"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute XML Ping of the Death (CAPEC-147)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit XML Ping of the Death attack pattern (CAPEC-147)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute XML Ping of the Death technique (CAPEC-147)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-15",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Command Delimiters on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-15",
+        "CWE-146"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Command Delimiters (CAPEC-15)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Command Delimiters attack pattern (CAPEC-15)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Command Delimiters technique (CAPEC-15)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper neutralization of SQL or query syntax (CWE-89)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-16",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Dictionary-based Password Attack on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-16",
+        "CWE-521"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Dictionary-based Password Attack (CAPEC-16)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Dictionary-based Password Attack attack pattern (CAPEC-16)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Dictionary-based Password Attack technique (CAPEC-16)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-170",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Web Application Fingerprinting on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-170",
+        "CWE-497"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Web Application Fingerprinting (CAPEC-170)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Web Application Fingerprinting attack pattern (CAPEC-170)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Web Application Fingerprinting technique (CAPEC-170)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-174",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Flash Parameter Injection on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-174",
+        "CWE-88"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Flash Parameter Injection (CAPEC-174)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Flash Parameter Injection attack pattern (CAPEC-174)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Flash Parameter Injection technique (CAPEC-174)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-18",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "XSS Targeting Non-Script Elements on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-18",
+        "CWE-80"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute XSS Targeting Non-Script Elements (CAPEC-18)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit XSS Targeting Non-Script Elements attack pattern (CAPEC-18)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute XSS Targeting Non-Script Elements technique (CAPEC-18)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit cross-site scripting or request forgery weakness (CWE-79/CWE-352)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-196",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Session Credential Falsification through Forging on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-196",
+        "CWE-384"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Session Credential Falsification through Forging (CAPEC-196)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Session Credential Falsification through Forging attack pattern (CAPEC-196)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Session Credential Falsification through Forging technique (CAPEC-196)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-198",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "XSS Targeting Error Pages on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-198",
+        "CWE-81"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute XSS Targeting Error Pages (CAPEC-198)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit XSS Targeting Error Pages attack pattern (CAPEC-198)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute XSS Targeting Error Pages technique (CAPEC-198)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper neutralization of SQL or query syntax (CWE-89)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-20",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Edge API Gateway & GraphQL Query Engine",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Encryption Brute Forcing on Edge API Gateway & GraphQL Query Engine",
+      "stride": "denial-of-service",
+      "catalog_ids": [
+        "CAPEC-20",
+        "CWE-326"
+      ],
+      "damage_name": "Service-wide API outage and backend compute or database pool exhaustion",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Encryption Brute Forcing (CAPEC-20)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Edge API Gateway & GraphQL Query Engine attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Discover unthrottled or compute-intensive API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Rotate client IPs or headers to evade per-client rate limiting",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Encryption Brute Forcing attack pattern (CAPEC-20)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Edge API Gateway & GraphQL Query Engine",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Encryption Brute Forcing technique (CAPEC-20)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              },
+              {
+                "label": "Exploit missing rate limiting or unbounded resource allocation (CWE-770/CWE-400)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause service-wide api outage and backend compute or database pool exhaustion",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-201",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Serialized Data External Linking on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-201",
+        "CWE-829"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Serialized Data External Linking (CAPEC-201)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Serialized Data External Linking attack pattern (CAPEC-201)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Serialized Data External Linking technique (CAPEC-201)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-21",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Exploitation of Trusted Identifiers on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-21",
+        "CWE-290"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Exploitation of Trusted Identifiers (CAPEC-21)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Exploitation of Trusted Identifiers attack pattern (CAPEC-21)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Exploitation of Trusted Identifiers technique (CAPEC-21)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-219",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "XML Routing Detour Attacks on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-219",
+        "CWE-441"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute XML Routing Detour Attacks (CAPEC-219)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit XML Routing Detour Attacks attack pattern (CAPEC-219)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute XML Routing Detour Attacks technique (CAPEC-219)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-228",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "DTD Injection on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-228",
+        "CWE-829"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute DTD Injection (CAPEC-228)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit DTD Injection attack pattern (CAPEC-228)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute DTD Injection technique (CAPEC-228)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-229",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Serialized Data Parameter Blowup on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-229",
+        "CWE-770"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Serialized Data Parameter Blowup (CAPEC-229)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Serialized Data Parameter Blowup attack pattern (CAPEC-229)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Serialized Data Parameter Blowup technique (CAPEC-229)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-230",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Serialized Data with Nested Payloads on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-230",
+        "CWE-112"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Serialized Data with Nested Payloads (CAPEC-230)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Serialized Data with Nested Payloads attack pattern (CAPEC-230)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Serialized Data with Nested Payloads technique (CAPEC-230)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-237",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Cloud IAM Control Plane & Multi-Tenant Object Storage",
+      "interfaces": [
+        "cloud-iam",
+        "object-storage",
+        "rest-api"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Escaping a Sandbox by Calling Code in Another Language on Cloud IAM Control Plane & Multi-Tenant Object Storage",
+      "stride": "elevation-of-privilege",
+      "catalog_ids": [
+        "CAPEC-237",
+        "CWE-693"
+      ],
+      "damage_name": "Cross-tenant privilege escalation and unauthorized access to customer cloud data",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Escaping a Sandbox by Calling Code in Another Language (CAPEC-237)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Cloud IAM Control Plane & Multi-Tenant Object Storage attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Authenticate as a low-privilege tenant user or workload identity",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Enumerate exposed resource identifiers, IAM roles, or bucket policies",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Escaping a Sandbox by Calling Code in Another Language attack pattern (CAPEC-237)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Cloud IAM Control Plane & Multi-Tenant Object Storage",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Escaping a Sandbox by Calling Code in Another Language technique (CAPEC-237)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              },
+              {
+                "label": "Exploit improper privilege management or cloud ACL misconfiguration (CWE-269/CWE-284)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause cross-tenant privilege escalation and unauthorized access to customer cloud data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-247",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "XSS Using Invalid Characters on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-247",
+        "CWE-86"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute XSS Using Invalid Characters (CAPEC-247)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit XSS Using Invalid Characters attack pattern (CAPEC-247)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute XSS Using Invalid Characters technique (CAPEC-247)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-25",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Edge API Gateway & GraphQL Query Engine",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Forced Deadlock on Edge API Gateway & GraphQL Query Engine",
+      "stride": "denial-of-service",
+      "catalog_ids": [
+        "CAPEC-25",
+        "CWE-412"
+      ],
+      "damage_name": "Service-wide API outage and backend compute or database pool exhaustion",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Forced Deadlock (CAPEC-25)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Edge API Gateway & GraphQL Query Engine attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Discover unthrottled or compute-intensive API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Rotate client IPs or headers to evade per-client rate limiting",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Forced Deadlock attack pattern (CAPEC-25)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Edge API Gateway & GraphQL Query Engine",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Forced Deadlock technique (CAPEC-25)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              },
+              {
+                "label": "Exploit missing rate limiting or unbounded resource allocation (CWE-770/CWE-400)",
+                "gate": null,
+                "feasibility": "low",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause service-wide api outage and backend compute or database pool exhaustion",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-250",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "XML Injection on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-250",
+        "CWE-91"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute XML Injection (CAPEC-250)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit XML Injection attack pattern (CAPEC-250)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute XML Injection technique (CAPEC-250)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper neutralization of SQL or query syntax (CWE-89)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-256",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "SOAP Array Overflow on Multi-Tenant Customer Account REST API",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-256",
+        "CWE-805"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute SOAP Array Overflow (CAPEC-256)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit SOAP Array Overflow attack pattern (CAPEC-256)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute SOAP Array Overflow technique (CAPEC-256)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-27",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Cloud IAM Control Plane & Multi-Tenant Object Storage",
+      "interfaces": [
+        "cloud-iam",
+        "object-storage",
+        "rest-api"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Leveraging Race Conditions via Symbolic Links on Cloud IAM Control Plane & Multi-Tenant Object Storage",
+      "stride": "elevation-of-privilege",
+      "catalog_ids": [
+        "CAPEC-27",
+        "CWE-367"
+      ],
+      "damage_name": "Cross-tenant privilege escalation and unauthorized access to customer cloud data",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Leveraging Race Conditions via Symbolic Links (CAPEC-27)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Cloud IAM Control Plane & Multi-Tenant Object Storage attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Authenticate as a low-privilege tenant user or workload identity",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Enumerate exposed resource identifiers, IAM roles, or bucket policies",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Leveraging Race Conditions via Symbolic Links attack pattern (CAPEC-27)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Cloud IAM Control Plane & Multi-Tenant Object Storage",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Leveraging Race Conditions via Symbolic Links technique (CAPEC-27)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper neutralization of SQL or query syntax (CWE-89)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause cross-tenant privilege escalation and unauthorized access to customer cloud data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-273",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "HTTP Response Smuggling on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-273",
+        "CWE-74"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute HTTP Response Smuggling (CAPEC-273)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit HTTP Response Smuggling attack pattern (CAPEC-273)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute HTTP Response Smuggling technique (CAPEC-273)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-275",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "DNS Rebinding on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-275",
+        "CWE-350"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute DNS Rebinding (CAPEC-275)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit DNS Rebinding attack pattern (CAPEC-275)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute DNS Rebinding technique (CAPEC-275)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-279",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "SOAP Manipulation on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-279",
+        "CWE-707"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute SOAP Manipulation (CAPEC-279)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit SOAP Manipulation attack pattern (CAPEC-279)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute SOAP Manipulation technique (CAPEC-279)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit missing or broken object-level authorization (CWE-639/CWE-863)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-3",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Using Leading 'Ghost' Character Sequences to Bypass Input Filters on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-3",
+        "CWE-173"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Using Leading 'Ghost' Character Sequences to Bypass Input Filters (CAPEC-3)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Using Leading 'Ghost' Character Sequences to Bypass Input Filters attack pattern (CAPEC-3)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Using Leading 'Ghost' Character Sequences to Bypass Input Filters technique (CAPEC-3)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit cross-site scripting or request forgery weakness (CWE-79/CWE-352)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-302",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "TCP FIN Scan on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-302",
+        "CWE-200"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute TCP FIN Scan (CAPEC-302)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit TCP FIN Scan attack pattern (CAPEC-302)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute TCP FIN Scan technique (CAPEC-302)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit cross-site scripting or request forgery weakness (CWE-79/CWE-352)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-303",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "TCP Xmas Scan on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-303",
+        "CWE-200"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute TCP Xmas Scan (CAPEC-303)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit TCP Xmas Scan attack pattern (CAPEC-303)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute TCP Xmas Scan technique (CAPEC-303)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit cross-site scripting or request forgery weakness (CWE-79/CWE-352)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-304",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "TCP Null Scan on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-304",
+        "CWE-200"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute TCP Null Scan (CAPEC-304)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit TCP Null Scan attack pattern (CAPEC-304)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute TCP Null Scan technique (CAPEC-304)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit cross-site scripting or request forgery weakness (CWE-79/CWE-352)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-308",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "UDP Scan on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-308",
+        "CWE-200"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute UDP Scan (CAPEC-308)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit UDP Scan attack pattern (CAPEC-308)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute UDP Scan technique (CAPEC-308)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-31",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Accessing/Intercepting/Modifying HTTP Cookies on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-31",
+        "CWE-565"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Accessing/Intercepting/Modifying HTTP Cookies (CAPEC-31)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Accessing/Intercepting/Modifying HTTP Cookies attack pattern (CAPEC-31)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Accessing/Intercepting/Modifying HTTP Cookies technique (CAPEC-31)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-320",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Edge API Gateway & GraphQL Query Engine",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "TCP Timestamp Probe on Edge API Gateway & GraphQL Query Engine",
+      "stride": "denial-of-service",
+      "catalog_ids": [
+        "CAPEC-320",
+        "CWE-200"
+      ],
+      "damage_name": "Service-wide API outage and backend compute or database pool exhaustion",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute TCP Timestamp Probe (CAPEC-320)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Edge API Gateway & GraphQL Query Engine attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Discover unthrottled or compute-intensive API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Rotate client IPs or headers to evade per-client rate limiting",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit TCP Timestamp Probe attack pattern (CAPEC-320)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Edge API Gateway & GraphQL Query Engine",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute TCP Timestamp Probe technique (CAPEC-320)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit missing rate limiting or unbounded resource allocation (CWE-770/CWE-400)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause service-wide api outage and backend compute or database pool exhaustion",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-33",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Webhook & Document Fetch Microservice",
+      "interfaces": [
+        "rest-api",
+        "imds",
+        "vpc-internal"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "HTTP Request Smuggling on Webhook & Document Fetch Microservice",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-33",
+        "CWE-444"
+      ],
+      "damage_name": "Exfiltration of cloud instance IAM credentials and internal service metadata",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute HTTP Request Smuggling (CAPEC-33)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Webhook & Document Fetch Microservice attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Submit crafted external URL or redirect payload to backend fetch endpoint",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass egress allowlist using DNS rebinding or alternate IP encoding",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit HTTP Request Smuggling attack pattern (CAPEC-33)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Webhook & Document Fetch Microservice",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute HTTP Request Smuggling technique (CAPEC-33)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause exfiltration of cloud instance iam credentials and internal service metadata",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-34",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "HTTP Response Splitting on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-34",
+        "CWE-74"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute HTTP Response Splitting (CAPEC-34)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit HTTP Response Splitting attack pattern (CAPEC-34)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute HTTP Response Splitting technique (CAPEC-34)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-37",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Retrieve Embedded Sensitive Data on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-37",
+        "CWE-226"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Retrieve Embedded Sensitive Data (CAPEC-37)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Retrieve Embedded Sensitive Data attack pattern (CAPEC-37)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Retrieve Embedded Sensitive Data technique (CAPEC-37)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-39",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Webhook & Document Fetch Microservice",
+      "interfaces": [
+        "rest-api",
+        "imds",
+        "vpc-internal"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Manipulating Opaque Client-based Data Tokens on Webhook & Document Fetch Microservice",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-39",
+        "CWE-353"
+      ],
+      "damage_name": "Exfiltration of cloud instance IAM credentials and internal service metadata",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Manipulating Opaque Client-based Data Tokens (CAPEC-39)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Webhook & Document Fetch Microservice attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Submit crafted external URL or redirect payload to backend fetch endpoint",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass egress allowlist using DNS rebinding or alternate IP encoding",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Manipulating Opaque Client-based Data Tokens attack pattern (CAPEC-39)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Webhook & Document Fetch Microservice",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Manipulating Opaque Client-based Data Tokens technique (CAPEC-39)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause exfiltration of cloud instance iam credentials and internal service metadata",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-41",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Using Meta-characters in E-mail Headers to Inject Malicious Payloads on Multi-Tenant Customer Account REST API",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-41",
+        "CWE-150"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Using Meta-characters in E-mail Headers to Inject Malicious Payloads (CAPEC-41)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Using Meta-characters in E-mail Headers to Inject Malicious Payloads attack pattern (CAPEC-41)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Using Meta-characters in E-mail Headers to Inject Malicious Payloads technique (CAPEC-41)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-460",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "HTTP Parameter Pollution (HPP) on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-460",
+        "CWE-88"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute HTTP Parameter Pollution (HPP) (CAPEC-460)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit HTTP Parameter Pollution (HPP) attack pattern (CAPEC-460)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute HTTP Parameter Pollution (HPP) technique (CAPEC-460)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper neutralization of SQL or query syntax (CWE-89)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-461",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Web Services API Signature Forgery Leveraging Hash Function on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-461",
+        "CWE-328"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Web Services API Signature Forgery Leveraging Hash Function (CAPEC-461)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Web Services API Signature Forgery Leveraging Hash Function attack pattern (CAPEC-461)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Web Services API Signature Forgery Leveraging Hash Function technique (CAPEC-461)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper authentication or token verification (CWE-287/CWE-347)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-462",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Cross-Domain Search Timing on Multi-Tenant Customer Account REST API",
+      "stride": "information-disclosure",
+      "catalog_ids": [
+        "CAPEC-462",
+        "CWE-385"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Cross-Domain Search Timing (CAPEC-462)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Cross-Domain Search Timing attack pattern (CAPEC-462)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Cross-Domain Search Timing technique (CAPEC-462)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit cross-site scripting or request forgery weakness (CWE-79/CWE-352)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-470",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Expanding Control over the Operating System from the Database on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-470",
+        "CWE-250"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Expanding Control over the Operating System from the Database (CAPEC-470)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Expanding Control over the Operating System from the Database attack pattern (CAPEC-470)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Expanding Control over the Operating System from the Database technique (CAPEC-470)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper neutralization of SQL or query syntax (CWE-89)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-49",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Multi-Tenant Customer Account REST API",
+      "interfaces": [
+        "rest-api",
+        "api-gateway",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Password Brute Forcing on Multi-Tenant Customer Account REST API",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-49",
+        "CWE-521"
+      ],
+      "damage_name": "Unauthorized disclosure or integrity loss of multi-tenant web application data",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Password Brute Forcing (CAPEC-49)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Multi-Tenant Customer Account REST API attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Send crafted HTTPS requests to exposed API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Bypass input sanitization or API schema validation rules",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Password Brute Forcing attack pattern (CAPEC-49)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Multi-Tenant Customer Account REST API",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Password Brute Forcing technique (CAPEC-49)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper API input validation or traversal check (CWE-20/CWE-22)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause unauthorized disclosure or integrity loss of multi-tenant web application data",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-491",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Edge API Gateway & GraphQL Query Engine",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Quadratic Data Expansion on Edge API Gateway & GraphQL Query Engine",
+      "stride": "denial-of-service",
+      "catalog_ids": [
+        "CAPEC-491",
+        "CWE-770"
+      ],
+      "damage_name": "Service-wide API outage and backend compute or database pool exhaustion",
+      "impact": "service-impact:major",
+      "tree": {
+        "label": "Execute Quadratic Data Expansion (CAPEC-491)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Edge API Gateway & GraphQL Query Engine attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Discover unthrottled or compute-intensive API gateway endpoints",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Rotate client IPs or headers to evade per-client rate limiting",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Quadratic Data Expansion attack pattern (CAPEC-491)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Edge API Gateway & GraphQL Query Engine",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Quadratic Data Expansion technique (CAPEC-491)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause service-wide api outage and backend compute or database pool exhaustion",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-499",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Android Intent Intercept on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-499",
+        "CWE-925"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Android Intent Intercept (CAPEC-499)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Android Intent Intercept attack pattern (CAPEC-499)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Android Intent Intercept technique (CAPEC-499)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit missing or broken object-level authorization (CWE-639/CWE-863)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-500",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "Public API Gateway & GraphQL Backend-for-Frontend",
+      "interfaces": [
+        "api-gateway",
+        "graphql",
+        "rest-api",
+        "database"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "WebView Injection on Public API Gateway & GraphQL Backend-for-Frontend",
+      "stride": "tampering",
+      "catalog_ids": [
+        "CAPEC-500",
+        "CWE-749"
+      ],
+      "damage_name": "Arbitrary backend database manipulation or remote code execution via API payload",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute WebView Injection (CAPEC-500)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach Public API Gateway & GraphQL Backend-for-Frontend attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Probe public REST or GraphQL parameters for unescaped query evaluation",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Craft injection payload bypassing API gateway schema validation",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit WebView Injection attack pattern (CAPEC-500)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on Public API Gateway & GraphQL Backend-for-Frontend",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute WebView Injection technique (CAPEC-500)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause arbitrary backend database manipulation or remote code execution via api payload",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-504",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Task Impersonation on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-504",
+        "CWE-1021"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Task Impersonation (CAPEC-504)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Task Impersonation attack pattern (CAPEC-504)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Task Impersonation technique (CAPEC-504)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit improper privilege management or cloud ACL misconfiguration (CWE-269/CWE-284)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-capec-capec-509",
+      "source": "MITRE-CAPEC-WEB-API-2.1",
+      "methodology_key": "stride-services-cloud",
+      "lang": "en",
+      "asset_name": "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "interfaces": [
+        "oauth2",
+        "oidc",
+        "rest-api",
+        "tls"
+      ],
+      "properties": [
+        "confidentiality",
+        "integrity",
+        "authorization",
+        "availability"
+      ],
+      "threat_name": "Kerberoasting on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+      "stride": "spoofing",
+      "catalog_ids": [
+        "CAPEC-509",
+        "CWE-522"
+      ],
+      "damage_name": "Impersonation of authenticated users or privileged service accounts",
+      "impact": "service-impact:severe",
+      "tree": {
+        "label": "Execute Kerberoasting (CAPEC-509)",
+        "gate": "seq_and",
+        "feasibility": null,
+        "children": [
+          {
+            "label": "Reach OAuth2 / OIDC Identity Provider & Token Verification Middleware attack surface",
+            "gate": "or",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Intercept or obtain an active user session or OAuth2 bearer token",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Probe token validation endpoint for weak signature or audience checks",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Exploit Kerberoasting attack pattern (CAPEC-509)",
+            "gate": "and",
+            "feasibility": null,
+            "children": [
+              {
+                "label": "Enumerate and probe exposed API surface on OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+                "gate": null,
+                "feasibility": "high",
+                "children": []
+              },
+              {
+                "label": "Execute Kerberoasting technique (CAPEC-509)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              },
+              {
+                "label": "Exploit OS command or unsafe deserialization weakness (CWE-78/CWE-502)",
+                "gate": null,
+                "feasibility": "medium",
+                "children": []
+              }
+            ]
+          },
+          {
+            "label": "Cause impersonation of authenticated users or privileged service accounts",
+            "gate": null,
+            "feasibility": "high",
+            "children": []
+          }
+        ]
+      }
+    }
+  ]
+}

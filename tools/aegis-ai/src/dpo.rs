@@ -122,6 +122,16 @@ pub fn build_dpo_pairs(
                         "<|impact|>operational:major",
                         "<|impact|>operational:extreme",
                         1,
+                    )
+                    .replacen(
+                        "<|impact|>service-impact:severe",
+                        "<|impact|>service-impact:catastrophic",
+                        1,
+                    )
+                    .replacen(
+                        "<|impact|>service-impact:major",
+                        "<|impact|>service-impact:extreme",
+                        1,
                     );
                 if bad_dsl != ex.completion
                     && let Err(err) = verifier.verify_threats_dsl(&bad_dsl)
