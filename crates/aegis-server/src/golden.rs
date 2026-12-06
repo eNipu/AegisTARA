@@ -10,10 +10,10 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// One thing an answer should contain, or does.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Item {
     /// What identifies it, for example an asset and threat category. Case and
@@ -25,7 +25,7 @@ pub struct Item {
 }
 
 /// What experts expect for one input.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
     /// What the answer should contain.
@@ -36,7 +36,7 @@ pub struct Case {
 }
 
 /// What a feature answered for one case.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Answer {
     /// What it produced.
@@ -47,7 +47,7 @@ pub struct Answer {
 }
 
 /// Counts of one answer, or of a whole run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Score {
     /// Expected items.
     pub expected: u64,
@@ -130,7 +130,7 @@ pub fn score(case: &Case, answer: &Answer) -> Score {
 }
 
 /// The least a feature must reach, in thousandths.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Thresholds {
     /// Expected items found.
@@ -144,7 +144,7 @@ pub struct Thresholds {
 }
 
 /// Why a run does not pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shortfall {
     /// The run has no expected item, so it shows nothing.
     NothingExpected,

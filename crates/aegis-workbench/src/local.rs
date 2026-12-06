@@ -31,7 +31,12 @@ fn done(ws: &mut Workspace, res: Result<(), WorkspaceError>) -> Result<(), Strin
     confirm(ws)
 }
 
-pub(crate) fn review_tree_suggestions(
+/// Applies a suggestion-branch review action on `tree` and confirms it locally.
+///
+/// # Errors
+///
+/// The text of the refused review action or op; the project is left as it was.
+pub fn review_tree_suggestions(
     ws: &mut Workspace,
     tree: TreeId,
     action: TreeSuggestionAction,
