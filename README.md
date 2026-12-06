@@ -5,8 +5,9 @@ A learning project: a Threat Analysis and Risk Assessment (TARA) tool, written f
 - A native desktop client talks to a server that each customer company hosts in its own cloud.
 - Users log in with their company credentials.
 - Automotive first (ISO/SAE 21434, UN R155). Other methodologies come later as data packs.
-- Visual attack trees with feasibility scoring, explain-why for every number, versions and baselines, and executive reports.
-- AI features are planned in the backlog.
+- Visual attack trees and interactive architecture diagrams with feasibility scoring, explain-why for every number, ReqIF exchange, company library, versions and baselines, and executive reports.
+- Optional server-side AI gateway (off by default) with policy/egress controls, golden-set gating, deterministic engine number verification, and human-reviewed translation.
+- External issue-tracker connectors (Jira Cloud / Data Center) and a public plugin API backed by scoped service-account tokens.
 
 ## License
 
@@ -23,14 +24,15 @@ record: [docs/adr/0076-repository-license.md](docs/adr/0076-repository-license.m
 
 ## Status
 
-The deterministic core, the server, password and OIDC login, the canvas
-engine, the client core, offline licensing, baselines, reports and release
-scaffolding are built and tested end to end. The desktop app is being moved to
-GPUI (decision D44): some screens, including server administration, are not in
-it yet. Reports share one document model (HTML, PDF and XLSX) with
-selectable sections, filters, branding and a per-export audit record, and the
-UI and reports are translated into English and Japanese (with a pseudo-locale
-for layout tests). A test server runs on Railway
+The **beta** is built and tested end to end across all 8 workspace crates:
+deterministic risk engine, server, password and OIDC+DPoP login, scoped service
+account tokens, interactive attack-tree and architecture-diagram canvases,
+ReqIF exchange, company library, Jira Cloud / Data Center connectors, server-side
+AI gateway (Wave 1 drafting, deterministic engine-count verification, and
+human-reviewed translation, off by default), persistent encrypted admin state,
+offline licensing, baselines, reports (HTML, PDF, XLSX in English and Japanese),
+and release scaffolding. The desktop app runs on GPUI (decision D44; some admin
+screens are still CLI/RPC-only). A test server runs on Railway
 ([docs/railway.md](docs/railway.md)). Roadmap and open items:
 [docs/status-and-roadmap.md](docs/status-and-roadmap.md).
 Running the server: [docs/deployment.md](docs/deployment.md).
@@ -50,8 +52,48 @@ Start with [docs/current-architecture.md](docs/current-architecture.md) for the
 post-hardening overview of the crates, runtime modes, authoritative state,
 and recovery paths. Struct-level detail lives in
 [docs/architecture.md](docs/architecture.md) (Part I: `aegis-model`, Part II:
-the rest of the system). Build and test from the repo
-root:
+the rest of the system).
+
+## Running the Beta
+
+### Build from source (clean release build)
+
+```sh
+cargo build --release --workspace --locked
+```
+
+### 1. Standalone Desktop GUI (no server required)
+
+Opens the native GPUI workbench directly with local workspace folders and built-in sample TARA projects:
+
+```sh
+cargo run --release --package aegis-workbench --bin aegis-workbench
+```
+
+### 2. Local Beta Server + Desktop GUI
+
+Start `aegis-server` locally with password login and persistent encrypted admin state (connectors, service account tokens, and AI gateway configuration):
+
+```sh
+AEGIS_DEV_LICENSE=1 \
+AEGIS_AUTH=password \
+AEGIS_ADMIN_USERNAME=admin \
+AEGIS_ADMIN_PASSWORD=aegis-admin-dev \
+AEGIS_LISTEN=127.0.0.1:50051 \
+AEGIS_SERVER_NAME="AegisTARA Local" \
+AEGIS_STATE_DIR=.aegis-local-state \
+AEGIS_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+RUST_LOG=info \
+cargo run --release --package aegis-server --bin aegis-server --features aegis-server/dev-license,aegis-auth/os-keychain
+```
+
+In a second terminal, launch the GUI and sign in at `http://127.0.0.1:50051` with `admin` / `aegis-admin-dev`:
+
+```sh
+RUST_LOG=info cargo run --release --package aegis-workbench --bin aegis-workbench
+```
+
+To build and test the whole workspace in debug mode:
 
 ```sh
 cargo build --workspace
@@ -70,10 +112,11 @@ Use the Run Configuration dropdown in the top-right toolbar and click the green
 
 | Run Configuration | Purpose |
 |---|---|
+| **`1. Run Beta GUI (Release)`** | Builds and launches the optimized release build of `aegis-workbench` (`run --release --package aegis-workbench --bin aegis-workbench`). |
 | **`2. Run Server + GUI (Password Login)`** | Starts the local server with password authentication and opens the desktop GUI at the login screen. Log in with user **`admin`** and password **`aegis-admin-dev`**. |
-| **`3. Server (Password Login)`** | Starts `aegis-server` alone on `127.0.0.1:50051` with password login (`admin` / `aegis-admin-dev`). |
-| **`4. GUI (Desktop App)`** | Starts `aegis-workbench`; enter `http://127.0.0.1:50051` as the server address. |
-| **`5. Server (Dev Auto-Login)`** | Starts `aegis-server` alone on `127.0.0.1:50051` with development auth (`AEGIS_AUTH=dev`). |
+| **`3. Server (Password Login)`** | Starts `aegis-server` alone on `127.0.0.1:50051` with password login (`admin` / `aegis-admin-dev`) and local state persisted in `.aegis-local-state/`. |
+| **`4. GUI (Desktop App)`** | Starts the dev build of `aegis-workbench` (default selected configuration); works standalone or connects to `http://127.0.0.1:50051`. |
+| **`5. Server (Dev Auto-Login)`** | Starts `aegis-server` alone on `127.0.0.1:50051` with loopback development auth (`--features aegis-server/dev-license,aegis-server/dev-auth,aegis-auth/os-keychain`, `AEGIS_AUTH=dev`). |
 | **`7. Build Workspace`** | Builds all workspace targets (`build --workspace --features aegis-server/dev-license,aegis-auth/os-keychain`). |
 | **`8. Test Workspace`** | Runs the full test suite (`test --workspace`). |
 | **`9. Smoke Test Server`** | Runs the `smoke` example client against `http://127.0.0.1:50051` (`admin` / `aegis-admin-dev`) to verify a running password-login server. |
@@ -88,16 +131,17 @@ recreate or customize them manually in **Run → Edit Configurations…**
    - **Command (Password Login):** `run --package aegis-server --bin aegis-server --features aegis-server/dev-license,aegis-auth/os-keychain`
    - **Command (Dev Auto-Login, loopback-only opt-in):** `run --package aegis-server --bin aegis-server --features aegis-server/dev-license,aegis-server/dev-auth,aegis-auth/os-keychain`
    - **Environment variables (Password Login):**
-     `AEGIS_DEV_LICENSE=1`; `AEGIS_AUTH=password`; `AEGIS_ADMIN_USERNAME=admin`; `AEGIS_ADMIN_PASSWORD=aegis-admin-dev`; `AEGIS_LISTEN=127.0.0.1:50051`; `AEGIS_SERVER_NAME=AegisTARA Local`; `RUST_LOG=info`
+     `AEGIS_DEV_LICENSE=1`; `AEGIS_AUTH=password`; `AEGIS_ADMIN_USERNAME=admin`; `AEGIS_ADMIN_PASSWORD=aegis-admin-dev`; `AEGIS_LISTEN=127.0.0.1:50051`; `AEGIS_SERVER_NAME=AegisTARA Local`; `AEGIS_STATE_DIR=.aegis-local-state`; `AEGIS_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`; `RUST_LOG=info`
    - **Environment variables (Dev Auto-Login — rejected in normal builds without `dev-auth`):**
      `AEGIS_DEV_LICENSE=1`; `AEGIS_AUTH=dev`; `AEGIS_LISTEN=127.0.0.1:50051`; `AEGIS_SERVER_NAME=AegisTARA Dev`; `RUST_LOG=info`
 2. **GUI (`aegis-workbench`)**
-   - **Command:** `run --package aegis-workbench --bin aegis-workbench`
-   - **Environment variables:** `RUST_LOG=info`. Type the server address in the app.
+   - **Command (Dev):** `run --package aegis-workbench --bin aegis-workbench`
+   - **Command (Release):** `run --release --package aegis-workbench --bin aegis-workbench`
+   - **Environment variables:** `RUST_LOG=info`. Note: `aegis-workbench` already enables `os-keychain` via `aegis-client`; do not pass `--features aegis-auth/os-keychain` to `--package aegis-workbench`.
 3. **Both at once (`Compound`)**
    - Add a **Compound** configuration containing the Server and matching GUI configurations so both launch with one click.
 
-> **Tip:** Passing `--features aegis-server/dev-license,aegis-auth/os-keychain` to both the server and GUI configurations keeps a single unified Cargo feature graph, preventing recompilation when switching between targets. The root `Cargo.toml` also sets `[profile.dev.package."*"] opt-level = 2` (and `opt-level = 1` for workspace crates) so rendering, path rasterizing and font shaping run smoothly even in debug/dev runs.
+> **Tip:** The root `Cargo.toml` sets `[profile.dev.package."*"] opt-level = 2` (and `opt-level = 1` for workspace crates) so GPUI rendering, path rasterizing, and font shaping run smoothly even in debug/dev runs. For maximum responsiveness and beta testing, use **`1. Run Beta GUI (Release)`**.
 
 ## Documents
 
@@ -115,6 +159,8 @@ recreate or customize them manually in **Run → Edit Configurations…**
 12. [docs/review-requirements.md](docs/review-requirements.md): what to review before the work is accepted.
 13. [docs/railway.md](docs/railway.md): the test server on Railway.
 14. [docs/security-pack/](docs/security-pack/README.md): the product security pack, in English and Japanese, for a buyer's security team and for answering vendor questionnaires.
+15. [docs/plugin-api.md](docs/plugin-api.md): public plugin API, scoped service-account tokens, and the example GitHub Issues bridge.
+16. [docs/tool-qualification.md](docs/tool-qualification.md): ISO/SAE 21434 tool qualification evidence kit.
 
 ## Continuous integration
 

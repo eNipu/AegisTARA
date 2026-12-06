@@ -1,7 +1,7 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="5. Server (Dev Auto-Login)" type="CargoCommandRunConfiguration" factoryName="Cargo Command">
     <option name="buildProfileId" value="dev" />
-    <option name="command" value="run --package aegis-server --bin aegis-server --features aegis-server/dev-license,aegis-auth/os-keychain" />
+    <option name="command" value="run --package aegis-server --bin aegis-server --features aegis-server/dev-license,aegis-server/dev-auth,aegis-auth/os-keychain" />
     <option name="workingDirectory" value="file://$PROJECT_DIR$" />
     <envs>
       <env name="AEGIS_DEV_LICENSE" value="1" />

@@ -42,6 +42,9 @@ deploy/license.aegis
 # macOS Finder metadata
 .DS_Store
 
+# Local dev server persistent state (AEGIS_STATE_DIR)
+.aegis-local-state/
+
 # graphify knowledge graph: generated from the code, rebuild with /graphify
 graphify-out/
 .taktfab/

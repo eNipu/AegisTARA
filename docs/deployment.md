@@ -90,6 +90,22 @@ and run `up -d --no-build`. Hand the new installers to users.
   trust store, or against `AEGIS_DB_CA_FILE` for a private certificate
   authority.
 
+## Persistent admin state (connectors, service accounts, AI gateway)
+
+To preserve external connector credentials (Jira Cloud / Data Center), scoped
+service-account token digests, and server-side AI gateway providers/policies
+across server restarts, set both:
+
+- `AEGIS_STATE_DIR`: directory path where the server writes atomic `0600` state
+  files (`connectors.json`, `service_accounts.json`, `ai_gateway.json`).
+- `AEGIS_SECRET_KEY`: 64-character hex string (256-bit key) used with
+  AES-256-GCM to encrypt connector credentials and AI provider API keys at rest.
+  Generate one with `openssl rand -hex 32`.
+
+The server refuses to start if `AEGIS_STATE_DIR` is set without
+`AEGIS_SECRET_KEY`, and never writes plaintext API keys, Jira tokens, or
+service-account bearer secrets to disk.
+
 ## Event log size
 
 Every server keeps an event log (logins, exports, baselines, deleted
