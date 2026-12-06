@@ -169,13 +169,17 @@ pub enum AuditKind {
     MembershipChanged,
     /// A project membership was removed (job 058).
     MembershipRemoved,
+    /// An admin issued a scoped service account API token (job 106).
+    ServiceTokenCreated,
+    /// An admin revoked a service account API token (job 106).
+    ServiceTokenRevoked,
 }
 
 impl AuditKind {
     /// Every kind, so a backend can read a stored name back. Adding a kind
     /// means adding it here; the test `every_kind_is_listed_and_round_trips`
     /// fails if it is missing.
-    pub const ALL: [AuditKind; 15] = [
+    pub const ALL: [AuditKind; 17] = [
         AuditKind::LoginOk,
         AuditKind::LoginFailed,
         AuditKind::Logout,
@@ -191,6 +195,8 @@ impl AuditKind {
         AuditKind::EventsTrimmed,
         AuditKind::MembershipChanged,
         AuditKind::MembershipRemoved,
+        AuditKind::ServiceTokenCreated,
+        AuditKind::ServiceTokenRevoked,
     ];
 
     /// The kind with this stored name, if there is one.
@@ -220,6 +226,8 @@ impl AuditKind {
             AuditKind::EventsTrimmed => 12,
             AuditKind::MembershipChanged => 13,
             AuditKind::MembershipRemoved => 14,
+            AuditKind::ServiceTokenCreated => 15,
+            AuditKind::ServiceTokenRevoked => 16,
         }
     }
 
@@ -242,6 +250,8 @@ impl AuditKind {
             AuditKind::EventsTrimmed => "events_trimmed",
             AuditKind::MembershipChanged => "membership_changed",
             AuditKind::MembershipRemoved => "membership_removed",
+            AuditKind::ServiceTokenCreated => "service_token_created",
+            AuditKind::ServiceTokenRevoked => "service_token_revoked",
         }
     }
 }
