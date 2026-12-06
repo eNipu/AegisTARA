@@ -172,6 +172,7 @@ async fn connector_rpcs_configure_push_and_pull_into_project_snapshot() {
             lock_token: lease.token.clone(),
             base_seq: 0,
             ops: vec![codec.encode(&add_req).expect("encode").into()],
+            company_library_item_ids: Vec::new(),
         },
     ))
     .await
