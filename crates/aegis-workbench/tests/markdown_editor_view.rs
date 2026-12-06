@@ -281,3 +281,77 @@ fn spelling_checks_are_explicit_and_follow_the_current_draft(cx: &mut TestAppCon
     assert!(!cx.read_entity(&view, |e, cx| e.offers_spell_check(cx)));
     assert!(commits(&log).is_empty());
 }
+
+#[gpui::test]
+fn header_and_slash_suggestions_insert_cleanly(cx: &mut TestAppContext) {
+    let (view, log, cx) = open(cx);
+    assert!(begin(&view, cx));
+
+    // Typing `## ov` suggests TARA `## Item Overview`.
+    draft(&view, cx, "## ov");
+    let items = cx.read_entity(&view, |e, _| e.suggestion_items());
+    assert!(
+        items.iter().any(|s| s == "Item Overview"),
+        "expected Item Overview in header suggestions, got {items:?}"
+    );
+    let idx = items
+        .iter()
+        .position(|s| s == "Item Overview")
+        .expect("Item Overview index");
+    cx.update(|window, cx| view.update(cx, |e, cx| e.pick_suggestion(idx, window, cx)));
+    redraw(cx);
+    assert_eq!(
+        cx.read_entity(&view, |e, cx| e.draft(cx)).as_deref(),
+        Some("## Item Overview")
+    );
+
+    // Typing `/todo` suggests Checklist and inserts `- [ ] `.
+    draft(&view, cx, "/todo");
+    let slash_items = cx.read_entity(&view, |e, _| e.suggestion_items());
+    assert_eq!(slash_items, vec!["Checklist".to_owned()]);
+    cx.update(|window, cx| view.update(cx, |e, cx| e.pick_suggestion(0, window, cx)));
+    redraw(cx);
+    assert_eq!(
+        cx.read_entity(&view, |e, cx| e.draft(cx)).as_deref(),
+        Some("- [ ] ")
+    );
+    assert!(commits(&log).is_empty());
+}
+
+#[gpui::test]
+fn logseq_block_editing_preserves_sibling_blocks_and_commits_full_doc(cx: &mut TestAppContext) {
+    let (view, log, cx) = open(cx);
+    let initial = "# A\n\nBody\n\n- one";
+    cx.update(|_, cx| {
+        view.update(cx, |e, cx| {
+            e.set_text(initial.to_owned(), initial.to_owned(), cx);
+        });
+    });
+
+    // Clicking block 1 opens directly into block 1 while keeping blocks 0 and 2 intact.
+    assert!(cx.update(|window, cx| view.update(cx, |e, cx| e.begin_edit_at_block(1, window, cx))));
+    assert_eq!(cx.read_entity(&view, |e, _| e.block_count()), 3);
+    assert_eq!(
+        cx.read_entity(&view, |e, _| e.active_block_index()),
+        Some(1)
+    );
+    assert_eq!(
+        cx.read_entity(&view, |e, cx| e.draft(cx)).as_deref(),
+        Some(initial)
+    );
+
+    // Focus block 0, then block 2, and verify commit emits the full joined document.
+    cx.update(|window, cx| view.update(cx, |e, cx| e.focus_block(0, false, window, cx)));
+    assert_eq!(
+        cx.read_entity(&view, |e, _| e.active_block_index()),
+        Some(0)
+    );
+    cx.update(|window, cx| view.update(cx, |e, cx| e.focus_block(2, false, window, cx)));
+    assert_eq!(
+        cx.read_entity(&view, |e, _| e.active_block_index()),
+        Some(2)
+    );
+    assert!(cx.update(|_, cx| view.update(cx, |e, cx| e.commit(cx))));
+    assert!(!editing(&view, cx));
+    assert!(commits(&log).is_empty());
+}
