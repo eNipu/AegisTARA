@@ -135,6 +135,16 @@ impl TableTab {
         self.edit_columns(|s| s.set_column_width(table, key, next), cx);
     }
 
+    /// Sets column `key` to an explicit width (clamped to `48..=640`) and persists it.
+    pub fn set_column_width(&mut self, key: &str, width: u16, cx: &mut Context<Self>) {
+        let table = self.table;
+        let clamped = width.clamp(
+            super::table_tab::MIN_COL_WIDTH,
+            super::table_tab::MAX_COL_WIDTH,
+        );
+        self.edit_columns(|s| s.set_column_width(table, key, clamped), cx);
+    }
+
     /// Returns the table to the columns, order and widths of its spec.
     pub fn reset_columns(&mut self, cx: &mut Context<Self>) {
         let table = self.table;

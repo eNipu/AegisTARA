@@ -19,7 +19,7 @@ use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex};
 
 use super::color;
-use super::icons::icon;
+use super::icons::{explorer_row_icon, lucide_icon};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -196,7 +196,17 @@ impl ExplorerPanel {
         let tr = |key| catalog.tr(key);
         let folder = div().child(
             base_button("base-folder", tr("explorer-base-folder"))
-                .child(if self.base_expanded { " ▾" } else { " ▸" })
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    Icon::new(if self.base_expanded {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .xsmall(),
+                )
                 .on_click(cx.listener(|p, _, _, cx| {
                     p.base_expanded = !p.base_expanded;
                     cx.notify();
@@ -410,16 +420,39 @@ fn row(
     );
     let label = SharedString::from(r.label.clone());
     let wash = color(&t.accent_wash);
+    let hover_bg = color(&t.raised);
+    let guide_color = color(&t.line);
+    let icon_color = if selected {
+        color(&t.accent)
+    } else {
+        color(&t.ink_muted)
+    };
+    let guides = (0..r.depth).map(|_| {
+        div()
+            .w(px(14.))
+            .h(px(24.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().w(px(1.)).h_full().bg(guide_color))
+    });
     div()
         .id(ix)
         .flex()
         .items_center()
         .gap_1()
-        .pl(px(4. + 14. * f32::from(r.depth)))
+        .mx_1()
+        .pl_1()
         .pr_2()
-        .when(selected, |d| d.bg(wash))
+        .py_0p5()
+        .rounded_md()
+        .cursor_pointer()
+        .when(selected, |d| d.bg(wash).font_medium())
+        .when(!selected, |d| d.hover(move |s| s.bg(hover_bg)))
+        .children(guides)
         .child(chevron)
-        .child(Icon::new(icon(r.icon).unwrap_or(IconName::File)).small())
+        .child(explorer_row_icon(r).small().text_color(icon_color))
         .child(div().truncate().child(label.clone()))
         .when(r.linked, |d| d.child("\u{21e2}"))
         .children(base.map(|m| {
@@ -491,6 +524,7 @@ impl Render for ExplorerPanel {
             row(ix, r, selected, base, subtotals, t, &self.workbench)
         });
         let wb = self.workbench.clone();
+        let filter_entity = self.filter.clone();
         let tree = div()
             .id("explorer")
             .key_context("Explorer")
@@ -504,13 +538,124 @@ impl Render for ExplorerPanel {
                 cx.listener(|p, _, window, cx| window.focus(&p.focus_handle, cx)),
             )
             .on_key_down(move |ev, window, cx| {
-                // Escape has no command-table row: it only lets go.
                 if ev.keystroke.key == "escape" {
-                    on_workbench(&wb, window, cx, |w, _, cx| w.let_go(cx));
+                    let has_filter = !filter_entity.read(cx).value().is_empty();
+                    on_workbench(&wb, window, cx, move |w, window, cx| {
+                        if has_filter {
+                            w.clear_explorer_filter(window, cx);
+                        } else {
+                            w.let_go(cx);
+                        }
+                    });
                 }
             })
             .children(rows)
             .children(self.base_folder(cx));
+        let is_dark = cx.theme().is_dark();
+        let muted = color(&t.ink_muted);
+        let hover_util = color(&t.raised);
+        let line_color = color(&t.line);
+        let has_filter = !self.filter.read(cx).value().is_empty();
+        let util_btn = |id: &'static str, icon_el: Icon| {
+            div()
+                .id(id)
+                .p_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .text_color(muted)
+                .hover(move |s| s.bg(hover_util))
+                .child(icon_el.xsmall())
+        };
+        let (wb_expand, wb_collapse, wb_filter) = (
+            self.workbench.clone(),
+            self.workbench.clone(),
+            self.workbench.clone(),
+        );
+        let utility_strip = h_flex()
+            .px_2()
+            .py_0p5()
+            .gap_1()
+            .items_center()
+            .child(
+                util_btn("explorer-expand-all", lucide_icon("chevrons-up-down")).on_click(
+                    move |_, window, cx| {
+                        on_workbench(&wb_expand, window, cx, |w, _, cx| {
+                            w.expand_all_explorer(cx);
+                        });
+                    },
+                ),
+            )
+            .child(
+                util_btn("explorer-collapse-all", lucide_icon("chevrons-down-up")).on_click(
+                    move |_, window, cx| {
+                        on_workbench(&wb_collapse, window, cx, |w, _, cx| {
+                            w.collapse_all_explorer(cx);
+                        });
+                    },
+                ),
+            )
+            .child(div().flex_1())
+            .child(
+                util_btn(
+                    "explorer-filter-toggle",
+                    if has_filter {
+                        Icon::new(IconName::Close)
+                    } else {
+                        Icon::new(IconName::Search)
+                    },
+                )
+                .on_click(move |_, window, cx| {
+                    on_workbench(&wb_filter, window, cx, move |w, window, cx| {
+                        if has_filter {
+                            w.clear_explorer_filter(window, cx);
+                        } else {
+                            w.focus_explorer_filter(window, cx);
+                        }
+                    });
+                }),
+            );
+        let (wb_theme, wb_keys, wb_palette) = (
+            self.workbench.clone(),
+            self.workbench.clone(),
+            self.workbench.clone(),
+        );
+        let footer_bar = h_flex()
+            .px_2()
+            .py_1()
+            .gap_1()
+            .items_center()
+            .border_t_1()
+            .border_color(line_color)
+            .child(
+                util_btn("explorer-footer-palette", lucide_icon("search")).on_click(
+                    move |_, window, cx| {
+                        on_workbench(&wb_palette, window, cx, |w, window, cx| {
+                            w.run("palette", window, cx);
+                        });
+                    },
+                ),
+            )
+            .child(
+                util_btn("explorer-footer-shortcuts", lucide_icon("keyboard")).on_click(
+                    move |_, window, cx| {
+                        on_workbench(&wb_keys, window, cx, |w, window, cx| {
+                            w.run("shortcuts", window, cx);
+                        });
+                    },
+                ),
+            )
+            .child(div().flex_1())
+            .child(
+                util_btn(
+                    "explorer-footer-theme",
+                    lucide_icon(if is_dark { "sun" } else { "moon" }),
+                )
+                .on_click(move |_, window, cx| {
+                    on_workbench(&wb_theme, window, cx, |w, window, cx| {
+                        w.run("toggle-theme", window, cx);
+                    });
+                }),
+            );
         let mode_btn = |id: &'static str, label: &'static str, target: ExplorerMode| {
             let active = self.mode == target;
             let wb = self.workbench.clone();
@@ -558,8 +703,10 @@ impl Render for ExplorerPanel {
             .bg(cx.theme().sidebar)
             .text_color(cx.theme().sidebar_foreground)
             .child(mode_bar)
-            .child(div().p_1().child(Input::new(&self.filter).small()))
+            .child(div().px_1().pt_1().child(Input::new(&self.filter).small()))
+            .child(utility_strip)
             .child(tree)
+            .child(footer_bar)
     }
 }
 

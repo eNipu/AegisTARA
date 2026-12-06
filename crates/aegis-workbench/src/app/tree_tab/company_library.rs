@@ -229,6 +229,18 @@ impl TreeTab {
         }
     }
 
+    pub(super) fn dismiss_fragment_save(&mut self) -> bool {
+        if self.company.fragment_save.take().is_some() {
+            self.company.write = None;
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn is_company_open(&self) -> bool {
+        self.company.showing
+    }
+
     pub(super) fn company_close(&mut self) {
         self.company.showing = false;
         self.company.picked = None;

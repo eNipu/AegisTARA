@@ -529,3 +529,22 @@ fn auto_layout_clears_only_visible_positions_in_one_undo_step(cx: &mut TestAppCo
         Some(ComponentPosition { x: 410, y: 220 })
     );
 }
+
+#[gpui::test]
+fn item_schematic_supports_pinch_and_button_zoom(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let system = derive(&view, cx);
+    let tab = tab_of(&view, cx, Owner::System(system));
+    assert_eq!(cx.read_entity(&tab, |t, _| t.zoom_percent()), 100);
+
+    tab.update(cx, |t, cx| t.zoom_by_pinch(0.25, cx));
+    assert_eq!(cx.read_entity(&tab, |t, _| t.zoom_percent()), 125);
+
+    tab.update(cx, |t, cx| t.zoom_in(cx));
+    assert!(cx.read_entity(&tab, |t, _| t.zoom_percent()) > 125);
+
+    tab.update(cx, |t, cx| t.zoom_out(cx));
+    tab.update(cx, |t, cx| t.zoom_reset(cx));
+    assert_eq!(cx.read_entity(&tab, |t, _| t.zoom_percent()), 100);
+    redraw(cx);
+}

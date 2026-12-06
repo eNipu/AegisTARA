@@ -1071,3 +1071,53 @@ fn developer_source_view_is_opt_in_closes_filter_and_matches_source_json(cx: &mu
         assert!(t.grid_keys_active());
     });
 }
+
+#[gpui::test]
+fn table_column_width_set_clamps_and_escape_dismisses_in_order(cx: &mut TestAppContext) {
+    let (_catalog, wb, vcx) = open_workbench(cx, None);
+    let key = ExplorerKey::Folder(Owner::Project, Folder::Assets);
+    wb.update_in(vcx, |w, window, cx| w.open(key, window, cx));
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.table_tab(key))
+        .expect("Assets TableTab opens");
+
+    let name_col = vcx.read_entity(&tab, |t, _| {
+        *t.visible_columns()
+            .iter()
+            .find(|c| c.key == "name")
+            .expect("name column exists")
+    });
+
+    // Widen, shrink, and clamp to 48..=640.
+    tab.update(vcx, |t, cx| t.set_column_width("name", 340, cx));
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.width_of(name_col)), 340);
+
+    tab.update(vcx, |t, cx| t.set_column_width("name", 12, cx));
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.width_of(name_col)), 48);
+
+    tab.update(vcx, |t, cx| t.set_column_width("name", 9999, cx));
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.width_of(name_col)), 640);
+
+    // Escape dismisses innermost-first: filter -> chooser -> selection.
+    tab.update_in(vcx, |t, window, cx| {
+        t.set_selection(Some(GridSelection::single(0, 0)), cx);
+        t.toggle_chooser(cx);
+        t.open_filter_for("name", window, cx);
+    });
+    vcx.read_entity(&tab, |t, _| {
+        assert_eq!(t.open_filter_column(), Some("name"));
+        assert!(t.cursor_column().is_some());
+        assert!(t.selection().is_some());
+    });
+
+    assert!(tab.update_in(vcx, |t, w, cx| t.handle_grid_key("escape", false, w, cx)));
+    assert_eq!(vcx.read_entity(&tab, |t, _| t.open_filter_column()), None);
+    assert!(vcx.read_entity(&tab, |t, _| t.cursor_column().is_some()));
+
+    assert!(tab.update_in(vcx, |t, w, cx| t.handle_grid_key("escape", false, w, cx)));
+    assert!(vcx.read_entity(&tab, |t, _| t.cursor_column().is_none()));
+    assert!(vcx.read_entity(&tab, |t, _| t.selection().is_some()));
+
+    assert!(tab.update_in(vcx, |t, w, cx| t.handle_grid_key("escape", false, w, cx)));
+    assert!(vcx.read_entity(&tab, |t, _| t.selection().is_none()));
+}
