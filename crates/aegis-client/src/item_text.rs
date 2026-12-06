@@ -839,3 +839,615 @@ pub fn item_assumptions(project: &Project) -> Vec<ItemEntry> {
         })
         .collect()
 }
+
+/// Visual block classification used by the Logseq-style inline Markdown editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkdownBlockKind {
+    /// `# Heading`.
+    Heading1,
+    /// `## Heading`.
+    Heading2,
+    /// `### Heading`.
+    Heading3,
+    /// `#### Heading` (or deeper).
+    Heading4,
+    /// `> Quote`.
+    Quote,
+    /// Fenced code block (```` ``` ```` or `~~~`).
+    CodeFence,
+    /// `- [ ]` / `- [x]` checklist.
+    Checklist,
+    /// `- ` or `* ` bullet list.
+    BulletList,
+    /// `1. ` numbered list.
+    NumberedList,
+    /// Pipe-delimited Markdown table.
+    Table,
+    /// `---` / `***` / `___` horizontal divider.
+    Divider,
+    /// Plain paragraph.
+    Paragraph,
+}
+
+/// Classifies a single Markdown block by its first non-empty line for live
+/// inline typography while editing.
+#[must_use]
+pub fn block_kind(block: &str) -> MarkdownBlockKind {
+    let Some(first) = block.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return MarkdownBlockKind::Paragraph;
+    };
+    if first.starts_with("```") || first.starts_with("~~~") {
+        MarkdownBlockKind::CodeFence
+    } else if first.starts_with("#### ") || first == "####" {
+        MarkdownBlockKind::Heading4
+    } else if first.starts_with("### ") || first == "###" {
+        MarkdownBlockKind::Heading3
+    } else if first.starts_with("## ") || first == "##" {
+        MarkdownBlockKind::Heading2
+    } else if first.starts_with("# ") || first == "#" {
+        MarkdownBlockKind::Heading1
+    } else if first.starts_with('>') {
+        MarkdownBlockKind::Quote
+    } else if strip_task(first).is_some() {
+        MarkdownBlockKind::Checklist
+    } else if first.starts_with("- ") || first.starts_with("* ") {
+        MarkdownBlockKind::BulletList
+    } else if strip_number(first).is_some() {
+        MarkdownBlockKind::NumberedList
+    } else if first.starts_with('|') {
+        MarkdownBlockKind::Table
+    } else if first == "---" || first == "***" || first == "___" {
+        MarkdownBlockKind::Divider
+    } else {
+        MarkdownBlockKind::Paragraph
+    }
+}
+
+/// Splits Markdown `text` into Logseq-style logical blocks separated by blank
+/// lines, keeping fenced code blocks (` ``` ` / `~~~`) intact even when they
+/// contain internal blank lines. Empty text yields a single empty block.
+#[must_use]
+pub fn split_markdown_blocks(text: &str) -> Vec<String> {
+    if text.is_empty() {
+        return vec![String::new()];
+    }
+    let mut blocks: Vec<String> = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    let mut fence: Option<&str> = None;
+
+    for line in text.split('\n') {
+        let trimmed = line.trim_start();
+        if let Some(marker) = fence {
+            current.push(line);
+            if trimmed.starts_with(marker) {
+                fence = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") {
+            fence = Some("```");
+            current.push(line);
+            continue;
+        }
+        if trimmed.starts_with("~~~") {
+            fence = Some("~~~");
+            current.push(line);
+            continue;
+        }
+        if line.trim().is_empty() {
+            if !current.is_empty() {
+                blocks.push(current.join("\n"));
+                current.clear();
+            }
+        } else {
+            current.push(line);
+        }
+    }
+    if !current.is_empty() {
+        blocks.push(current.join("\n"));
+    }
+    if blocks.is_empty() {
+        blocks.push(String::new());
+    }
+    blocks
+}
+
+/// Joins Logseq-style blocks back into a single Markdown document separated by
+/// blank lines.
+#[must_use]
+pub fn join_markdown_blocks(blocks: &[String]) -> String {
+    blocks.join("\n\n")
+}
+
+/// Extracts all unique ATX headings (`#`..`####`) in `text` (ignoring fenced
+/// code blocks), preserving document order.
+#[must_use]
+pub fn extract_headings(text: &str) -> Vec<(u8, String)> {
+    let mut out: Vec<(u8, String)> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut fence: Option<&str> = None;
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(marker) = fence {
+            if trimmed.starts_with(marker) {
+                fence = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") {
+            fence = Some("```");
+            continue;
+        }
+        if trimmed.starts_with("~~~") {
+            fence = Some("~~~");
+            continue;
+        }
+        let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+        if (1..=4).contains(&hashes) {
+            let rest = trimmed.get(hashes..).unwrap_or_default();
+            if let Some(title) = rest.strip_prefix(' ') {
+                let title = title.trim();
+                if !title.is_empty() {
+                    let key = title.to_lowercase();
+                    if !seen.contains(&key) {
+                        seen.push(key);
+                        out.push((hashes as u8, title.to_owned()));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Which trigger opened the inline editor suggestion menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuggestionTrigger {
+    /// Leading `#` heading trigger at the start of a line.
+    Heading,
+    /// Leading `/` slash-command trigger at line start or after whitespace.
+    Slash,
+}
+
+/// What accepting an [`EditorSuggestion`] performs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuggestionAction {
+    /// Replace the trigger range with `insert` and place the caret.
+    InsertText,
+    /// Replace the trigger range with `@` to immediately open element mentions.
+    OpenMention,
+    /// Run Weavon AST-verified Markdown formatting on the active draft.
+    FormatDocument,
+}
+
+/// One live suggestion offered as the user types `#` or `/`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorSuggestion {
+    /// Primary title shown in the popup row.
+    pub label: String,
+    /// Secondary hint shown on the right side of the row.
+    pub detail: String,
+    /// Markdown text inserted when `action == SuggestionAction::InsertText`.
+    pub insert: String,
+    /// Optional caret byte offset inside `insert` (`None` places caret at end).
+    pub cursor_offset: Option<usize>,
+    /// Lucide icon name.
+    pub icon: &'static str,
+    /// Action taken when accepted.
+    pub action: SuggestionAction,
+}
+
+/// Detects an active `#` heading or `/` slash-command trigger ending at
+/// `cursor` (UTF-8 byte offset), returning the trigger kind, replacement range,
+/// and query text.
+#[must_use]
+pub fn suggestion_query(
+    text: &str,
+    cursor: usize,
+) -> Option<(SuggestionTrigger, Range<usize>, &str)> {
+    let cursor = floor(text, cursor);
+    let before = text.get(..cursor)?;
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    let line_before = before.get(line_start..)?;
+
+    // 1. Check slash-command trigger: `/` at line start or right after whitespace.
+    let mut slash = None;
+    for (n, (rel, c)) in line_before.char_indices().rev().enumerate() {
+        if c == '/' {
+            slash = Some(line_start + rel);
+            break;
+        }
+        if n >= 32 || !(c.is_alphanumeric() || matches!(c, '-' | '_' | ' ')) {
+            break;
+        }
+    }
+    if let Some(pos) = slash {
+        let prev = before.get(..pos).and_then(|s| s.chars().next_back());
+        if prev.is_none_or(char::is_whitespace) {
+            return Some((
+                SuggestionTrigger::Slash,
+                pos..cursor,
+                before.get(pos + 1..)?,
+            ));
+        }
+    }
+
+    // 2. Check heading trigger: line begins (after optional spaces) with 1..=4 `#`.
+    let indent_len = line_before.len() - line_before.trim_start_matches(' ').len();
+    let trimmed = line_before.get(indent_len..)?;
+    if trimmed.is_empty() || trimmed.len() > 48 {
+        return None;
+    }
+    let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+    if !(1..=4).contains(&hashes) {
+        return None;
+    }
+    let rest = trimmed.get(hashes..)?;
+    if !rest.is_empty() && !rest.starts_with(' ') {
+        return None;
+    }
+    Some((
+        SuggestionTrigger::Heading,
+        (line_start + indent_len)..cursor,
+        trimmed,
+    ))
+}
+
+const TARA_HEADER_TEMPLATES: [&str; 8] = [
+    "Item Overview",
+    "Scope & Boundaries",
+    "Functional Description",
+    "Architecture & Interfaces",
+    "Security Assumptions",
+    "Assets & Properties",
+    "Attack Surface",
+    "Residual Risk Rationale",
+];
+
+/// Returns ranked live suggestions for `trigger` and `query`, incorporating
+/// existing `doc_headings` from the current document.
+#[must_use]
+pub fn suggest_completions(
+    trigger: SuggestionTrigger,
+    query: &str,
+    doc_headings: &[(u8, String)],
+) -> Vec<EditorSuggestion> {
+    match trigger {
+        SuggestionTrigger::Heading => suggest_heading_completions(query, doc_headings),
+        SuggestionTrigger::Slash => suggest_slash_completions(query),
+    }
+}
+
+fn suggest_heading_completions(
+    query: &str,
+    doc_headings: &[(u8, String)],
+) -> Vec<EditorSuggestion> {
+    let hashes = query.bytes().take_while(|&b| b == b'#').count().clamp(1, 4);
+    let tail = query.get(hashes..).unwrap_or_default().trim();
+    let tail_lower = tail.to_lowercase();
+    let prefix = "#".repeat(hashes);
+    let mut out: Vec<EditorSuggestion> = Vec::new();
+    let mut seen_inserts: Vec<String> = Vec::new();
+
+    let push_unique =
+        |out: &mut Vec<EditorSuggestion>, seen: &mut Vec<String>, item: EditorSuggestion| {
+            let key = item.insert.trim().to_lowercase();
+            if !seen.contains(&key) {
+                seen.push(key);
+                out.push(item);
+            }
+        };
+
+    // 1. Heading level quick picks.
+    let levels: [(usize, &str, &str, &str); 4] = [
+        (1, "Heading 1", "H1 · Title", "heading-1"),
+        (2, "Heading 2", "H2 · Section", "heading-2"),
+        (3, "Heading 3", "H3 · Subsection", "heading-3"),
+        (4, "Heading 4", "H4 · Detail", "hash"),
+    ];
+    for (lvl, label, detail, icon) in levels {
+        let matches_level = if tail_lower.is_empty() {
+            lvl >= hashes || (hashes == 4 && lvl == 4)
+        } else {
+            label.to_lowercase().contains(&tail_lower) || format!("h{lvl}").contains(&tail_lower)
+        };
+        if matches_level {
+            push_unique(
+                &mut out,
+                &mut seen_inserts,
+                EditorSuggestion {
+                    label: label.to_owned(),
+                    detail: detail.to_owned(),
+                    insert: format!("{} ", "#".repeat(lvl)),
+                    cursor_offset: None,
+                    icon,
+                    action: SuggestionAction::InsertText,
+                },
+            );
+        }
+    }
+
+    // 2. Existing headings in the current document.
+    for (lvl, title) in doc_headings {
+        let title_lower = title.to_lowercase();
+        if !tail_lower.is_empty()
+            && (!title_lower.contains(&tail_lower) || title_lower == tail_lower)
+        {
+            continue;
+        }
+        let use_hashes = "#".repeat((*lvl as usize).clamp(1, 4));
+        push_unique(
+            &mut out,
+            &mut seen_inserts,
+            EditorSuggestion {
+                label: title.clone(),
+                detail: format!("H{lvl} · In this document"),
+                insert: format!("{use_hashes} {title}"),
+                cursor_offset: None,
+                icon: heading_icon(*lvl as usize),
+                action: SuggestionAction::InsertText,
+            },
+        );
+    }
+
+    // 3. Context-aware ISO/SAE 21434 TARA section headers.
+    let template_prefix = if hashes == 1 && tail_lower.is_empty() {
+        "##"
+    } else {
+        &prefix
+    };
+    let template_level = template_prefix.len();
+    for title in TARA_HEADER_TEMPLATES {
+        let title_lower = title.to_lowercase();
+        if !tail_lower.is_empty()
+            && (!title_lower.contains(&tail_lower) || title_lower == tail_lower)
+        {
+            continue;
+        }
+        push_unique(
+            &mut out,
+            &mut seen_inserts,
+            EditorSuggestion {
+                label: title.to_owned(),
+                detail: format!("H{template_level} · TARA section"),
+                insert: format!("{template_prefix} {title}"),
+                cursor_offset: None,
+                icon: heading_icon(template_level),
+                action: SuggestionAction::InsertText,
+            },
+        );
+    }
+
+    out.truncate(8);
+    out
+}
+
+fn heading_icon(level: usize) -> &'static str {
+    match level {
+        1 => "heading-1",
+        2 => "heading-2",
+        3 => "heading-3",
+        _ => "hash",
+    }
+}
+
+struct SlashEntry {
+    label: &'static str,
+    aliases: &'static str,
+    insert: &'static str,
+    detail: &'static str,
+    cursor_offset: Option<usize>,
+    icon: &'static str,
+    action: SuggestionAction,
+}
+
+fn suggest_slash_completions(query: &str) -> Vec<EditorSuggestion> {
+    let q = query.trim().to_lowercase();
+    const CATALOG: [SlashEntry; 12] = [
+        SlashEntry {
+            label: "Heading 1",
+            aliases: "h1 title #",
+            insert: "# ",
+            detail: "Large section title",
+            cursor_offset: None,
+            icon: "heading-1",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Heading 2",
+            aliases: "h2 section ##",
+            insert: "## ",
+            detail: "Section header",
+            cursor_offset: None,
+            icon: "heading-2",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Heading 3",
+            aliases: "h3 subsection ###",
+            insert: "### ",
+            detail: "Subsection header",
+            cursor_offset: None,
+            icon: "heading-3",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Bullet list",
+            aliases: "bullet ul list -",
+            insert: "- ",
+            detail: "Unordered list item",
+            cursor_offset: None,
+            icon: "list",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Numbered list",
+            aliases: "number ol ordered 1.",
+            insert: "1. ",
+            detail: "Ordered list item",
+            cursor_offset: None,
+            icon: "list-ordered",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Checklist",
+            aliases: "todo task checkbox",
+            insert: "- [ ] ",
+            detail: "Trackable task item",
+            cursor_offset: None,
+            icon: "list-todo",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Quote",
+            aliases: "quote callout note >",
+            insert: "> ",
+            detail: "Callout or quotation",
+            cursor_offset: None,
+            icon: "quote",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Code block",
+            aliases: "code fence snippet ```",
+            insert: "```\n\n```",
+            detail: "Fenced code snippet",
+            cursor_offset: Some(4),
+            icon: "code",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Table",
+            aliases: "table grid columns",
+            insert: "| Column | Column |\n| --- | --- |\n|  |  |",
+            detail: "Two-column Markdown table",
+            cursor_offset: Some(2),
+            icon: "table",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Divider",
+            aliases: "divider hr rule ---",
+            insert: "---",
+            detail: "Horizontal separator",
+            cursor_offset: None,
+            icon: "minus",
+            action: SuggestionAction::InsertText,
+        },
+        SlashEntry {
+            label: "Mention element",
+            aliases: "mention link @ element",
+            insert: "@",
+            detail: "Reference a TARA element",
+            cursor_offset: None,
+            icon: "at-sign",
+            action: SuggestionAction::OpenMention,
+        },
+        SlashEntry {
+            label: "Format Markdown",
+            aliases: "format weavon tidy clean",
+            insert: "",
+            detail: "Canonicalize with Weavon",
+            cursor_offset: None,
+            icon: "sparkles",
+            action: SuggestionAction::FormatDocument,
+        },
+    ];
+
+    CATALOG
+        .into_iter()
+        .filter(|e| {
+            q.is_empty()
+                || e.label.to_lowercase().contains(&q)
+                || e.aliases.contains(&q)
+                || e.detail.to_lowercase().contains(&q)
+        })
+        .map(|e| EditorSuggestion {
+            label: e.label.to_owned(),
+            detail: e.detail.to_owned(),
+            insert: e.insert.to_owned(),
+            cursor_offset: e.cursor_offset,
+            icon: e.icon,
+            action: e.action,
+        })
+        .take(8)
+        .collect()
+}
+
+#[cfg(test)]
+mod block_and_suggestion_tests {
+    use super::*;
+
+    #[test]
+    fn split_and_join_blocks_preserves_fenced_code_with_blank_lines() {
+        let doc = "## Overview\n\nFirst paragraph.\n\n```rust\nfn a() {}\n\nfn b() {}\n```\n\n- item 1\n- item 2";
+        let blocks = split_markdown_blocks(doc);
+        assert_eq!(blocks.len(), 4);
+        assert_eq!(blocks[0], "## Overview");
+        assert_eq!(blocks[1], "First paragraph.");
+        assert_eq!(blocks[2], "```rust\nfn a() {}\n\nfn b() {}\n```");
+        assert_eq!(blocks[3], "- item 1\n- item 2");
+        assert_eq!(join_markdown_blocks(&blocks), doc);
+        assert_eq!(block_kind(&blocks[0]), MarkdownBlockKind::Heading2);
+        assert_eq!(block_kind(&blocks[2]), MarkdownBlockKind::CodeFence);
+        assert_eq!(block_kind(&blocks[3]), MarkdownBlockKind::BulletList);
+    }
+
+    #[test]
+    fn extract_headings_skips_code_fences_and_deduplicates() {
+        let doc = "# Title\n\n```\n## Not a heading\n```\n\n## Scope\n\n## scope\n\n### Details";
+        let headings = extract_headings(doc);
+        assert_eq!(
+            headings,
+            vec![
+                (1, "Title".to_owned()),
+                (2, "Scope".to_owned()),
+                (3, "Details".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn suggestion_query_detects_heading_and_slash_triggers() {
+        assert_eq!(
+            suggestion_query("#", 1),
+            Some((SuggestionTrigger::Heading, 0..1, "#"))
+        );
+        assert_eq!(
+            suggestion_query("## ov", 5),
+            Some((SuggestionTrigger::Heading, 0..5, "## ov"))
+        );
+        assert_eq!(suggestion_query("#nospace", 8), None);
+        assert_eq!(
+            suggestion_query("/todo", 5),
+            Some((SuggestionTrigger::Slash, 0..5, "todo"))
+        );
+        assert_eq!(
+            suggestion_query("See /h2", 7),
+            Some((SuggestionTrigger::Slash, 4..7, "h2"))
+        );
+        assert_eq!(suggestion_query("https://example.com", 19), None);
+    }
+
+    #[test]
+    fn suggest_completions_offers_doc_headings_tara_headers_and_slash_commands() {
+        let doc_headings = vec![(2, "Gateway Architecture".to_owned())];
+        let heading_items = suggest_completions(SuggestionTrigger::Heading, "## ov", &doc_headings);
+        assert!(
+            heading_items.iter().any(|s| s.insert == "## Item Overview"),
+            "expected TARA Item Overview suggestion, got {heading_items:?}"
+        );
+        let doc_match = suggest_completions(SuggestionTrigger::Heading, "## gate", &doc_headings);
+        assert!(
+            doc_match
+                .iter()
+                .any(|s| s.insert == "## Gateway Architecture"),
+            "expected existing document heading match, got {doc_match:?}"
+        );
+
+        let slash_items = suggest_completions(SuggestionTrigger::Slash, "todo", &doc_headings);
+        assert_eq!(slash_items.len(), 1);
+        assert_eq!(slash_items[0].insert, "- [ ] ");
+    }
+}

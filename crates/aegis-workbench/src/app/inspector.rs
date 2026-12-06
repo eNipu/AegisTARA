@@ -54,7 +54,7 @@ pub struct InspectorPanel {
     dark: Tokens,
 }
 
-dock_panel!(InspectorPanel, "InspectorPanel");
+dock_panel!(InspectorPanel, "InspectorPanel", dock);
 
 impl InspectorPanel {
     /// Creates an empty inspector dock panel.
