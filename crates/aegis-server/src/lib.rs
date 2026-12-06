@@ -24,6 +24,7 @@
 pub mod access;
 pub mod accounts;
 pub mod actor;
+pub mod ai_gateway;
 pub mod auth;
 pub mod auth_layer;
 pub mod config;
