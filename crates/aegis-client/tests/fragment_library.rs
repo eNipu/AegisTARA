@@ -366,7 +366,9 @@ fn rejects_unknown_ordinary_invalid_id_and_oversized_expansions() {
             })
             .expect("link");
     }
-    assert!(MAX_LIBRARY_ITEM_NODES < 1 + 13 * 21);
+    const {
+        assert!(MAX_LIBRARY_ITEM_NODES < 1 + 13 * 21);
+    };
     let before = snapshot(&project);
     assert!(fragment_library_item(&project, parent_id, "too-big".into(), false).is_err());
     assert_eq!(snapshot(&project), before);
