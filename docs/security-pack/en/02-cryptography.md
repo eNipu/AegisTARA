@@ -32,6 +32,8 @@ certification.
 | CR-14 | Event log hash chain | SHA-256 over each server event and the hash of the one before it. | The `sha2` crate | None. The server can verify the chain on request. |
 | CR-15 | Figure digests | SHA-256 of each attached figure, stored with it. | The `sha2` crate | None. |
 | CR-16 | Operating system keychain | The platform's own protection: Windows Credential Manager, macOS Keychain, Linux Secret Service. | The operating system | The operating system, under the user's account. |
+| CR-17 | Hybrid post-quantum TLS and dual-signature certificates | TLS 1.3 hybrid key exchange (`X25519MLKEM768`, FIPS 203 ML-KEM-768 + X25519) controlled by `AEGIS_TLS_PQ_POLICY` (`hybrid_preferred` default, `hybrid_required` strict), plus Catalyst dual-signature X.509 certificate verification. | rustls + `crates/aegis-auth/src/pq/mod.rs` | No private key in the desktop app. Server proxy or peer certificates hold the private keys. |
+| CR-18 | Stored connector credentials and AI provider API keys | AES-256-GCM with domain-separated 256-bit subkeys derived via HKDF-SHA-256 from `AEGIS_SECRET_KEY`. | ring | Encrypted state files (`0600`) under `AEGIS_STATE_DIR`; master key supplied via `AEGIS_SECRET_KEY` (`Customer`). |
 
 ## 2.3 Key management
 
@@ -65,12 +67,13 @@ own.
 ## 2.5 Data at rest
 
 - The product stores projects in PostgreSQL or in a project folder. It does
-  not encrypt them itself. Disk or database encryption is `Customer`.
+  not encrypt project files or database tables itself. Disk or database
+  encryption is `Customer`.
 - Passwords are stored only as Argon2id hashes.
 - Session tokens are stored only as SHA-256 hashes.
-- A search of the source code for AES, ChaCha and "encrypt" found no code
-  that encrypts stored data. The only hits are text about TLS settings and a
-  comment about RSA keys.
+- Connector credentials and AI provider API keys persisted under
+  `AEGIS_STATE_DIR` are encrypted with AES-256-GCM (`CR-18`) using subkeys
+  derived from `AEGIS_SECRET_KEY` and written with owner-only permissions.
 
 ## 2.6 What is not used
 
@@ -91,6 +94,9 @@ own.
 - `docs/release-checklist.md`
 - `docs/deployment.md`
 - `crates/aegis-auth/src/tls.rs`
+- `crates/aegis-auth/src/pq/mod.rs`
+- `crates/aegis-server/src/connector/secret.rs`
+- `crates/aegis-server/src/ai_gateway/mod.rs`
 - `crates/aegis-auth/src/jose.rs`
 - `crates/aegis-auth/src/dpop.rs`
 - `crates/aegis-auth/src/pkce.rs`

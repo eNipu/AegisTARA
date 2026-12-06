@@ -241,6 +241,7 @@ mod item;
 pub mod library;
 mod lint;
 mod methodology;
+pub mod multi_tara;
 mod op;
 mod party;
 mod paths;

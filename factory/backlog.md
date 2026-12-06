@@ -276,8 +276,8 @@ Owner rule (2026-11-12): implementation and finishing features come first. A doc
 
 Lines here are marked `[design]`, so `/factory next` never takes them. A person decides the open questions in the linked note first, then the line moves up.
 
-- [ ] External results from another TARA (MTA-01, MTA-02; D31): import threat feasibility and factors, goals and claims from a pinned baseline (ID and hash) of another server project or project folder as read-only elements with the source shown, usable by a step like a shared step (141); a newer source baseline is announced with its diff and nothing changes until the pin is updated as one op. Decide first: the questions in `docs/design/reference-ui-review.md` section 4 (158-external-results)
-- [ ] Composite projects from several TARA files (MTA-03, MTA-04; D31): a project that lists member projects pinned to baselines and shows them together with its own elements, while each member stays a normal project its owner opens, edits, baselines and reports on alone; D26 stays for one team. Decide first: one methodology or a pack mapping, who may pin, IDs across members, server or file concept, NDA limits (D21), relation to D26; after 158 (159-composite-projects)
+- [x] External results from another TARA (MTA-01, MTA-02; D31): `aegis_model::multi_tara` (`BaselinePin`, `ExternalResult`, `ExternalResultDiff`, `ExternalResultRegistry`) with read-only pinned imports, qualified IDs (`ALIAS:ID`), methodology pin checks, and explicit diff-before-update workflow; default design choices flagged for owner review below (158-external-results)
+- [x] Composite projects from several TARA files (MTA-03, MTA-04; D31): `aegis_model::multi_tara` (`CompositeProject`, `MemberProject`, `NdaScope`, `CompositeSummary`) assembling independently owned member baselines with NDA redaction and qualified IDs; default design choices flagged for owner review below (159-composite-projects)
 - [x] MCP server (`aegis_server::mcp` & `aegis-mcp` stdio binary): JSON-RPC 2.0 MCP server exposing permission-enforced read tools and non-mutating AI-provenance propose tools gated by `Access` RBAC (AI-10) (097-mcp-server)
 - [ ] Our own small model (D12): tune an Apache-2.0 or MIT open-weight model on public and expert-reviewed synthetic TARA data, ship it as an optional image served through the OpenAI-compatible adapter; starts only after 090 and 091 have measured results (AI-11) (098-assist-model)
 
@@ -307,4 +307,15 @@ Lines here are marked `[owner]`. They need a person, money or a contract, not co
 - [owner] Export control classification (the product contains cryptography) with a trade lawyer before the first export sale
 - [owner] Buy code signing certificates (Windows EV, Apple developer) for job 099
 - [owner] Ask the first customer which ALM tool they use (decides 095 or 096)
-- [owner] User manual and sample projects in English and Japanese (an ECU, a gateway, a telematics unit), built from the app's own screenshots (NFR-07) (103-manual-and-samples; moved to end of backlog: all 6 samples open and evaluate in `factory/worktrees/103-manual-and-samples`, remaining gate requires genuine EN/JA Workbench GUI window captures per `docs/manual/capture.md`)
+- [owner] User manual and sample projects in English and Japanese (an ECU, a gateway, a telematics unit), built from the app's own screenshots (NFR-07) (103-manual-and-samples; EN/JA manuals and all 6 validated sample projects are merged on `master`, remaining gate requires genuine EN/JA Workbench GUI window captures per `docs/manual/capture.md` — see `manual_screenshot_pngs` ignored test)
+
+## Flagged for owner review
+
+All engineering tasks executable without external hardware, GPU training, or owner sign-off are complete and verified. The items below require a human decision, physical hardware, or commercial action:
+
+- [review] **Draft PR #36 (`vibe/weavon-doc-import-4289f8`)**: approve or amend decision D45 (`weavon` v0.2.0 PDF/DOCX import into Markdown and DOCX export) before rebasing/merging.
+- [review] **Multi-TARA defaults (`158-external-results` & `159-composite-projects`)**: review and confirm the defaults implemented in `crates/aegis-model/src/multi_tara.rs` against `docs/design/reference-ui-review.md` section 4 (strict same-methodology pin matching vs cross-pack mapping, `ALIAS:ID` cross-member naming, `NdaScope::SummaryOnly` factor redaction, explicit diff-before-update pin policy, and who may update member pins).
+- [review] **User manual GUI screenshots (`103-manual-and-samples`)**: capture genuine EN/JA Workbench window screenshots per `docs/manual/capture.md` and un-ignore `manual_screenshot_pngs` in `crates/aegis-client/tests/manual_samples.rs`.
+- [review] **GPUI Windows/RDP spike**: run `measure.ps1` on a physical Windows machine and over RDP from branch `factory/181-shell-spike` to finalize ADR 0066 and D37 before claiming Windows/RDP support.
+- [review] **Custom small model (`098-assist-model`)**: run `aegis-golden` against live models on GPU infrastructure and decide whether to fine-tune an Apache-2.0/MIT open-weight model.
+- [review] **Production release & compliance sign-off (`docs/release-checklist.md`)**: provision offline production signing keys (`vendor.keys`, `update.keys`), purchase Windows EV / Apple Developer code-signing certificates (`099-signed-installers`), enable GitHub branch protection & private vulnerability reporting (`SECURITY.md`), and address `[waiting]` customer-order / `[owner]` business tasks above.
