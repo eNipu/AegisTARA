@@ -5,10 +5,12 @@
 //! projects). Only the SHA-256 digest of each token is retained on the server.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use base64::Engine as _;
 use ring::rand::{SecureRandom as _, SystemRandom};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
@@ -156,21 +158,138 @@ struct StoredToken {
     digest: [u8; 32],
 }
 
-/// In-memory store for service account API tokens with audit logging.
+#[derive(Serialize, Deserialize)]
+struct DiskToken {
+    id: String,
+    name: String,
+    scopes: Vec<String>,
+    allowed_projects: Vec<String>,
+    created_ms: u64,
+    expires_ms: Option<u64>,
+    revoked: bool,
+    digest: [u8; 32],
+}
+
+fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<(), ServiceAccountError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|_| ServiceAccountError::InvalidInput("cannot create token state dir"))?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)
+        .map_err(|_| ServiceAccountError::InvalidInput("cannot write token state"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, path)
+        .map_err(|_| ServiceAccountError::InvalidInput("cannot rename token state"))?;
+    Ok(())
+}
+
+/// Store for service account API tokens with audit logging and optional atomic
+/// file persistence (retaining SHA-256 digests only, never plaintext tokens).
 #[derive(Clone)]
 pub struct ServiceAccountStore {
     tokens: Arc<RwLock<BTreeMap<String, StoredToken>>>,
     events: Option<EventLog>,
+    backing_file: Option<Arc<PathBuf>>,
 }
 
 impl ServiceAccountStore {
-    /// Creates an empty store, optionally logging create/revoke events to `events`.
+    /// Creates an empty in-memory store, optionally logging events to `events`.
     #[must_use]
     pub fn new(events: Option<EventLog>) -> Self {
         Self {
             tokens: Arc::new(RwLock::new(BTreeMap::new())),
             events,
+            backing_file: None,
         }
+    }
+
+    /// Creates a file-backed store loading existing token digests from `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServiceAccountError::InvalidInput`] if an existing file is unreadable or corrupt.
+    pub fn with_backing_file(
+        path: PathBuf,
+        events: Option<EventLog>,
+    ) -> Result<Self, ServiceAccountError> {
+        let mut map = BTreeMap::new();
+        if path.exists() {
+            let raw = std::fs::read(&path)
+                .map_err(|_| ServiceAccountError::InvalidInput("cannot read token state"))?;
+            let items: Vec<DiskToken> = serde_json::from_slice(&raw)
+                .map_err(|_| ServiceAccountError::InvalidInput("corrupt token state"))?;
+            for item in items {
+                let mut scopes = BTreeSet::new();
+                for s in &item.scopes {
+                    let sc = TokenScope::parse(s)
+                        .ok_or(ServiceAccountError::InvalidInput("corrupt token scope"))?;
+                    scopes.insert(sc);
+                }
+                let mut allowed = Vec::with_capacity(item.allowed_projects.len());
+                for p in &item.allowed_projects {
+                    let u = uuid::Uuid::parse_str(p)
+                        .map_err(|_| ServiceAccountError::InvalidInput("corrupt project id"))?;
+                    allowed.push(ProjectId::from_uuid(u));
+                }
+                map.insert(
+                    item.id.clone(),
+                    StoredToken {
+                        info: ServiceTokenInfo {
+                            id: item.id,
+                            name: item.name,
+                            scopes,
+                            allowed_projects: allowed,
+                            created_ms: item.created_ms,
+                            expires_ms: item.expires_ms,
+                            revoked: item.revoked,
+                        },
+                        digest: item.digest,
+                    },
+                );
+            }
+        }
+        Ok(Self {
+            tokens: Arc::new(RwLock::new(map)),
+            events,
+            backing_file: Some(Arc::new(path)),
+        })
+    }
+
+    fn persist_locked(
+        &self,
+        map: &BTreeMap<String, StoredToken>,
+    ) -> Result<(), ServiceAccountError> {
+        let Some(path) = &self.backing_file else {
+            return Ok(());
+        };
+        let items: Vec<DiskToken> = map
+            .values()
+            .map(|s| DiskToken {
+                id: s.info.id.clone(),
+                name: s.info.name.clone(),
+                scopes: s.info.scopes.iter().map(|sc| sc.as_str().into()).collect(),
+                allowed_projects: s
+                    .info
+                    .allowed_projects
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+                created_ms: s.info.created_ms,
+                expires_ms: s.info.expires_ms,
+                revoked: s.info.revoked,
+                digest: s.digest,
+            })
+            .collect();
+        let bytes = serde_json::to_vec_pretty(&items)
+            .map_err(|_| ServiceAccountError::InvalidInput("serialize token state"))?;
+        write_atomic_private(path, &bytes)
     }
 
     async fn audit(&self, actor: &str, kind: AuditKind, target: &str, detail: &str) {
@@ -259,6 +378,7 @@ impl ServiceAccountStore {
                     digest,
                 },
             );
+            self.persist_locked(&guard)?;
         }
         let scope_list: Vec<&str> = info.scopes.iter().map(|s| s.as_str()).collect();
         self.audit(
@@ -310,7 +430,9 @@ impl ServiceAccountStore {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let entry = guard.get_mut(id).ok_or(ServiceAccountError::NotFound)?;
             entry.info.revoked = true;
-            entry.info.name.clone()
+            let name = entry.info.name.clone();
+            self.persist_locked(&guard)?;
+            name
         };
         self.audit(
             &principal.subject,

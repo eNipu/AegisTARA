@@ -29,6 +29,28 @@ impl SecretKey {
         Self(bytes)
     }
 
+    /// Parses a 64-character hex string (e.g. from `AEGIS_SECRET_KEY`) into a 256-bit key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConnectorError::InvalidInput`] if `hex` is not 64 valid hex digits.
+    pub fn from_hex(hex: &str) -> Result<Self, ConnectorError> {
+        let s = hex.trim();
+        if s.len() != KEY_LEN * 2 {
+            return Err(ConnectorError::InvalidInput(
+                "secret key must be 64 hex characters (32 bytes)",
+            ));
+        }
+        let mut bytes = [0_u8; KEY_LEN];
+        for (i, chunk) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+            let pair = std::str::from_utf8(chunk)
+                .map_err(|_| ConnectorError::InvalidInput("secret key must be ASCII hex"))?;
+            bytes[i] = u8::from_str_radix(pair, 16)
+                .map_err(|_| ConnectorError::InvalidInput("secret key must be valid hex"))?;
+        }
+        Ok(Self(bytes))
+    }
+
     /// Generates a fresh random key from the OS CSPRNG.
     ///
     /// # Errors

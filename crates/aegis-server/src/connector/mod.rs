@@ -10,6 +10,7 @@ pub mod queue;
 pub mod secret;
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use aegis_auth::http::is_loopback_url;
@@ -256,24 +257,126 @@ struct State {
     mappings: BTreeMap<ProjectId, ProjectMapping>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct DiskMapping {
+    project_id: String,
+    connector_id: String,
+    remote_project_key: String,
+    requirement_issue_type: String,
+    control_issue_type: String,
+    extra_fields: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct DiskState {
+    connectors: BTreeMap<String, ConnectorConfig>,
+    mappings: Vec<DiskMapping>,
+}
+
+fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<(), ConnectorError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| ConnectorError::Transport(format!("create dir: {e}")))?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| ConnectorError::Transport(format!("write: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| ConnectorError::Transport(format!("rename: {e}")))?;
+    Ok(())
+}
+
 /// Server-side registry of encrypted connector configs and per-project mappings.
 #[derive(Clone)]
 pub struct ConnectorRegistry {
     key: Arc<SecretKey>,
     state: Arc<RwLock<State>>,
     events: Option<EventLog>,
+    backing_file: Option<Arc<PathBuf>>,
 }
 
 impl ConnectorRegistry {
-    /// Creates an empty registry sealed with `key`, optionally recording audit
-    /// events to `events`.
+    /// Creates an empty in-memory registry sealed with `key`, optionally
+    /// recording audit events to `events`.
     #[must_use]
     pub fn new(key: SecretKey, events: Option<EventLog>) -> Self {
         Self {
             key: Arc::new(key),
             state: Arc::new(RwLock::new(State::default())),
             events,
+            backing_file: None,
         }
+    }
+
+    /// Creates a file-backed registry that loads existing encrypted connectors
+    /// and mappings from `path` (if present) and persists every change atomically.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConnectorError`] if an existing file cannot be read or parsed.
+    pub fn with_backing_file(
+        path: PathBuf,
+        key: SecretKey,
+        events: Option<EventLog>,
+    ) -> Result<Self, ConnectorError> {
+        let mut state = State::default();
+        if path.exists() {
+            let raw = std::fs::read(&path)
+                .map_err(|e| ConnectorError::Transport(format!("read state: {e}")))?;
+            let disk: DiskState = serde_json::from_slice(&raw)
+                .map_err(|_| ConnectorError::InvalidInput("corrupt connector state file"))?;
+            state.connectors = disk.connectors;
+            for m in disk.mappings {
+                let uuid = uuid::Uuid::parse_str(&m.project_id)
+                    .map_err(|_| ConnectorError::InvalidInput("corrupt project_id in state"))?;
+                let pid = ProjectId::from_uuid(uuid);
+                state.mappings.insert(
+                    pid,
+                    ProjectMapping {
+                        project_id: pid,
+                        connector_id: m.connector_id,
+                        remote_project_key: m.remote_project_key,
+                        requirement_issue_type: m.requirement_issue_type,
+                        control_issue_type: m.control_issue_type,
+                        extra_fields: m.extra_fields,
+                    },
+                );
+            }
+        }
+        Ok(Self {
+            key: Arc::new(key),
+            state: Arc::new(RwLock::new(state)),
+            events,
+            backing_file: Some(Arc::new(path)),
+        })
+    }
+
+    fn persist_locked(&self, state: &State) -> Result<(), ConnectorError> {
+        let Some(path) = &self.backing_file else {
+            return Ok(());
+        };
+        let disk = DiskState {
+            connectors: state.connectors.clone(),
+            mappings: state
+                .mappings
+                .values()
+                .map(|m| DiskMapping {
+                    project_id: m.project_id.to_string(),
+                    connector_id: m.connector_id.clone(),
+                    remote_project_key: m.remote_project_key.clone(),
+                    requirement_issue_type: m.requirement_issue_type.clone(),
+                    control_issue_type: m.control_issue_type.clone(),
+                    extra_fields: m.extra_fields.clone(),
+                })
+                .collect(),
+        };
+        let bytes = serde_json::to_vec_pretty(&disk).map_err(|_| ConnectorError::Crypto)?;
+        write_atomic_private(path, &bytes)
     }
 
     fn require_admin(principal: &Principal) -> Result<(), ConnectorError> {
@@ -337,6 +440,7 @@ impl ConnectorRegistry {
                 return Err(ConnectorError::CapacityExceeded);
             }
             guard.connectors.insert(id.to_owned(), config);
+            self.persist_locked(&guard)?;
         }
         self.audit(
             &principal.subject,
@@ -364,7 +468,11 @@ impl ConnectorRegistry {
                 .state
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.connectors.remove(id).is_some()
+            let removed = guard.connectors.remove(id).is_some();
+            if removed {
+                self.persist_locked(&guard)?;
+            }
+            removed
         };
         if !removed {
             return Err(ConnectorError::NotFound);
@@ -426,6 +534,7 @@ impl ConnectorRegistry {
                 return Err(ConnectorError::CapacityExceeded);
             }
             guard.mappings.insert(mapping.project_id, mapping);
+            self.persist_locked(&guard)?;
         }
         self.audit(
             &principal.subject,

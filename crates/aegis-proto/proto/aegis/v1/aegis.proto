@@ -182,6 +182,29 @@ service Aegis {
   rpc ListServiceTokens(ListServiceTokensRequest) returns (ListServiceTokensResponse);
   // Admin only. Revokes a service token by ID.
   rpc RevokeServiceToken(RevokeServiceTokenRequest) returns (RevokeServiceTokenResponse);
+
+  // ---- AI gateway (jobs 088, 090, 091, 093, AI-01..AI-09) ----
+
+  // Admin only. Enables or disables the server-side AI gateway (off by default).
+  rpc SetAiGatewayEnabled(SetAiGatewayEnabledRequest) returns (SetAiGatewayEnabledResponse);
+  // Admin only. Configures an AI provider with encrypted API key.
+  rpc SetAiProvider(SetAiProviderRequest) returns (AiProviderInfo);
+  // Admin only. Lists redacted summaries of configured AI providers.
+  rpc ListAiProviders(ListAiProvidersRequest) returns (ListAiProvidersResponse);
+  // Admin only. Configures a routing policy rule (classification + feature -> provider).
+  rpc SetAiPolicy(SetAiPolicyRequest) returns (SetAiPolicyResponse);
+  // Drafts a damage scenario proposal grounded in readable project context.
+  rpc DraftAiDamage(DraftAiDamageRequest) returns (DraftAiDamageResponse);
+  // Suggests threat scenarios with STRIDE categories and catalog citations.
+  rpc SuggestAiThreats(SuggestAiThreatsRequest) returns (SuggestAiThreatsResponse);
+  // Drafts a rating rationale proposal.
+  rpc DraftAiRatingRationale(DraftAiRatingRationaleRequest) returns (DraftAiRatingRationaleResponse);
+  // Drafts a report executive summary verified against deterministic engine counts.
+  rpc DraftAiReportSummary(DraftAiReportSummaryRequest) returns (DraftAiReportSummaryResponse);
+  // Proposes a description translation for human review (returns an unapplied op).
+  rpc TranslateAiDescription(TranslateAiDescriptionRequest) returns (TranslateAiDescriptionResponse);
+  // Records whether a human accepted or rejected an AI proposal in the audit log.
+  rpc RecordAiDecision(RecordAiDecisionRequest) returns (RecordAiDecisionResponse);
 }
 
 // Login. Callable without credentials: a client learns how to log in from
@@ -922,3 +945,150 @@ message RevokeServiceTokenRequest {
 }
 
 message RevokeServiceTokenResponse {}
+
+message SetAiGatewayEnabledRequest {
+  bool enabled = 1;
+}
+
+message SetAiGatewayEnabledResponse {
+  bool enabled = 1;
+}
+
+message AiProviderInfo {
+  string id = 1;
+  // "openai_compatible" or "anthropic_messages".
+  string adapter = 2;
+  string base_url = 3;
+  string model = 4;
+  bool data_leaves_company = 5;
+  string model_license = 6;
+}
+
+message SetAiProviderRequest {
+  string id = 1;
+  // "openai_compatible" or "anthropic_messages".
+  string adapter = 2;
+  string base_url = 3;
+  string model = 4;
+  bool data_leaves_company = 5;
+  string model_license = 6;
+  // Plaintext API key; encrypted at rest and never returned.
+  string api_key = 7;
+}
+
+message ListAiProvidersRequest {}
+
+message ListAiProvidersResponse {
+  bool enabled = 1;
+  repeated AiProviderInfo providers = 2;
+}
+
+message SetAiPolicyRequest {
+  // "public", "internal", "confidential", or "restricted".
+  string classification = 1;
+  // "damage_writer", "threat_suggestions", "rating_rationale", "report_summary", or "translation".
+  string feature = 2;
+  bool allowed = 3;
+  // Configured provider ID.
+  string provider_id = 4;
+  // Whether providers whose data leaves the company are permitted (always false for restricted).
+  bool allow_external_data = 5;
+}
+
+message SetAiPolicyResponse {}
+
+message DraftAiDamageRequest {
+  string project_id = 1;
+  // "public", "internal", "confidential", or "restricted".
+  string classification = 2;
+  string asset_name = 3;
+  string hint = 4;
+}
+
+message DraftAiDamageResponse {
+  string title = 1;
+  string description = 2;
+  repeated string citations = 3;
+  uint64 audit_id = 4;
+}
+
+message SuggestAiThreatsRequest {
+  string project_id = 1;
+  string classification = 2;
+  string scope_hint = 3;
+}
+
+message AiThreatSuggestion {
+  string name = 1;
+  string stride_category = 2;
+  string catalog_ref = 3;
+  string rationale = 4;
+}
+
+message SuggestAiThreatsResponse {
+  repeated AiThreatSuggestion suggestions = 1;
+  repeated string citations = 2;
+  uint64 audit_id = 3;
+}
+
+message DraftAiRatingRationaleRequest {
+  string project_id = 1;
+  string classification = 2;
+  string subject_name = 3;
+  string rating_summary = 4;
+}
+
+message DraftAiRatingRationaleResponse {
+  string rationale = 1;
+  repeated string citations = 2;
+  uint64 audit_id = 3;
+}
+
+message DraftAiReportSummaryRequest {
+  string project_id = 1;
+  string classification = 2;
+}
+
+message AiEngineCounts {
+  uint64 components = 1;
+  uint64 assets = 2;
+  uint64 damage_scenarios = 3;
+  uint64 threat_scenarios = 4;
+  uint64 controls = 5;
+  uint64 requirements = 6;
+}
+
+message DraftAiReportSummaryResponse {
+  string summary = 1;
+  AiEngineCounts engine_counts = 2;
+  repeated string citations = 3;
+  uint64 audit_id = 4;
+}
+
+message TranslateAiDescriptionRequest {
+  string project_id = 1;
+  string classification = 2;
+  // Element kind: "project", "item_description", "item_scope", "asset", "damage",
+  // "threat", "tree", "control", "goal", "claim", "assumption", "shared_step",
+  // "component", "interface", "data_flow", "trust_boundary", "element", "condition", "party".
+  string target_kind = 3;
+  // Hyphenated UUID (empty for "project", "item_description", "item_scope").
+  string target_id = 4;
+  // Target BCP-47 language tag (e.g. "ja", "en").
+  string target_lang = 5;
+}
+
+message TranslateAiDescriptionResponse {
+  string target_lang = 1;
+  string translated_text = 2;
+  // Encoded Op::SetDescriptionTranslation with Provenance::ai, ready for SubmitOps after review.
+  bytes encoded_op = 3;
+  uint64 audit_id = 4;
+}
+
+message RecordAiDecisionRequest {
+  uint64 audit_id = 1;
+  bool accepted = 2;
+}
+
+message RecordAiDecisionResponse {}
