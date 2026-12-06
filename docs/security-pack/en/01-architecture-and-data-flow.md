@@ -87,8 +87,12 @@ Besides company login, the only optional outbound flow is the update check
 (DF-05). A site without internet leaves the update address empty and
 `AEGIS_UPDATE_URL` unset, and installs each release by hand, for example from
 a signed offline bundle. Company login
-(DF-03, DF-04) talks to the customer's own identity provider. Cloud AI
-providers are `Planned` and will be opt-in.
+(DF-03, DF-04) talks to the customer's own identity provider. The server AI
+gateway (`crates/aegis-server/src/ai_gateway/mod.rs`) is opt-in and off by
+default; when enabled, API keys are stored encrypted, restricted projects block
+external egress, and every call is recorded in a bounded audit log. The MCP
+server (`crates/aegis-server/src/mcp.rs`) enforces caller permissions and never
+mutates projects directly.
 
 ## 1.7 Where data is stored
 

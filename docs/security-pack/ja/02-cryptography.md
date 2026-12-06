@@ -24,6 +24,8 @@
 | CR-14 | イベントログのハッシュチェーン | 各サーバーイベントと、その直前のイベントのハッシュに対する SHA-256。 | `sha2` クレート | なし。サーバーは、要求に応じてチェーンを検証できます。 |
 | CR-15 | 図のダイジェスト | 添付された各図の SHA-256。図とともに保存されます。 | `sha2` クレート | なし。 |
 | CR-16 | オペレーティングシステムのキーチェーン | プラットフォーム自身の保護: Windows 資格情報マネージャー、macOS キーチェーン、Linux Secret Service。 | オペレーティングシステム | オペレーティングシステム。ユーザーのアカウントの下にあります。 |
+| CR-17 | ハイブリッド耐量子 TLS と二重署名証明書 | `AEGIS_TLS_PQ_POLICY` (既定は `hybrid_preferred`、厳格モードは `hybrid_required`) で制御する TLS 1.3 ハイブリッド鍵交換 (`X25519MLKEM768`、FIPS 203 ML-KEM-768 + X25519)、および Catalyst 二重署名 X.509 証明書の検証。 | rustls および `crates/aegis-auth/src/pq/mod.rs` | デスクトップアプリに秘密鍵はありません。サーバーのプロキシまたは通信先の証明書が秘密鍵を保持します。 |
+| CR-18 | 保存されるコネクター認証情報と AI プロバイダー API キー | `AEGIS_SECRET_KEY` から HKDF-SHA-256 でドメイン分離して導出した 256 ビットサブ鍵による AES-256-GCM 暗号化。 | ring | `AEGIS_STATE_DIR` 配下の暗号化状態ファイル (`0600`)。マスター鍵は `AEGIS_SECRET_KEY` (`お客様`) から供給されます。 |
 
 ## 2.3 鍵管理
 
@@ -47,10 +49,10 @@
 
 ## 2.5 保存データ
 
-- 製品は、プロジェクトを PostgreSQL またはプロジェクトフォルダーに保存します。製品自体は暗号化しません。ディスクまたはデータベースの暗号化は`お客様`です。
+- 製品は、プロジェクトを PostgreSQL またはプロジェクトフォルダーに保存します。プロジェクトファイルやデータベーステーブル自体は暗号化しません。ディスクまたはデータベースの暗号化は`お客様`です。
 - パスワードは、Argon2id のハッシュとしてだけ保存されます。
 - セッショントークンは、SHA-256 のハッシュとしてだけ保存されます。
-- ソースコードで AES、ChaCha、「encrypt」を検索しましたが、保存データを暗号化するコードは見つかりませんでした。該当したのは、TLS の設定についての文章と、RSA 鍵についてのコメントだけです。
+- `AEGIS_STATE_DIR` 配下に保存されるコネクター認証情報と AI プロバイダー API キーは、`AEGIS_SECRET_KEY` から導出したサブ鍵で AES-256-GCM 暗号化 (`CR-18`) され、所有者のみ読み書き可能な権限で保存されます。
 
 ## 2.6 使っていないもの
 
@@ -67,6 +69,9 @@
 - `docs/release-checklist.md`
 - `docs/deployment.md`
 - `crates/aegis-auth/src/tls.rs`
+- `crates/aegis-auth/src/pq/mod.rs`
+- `crates/aegis-server/src/connector/secret.rs`
+- `crates/aegis-server/src/ai_gateway/mod.rs`
 - `crates/aegis-auth/src/jose.rs`
 - `crates/aegis-auth/src/dpop.rs`
 - `crates/aegis-auth/src/pkce.rs`
