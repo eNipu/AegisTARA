@@ -1,13 +1,17 @@
-//! One Markdown editor for every text (job 195, owner Q3): formatted until
-//! clicked, then the Markdown in a text box with a toolbar.
+//! Logseq-style live-block Markdown editor (job 195, owner Q3): every block
+//! renders natively as formatted Markdown; clicking any block edits it inline
+//! in-place with live `#` header and `/` slash-command suggestions, smooth
+//! keyboard block navigation, and an optional full-document raw Markdown mode.
 
 use std::ops::Range;
 use std::rc::Rc;
 
 use aegis_client::i18n::Catalog;
 use aegis_client::item_text::{
-    Format, MarkdownDiagnostic, Mention, format_change, format_markdown_text, indent_line_change,
-    lint_markdown_text, mention_query, parse_mention, smart_enter_change,
+    EditorSuggestion, Format, MarkdownBlockKind, MarkdownDiagnostic, Mention, SuggestionAction,
+    SuggestionTrigger, block_kind, extract_headings, format_change, format_markdown_text,
+    indent_line_change, join_markdown_blocks, lint_markdown_text, mention_query, parse_mention,
+    smart_enter_change, split_markdown_blocks, suggest_completions, suggestion_query,
 };
 use aegis_client::spell_check::{MAX_DRAFT_BYTES, SpellError, WordList};
 use aegis_client::view::Selection;
@@ -15,12 +19,12 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Enter, InputEvent, Textarea, TextareaState};
 use gpui_component::text::TextView;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 
 use super::color;
 use super::icons::lucide_icon;
@@ -113,12 +117,20 @@ impl Tool {
 /// Lists the elements matching an `@` query.
 pub type MentionSource = Rc<dyn Fn(&str, &App) -> Vec<Mention>>;
 
-/// The open `@` list.
+/// The open `@` mention completion popup.
 struct MentionPopup {
     /// The `@query` in the text box.
     range: Range<usize>,
     items: Vec<Mention>,
     /// The highlighted row.
+    at: usize,
+}
+
+/// The open `#` header or `/` slash-command suggestion popup.
+struct SuggestionPopup {
+    trigger: SuggestionTrigger,
+    range: Range<usize>,
+    items: Vec<EditorSuggestion>,
     at: usize,
 }
 
@@ -140,7 +152,9 @@ fn system_dictionary() -> Result<WordList, SpellError> {
     Err(SpellError::Unavailable)
 }
 
-/// A Markdown text shown formatted; click to edit it.
+/// A Logseq-style live-block Markdown editor: formatted blocks until clicked,
+/// then seamless in-place inline editing with `#` header and `/` slash
+/// suggestions.
 pub struct MarkdownEditor {
     id: SharedString,
     catalog: Rc<Catalog>,
@@ -151,6 +165,8 @@ pub struct MarkdownEditor {
     preview: bool,
     source: bool,
     source_default: bool,
+    blocks: Vec<String>,
+    active_block: usize,
     spell_check: bool,
     draft_generation: u64,
     spell_task: Option<(u64, Task<()>)>,
@@ -159,6 +175,7 @@ pub struct MarkdownEditor {
     input: Option<(Entity<TextareaState>, Subscription)>,
     mentions: Option<MentionSource>,
     popup: Option<MentionPopup>,
+    suggestions: Option<SuggestionPopup>,
     md_lints: Vec<MarkdownDiagnostic>,
     error: Option<SharedString>,
     light: Tokens,
@@ -186,6 +203,8 @@ impl MarkdownEditor {
             preview: false,
             source: false,
             source_default: false,
+            blocks: Vec::new(),
+            active_block: 0,
             spell_check: false,
             draft_generation: 0,
             spell_task: None,
@@ -194,6 +213,7 @@ impl MarkdownEditor {
             input: None,
             mentions: None,
             popup: None,
+            suggestions: None,
             md_lints: Vec::new(),
             error: None,
             light: light(),
@@ -213,28 +233,40 @@ impl MarkdownEditor {
         &self.display
     }
 
-    /// Whether the text box is open.
+    /// Whether the editor is currently in edit mode.
     #[must_use]
     pub fn is_editing(&self) -> bool {
         self.editing
     }
 
-    /// Whether the live formatted preview pane is shown while editing.
+    /// Whether the live formatted preview pane is shown while editing in source mode.
     #[must_use]
     pub fn is_preview(&self) -> bool {
         self.preview
     }
 
-    /// Toggles the live formatted preview pane while editing.
+    /// Toggles the live formatted preview pane while editing in source mode.
     pub fn toggle_preview(&mut self, cx: &mut Context<Self>) {
         self.preview = !self.preview;
         cx.notify();
     }
 
-    /// Whether the plain Markdown switch is on.
+    /// Whether the plain full-document Markdown source switch is on.
     #[must_use]
     pub fn is_source(&self) -> bool {
         self.source
+    }
+
+    /// Index of the currently active block in block-editing mode, or `None`.
+    #[must_use]
+    pub fn active_block_index(&self) -> Option<usize> {
+        (self.editing && !self.source && !self.blocks.is_empty()).then_some(self.active_block)
+    }
+
+    /// Number of logical blocks currently held in block-editing mode.
+    #[must_use]
+    pub fn block_count(&self) -> usize {
+        self.blocks.len()
     }
 
     /// Why the last commit was refused.
@@ -243,12 +275,21 @@ impl MarkdownEditor {
         self.error.as_ref()
     }
 
-    /// The text box value while editing.
+    /// The full Markdown draft while editing (joining all blocks in block mode).
     #[must_use]
     pub fn draft(&self, cx: &App) -> Option<String> {
-        self.input
-            .as_ref()
-            .map(|(i, _)| i.read(cx).value().to_string())
+        if !self.editing {
+            return None;
+        }
+        let active_val = self.input.as_ref()?.0.read(cx).value().to_string();
+        if self.source || self.blocks.is_empty() {
+            return Some(active_val);
+        }
+        let mut merged = self.blocks.clone();
+        if let Some(slot) = merged.get_mut(self.active_block) {
+            *slot = active_val;
+        }
+        Some(join_markdown_blocks(&merged))
     }
 
     /// Where the `@` list gets its elements.
@@ -262,6 +303,16 @@ impl MarkdownEditor {
         self.popup
             .as_ref()
             .map(|p| p.items.iter().map(|m| m.label.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// The labels of the open `#` header or `/` slash-command suggestion popup;
+    /// empty when closed.
+    #[must_use]
+    pub fn suggestion_items(&self) -> Vec<String> {
+        self.suggestions
+            .as_ref()
+            .map(|p| p.items.iter().map(|s| s.label.clone()).collect())
             .unwrap_or_default()
     }
 
@@ -282,17 +333,82 @@ impl MarkdownEditor {
         cx.notify();
     }
 
-    /// Recomputes the `@` list after the text box changed.
-    fn on_input(&mut self, input: Entity<TextareaState>, ev: &InputEvent, cx: &mut Context<Self>) {
+    /// Accepts suggestion `n` from the open `#` header or `/` slash-command popup.
+    pub fn pick_suggestion(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.suggestions.take() else {
+            return;
+        };
+        let Some(item) = popup.items.get(n).cloned() else {
+            return;
+        };
+        match item.action {
+            SuggestionAction::FormatDocument => {
+                if let Some((input, _)) = &self.input {
+                    let input = input.clone();
+                    input.update(cx, |s, cx| {
+                        s.set_selected_range(popup.range, cx);
+                        s.replace("", window, cx);
+                    });
+                }
+                self.format_draft(window, cx);
+            }
+            SuggestionAction::OpenMention => {
+                if let Some((input, _)) = &self.input {
+                    let input = input.clone();
+                    input.update(cx, |s, cx| {
+                        s.set_selected_range(popup.range, cx);
+                        s.replace("@", window, cx);
+                        s.focus(window, cx);
+                    });
+                }
+            }
+            SuggestionAction::InsertText => {
+                if let Some((input, _)) = &self.input {
+                    let input = input.clone();
+                    let start = popup.range.start;
+                    let caret = start + item.cursor_offset.unwrap_or(item.insert.len());
+                    let insert = SharedString::from(item.insert);
+                    input.update(cx, |s, cx| {
+                        s.set_selected_range(popup.range, cx);
+                        s.replace(insert, window, cx);
+                        s.set_selected_range(caret..caret, cx);
+                        s.focus(window, cx);
+                    });
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Recomputes `@` mentions, `#`/`/` suggestions, and lints after input changes.
+    fn on_input(&mut self, _input: Entity<TextareaState>, ev: &InputEvent, cx: &mut Context<Self>) {
         if !matches!(ev, InputEvent::Change) {
             return;
         }
         self.invalidate_spelling();
+        self.refresh_popups(cx);
+        cx.notify();
+    }
+
+    /// Synchronizes active block text, Weavon lints, `@` mentions, and `#`/`/`
+    /// suggestions with the current `TextareaState` value and cursor.
+    fn refresh_popups(&mut self, cx: &mut Context<Self>) {
+        let Some((input, _)) = &self.input else {
+            return;
+        };
         let (value, cursor) = {
             let s = input.read(cx);
             (s.value().to_string(), s.cursor())
         };
-        self.md_lints = lint_markdown_text(&value);
+        if !self.source
+            && let Some(slot) = self.blocks.get_mut(self.active_block)
+        {
+            slot.clone_from(&value);
+        }
+        let full_doc = self.draft(cx).unwrap_or_else(|| value.clone());
+        self.md_lints = lint_markdown_text(&full_doc);
+
+        // `@` element mentions take priority over `#`/`/` suggestions.
         self.popup = match (mention_query(&value, cursor), &self.mentions) {
             (Some((range, query)), Some(source)) => {
                 let items = source(query, cx);
@@ -304,7 +420,38 @@ impl MarkdownEditor {
             }
             _ => None,
         };
-        cx.notify();
+
+        if self.popup.is_some() {
+            self.suggestions = None;
+        } else if let Some((trigger, range, query)) = suggestion_query(&value, cursor) {
+            // Collect existing document headings from other blocks (or full doc).
+            let mut other_headings = Vec::new();
+            if self.source || self.blocks.is_empty() {
+                other_headings = extract_headings(&full_doc);
+            } else {
+                for (idx, blk) in self.blocks.iter().enumerate() {
+                    if idx != self.active_block {
+                        for h in extract_headings(blk) {
+                            if !other_headings
+                                .iter()
+                                .any(|(_, t): &(u8, String)| t.eq_ignore_ascii_case(&h.1))
+                            {
+                                other_headings.push(h);
+                            }
+                        }
+                    }
+                }
+            }
+            let items = suggest_completions(trigger, query, &other_headings);
+            self.suggestions = (!items.is_empty()).then_some(SuggestionPopup {
+                trigger,
+                range,
+                items,
+                at: 0,
+            });
+        } else {
+            self.suggestions = None;
+        }
     }
 
     /// Stores the text and what to show for it; an open draft is kept.
@@ -348,9 +495,8 @@ impl MarkdownEditor {
         self.spell_check
             && self.editing
             && self
-                .input
-                .as_ref()
-                .is_some_and(|(input, _)| input.read(cx).value().len() <= MAX_DRAFT_BYTES)
+                .draft(cx)
+                .is_some_and(|draft| draft.len() <= MAX_DRAFT_BYTES)
     }
 
     /// Runs a spelling check with the supplied local dictionary loader.
@@ -403,28 +549,56 @@ impl MarkdownEditor {
         }
     }
 
-    /// Opens the text box with the current text. `false` when read-only or
+    /// Opens the editor with the current text. `false` when read-only or
     /// already editing.
     pub fn begin_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.open_draft(self.source_default, window, cx)
+        self.open_draft_at(self.source_default, None, window, cx)
     }
 
-    fn open_draft(&mut self, source: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// Opens block-editing mode directly focused on block `index`.
+    pub fn begin_edit_at_block(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.open_draft_at(self.source_default, Some(index), window, cx)
+    }
+
+    fn open_draft_at(
+        &mut self,
+        source: bool,
+        block_idx: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.read_only || self.editing {
             return false;
         }
         self.source = source;
-        let (text, end) = (SharedString::from(self.text.clone()), self.text.len());
-        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 20));
-        // Caret at the end, so typing adds to the text.
+        let (initial_text, min_rows) = if source {
+            self.blocks.clear();
+            self.active_block = 0;
+            (self.text.clone(), 4)
+        } else {
+            self.blocks = split_markdown_blocks(&self.text);
+            let idx = block_idx
+                .unwrap_or_else(|| self.blocks.len().saturating_sub(1))
+                .min(self.blocks.len().saturating_sub(1));
+            self.active_block = idx;
+            (self.blocks[idx].clone(), 1)
+        };
+        let end = initial_text.len();
+        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(min_rows, 20));
         input.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
+            s.set_value(SharedString::from(initial_text), window, cx);
             s.set_selected_range(end..end, cx);
             s.focus(window, cx);
         });
         let sub = cx.subscribe(&input, Self::on_input);
         self.input = Some((input, sub));
         self.popup = None;
+        self.suggestions = None;
         self.md_lints = lint_markdown_text(&self.text);
         self.error = None;
         self.editing = true;
@@ -433,22 +607,154 @@ impl MarkdownEditor {
         true
     }
 
+    /// Switches the active inline block in block-editing mode.
+    pub fn focus_block(
+        &mut self,
+        idx: usize,
+        caret_at_start: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.editing || self.source || self.blocks.is_empty() {
+            return;
+        }
+        if let Some((input, _)) = &self.input {
+            let current = input.read(cx).value().to_string();
+            if let Some(slot) = self.blocks.get_mut(self.active_block) {
+                *slot = current;
+            }
+        }
+        let target = idx.min(self.blocks.len().saturating_sub(1));
+        self.active_block = target;
+        let text = self.blocks[target].clone();
+        let caret = if caret_at_start { 0 } else { text.len() };
+        self.popup = None;
+        self.suggestions = None;
+        if let Some((input, _)) = &self.input {
+            let input = input.clone();
+            input.update(cx, |s, cx| {
+                s.set_value(SharedString::from(text), window, cx);
+                s.set_selected_range(caret..caret, cx);
+                s.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// Appends a new empty block at the end of the document and focuses it.
+    fn append_block(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editing || self.source {
+            return;
+        }
+        if let Some((input, _)) = &self.input {
+            let current = input.read(cx).value().to_string();
+            if let Some(slot) = self.blocks.get_mut(self.active_block) {
+                *slot = current;
+            }
+        }
+        self.blocks.push(String::new());
+        let last = self.blocks.len().saturating_sub(1);
+        self.focus_block(last, true, window, cx);
+    }
+
+    /// Splits the active block at `before_text` / `after_text` and focuses the
+    /// newly inserted block right below it.
+    fn split_active_block(
+        &mut self,
+        before_text: String,
+        after_text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.editing || self.source || self.blocks.is_empty() {
+            return;
+        }
+        if let Some(slot) = self.blocks.get_mut(self.active_block) {
+            *slot = before_text;
+        }
+        let next = self.active_block + 1;
+        self.blocks.insert(next, after_text);
+        self.active_block = next;
+        let text = self.blocks[next].clone();
+        self.popup = None;
+        self.suggestions = None;
+        if let Some((input, _)) = &self.input {
+            let input = input.clone();
+            input.update(cx, |s, cx| {
+                s.set_value(SharedString::from(text), window, cx);
+                s.set_selected_range(0..0, cx);
+                s.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// Merges the active block back into the end of the previous block.
+    fn merge_with_previous_block(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editing || self.source || self.active_block == 0 {
+            return;
+        }
+        let current = self
+            .input
+            .as_ref()
+            .map(|(i, _)| i.read(cx).value().to_string())
+            .unwrap_or_default();
+        let prev_idx = self.active_block - 1;
+        let prev_len = self.blocks[prev_idx].len();
+        let (merged, caret) = if current.is_empty() {
+            (self.blocks[prev_idx].clone(), prev_len)
+        } else if self.blocks[prev_idx].is_empty() {
+            (current, 0)
+        } else {
+            let joined = format!("{}\n{}", self.blocks[prev_idx], current);
+            (joined, prev_len + 1)
+        };
+        self.blocks.remove(self.active_block);
+        self.blocks[prev_idx] = merged.clone();
+        self.active_block = prev_idx;
+        self.popup = None;
+        self.suggestions = None;
+        if let Some((input, _)) = &self.input {
+            let input = input.clone();
+            input.update(cx, |s, cx| {
+                s.set_value(SharedString::from(merged), window, cx);
+                s.set_selected_range(caret..caret, cx);
+                s.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
     /// Formats the active Markdown draft using Weavon's AST-verified formatter (D45).
     pub fn format_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.draft(cx) else {
+            return;
+        };
         let Some(input) = self.input.as_ref().map(|(i, _)| i.clone()) else {
             return;
         };
-        let draft = input.read(cx).value().to_string();
         match format_markdown_text(&draft) {
             Ok(formatted) => {
                 self.error = None;
                 self.md_lints = lint_markdown_text(&formatted);
-                let end = formatted.len();
-                input.update(cx, |s, cx| {
-                    s.set_value(SharedString::from(formatted), window, cx);
-                    s.set_selected_range(end..end, cx);
-                    s.focus(window, cx);
-                });
+                if self.source || self.blocks.is_empty() {
+                    let end = formatted.len();
+                    input.update(cx, |s, cx| {
+                        s.set_value(SharedString::from(formatted), window, cx);
+                        s.set_selected_range(end..end, cx);
+                        s.focus(window, cx);
+                    });
+                } else {
+                    self.blocks = split_markdown_blocks(&formatted);
+                    self.active_block = self.active_block.min(self.blocks.len().saturating_sub(1));
+                    let active_text = self.blocks[self.active_block].clone();
+                    let end = active_text.len();
+                    input.update(cx, |s, cx| {
+                        s.set_value(SharedString::from(active_text), window, cx);
+                        s.set_selected_range(end..end, cx);
+                        s.focus(window, cx);
+                    });
+                }
                 cx.notify();
             }
             Err(err) => {
@@ -464,25 +770,35 @@ impl MarkdownEditor {
         &self.md_lints
     }
 
-    /// Replaces the text box value, as typing does.
+    /// Replaces the draft value, as typing does. In block mode, places `text`
+    /// into a single active block so byte offsets in `select` match directly.
     pub fn set_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((input, _)) = &self.input {
             let input = input.clone();
             self.invalidate_spelling();
+            if !self.source {
+                self.blocks = vec![text.to_owned()];
+                self.active_block = 0;
+            }
+            let end = text.len();
             let text = SharedString::from(text.to_owned());
-            input.update(cx, |s, cx| s.set_value(text, window, cx));
+            input.update(cx, |s, cx| {
+                s.set_value(text, window, cx);
+                s.set_selected_range(end..end, cx);
+            });
+            self.refresh_popups(cx);
             cx.notify();
         }
     }
 
-    /// Selects a byte range of the text box.
+    /// Selects a byte range of the active text box.
     pub fn select(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         if let Some((input, _)) = &self.input {
             input.update(cx, |s, cx| s.set_selected_range(range, cx));
         }
     }
 
-    /// Applies a toolbar button to the draft as one undo step.
+    /// Applies a toolbar button to the active block/draft as one undo step.
     pub fn apply_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(input) = self.input.as_ref().map(|(i, _)| i.clone()) else {
             return;
@@ -558,30 +874,80 @@ impl MarkdownEditor {
         }
     }
 
-    /// Drops the text box.
+    /// Drops the text box and block state.
     fn leave(&mut self) {
         self.invalidate_spelling();
         self.editing = false;
         self.source = false;
+        self.blocks.clear();
+        self.active_block = 0;
         self.input = None;
         self.popup = None;
+        self.suggestions = None;
         self.md_lints.clear();
         self.error = None;
     }
 
-    /// The plain Markdown switch: on opens the text box, off commits.
+    /// The plain Markdown switch: on opens raw full-document Markdown, off commits.
     pub fn set_source(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         if on {
             if self.read_only {
                 return;
             }
-            self.source = true;
-            self.open_draft(true, window, cx);
+            if self.editing && !self.source {
+                let full = self.draft(cx).unwrap_or_else(|| self.text.clone());
+                let end = full.len();
+                self.source = true;
+                self.blocks.clear();
+                self.active_block = 0;
+                self.popup = None;
+                self.suggestions = None;
+                let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 20));
+                input.update(cx, |s, cx| {
+                    s.set_value(SharedString::from(full), window, cx);
+                    s.set_selected_range(end..end, cx);
+                    s.focus(window, cx);
+                });
+                let sub = cx.subscribe(&input, Self::on_input);
+                self.input = Some((input, sub));
+            } else {
+                self.source = true;
+                self.open_draft_at(true, None, window, cx);
+            }
         } else {
             self.source = false;
             if !self.commit(cx) {
                 self.source = true;
             }
+        }
+        cx.notify();
+    }
+
+    /// Toggles between Logseq live-block mode and full-document source mode
+    /// while staying in edit mode.
+    fn toggle_mode_in_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editing {
+            return;
+        }
+        let full = self.draft(cx).unwrap_or_else(|| self.text.clone());
+        self.popup = None;
+        self.suggestions = None;
+        if self.source {
+            self.source = false;
+            self.blocks = split_markdown_blocks(&full);
+            self.active_block = 0;
+            let text = self.blocks[0].clone();
+            let end = text.len();
+            let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 20));
+            input.update(cx, |s, cx| {
+                s.set_value(SharedString::from(text), window, cx);
+                s.set_selected_range(end..end, cx);
+                s.focus(window, cx);
+            });
+            let sub = cx.subscribe(&input, Self::on_input);
+            self.input = Some((input, sub));
+        } else {
+            self.set_source(true, window, cx);
         }
         cx.notify();
     }
@@ -592,6 +958,8 @@ impl MarkdownEditor {
         }
         let m = ev.keystroke.modifiers;
         let key = ev.keystroke.key.as_str();
+
+        // 1. Mention popup keyboard navigation.
         if let Some(p) = &mut self.popup {
             let last = p.items.len().saturating_sub(1);
             match key {
@@ -608,6 +976,26 @@ impl MarkdownEditor {
             cx.stop_propagation();
             return;
         }
+
+        // 2. `#` header / `/` slash-command suggestion popup keyboard navigation.
+        if let Some(p) = &mut self.suggestions {
+            let last = p.items.len().saturating_sub(1);
+            match key {
+                "down" => p.at = (p.at + 1).min(last),
+                "up" => p.at = p.at.saturating_sub(1),
+                "enter" | "tab" => {
+                    let at = p.at;
+                    self.pick_suggestion(at, window, cx);
+                }
+                "escape" => self.suggestions = None,
+                _ => return,
+            }
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+
+        // 3. Escape commits (or cancels if validation error is shown).
         if key == "escape" {
             if self.error.is_some() {
                 self.cancel(cx);
@@ -617,6 +1005,8 @@ impl MarkdownEditor {
             cx.stop_propagation();
             return;
         }
+
+        // 4. Primary shortcuts (Cmd/Ctrl + B/I/K/E/Shift+L/Shift+P/Shift+F/Enter).
         let primary = (m.platform || m.control) && !m.alt;
         if primary && key == "enter" {
             self.commit(cx);
@@ -648,6 +1038,45 @@ impl MarkdownEditor {
                 return;
             }
         }
+
+        // 5. Logseq-style smooth block gliding (Up / Down / Backspace at boundary).
+        if !self.source
+            && !m.platform
+            && !m.control
+            && !m.alt
+            && !m.shift
+            && let Some((input, _)) = &self.input
+        {
+            let (value, range) = {
+                let s = input.read(cx);
+                (s.value().to_string(), s.selected_range())
+            };
+            if range.start == range.end {
+                let cursor = range.start.min(value.len());
+                if key == "backspace" && cursor == 0 && self.active_block > 0 {
+                    self.merge_with_previous_block(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if key == "up" && self.active_block > 0 && !value[..cursor].contains('\n') {
+                    let prev = self.active_block - 1;
+                    self.focus_block(prev, false, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if key == "down"
+                    && self.active_block + 1 < self.blocks.len()
+                    && !value[cursor..].contains('\n')
+                {
+                    let next = self.active_block + 1;
+                    self.focus_block(next, true, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+
+        // 6. Tab / Shift-Tab list indentation.
         if key == "tab"
             && !m.platform
             && !m.control
@@ -680,7 +1109,16 @@ impl MarkdownEditor {
             cx.stop_propagation();
             return;
         }
-        if self.popup.is_some() {
+        if let Some(p) = &self.popup {
+            let at = p.at;
+            self.pick_mention(at, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if let Some(p) = &self.suggestions {
+            let at = p.at;
+            self.pick_suggestion(at, window, cx);
+            cx.stop_propagation();
             return;
         }
         if let Some(input) = self.input.as_ref().map(|(i, _)| i.clone()) {
@@ -688,30 +1126,83 @@ impl MarkdownEditor {
                 let s = input.read(cx);
                 (s.value().to_string(), s.selected_range())
             };
-            if range.start == range.end
-                && let Some(change) = smart_enter_change(&value, range.start)
-            {
-                input.update(cx, |s, cx| {
-                    s.set_selected_range(change.range, cx);
-                    s.replace(change.text, window, cx);
-                    s.set_selected_range(change.select, cx);
-                });
-                cx.stop_propagation();
+            if range.start == range.end {
+                if let Some(change) = smart_enter_change(&value, range.start) {
+                    input.update(cx, |s, cx| {
+                        s.set_selected_range(change.range, cx);
+                        s.replace(change.text, window, cx);
+                        s.set_selected_range(change.select, cx);
+                    });
+                    cx.stop_propagation();
+                    return;
+                }
+                // Logseq-style block split: Enter at the end of a heading block
+                // or on an empty trailing line (outside a code fence) glides into
+                // a fresh block right below so the heading renders formatted above.
+                if !self.source {
+                    let cursor = range.start.min(value.len());
+                    let kind = block_kind(&value);
+                    let is_single_heading = matches!(
+                        kind,
+                        MarkdownBlockKind::Heading1
+                            | MarkdownBlockKind::Heading2
+                            | MarkdownBlockKind::Heading3
+                            | MarkdownBlockKind::Heading4
+                    ) && !value.contains('\n')
+                        && !value.trim_start_matches('#').trim().is_empty();
+                    let is_double_enter =
+                        kind != MarkdownBlockKind::CodeFence && value[..cursor].ends_with('\n');
+                    if is_single_heading && cursor == value.len() {
+                        self.split_active_block(value, String::new(), window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if is_double_enter {
+                        let before = value[..cursor].trim_end_matches('\n').to_owned();
+                        let after = value[cursor..].trim_start_matches('\n').to_owned();
+                        self.split_active_block(before, after, window, cx);
+                        cx.stop_propagation();
+                    }
+                }
             }
         }
     }
 
+    fn render_markdown_block(
+        &self,
+        elem_id: SharedString,
+        markdown: String,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let weak = cx.entity().downgrade();
+        TextView::markdown(elem_id, SharedString::from(markdown))
+            .on_link_click(move |href, _, _, cx| {
+                if let Some(sel) = parse_mention(href) {
+                    weak.update(cx, |_, cx| cx.emit(MarkdownEditorEvent::Open(sel)))
+                        .ok();
+                } else if href.starts_with("http://") || href.starts_with("https://") {
+                    cx.open_url(href);
+                }
+            })
+            .into_any_element()
+    }
+
     fn render_view(&self, t: &Tokens, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = &self.id;
-        let block = div()
-            .id(SharedString::from(format!("md-view-{id}")))
-            .w_full()
-            .min_h_6()
-            .when(!self.read_only, |d| d.cursor_text())
-            .on_click(cx.listener(|s, _: &ClickEvent, window, cx| {
-                s.begin_edit(window, cx);
-            }));
         if self.text.trim().is_empty() {
+            let block = div()
+                .id(SharedString::from(format!("md-view-{id}")))
+                .w_full()
+                .min_h_6()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .when(!self.read_only, |d| {
+                    d.cursor_text().hover(|h| h.bg(color(&t.surface)))
+                })
+                .on_click(cx.listener(|s, _: &ClickEvent, window, cx| {
+                    s.begin_edit(window, cx);
+                }));
             if self.read_only {
                 return block.into_any_element();
             }
@@ -720,30 +1211,184 @@ impl MarkdownEditor {
                 .child(self.catalog.tr("md-empty"))
                 .into_any_element();
         }
-        let weak = cx.entity().downgrade();
-        let view = TextView::markdown(
-            SharedString::from(format!("md-text-{id}")),
-            SharedString::from(self.display.clone()),
-        )
-        .on_link_click(move |href, _, _, cx| {
-            if let Some(sel) = parse_mention(href) {
-                weak.update(cx, |_, cx| cx.emit(MarkdownEditorEvent::Open(sel)))
-                    .ok();
-            } else if href.starts_with("http://") || href.starts_with("https://") {
-                cx.open_url(href);
-            }
-        });
-        block.child(view).into_any_element()
+
+        let blocks = split_markdown_blocks(&self.display);
+        let mut stack = div()
+            .id(SharedString::from(format!("md-view-{id}")))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .w_full();
+        for (idx, block_md) in blocks.into_iter().enumerate() {
+            let rendered = self.render_markdown_block(
+                SharedString::from(format!("md-text-{id}-{idx}")),
+                block_md,
+                cx,
+            );
+            let row = div()
+                .id(SharedString::from(format!("md-view-block-{id}-{idx}")))
+                .flex()
+                .items_start()
+                .gap_2()
+                .w_full()
+                .px_1p5()
+                .py_0p5()
+                .rounded_md()
+                .when(!self.read_only, |d| {
+                    d.cursor_text()
+                        .hover(|h| h.bg(color(&t.surface)))
+                        .on_click(cx.listener(move |s, _: &ClickEvent, window, cx| {
+                            s.begin_edit_at_block(idx, window, cx);
+                        }))
+                })
+                .child(
+                    div()
+                        .w(px(10.))
+                        .pt(px(6.))
+                        .flex()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(div().w(px(4.)).h(px(4.)).rounded_full().bg(color(&t.line))),
+                )
+                .child(div().flex_1().min_w_0().child(rendered));
+            stack = stack.child(row);
+        }
+        stack.into_any_element()
+    }
+
+    fn render_suggestion_card(
+        &self,
+        t: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let id = &self.id;
+        if let Some(p) = &self.popup {
+            let rows = p.items.iter().enumerate().map(|(n, m)| {
+                div()
+                    .id(SharedString::from(format!("md-mention-{id}-{n}")))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .when(n == p.at, |d| d.bg(color(&t.accent_wash)))
+                    .hover(|h| h.bg(color(&t.accent_wash)))
+                    .child(lucide_icon("at-sign"))
+                    .child(div().flex_1().text_sm().child(m.label.clone()))
+                    .on_click(cx.listener(move |s, _, window, cx| s.pick_mention(n, window, cx)))
+            });
+            return Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .mt_1()
+                    .p_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(color(&t.line))
+                    .bg(color(&t.raised))
+                    .shadow_md()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px_2()
+                            .py_0p5()
+                            .text_xs()
+                            .text_color(color(&t.ink_muted))
+                            .child("Mentions")
+                            .child("↑↓ · Enter/Tab · Esc"),
+                    )
+                    .children(rows)
+                    .into_any_element(),
+            );
+        }
+
+        if let Some(p) = &self.suggestions {
+            let heading = match p.trigger {
+                SuggestionTrigger::Heading => "Header suggestions",
+                SuggestionTrigger::Slash => "Insert block",
+            };
+            let rows = p.items.iter().enumerate().map(|(n, item)| {
+                div()
+                    .id(SharedString::from(format!("md-suggest-{id}-{n}")))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .when(n == p.at, |d| d.bg(color(&t.accent_wash)))
+                    .hover(|h| h.bg(color(&t.accent_wash)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(lucide_icon(item.icon))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_medium()
+                                    .text_color(color(&t.ink))
+                                    .child(item.label.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(color(&t.ink_muted))
+                            .child(item.detail.clone()),
+                    )
+                    .on_click(cx.listener(move |s, _, window, cx| s.pick_suggestion(n, window, cx)))
+            });
+            return Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .mt_1()
+                    .p_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(color(&t.line))
+                    .bg(color(&t.raised))
+                    .shadow_md()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px_2()
+                            .py_0p5()
+                            .text_xs()
+                            .text_color(color(&t.ink_muted))
+                            .child(heading)
+                            .child("↑↓ · Enter/Tab · Esc"),
+                    )
+                    .children(rows)
+                    .into_any_element(),
+            );
+        }
+
+        None
     }
 
     fn render_edit(&self, t: &Tokens, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = &self.id;
-        let mut tools = div().flex().flex_wrap().items_center().gap_1();
+        let mut left_tools = div().flex().flex_wrap().items_center().gap_0p5();
         for (n, tool) in Tool::ALL.into_iter().enumerate() {
-            tools = tools.child(
+            left_tools = left_tools.child(
                 Button::new(SharedString::from(format!("md-tool-{id}-{n}")))
                     .ghost()
-                    .small()
+                    .xsmall()
                     .icon(lucide_icon(tool.icon_name()))
                     .tooltip(tool.tooltip(&self.catalog))
                     .on_click(cx.listener(move |s, _, window, cx| s.apply_tool(tool, window, cx))),
@@ -751,23 +1396,33 @@ impl MarkdownEditor {
         }
         let format_btn = Button::new(SharedString::from(format!("md-format-{id}")))
             .ghost()
-            .small()
+            .xsmall()
             .icon(lucide_icon("sparkles"))
             .tooltip("Format Markdown with Weavon (Ctrl/Cmd+Shift+F)")
             .on_click(cx.listener(|s, _, window, cx| s.format_draft(window, cx)));
-        let preview_btn = Button::new(SharedString::from(format!("md-preview-{id}")))
+        let mode_btn = Button::new(SharedString::from(format!("md-mode-{id}")))
             .ghost()
-            .small()
-            .icon(lucide_icon("eye"))
-            .tooltip("Toggle live preview (Ctrl/Cmd+Shift+P)")
-            .when(self.preview, |b| b.primary())
-            .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx)));
-        tools = tools.child(format_btn).child(preview_btn);
+            .xsmall()
+            .icon(lucide_icon(if self.source { "pilcrow" } else { "code" }))
+            .label(if self.source { "Blocks" } else { "Source" })
+            .tooltip("Switch between live Logseq blocks and raw Markdown source")
+            .on_click(cx.listener(|s, _, window, cx| s.toggle_mode_in_edit(window, cx)));
+        left_tools = left_tools.child(format_btn).child(mode_btn);
+        if self.source {
+            let preview_btn = Button::new(SharedString::from(format!("md-preview-{id}")))
+                .ghost()
+                .xsmall()
+                .icon(lucide_icon("eye"))
+                .tooltip("Toggle live preview (Ctrl/Cmd+Shift+P)")
+                .when(self.preview, |b| b.primary())
+                .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx)));
+            left_tools = left_tools.child(preview_btn);
+        }
         if self.offers_spell_check(cx) {
-            tools = tools.child(
+            left_tools = left_tools.child(
                 Button::new(SharedString::from(format!("md-spell-{id}")))
                     .ghost()
-                    .small()
+                    .xsmall()
                     .label(self.catalog.tr("md-check-spelling"))
                     .disabled(self.spell_task.is_some())
                     .on_click(cx.listener(|s, _, window, cx| {
@@ -775,59 +1430,209 @@ impl MarkdownEditor {
                     })),
             );
         }
-        let mut col = div().flex().flex_col().gap_1().child(tools);
+
+        let right_actions = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .flex_shrink_0()
+            .child(
+                Button::new(SharedString::from(format!("md-cancel-{id}")))
+                    .ghost()
+                    .xsmall()
+                    .label("Cancel")
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.cancel(cx);
+                    })),
+            )
+            .child(
+                Button::new(SharedString::from(format!("md-done-{id}")))
+                    .primary()
+                    .xsmall()
+                    .label(self.catalog.tr("md-done"))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.commit(cx);
+                    })),
+            );
+
+        let toolbar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_1()
+            .pb_1()
+            .border_b_1()
+            .border_color(color(&t.line))
+            .child(left_tools)
+            .child(right_actions);
+
+        let mut col = div().flex().flex_col().gap_1().w_full().child(toolbar);
         if let Some(message) = self.spelling_message() {
             col = col.child(div().text_sm().child(message));
         }
-        if let Some((input, _)) = &self.input {
-            col = col.child(Textarea::new(input));
-            if self.preview {
-                let draft = input.read(cx).value().to_string();
-                col = col.child(
-                    div()
+
+        if self.source {
+            if let Some((input, _)) = &self.input {
+                col = col.child(Textarea::new(input));
+                if let Some(card) = self.render_suggestion_card(t, cx) {
+                    col = col.child(card);
+                }
+                if self.preview {
+                    let draft = input.read(cx).value().to_string();
+                    col = col.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .p_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(color(&t.line))
+                            .bg(color(&t.surface))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(color(&t.ink_muted))
+                                    .child("Live preview"),
+                            )
+                            .child(TextView::markdown(
+                                SharedString::from(format!("md-live-preview-{id}")),
+                                SharedString::from(draft),
+                            )),
+                    );
+                }
+            }
+        } else {
+            let mut block_list = div().flex().flex_col().gap_1().w_full();
+            for (idx, block_md) in self.blocks.iter().enumerate() {
+                if idx == self.active_block {
+                    if let Some((input, _)) = &self.input {
+                        let active_val = input.read(cx).value().to_string();
+                        let kind = block_kind(&active_val);
+                        let styled_input = div()
+                            .flex_1()
+                            .min_w_0()
+                            .map(|d| match kind {
+                                MarkdownBlockKind::Heading1 => d.text_xl().font_bold(),
+                                MarkdownBlockKind::Heading2 => d.text_lg().font_semibold(),
+                                MarkdownBlockKind::Heading3 => d.text_base().font_semibold(),
+                                MarkdownBlockKind::Heading4 => d.text_sm().font_semibold(),
+                                MarkdownBlockKind::Quote => {
+                                    d.italic().text_color(color(&t.ink_muted))
+                                }
+                                MarkdownBlockKind::CodeFence => d
+                                    .font_family("Menlo")
+                                    .text_sm()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(color(&t.surface)),
+                                _ => d,
+                            })
+                            .child(Textarea::new(input).appearance(false).bordered(false));
+
+                        let active_row = div()
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_start()
+                                    .gap_2()
+                                    .w_full()
+                                    .pl_1p5()
+                                    .pr_2()
+                                    .py_1()
+                                    .rounded_r_md()
+                                    .border_l_2()
+                                    .border_color(color(&t.accent))
+                                    .bg(color(&t.surface))
+                                    .child(
+                                        div()
+                                            .w(px(10.))
+                                            .pt(px(7.))
+                                            .flex()
+                                            .justify_center()
+                                            .flex_shrink_0()
+                                            .child(
+                                                div()
+                                                    .w(px(5.))
+                                                    .h(px(5.))
+                                                    .rounded_full()
+                                                    .bg(color(&t.accent)),
+                                            ),
+                                    )
+                                    .child(styled_input),
+                            )
+                            .when_some(self.render_suggestion_card(t, cx), |d, card| {
+                                d.child(div().pl(px(18.)).child(card))
+                            });
+                        block_list = block_list.child(active_row);
+                    }
+                } else {
+                    let preview_el = if block_md.trim().is_empty() {
+                        div()
+                            .text_xs()
+                            .text_color(color(&t.ink_muted))
+                            .child("Empty block — click to type")
+                            .into_any_element()
+                    } else {
+                        self.render_markdown_block(
+                            SharedString::from(format!("md-edit-block-{id}-{idx}")),
+                            block_md.clone(),
+                            cx,
+                        )
+                    };
+                    let inactive_row = div()
+                        .id(SharedString::from(format!("md-edit-row-{id}-{idx}")))
                         .flex()
-                        .flex_col()
-                        .gap_1()
-                        .p_2()
+                        .items_start()
+                        .gap_2()
+                        .w_full()
+                        .px_1p5()
+                        .py_0p5()
                         .rounded_md()
-                        .border_1()
-                        .border_color(color(&t.line))
-                        .bg(color(&t.surface))
+                        .cursor_text()
+                        .hover(|h| h.bg(color(&t.surface)))
+                        .on_click(cx.listener(move |s, _: &ClickEvent, window, cx| {
+                            s.focus_block(idx, false, window, cx);
+                        }))
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(color(&t.ink_muted))
-                                .child("Live preview"),
+                                .w(px(10.))
+                                .pt(px(6.))
+                                .flex()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .child(div().w(px(4.)).h(px(4.)).rounded_full().bg(color(&t.line))),
                         )
-                        .child(TextView::markdown(
-                            SharedString::from(format!("md-live-preview-{id}")),
-                            SharedString::from(draft),
-                        )),
-                );
+                        .child(div().flex_1().min_w_0().child(preview_el));
+                    block_list = block_list.child(inactive_row);
+                }
             }
+
+            let add_block = div()
+                .id(SharedString::from(format!("md-add-block-{id}")))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .px_2()
+                .py_0p5()
+                .rounded_md()
+                .cursor_pointer()
+                .text_xs()
+                .text_color(color(&t.ink_muted))
+                .hover(|h| h.bg(color(&t.surface)).text_color(color(&t.ink)))
+                .on_click(cx.listener(|s, _: &ClickEvent, window, cx| {
+                    s.append_block(window, cx);
+                }))
+                .child("+ Add block · type '#' for headers or '/' for commands");
+
+            col = col.child(block_list).child(add_block);
         }
-        if let Some(p) = &self.popup {
-            let rows = p.items.iter().enumerate().map(|(n, m)| {
-                div()
-                    .id(SharedString::from(format!("md-mention-{id}-{n}")))
-                    .px_2()
-                    .py_0p5()
-                    .cursor_pointer()
-                    .when(n == p.at, |d| d.bg(color(&t.accent_wash)))
-                    .child(m.label.clone())
-                    .on_click(cx.listener(move |s, _, window, cx| s.pick_mention(n, window, cx)))
-            });
-            col = col.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .border_1()
-                    .border_color(color(&t.line))
-                    .bg(color(&t.raised))
-                    .text_sm()
-                    .children(rows),
-            );
-        }
+
         if !self.md_lints.is_empty() {
             let summary = self
                 .md_lints
@@ -838,32 +1643,10 @@ impl MarkdownEditor {
                 .join(" · ");
             col = col.child(div().text_xs().text_color(color(&t.warning)).child(summary));
         }
+
         col.when_some(self.error.clone(), |d, e| {
             d.child(div().text_color(color(&t.error)).child(e))
         })
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .gap_1()
-                .child(
-                    Button::new(SharedString::from(format!("md-cancel-{id}")))
-                        .ghost()
-                        .small()
-                        .label("Cancel")
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.cancel(cx);
-                        })),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("md-done-{id}")))
-                        .small()
-                        .label(self.catalog.tr("md-done"))
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.commit(cx);
-                        })),
-                ),
-        )
         .into_any_element()
     }
 }

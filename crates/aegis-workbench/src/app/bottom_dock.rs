@@ -115,7 +115,7 @@ pub struct BottomPanel {
     dark: Tokens,
 }
 
-dock_panel!(BottomPanel, "BottomPanel");
+dock_panel!(BottomPanel, "BottomPanel", dock);
 
 impl BottomPanel {
     /// Creates the bottom dock panel populated from `ws` and `changes`.

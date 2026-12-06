@@ -64,7 +64,10 @@ use super::inspector::InspectorPanel;
 use super::item_text_page::EntryView;
 use super::layout::{apply_layout, default_layout, read_layout};
 use super::overview_tab::OverviewTab;
-use super::panels::{ElementTab, ExplorerPanel, ListTab, ShortcutGroup, ShortcutsTab};
+use super::panels::{
+    CloseAllTabs, CloseOtherTabsFor, CloseTabByEntity, ElementTab, ExplorerPanel, ListTab,
+    ShortcutGroup, ShortcutsTab,
+};
 use super::project_settings_tab::ProjectSettingsTab;
 use super::reports_tab::ReportsTab;
 use super::review_state::ReviewReportState;
@@ -379,6 +382,7 @@ impl Workbench {
             .workbench_layout(SAMPLE_KEY)
             .unwrap_or_else(|| default_layout(SAMPLE_KEY));
         let (area, skin) = DockSkin::dock_area("workbench", None, window, cx);
+        skin.set_close_button_visible(true, cx);
         let center = DockLayout::tabs().panel_view(panel_handle(overview.clone()), cx);
         let left = DockLayout::tabs().panel_view(panel_handle(explorer.clone()), cx);
         let right = DockLayout::tabs().panel_view(panel_handle(inspector.clone()), cx);
@@ -398,6 +402,70 @@ impl Workbench {
                     !matches!(&tab.body, Body::Analysis(_) | Body::ProjectSettings(_))
                         || area.panel(tab.handle.panel_id(cx)).is_some()
                 });
+                let is_open = |id: PanelId| area.panel(id).is_some();
+                if this
+                    .reports
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.reports = None;
+                }
+                if this
+                    .reviews
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.reviews = None;
+                }
+                if this
+                    .excel_import
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.excel_import = None;
+                }
+                if this
+                    .figures
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.figures = None;
+                }
+                if this
+                    .versions
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.versions = None;
+                }
+                if this
+                    .trace
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.trace = None;
+                }
+                if this
+                    .what_if
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.what_if = None;
+                }
+                if this
+                    .summary
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.summary = None;
+                }
+                if this
+                    .glossary_documents
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.glossary_documents = None;
+                }
                 this.sync_company_drawers(cx);
                 this.save_layout(cx);
             }
@@ -2059,6 +2127,11 @@ impl Workbench {
         else {
             return;
         };
+        self.close_panel_by_id(id, window, cx);
+    }
+
+    /// Closes a single center tab identified by its [`PanelId`].
+    fn close_panel_by_id(&mut self, id: PanelId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(e) = &self.shortcuts
             && panel_handle(e.clone()).panel_id(cx) == id
         {
@@ -2130,6 +2203,63 @@ impl Workbench {
             Some(Body::ProjectSettings(e)) => remove(area, e, window, cx),
             Some(Body::Element(e)) => remove(area, e, window, cx),
             None => {}
+        }
+    }
+
+    /// Closes the center tab whose underlying view entity has `entity_id`.
+    pub fn close_tab_by_entity(
+        &mut self,
+        entity_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((panels, _)) = self.center_tabs(cx) else {
+            return;
+        };
+        let target = {
+            let area = self.area.read(cx);
+            panels.into_iter().find(|&panel_id| {
+                area.panel(panel_id)
+                    .is_some_and(|p| p.view().entity_id().as_u64() == entity_id)
+            })
+        };
+        if let Some(panel_id) = target {
+            self.close_panel_by_id(panel_id, window, cx);
+        }
+    }
+
+    /// Closes every center tab except the one whose entity has `keep_entity_id`.
+    pub fn close_other_tabs(
+        &mut self,
+        keep_entity_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((panels, _)) = self.center_tabs(cx) else {
+            return;
+        };
+        let to_close: Vec<PanelId> = {
+            let area = self.area.read(cx);
+            panels
+                .into_iter()
+                .filter(|&panel_id| {
+                    area.panel(panel_id)
+                        .is_none_or(|p| p.view().entity_id().as_u64() != keep_entity_id)
+                })
+                .collect()
+        };
+        for panel_id in to_close {
+            self.close_panel_by_id(panel_id, window, cx);
+        }
+    }
+
+    /// Closes every open center tab, leaving the side and bottom docks intact.
+    pub fn close_all_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((panels, _)) = self.center_tabs(cx) else {
+            return;
+        };
+        for panel_id in panels {
+            self.close_panel_by_id(panel_id, window, cx);
         }
     }
 
@@ -3640,6 +3770,15 @@ impl Render for Workbench {
             .map(|n| render_notice_bar(&n, &tokens, dark_mode, cx));
         let status = render_status_bar(&snap, &tokens, dark_mode, cx);
         root.relative()
+            .on_action(cx.listener(|w, a: &CloseTabByEntity, window, cx| {
+                w.close_tab_by_entity(a.entity_id, window, cx);
+            }))
+            .on_action(cx.listener(|w, a: &CloseOtherTabsFor, window, cx| {
+                w.close_other_tabs(a.entity_id, window, cx);
+            }))
+            .on_action(cx.listener(|w, _: &CloseAllTabs, window, cx| {
+                w.close_all_tabs(window, cx);
+            }))
             .on_key_down(cx.listener(|w, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" {
                     if w.palette.is_some() {

@@ -23,13 +23,106 @@ use super::icons::{explorer_row_icon, lucide_icon};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
+/// Closes a specific center tab by its entity ID.
+#[derive(gpui::Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = workbench_tabs, no_json)]
+pub(super) struct CloseTabByEntity {
+    pub entity_id: u64,
+}
+
+/// Closes every center tab except the one with `entity_id`.
+#[derive(gpui::Action, Clone, PartialEq, serde::Deserialize)]
+#[action(namespace = workbench_tabs, no_json)]
+pub(super) struct CloseOtherTabsFor {
+    pub entity_id: u64,
+}
+
+gpui::actions!(workbench_tabs, [CloseAllTabs]);
+
+/// Renders a center tab's title with a right-click context menu (Close /
+/// Close Others / Close All) and middle-click to close.
+pub(super) fn render_center_tab_title(
+    title: SharedString,
+    entity_id: u64,
+    focus_handle: FocusHandle,
+) -> impl IntoElement {
+    use gpui_component::menu::ContextMenuExt as _;
+    div()
+        .id(("center-tab-title", entity_id))
+        .flex()
+        .items_center()
+        .h_full()
+        .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
+            cx.stop_propagation();
+            window.focus(&focus_handle, cx);
+            window.dispatch_action(Box::new(CloseTabByEntity { entity_id }), cx);
+        })
+        .context_menu(move |menu, _, _| {
+            menu.menu("Close", Box::new(CloseTabByEntity { entity_id }))
+                .menu("Close Others", Box::new(CloseOtherTabsFor { entity_id }))
+                .separator()
+                .menu("Close All", Box::new(CloseAllTabs))
+        })
+        .child(title)
+}
+
+/// Adds "Close Others" and "Close All" to the tab bar's `...` dropdown menu.
+pub(super) fn center_tab_dropdown_menu(
+    menu: gpui_component::menu::PopupMenu,
+    entity_id: u64,
+) -> gpui_component::menu::PopupMenu {
+    menu.menu("Close Others", Box::new(CloseOtherTabsFor { entity_id }))
+        .menu("Close All", Box::new(CloseAllTabs))
+}
+
 /// Implements the dock panel traits for a view with a `focus_handle` and a
-/// `title` field.
+/// `title` field. Center tabs (2-arg form) get right-click close, middle-click
+/// close, and "Close Others" / "Close All" in the `...` menu. Permanent side
+/// and bottom docks pass `, dock` so they stay unclosable.
 macro_rules! dock_panel {
     ($ty:ty, $name:expr) => {
         impl gpui_component::dock::BasePanel for $ty {
             fn panel_name(&self) -> &'static str {
                 $name
+            }
+        }
+        impl gpui_component::dock::Panel for $ty {
+            fn title(
+                &mut self,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                crate::app::panels::render_center_tab_title(
+                    self.title.clone(),
+                    cx.entity_id().as_u64(),
+                    self.focus_handle.clone(),
+                )
+            }
+
+            fn dropdown_menu(
+                &mut self,
+                menu: gpui_component::menu::PopupMenu,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> gpui_component::menu::PopupMenu {
+                crate::app::panels::center_tab_dropdown_menu(menu, cx.entity_id().as_u64())
+            }
+        }
+        impl gpui::EventEmitter<gpui_component::dock::PanelEvent> for $ty {}
+        impl gpui::Focusable for $ty {
+            fn focus_handle(&self, _: &gpui::App) -> gpui::FocusHandle {
+                self.focus_handle.clone()
+            }
+        }
+    };
+    ($ty:ty, $name:expr, dock) => {
+        impl gpui_component::dock::BasePanel for $ty {
+            fn panel_name(&self) -> &'static str {
+                $name
+            }
+
+            fn closable(&self, _: &gpui::App) -> bool {
+                false
             }
         }
         impl gpui_component::dock::Panel for $ty {
@@ -321,7 +414,7 @@ impl ExplorerPanel {
     }
 }
 
-dock_panel!(ExplorerPanel, "ExplorerPanel");
+dock_panel!(ExplorerPanel, "ExplorerPanel", dock);
 
 fn base_button(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
