@@ -7,10 +7,11 @@ use aegis_client::commands::Command;
 use aegis_client::company_library::{
     CompanySuggestion, draft_item, filled_company_pack, rank_suggestions, selection_facets,
 };
+use aegis_client::library::fragment_library_item;
 use aegis_client::state::{CompanyLibraryLoad as Load, CompanyLibraryView, ProjectView};
 use aegis_client::workspace::Replica;
-use aegis_model::ElementRef;
 use aegis_model::library::{Facet, ItemKind, LibraryItem, company};
+use aegis_model::{ElementRef, TreeRole};
 use aegis_server::pb::{CompanyLibraryState as State, CompanyLibrarySummary as Row};
 use gpui::{AnyElement, ClickEvent};
 use gpui_component::input::{Textarea, TextareaState};
@@ -33,6 +34,7 @@ pub(super) struct CompanyDrawer {
     seen_offer: u64,
     offer: bool,
     draft: Option<Draft>,
+    fragment_save: Option<bool>,
     write: Option<PendingCompanyWrite>,
     feedback: Option<String>,
 }
@@ -528,6 +530,169 @@ impl TreeTab {
             },
             true,
             cx,
+        )
+    }
+
+    /// Whether this tab shows a live shared fragment with an authorized company
+    /// library destination (144b).
+    #[must_use]
+    pub fn can_save_fragment_to_library(&self) -> bool {
+        self.company_available()
+            && self.can_edit_nodes()
+            && self.company.project.as_ref().is_some_and(|replica| {
+                replica
+                    .project
+                    .attack_tree_idx(&self.tree_id)
+                    .and_then(|idx| replica.project.attack_tree_role(idx))
+                    == Some(TreeRole::Fragment)
+            })
+    }
+
+    /// Opens the inline "Save fragment to library" confirmation bar (144b).
+    pub fn open_save_fragment_prompt(&mut self, cx: &mut Context<Self>) {
+        if !self.can_save_fragment_to_library()
+            || self.company.write.is_some()
+            || self.company.view.writing
+        {
+            return;
+        }
+        self.company.feedback = None;
+        self.company.fragment_save = Some(false);
+        cx.notify();
+    }
+
+    /// Sets whether the pending fragment save includes direct feasibility ratings.
+    pub fn set_save_fragment_ratings(&mut self, with_ratings: bool, cx: &mut Context<Self>) {
+        if self.company.fragment_save.is_some() {
+            self.company.fragment_save = Some(with_ratings);
+            cx.notify();
+        }
+    }
+
+    /// Cancels the pending fragment save without writing to the server.
+    pub fn cancel_save_fragment(&mut self, cx: &mut Context<Self>) {
+        if self.company.fragment_save.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Confirms saving the live fragment as a company library draft (144b).
+    pub fn confirm_save_fragment(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(with_ratings) = self.company.fragment_save else {
+            return false;
+        };
+        if !self.can_save_fragment_to_library()
+            || self.company.write.is_some()
+            || self.company.view.writing
+        {
+            return false;
+        }
+        let Some(project) = self.company.project.as_ref().map(|p| &p.project) else {
+            return false;
+        };
+        let item_id = format!("frag-{}", TreeId::new_v7());
+        let item = match fragment_library_item(project, self.tree_id, item_id, with_ratings) {
+            Ok(item) => item,
+            Err(error) => {
+                self.company.feedback = Some(error.to_string());
+                cx.notify();
+                return false;
+            }
+        };
+        if let Err(error) = company::make_pack(&self.tree_id.to_string(), item.clone(), "") {
+            self.company.feedback = Some(error.to_string());
+            cx.notify();
+            return false;
+        }
+        self.company.fragment_save = None;
+        if !self.company.showing {
+            self.show_company_library(cx);
+        }
+        self.company_write(
+            Command::SaveCompanyLibraryDraft {
+                item: Box::new(item),
+                sources: String::new(),
+                confirm_internal_sharing: true,
+            },
+            true,
+            cx,
+        )
+    }
+
+    pub(super) fn fragment_save_button(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        self.can_save_fragment_to_library().then(|| {
+            self.company_button(
+                "tree-save-fragment-to-library",
+                self.company.write.is_none() && !self.company.view.writing,
+                |this, _, cx| this.open_save_fragment_prompt(cx),
+                cx,
+            )
+        })
+    }
+
+    pub(super) fn fragment_save_bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let with_ratings = self.company.fragment_save?;
+        let t = self.tokens(cx);
+        let can_submit = self.can_save_fragment_to_library()
+            && self.company.write.is_none()
+            && !self.company.view.writing;
+        Some(
+            div()
+                .id("tree-save-fragment-bar")
+                .w_full()
+                .px_3()
+                .py_2()
+                .bg(color(&t.raised))
+                .border_b_1()
+                .border_color(color(&t.line))
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(div().text_xs().font_semibold().child(format!(
+                    "{} · {}",
+                    self.catalog.tr("company-catalog"),
+                    self.title
+                )))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(color(&t.ink_muted))
+                        .child(self.catalog.tr("tree-save-fragment-scope")),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .id("tree-save-fragment-ratings")
+                                .cursor_pointer()
+                                .text_xs()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.set_save_fragment_ratings(!with_ratings, cx);
+                                }))
+                                .child(format!(
+                                    "[{}] {}",
+                                    if with_ratings { "x" } else { " " },
+                                    self.catalog.tr("tree-save-fragment-ratings")
+                                )),
+                        )
+                        .child(self.company_button(
+                            "tree-save-fragment-confirm",
+                            can_submit,
+                            |this, _, cx| {
+                                this.confirm_save_fragment(cx);
+                            },
+                            cx,
+                        ))
+                        .child(self.company_button(
+                            "tree-save-fragment-cancel",
+                            true,
+                            |this, _, cx| this.cancel_save_fragment(cx),
+                            cx,
+                        )),
+                )
+                .into_any_element(),
         )
     }
 
