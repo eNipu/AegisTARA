@@ -473,6 +473,73 @@ fn check_text(text: &str, max: usize, what: &'static str) -> Result<(), LibraryE
     Ok(())
 }
 
+impl LibraryItem {
+    /// Validates this item's ID, metadata, system block, and tree shape
+    /// against the library bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LibraryError`] if any field is invalid or exceeds its limit.
+    pub fn validate(&self) -> Result<(), LibraryError> {
+        self.validate_id()?;
+        self.validate_body()
+    }
+
+    fn validate_id(&self) -> Result<(), LibraryError> {
+        if self.id.is_empty()
+            || !self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
+            return Err(LibraryError::Invalid(
+                "an item id is empty or has odd characters",
+            ));
+        }
+        if self.id.len() > MAX_ID_CHARS {
+            return Err(LibraryError::Limit("an item id is too long"));
+        }
+        Ok(())
+    }
+
+    fn validate_body(&self) -> Result<(), LibraryError> {
+        if self.name.trim().is_empty() {
+            return Err(LibraryError::Invalid("an item has no name"));
+        }
+        check_text(&self.name, MAX_NAME_CHARS, "an item name is too long")?;
+        if self.aliases.len() > MAX_ALIASES || self.tags.len() > MAX_TAGS {
+            return Err(LibraryError::Limit("too many aliases or tags"));
+        }
+        for a in &self.aliases {
+            check_text(a, MAX_NAME_CHARS, "an alias is too long")?;
+        }
+        for t in &self.tags {
+            check_text(t, MAX_SHORT_CHARS, "a tag is too long")?;
+        }
+        for values in self.facets.values() {
+            if values.len() > MAX_FACET_VALUES {
+                return Err(LibraryError::Limit("too many facet values"));
+            }
+            for v in values {
+                check_text(v, MAX_SHORT_CHARS, "a facet value is too long")?;
+            }
+        }
+        check_text(&self.notes, MAX_NOTES_CHARS, "an item's notes are too long")?;
+        match (self.kind == ItemKind::System, self.system.is_some()) {
+            (false, true) => {
+                return Err(LibraryError::Invalid(
+                    "only a system item has a system block",
+                ));
+            }
+            (true, false) => {
+                return Err(LibraryError::Invalid("a system item has no system block"));
+            }
+            _ => {}
+        }
+        check_tree(self)
+    }
+}
+
 fn check_items(meta: &PackMeta, items: &[LibraryItem]) -> Result<(), LibraryError> {
     for (text, what) in [
         (&meta.id, "pack id"),
@@ -498,56 +565,11 @@ fn check_items(meta: &PackMeta, items: &[LibraryItem]) -> Result<(), LibraryErro
     }
     let mut ids = BTreeSet::new();
     for it in items {
-        if it.id.is_empty()
-            || !it
-                .id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        {
-            return Err(LibraryError::Invalid(
-                "an item id is empty or has odd characters",
-            ));
-        }
-        if it.id.len() > MAX_ID_CHARS {
-            return Err(LibraryError::Limit("an item id is too long"));
-        }
+        it.validate_id()?;
         if !ids.insert(&it.id) {
             return Err(LibraryError::Invalid("two items have the same id"));
         }
-        if it.name.trim().is_empty() {
-            return Err(LibraryError::Invalid("an item has no name"));
-        }
-        check_text(&it.name, MAX_NAME_CHARS, "an item name is too long")?;
-        if it.aliases.len() > MAX_ALIASES || it.tags.len() > MAX_TAGS {
-            return Err(LibraryError::Limit("too many aliases or tags"));
-        }
-        for a in &it.aliases {
-            check_text(a, MAX_NAME_CHARS, "an alias is too long")?;
-        }
-        for t in &it.tags {
-            check_text(t, MAX_SHORT_CHARS, "a tag is too long")?;
-        }
-        for values in it.facets.values() {
-            if values.len() > MAX_FACET_VALUES {
-                return Err(LibraryError::Limit("too many facet values"));
-            }
-            for v in values {
-                check_text(v, MAX_SHORT_CHARS, "a facet value is too long")?;
-            }
-        }
-        check_text(&it.notes, MAX_NOTES_CHARS, "an item's notes are too long")?;
-        match (it.kind == ItemKind::System, it.system.is_some()) {
-            (false, true) => {
-                return Err(LibraryError::Invalid(
-                    "only a system item has a system block",
-                ));
-            }
-            (true, false) => {
-                return Err(LibraryError::Invalid("a system item has no system block"));
-            }
-            _ => {}
-        }
-        check_tree(it)?;
+        it.validate_body()?;
     }
     check_templates(items)
 }
