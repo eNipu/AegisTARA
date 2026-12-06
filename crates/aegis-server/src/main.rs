@@ -29,6 +29,8 @@
 //! | `AEGIS_EVENT_RETENTION_DAYS` | `365` | Events older than this are removed from the event log (hourly) |
 //! | `AEGIS_EVENT_MAX_ROWS` | `1000000` | Most events kept; the oldest go first, so a flood of failed logins cannot fill the disk |
 //! | `AEGIS_PACKS_DIR` | unset | Directory of extra methodology pack files |
+//! | `AEGIS_STATE_DIR` | unset | Directory for persisting encrypted connector credentials, service account token digests, and AI gateway configuration across restarts (`0600` files) |
+//! | `AEGIS_SECRET_KEY` | ephemeral random | 64-character hex 256-bit key for encrypting connector and AI provider secrets at rest; required when `AEGIS_STATE_DIR` is set |
 //! | `RUST_LOG` | `info` | Log filter |
 //!
 //! `aegis-server import-folder <project folder>` copies a standalone project
@@ -60,6 +62,8 @@ use aegis_server::accounts::{
     AccountBackend, Accounts, AccountsConfig, EventLog, MemoryAccounts, PostgresAccounts,
     Retention, spawn_purger,
 };
+use aegis_server::ai_gateway::audit::AiAuditRetention;
+use aegis_server::ai_gateway::{AiGateway, GatewayKey};
 use aegis_server::auth::Principal;
 #[cfg(feature = "dev-auth")]
 use aegis_server::auth_layer::DevAuthn;
@@ -537,12 +541,63 @@ async fn start<S: ProjectStore>(
             )
         }
     };
-    let connector_key = SecretKey::generate().map_err(|e| e.to_string())?;
-    let connectors = ConnectorRegistry::new(connector_key, service.event_log().cloned());
-    let service_accounts = ServiceAccountStore::new(service.event_log().cloned());
+    let state_dir = var("AEGIS_STATE_DIR").map(PathBuf::from);
+    let (connector_key, gateway_key) = match var("AEGIS_SECRET_KEY") {
+        Some(hex) => (
+            SecretKey::from_hex(&hex).map_err(|e| format!("AEGIS_SECRET_KEY: {e}"))?,
+            GatewayKey::from_hex(&hex).map_err(|e| format!("AEGIS_SECRET_KEY: {e}"))?,
+        ),
+        None => {
+            if state_dir.is_some() {
+                return Err(
+                    "AEGIS_SECRET_KEY (64 hex chars) is required when AEGIS_STATE_DIR is set"
+                        .to_owned(),
+                );
+            }
+            tracing::warn!(
+                "AEGIS_SECRET_KEY is unset; connector and AI provider secrets use an ephemeral key and will not survive restart"
+            );
+            (
+                SecretKey::generate().map_err(|e| e.to_string())?,
+                GatewayKey::generate().map_err(|e| e.to_string())?,
+            )
+        }
+    };
+    let (connectors, service_accounts, ai_gateway) = match state_dir {
+        Some(dir) => {
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| format!("cannot create AEGIS_STATE_DIR {}: {e}", dir.display()))?;
+            let connectors = ConnectorRegistry::with_backing_file(
+                dir.join("connectors.json"),
+                connector_key,
+                service.event_log().cloned(),
+            )
+            .map_err(|e| format!("connector state load failed: {e}"))?;
+            let service_accounts = ServiceAccountStore::with_backing_file(
+                dir.join("service_accounts.json"),
+                service.event_log().cloned(),
+            )
+            .map_err(|e| format!("service account state load failed: {e}"))?;
+            let ai_gateway = AiGateway::with_backing_file(
+                dir.join("ai_gateway.json"),
+                HyperClient::new(),
+                gateway_key,
+                AiAuditRetention::default(),
+            )
+            .map_err(|e| format!("AI gateway state load failed: {e}"))?;
+            tracing::info!(dir = %dir.display(), "admin state persistence enabled");
+            (connectors, service_accounts, ai_gateway)
+        }
+        None => (
+            ConnectorRegistry::new(connector_key, service.event_log().cloned()),
+            ServiceAccountStore::new(service.event_log().cloned()),
+            AiGateway::new(HyperClient::new(), gateway_key, AiAuditRetention::default()),
+        ),
+    };
     service = service
         .with_connectors(connectors)
-        .with_service_accounts(service_accounts.clone());
+        .with_service_accounts(service_accounts.clone())
+        .with_ai_gateway(Arc::new(ai_gateway));
     service
         .load_access_cache()
         .await

@@ -11,7 +11,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use aegis_auth::http::HyperClient;
-use aegis_model::{ControlId, ElementId, Op, OpCodec, Project, ReviewTarget};
+use aegis_model::{
+    AssetId, AssumptionId, ClaimId, ComponentId, ConditionId, ControlId, DamageId, DataFlowId,
+    ElementId, ElementRef, GoalId, InterfaceId, Op, OpCodec, PartyId, Project, ReviewTarget,
+    SharedStepId, ThreatId, TreeId, TrustBoundaryId,
+};
 use bytes::Bytes;
 use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
@@ -25,6 +29,11 @@ const DEFAULT_EVENTS: usize = 200;
 use crate::access::{Access, Member, Permission, check_role};
 use crate::accounts::{Accounts, AuditKind, EventLog, UserUpdate, bearer};
 use crate::actor::{MAX_COMPANY_LIBRARY_USES, OpenData, RiskReport};
+use crate::ai_gateway::audit::AiDecision;
+use crate::ai_gateway::{
+    AiFeature, AiGateway, AiGatewayError, PolicyRule, ProjectClassification, ProviderAdapter,
+    ProviderInput, ProviderSummary, translate, wave1,
+};
 use crate::auth::{AuthMethod, Principal};
 use crate::connector::jira::{JiraConnector, PushTarget};
 use crate::connector::queue::{BoundedQueue, DEFAULT_MAX_INFLIGHT, RetryPolicy};
@@ -73,6 +82,8 @@ pub struct AegisService<S> {
     jira: Option<Arc<JiraConnector<HyperClient>>>,
     /// Scoped service account tokens for external plugins (`INT-07`, D20).
     service_accounts: Option<ServiceAccountStore>,
+    /// Server-side AI gateway (`AI-01..AI-09`).
+    ai_gateway: Option<Arc<AiGateway<HyperClient>>>,
 }
 
 impl<S: ProjectStore> AegisService<S> {
@@ -87,6 +98,7 @@ impl<S: ProjectStore> AegisService<S> {
             connectors: None,
             jira: None,
             service_accounts: None,
+            ai_gateway: None,
         }
     }
 
@@ -108,6 +120,13 @@ impl<S: ProjectStore> AegisService<S> {
     #[must_use]
     pub fn with_service_accounts(mut self, store: ServiceAccountStore) -> Self {
         self.service_accounts = Some(store);
+        self
+    }
+
+    /// Enables the server-side AI gateway (`AI-01..AI-09`).
+    #[must_use]
+    pub fn with_ai_gateway(mut self, gateway: Arc<AiGateway<HyperClient>>) -> Self {
+        self.ai_gateway = Some(gateway);
         self
     }
 
@@ -1842,6 +1861,460 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .await
             .map_err(sa_status)?;
         Ok(Response::new(pb::RevokeServiceTokenResponse {}))
+    }
+
+    async fn set_ai_gateway_enabled(
+        &self,
+        request: Request<pb::SetAiGatewayEnabledRequest>,
+    ) -> Result<Response<pb::SetAiGatewayEnabledResponse>, Status> {
+        let who = Principal::of(&request)?.clone();
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?;
+        let enabled = request.into_inner().enabled;
+        gw.set_enabled(&who, enabled).map_err(ai_status)?;
+        Ok(Response::new(pb::SetAiGatewayEnabledResponse { enabled }))
+    }
+
+    async fn set_ai_provider(
+        &self,
+        request: Request<pb::SetAiProviderRequest>,
+    ) -> Result<Response<pb::AiProviderInfo>, Status> {
+        let who = Principal::of(&request)?.clone();
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?;
+        let req = request.into_inner();
+        let adapter = parse_ai_adapter(&req.adapter)?;
+        let summary = gw
+            .set_provider(
+                &who,
+                &ProviderInput {
+                    id: req.id,
+                    adapter,
+                    base_url: req.base_url,
+                    model: req.model,
+                    data_leaves_company: req.data_leaves_company,
+                    model_license: req.model_license,
+                    api_key: req.api_key,
+                },
+            )
+            .map_err(ai_status)?;
+        Ok(Response::new(ai_provider_info(summary)))
+    }
+
+    async fn list_ai_providers(
+        &self,
+        request: Request<pb::ListAiProvidersRequest>,
+    ) -> Result<Response<pb::ListAiProvidersResponse>, Status> {
+        let who = Principal::of(&request)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?;
+        let providers = gw
+            .list_providers(who)
+            .map_err(ai_status)?
+            .into_iter()
+            .map(ai_provider_info)
+            .collect();
+        Ok(Response::new(pb::ListAiProvidersResponse {
+            enabled: gw.is_enabled(),
+            providers,
+        }))
+    }
+
+    async fn set_ai_policy(
+        &self,
+        request: Request<pb::SetAiPolicyRequest>,
+    ) -> Result<Response<pb::SetAiPolicyResponse>, Status> {
+        let who = Principal::of(&request)?.clone();
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?;
+        let req = request.into_inner();
+        let classification = parse_ai_classification(&req.classification)?;
+        let feature = parse_ai_feature(&req.feature)?;
+        gw.set_policy(
+            &who,
+            feature,
+            classification,
+            PolicyRule {
+                enabled: req.allowed,
+                provider_id: req.provider_id,
+                allow_external_data: req.allow_external_data,
+            },
+        )
+        .map_err(ai_status)?;
+        Ok(Response::new(pb::SetAiPolicyResponse {}))
+    }
+
+    async fn draft_ai_damage(
+        &self,
+        request: Request<pb::DraftAiDamageRequest>,
+    ) -> Result<Response<pb::DraftAiDamageResponse>, Status> {
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Read)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
+            .clone();
+        let req = request.into_inner();
+        let classification = parse_ai_classification(&req.classification)?;
+        let (project, _) = self.load_project_snapshot(id).await?;
+        let hint = if req.hint.trim().is_empty() {
+            req.asset_name
+        } else {
+            format!("{} ({})", req.asset_name, req.hint)
+        };
+        let draft = wave1::draft_damage_scenario(
+            &gw,
+            &who,
+            id,
+            classification,
+            &project,
+            &self.access,
+            &hint,
+            crate::config::system_clock_ms(),
+        )
+        .await
+        .map_err(ai_status)?;
+        Ok(Response::new(pb::DraftAiDamageResponse {
+            title: draft.title,
+            description: draft.description,
+            citations: draft.citations,
+            audit_id: draft.audit_id,
+        }))
+    }
+
+    async fn suggest_ai_threats(
+        &self,
+        request: Request<pb::SuggestAiThreatsRequest>,
+    ) -> Result<Response<pb::SuggestAiThreatsResponse>, Status> {
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Read)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
+            .clone();
+        let req = request.into_inner();
+        let classification = parse_ai_classification(&req.classification)?;
+        let (project, _) = self.load_project_snapshot(id).await?;
+        let draft = wave1::suggest_threats(
+            &gw,
+            &who,
+            id,
+            classification,
+            &project,
+            &self.access,
+            &req.scope_hint,
+            crate::config::system_clock_ms(),
+        )
+        .await
+        .map_err(ai_status)?;
+        Ok(Response::new(pb::SuggestAiThreatsResponse {
+            suggestions: draft
+                .suggestions
+                .into_iter()
+                .map(|s| pb::AiThreatSuggestion {
+                    name: s.name,
+                    stride_category: s.stride_category,
+                    catalog_ref: s.catalog_ref,
+                    rationale: s.rationale,
+                })
+                .collect(),
+            citations: draft.citations,
+            audit_id: draft.audit_id,
+        }))
+    }
+
+    async fn draft_ai_rating_rationale(
+        &self,
+        request: Request<pb::DraftAiRatingRationaleRequest>,
+    ) -> Result<Response<pb::DraftAiRatingRationaleResponse>, Status> {
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Read)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
+            .clone();
+        let req = request.into_inner();
+        let classification = parse_ai_classification(&req.classification)?;
+        let (project, _) = self.load_project_snapshot(id).await?;
+        let hint = if req.rating_summary.trim().is_empty() {
+            req.subject_name
+        } else {
+            format!("{} — {}", req.subject_name, req.rating_summary)
+        };
+        let draft = wave1::draft_rating_rationale(
+            &gw,
+            &who,
+            id,
+            classification,
+            &project,
+            &self.access,
+            &hint,
+            crate::config::system_clock_ms(),
+        )
+        .await
+        .map_err(ai_status)?;
+        Ok(Response::new(pb::DraftAiRatingRationaleResponse {
+            rationale: draft.rationale,
+            citations: draft.citations,
+            audit_id: draft.audit_id,
+        }))
+    }
+
+    async fn draft_ai_report_summary(
+        &self,
+        request: Request<pb::DraftAiReportSummaryRequest>,
+    ) -> Result<Response<pb::DraftAiReportSummaryResponse>, Status> {
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Read)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
+            .clone();
+        let req = request.into_inner();
+        let classification = parse_ai_classification(&req.classification)?;
+        let (project, _) = self.load_project_snapshot(id).await?;
+        let draft = wave1::draft_report_summary(
+            &gw,
+            &who,
+            id,
+            classification,
+            &project,
+            &self.access,
+            crate::config::system_clock_ms(),
+        )
+        .await
+        .map_err(ai_status)?;
+        Ok(Response::new(pb::DraftAiReportSummaryResponse {
+            summary: draft.summary,
+            engine_counts: Some(pb::AiEngineCounts {
+                components: draft.engine_counts.components as u64,
+                assets: draft.engine_counts.assets as u64,
+                damage_scenarios: draft.engine_counts.damage_scenarios as u64,
+                threat_scenarios: draft.engine_counts.threat_scenarios as u64,
+                controls: draft.engine_counts.controls as u64,
+                requirements: draft.engine_counts.requirements as u64,
+            }),
+            citations: draft.citations,
+            audit_id: draft.audit_id,
+        }))
+    }
+
+    async fn translate_ai_description(
+        &self,
+        request: Request<pb::TranslateAiDescriptionRequest>,
+    ) -> Result<Response<pb::TranslateAiDescriptionResponse>, Status> {
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Read)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
+            .clone();
+        let req = request.into_inner();
+        let classification = parse_ai_classification(&req.classification)?;
+        let target = parse_element_ref(&req.target_kind, &req.target_id)?;
+        let (project, meth) = self.load_project_snapshot(id).await?;
+        let proposal = translate::translate_element_description(
+            &gw,
+            &who,
+            id,
+            classification,
+            &project,
+            &self.access,
+            target,
+            &req.target_lang,
+            crate::config::system_clock_ms(),
+        )
+        .await
+        .map_err(ai_status)?;
+        let codec = OpCodec::new(meth);
+        let encoded_op = codec
+            .encode(&proposal.op)
+            .map_err(|e| Status::internal(e.to_string()))?;
+        Ok(Response::new(pb::TranslateAiDescriptionResponse {
+            target_lang: proposal.lang,
+            translated_text: proposal.translated_text,
+            encoded_op: encoded_op.into(),
+            audit_id: proposal.audit_id,
+        }))
+    }
+
+    async fn record_ai_decision(
+        &self,
+        request: Request<pb::RecordAiDecisionRequest>,
+    ) -> Result<Response<pb::RecordAiDecisionResponse>, Status> {
+        let _who = Principal::of(&request)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?;
+        let req = request.into_inner();
+        let decision = if req.accepted {
+            AiDecision::Accepted
+        } else {
+            AiDecision::Rejected
+        };
+        if !gw.record_decision(req.audit_id, decision) {
+            return Err(Status::not_found("AI audit entry not found"));
+        }
+        Ok(Response::new(pb::RecordAiDecisionResponse {}))
+    }
+}
+
+impl<S: ProjectStore> AegisService<S> {
+    async fn load_project_snapshot(
+        &self,
+        id: ProjectId,
+    ) -> Result<(Project, Arc<aegis_model::Methodology>), Status> {
+        let open = self
+            .registry
+            .with(id, |h| async move { h.open().await })
+            .await?;
+        let meth = Arc::clone(
+            &self
+                .registry
+                .methodologies()
+                .get(&open.meta.methodology_key)
+                .ok_or_else(|| Status::internal("unknown project methodology"))?
+                .methodology,
+        );
+        let project = Project::load(Cursor::new(&open.snapshot), Arc::clone(&meth))
+            .map_err(|e| Status::internal(e.to_string()))?;
+        Ok((project, meth))
+    }
+}
+
+fn ai_provider_info(s: ProviderSummary) -> pb::AiProviderInfo {
+    pb::AiProviderInfo {
+        id: s.id,
+        adapter: match s.adapter {
+            ProviderAdapter::OpenAiCompatible => "openai_compatible".into(),
+            ProviderAdapter::AnthropicMessages => "anthropic_messages".into(),
+        },
+        base_url: s.base_url,
+        model: s.model,
+        data_leaves_company: s.data_leaves_company,
+        model_license: s.model_license,
+    }
+}
+
+fn parse_ai_adapter(raw: &str) -> Result<ProviderAdapter, Status> {
+    match raw {
+        "openai_compatible" => Ok(ProviderAdapter::OpenAiCompatible),
+        "anthropic_messages" | "anthropic" => Ok(ProviderAdapter::AnthropicMessages),
+        _ => Err(Status::invalid_argument("unknown AI provider adapter")),
+    }
+}
+
+fn parse_ai_classification(raw: &str) -> Result<ProjectClassification, Status> {
+    match raw {
+        "public" => Ok(ProjectClassification::Public),
+        "internal" => Ok(ProjectClassification::Internal),
+        "confidential" => Ok(ProjectClassification::Confidential),
+        "restricted" => Ok(ProjectClassification::Restricted),
+        _ => Err(Status::invalid_argument("unknown project classification")),
+    }
+}
+
+fn parse_ai_feature(raw: &str) -> Result<AiFeature, Status> {
+    match raw {
+        "damage_writer" => Ok(AiFeature::DamageWriter),
+        "threat_suggestions" => Ok(AiFeature::ThreatSuggestions),
+        "rating_rationale" => Ok(AiFeature::RatingRationale),
+        "report_summary" => Ok(AiFeature::ReportSummary),
+        "translation" => Ok(AiFeature::Translation),
+        _ => Err(Status::invalid_argument("unknown AI feature")),
+    }
+}
+
+fn parse_element_ref(kind: &str, id_str: &str) -> Result<ElementRef, Status> {
+    match kind {
+        "project" => return Ok(ElementRef::Project),
+        "item_description" => return Ok(ElementRef::ItemDescription),
+        "item_scope" => return Ok(ElementRef::ItemScope),
+        _ => {}
+    }
+    let uuid = uuid::Uuid::parse_str(id_str)
+        .map_err(|_| Status::invalid_argument("invalid target_id UUID"))?;
+    let map_err = |_| Status::invalid_argument("invalid target_id");
+    match kind {
+        "asset" => Ok(ElementRef::Asset(
+            AssetId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "damage" => Ok(ElementRef::Damage(
+            DamageId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "threat" => Ok(ElementRef::Threat(
+            ThreatId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "tree" => Ok(ElementRef::Tree(TreeId::from_uuid(uuid).map_err(map_err)?)),
+        "control" => Ok(ElementRef::Control(
+            ControlId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "goal" => Ok(ElementRef::Goal(GoalId::from_uuid(uuid).map_err(map_err)?)),
+        "claim" => Ok(ElementRef::Claim(
+            ClaimId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "assumption" => Ok(ElementRef::Assumption(
+            AssumptionId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "shared_step" => Ok(ElementRef::SharedStep(
+            SharedStepId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "component" => Ok(ElementRef::Component(
+            ComponentId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "interface" => Ok(ElementRef::Interface(
+            InterfaceId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "data_flow" => Ok(ElementRef::DataFlow(
+            DataFlowId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "trust_boundary" => Ok(ElementRef::TrustBoundary(
+            TrustBoundaryId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "element" => Ok(ElementRef::Element(
+            ElementId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "condition" => Ok(ElementRef::Condition(
+            ConditionId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        "party" => Ok(ElementRef::Party(
+            PartyId::from_uuid(uuid).map_err(map_err)?,
+        )),
+        _ => Err(Status::invalid_argument("unknown target_kind")),
+    }
+}
+
+fn ai_status(err: AiGatewayError) -> Status {
+    match err {
+        AiGatewayError::Disabled | AiGatewayError::GoldenGateBlocked => {
+            Status::failed_precondition(err.to_string())
+        }
+        AiGatewayError::Forbidden
+        | AiGatewayError::PolicyDenied
+        | AiGatewayError::DataEgressBlocked => Status::permission_denied(err.to_string()),
+        AiGatewayError::InvalidInput(_) => Status::invalid_argument(err.to_string()),
+        AiGatewayError::ProviderNotFound => Status::not_found(err.to_string()),
+        AiGatewayError::CapacityExceeded => Status::resource_exhausted(err.to_string()),
+        AiGatewayError::Crypto | AiGatewayError::Transport(_) | AiGatewayError::Remote { .. } => {
+            Status::unavailable(err.to_string())
+        }
+        AiGatewayError::SchemaViolation(_)
+        | AiGatewayError::InvalidCitations(_)
+        | AiGatewayError::EngineNumberMismatch(_) => Status::data_loss(err.to_string()),
     }
 }
 

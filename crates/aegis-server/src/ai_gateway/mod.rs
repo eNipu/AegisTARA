@@ -15,12 +15,14 @@ pub mod wave1;
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use aegis_auth::http::{HttpClient, HttpRequest, is_loopback_url};
 use aegis_model::Project;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::rand::{SecureRandom as _, SystemRandom};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
@@ -88,7 +90,8 @@ pub enum AiGatewayError {
 }
 
 /// AI features governed by the gateway policy table (AI-01, AI-07, AI-09).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AiFeature {
     /// Draft damage scenario descriptions.
     DamageWriter,
@@ -117,7 +120,8 @@ impl AiFeature {
 }
 
 /// Security classification of a TARA project (AI-01, AI-03).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProjectClassification {
     /// Public / non-sensitive sample.
     Public,
@@ -130,7 +134,8 @@ pub enum ProjectClassification {
 }
 
 /// Supported model provider wire protocols as a single enum (AI-02).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProviderAdapter {
     /// OpenAI-compatible HTTP (`POST /v1/chat/completions`, `Authorization: Bearer`).
     OpenAiCompatible,
@@ -153,6 +158,28 @@ impl GatewayKey {
         SystemRandom::new()
             .fill(&mut bytes)
             .map_err(|_| AiGatewayError::Crypto)?;
+        Ok(Self(bytes))
+    }
+
+    /// Parses a 64-character hex string (e.g. from `AEGIS_SECRET_KEY`) into a 256-bit key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AiGatewayError::InvalidInput`] if `hex` is not 64 valid hex digits.
+    pub fn from_hex(hex: &str) -> Result<Self, AiGatewayError> {
+        let s = hex.trim();
+        if s.len() != 64 {
+            return Err(AiGatewayError::InvalidInput(
+                "gateway key must be 64 hex characters (32 bytes)",
+            ));
+        }
+        let mut bytes = [0_u8; 32];
+        for (i, chunk) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+            let pair = std::str::from_utf8(chunk)
+                .map_err(|_| AiGatewayError::InvalidInput("gateway key must be ASCII hex"))?;
+            bytes[i] = u8::from_str_radix(pair, 16)
+                .map_err(|_| AiGatewayError::InvalidInput("gateway key must be valid hex"))?;
+        }
         Ok(Self(bytes))
     }
 
@@ -203,7 +230,7 @@ impl Drop for GatewayKey {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 struct SealedApiKey {
     nonce: [u8; NONCE_LEN],
     ciphertext: Vec<u8>,
@@ -243,7 +270,7 @@ impl fmt::Debug for ProviderInput {
 }
 
 /// Redacted summary of a configured AI provider (safe to show to admins/UIs).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderSummary {
     /// Provider slug.
     pub id: String,
@@ -259,14 +286,14 @@ pub struct ProviderSummary {
     pub model_license: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 struct StoredProvider {
     summary: ProviderSummary,
     sealed_key: SealedApiKey,
 }
 
 /// Policy rule for one `(AiFeature, ProjectClassification)` pair (AI-01, AI-03).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyRule {
     /// Whether this feature is enabled for this classification.
     pub enabled: bool,
@@ -299,6 +326,38 @@ struct State {
     golden_gate: Option<GoldenGate>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct DiskPolicy {
+    feature: AiFeature,
+    classification: ProjectClassification,
+    rule: PolicyRule,
+}
+
+#[derive(Serialize, Deserialize)]
+struct DiskGatewayState {
+    enabled: bool,
+    providers: BTreeMap<String, StoredProvider>,
+    policies: Vec<DiskPolicy>,
+}
+
+fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<(), AiGatewayError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| AiGatewayError::Transport(format!("create dir: {e}")))?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| AiGatewayError::Transport(format!("write: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| AiGatewayError::Transport(format!("rename: {e}")))?;
+    Ok(())
+}
+
 /// Server-side AI gateway, **off by default** (AI-01 to AI-05).
 #[derive(Clone)]
 pub struct AiGateway<H> {
@@ -306,10 +365,11 @@ pub struct AiGateway<H> {
     key: Arc<GatewayKey>,
     state: Arc<RwLock<State>>,
     audit: AiAuditLog,
+    backing_file: Option<Arc<PathBuf>>,
 }
 
 impl<H: HttpClient> AiGateway<H> {
-    /// Creates a new AI gateway, **disabled by default**.
+    /// Creates a new in-memory AI gateway, **disabled by default**.
     #[must_use]
     pub fn new(http: H, key: GatewayKey, retention: AiAuditRetention) -> Self {
         Self {
@@ -322,7 +382,67 @@ impl<H: HttpClient> AiGateway<H> {
                 golden_gate: None,
             })),
             audit: AiAuditLog::new(retention),
+            backing_file: None,
         }
+    }
+
+    /// Creates a file-backed AI gateway loading existing encrypted providers
+    /// and policies from `path` (if present) and persisting every admin change.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AiGatewayError`] if an existing file cannot be read or parsed.
+    pub fn with_backing_file(
+        path: PathBuf,
+        http: H,
+        key: GatewayKey,
+        retention: AiAuditRetention,
+    ) -> Result<Self, AiGatewayError> {
+        let mut state = State {
+            enabled: false,
+            providers: BTreeMap::new(),
+            policies: BTreeMap::new(),
+            golden_gate: None,
+        };
+        if path.exists() {
+            let raw = std::fs::read(&path)
+                .map_err(|e| AiGatewayError::Transport(format!("read state: {e}")))?;
+            let disk: DiskGatewayState = serde_json::from_slice(&raw)
+                .map_err(|_| AiGatewayError::InvalidInput("corrupt AI gateway state file"))?;
+            state.enabled = disk.enabled;
+            state.providers = disk.providers;
+            for p in disk.policies {
+                state.policies.insert((p.feature, p.classification), p.rule);
+            }
+        }
+        Ok(Self {
+            http,
+            key: Arc::new(key),
+            state: Arc::new(RwLock::new(state)),
+            audit: AiAuditLog::new(retention),
+            backing_file: Some(Arc::new(path)),
+        })
+    }
+
+    fn persist_locked(&self, state: &State) -> Result<(), AiGatewayError> {
+        let Some(path) = &self.backing_file else {
+            return Ok(());
+        };
+        let disk = DiskGatewayState {
+            enabled: state.enabled,
+            providers: state.providers.clone(),
+            policies: state
+                .policies
+                .iter()
+                .map(|(&(feature, classification), rule)| DiskPolicy {
+                    feature,
+                    classification,
+                    rule: rule.clone(),
+                })
+                .collect(),
+        };
+        let bytes = serde_json::to_vec_pretty(&disk).map_err(|_| AiGatewayError::Crypto)?;
+        write_atomic_private(path, &bytes)
     }
 
     /// Returns whether the gateway is currently enabled.
@@ -349,10 +469,12 @@ impl<H: HttpClient> AiGateway<H> {
         if !principal.admin {
             return Err(AiGatewayError::Forbidden);
         }
-        self.state
+        let mut g = self
+            .state
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .enabled = enabled;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        g.enabled = enabled;
+        self.persist_locked(&g)?;
         Ok(())
     }
 
@@ -418,6 +540,7 @@ impl<H: HttpClient> AiGateway<H> {
                 sealed_key,
             },
         );
+        self.persist_locked(&g)?;
         Ok(summary)
     }
 
@@ -463,6 +586,7 @@ impl<H: HttpClient> AiGateway<H> {
             return Err(AiGatewayError::ProviderNotFound);
         }
         g.policies.insert((feature, classification), rule);
+        self.persist_locked(&g)?;
         Ok(())
     }
 
