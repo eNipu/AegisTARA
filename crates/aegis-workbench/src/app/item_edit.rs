@@ -4,7 +4,9 @@
 
 use aegis_client::commands::Edit;
 use aegis_client::explorer::Owner;
-use aegis_model::{ComponentId, ComponentIdx, DataFlowId, ElementRef, Project, TrustBoundaryId};
+use aegis_model::{
+    ComponentId, ComponentIdx, ComponentPosition, DataFlowId, ElementRef, Project, TrustBoundaryId,
+};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
@@ -24,10 +26,19 @@ impl ItemTab {
         self.picked().map(|b| b.id)
     }
 
+    /// Whether this tab or its workbench is read-only.
+    pub(super) fn is_read_only(&self, cx: &App) -> bool {
+        self.read_only
+            || self
+                .workbench
+                .upgrade()
+                .is_some_and(|wb| wb.read(cx).read_only().is_some())
+    }
+
     /// Applies `edit` and reads the tab again; `false` when read-only or
     /// refused.
     fn run_item_edit(&mut self, edit: Edit, cx: &mut Context<Self>) -> bool {
-        !self.read_only && self.run_entry_edit(edit, cx)
+        !self.is_read_only(cx) && self.run_entry_edit(edit, cx)
     }
 
     /// Calls `f` with the project and the picked component; empty with
@@ -201,9 +212,44 @@ impl ItemTab {
         true
     }
 
+    /// Saves a component's schematic position in one undoable edit.
+    pub(super) fn set_component_position(
+        &mut self,
+        component: ComponentId,
+        position: ComponentPosition,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.run_item_edit(
+            Edit::SetComponentPosition {
+                component,
+                position: Some(position),
+            },
+            cx,
+        )
+    }
+
+    /// Clears saved positions for the components drawn in this schematic.
+    pub(super) fn reset_component_positions(&mut self, cx: &mut Context<Self>) -> bool {
+        let components: Vec<ComponentId> = self
+            .diagram()
+            .into_iter()
+            .flat_map(|d| d.boxes.iter())
+            .filter(|b| b.position.is_some())
+            .map(|b| b.id)
+            .collect();
+        if components.is_empty() {
+            return false;
+        }
+        self.run_item_edit(Edit::ResetComponentPositions { components }, cx)
+    }
+
     /// The toolbar of the Schematic page, with the connect hint.
     pub(super) fn schematic_tools(&self, t: &Tokens, cx: &mut Context<Self>) -> Div {
-        let picked = self.picked_id().is_some() && !self.read_only;
+        let read_only = self.is_read_only(cx);
+        let picked = self.picked_id().is_some() && !read_only;
+        let has_positions = self
+            .diagram()
+            .is_some_and(|d| d.boxes.iter().any(|b| b.position.is_some()));
         let tool = |id: &'static str, on: bool| {
             let b = Button::new(id).small().label(self.catalog.tr(id));
             let b = if id == "item-tool-connect" && self.connecting.is_some() {
@@ -249,6 +295,17 @@ impl ItemTab {
                 tool("item-tool-delete", picked).on_click(cx.listener(|this, _, _, cx| {
                     this.remove_picked(cx);
                 })),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "item-tool-auto-layout".to_owned())
+                    .child(
+                        tool("item-tool-auto-layout", !read_only && has_positions).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.reset_component_positions(cx);
+                            }),
+                        ),
+                    ),
             )
             .when(self.connecting.is_some(), |d| {
                 d.child(
