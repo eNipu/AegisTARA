@@ -201,3 +201,47 @@ fn toggle_system_kind_marks_the_selected_system_and_undo_restores(cx: &mut TestA
     assert_eq!(saved(cx), before);
     assert_eq!(icon(cx), Some("square"));
 }
+
+#[gpui::test]
+fn close_other_and_close_all_tabs_preserve_side_docks(cx: &mut TestAppContext) {
+    use gpui_component::dock::DockPlacement;
+
+    let (view, cx) = open(cx);
+    // Open two additional center tabs alongside Overview.
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| {
+            w.run("show-settings", window, cx);
+            w.run("show-reports", window, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    let settings_entity = cx
+        .read_entity(&view, |w, _| {
+            w.project_settings_tab().map(|tab| tab.entity_id().as_u64())
+        })
+        .expect("project settings tab open");
+    assert!(cx.read_entity(&view, |w, cx| {
+        w.has_tab(ExplorerKey::Folder(Owner::Project, Folder::Overview), cx)
+    }));
+
+    // Close Others keeps only Project Settings.
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| w.close_other_tabs(settings_entity, window, cx));
+    });
+    cx.run_until_parked();
+    assert!(!cx.read_entity(&view, |w, cx| {
+        w.has_tab(ExplorerKey::Folder(Owner::Project, Folder::Overview), cx)
+    }));
+    assert!(cx.read_entity(&view, |w, _| w.project_settings_tab().is_some()));
+
+    // Close All closes the remaining center tab while leaving side docks open.
+    cx.update(|window, cx| {
+        view.update(cx, |w, cx| w.close_all_tabs(window, cx));
+    });
+    cx.run_until_parked();
+    assert!(cx.read_entity(&view, |w, _| w.project_settings_tab().is_none()));
+    let area = cx.read_entity(&view, |w, _| w.area().clone());
+    assert!(cx.update(|_, cx| area.read(cx).is_dock_open(DockPlacement::Left)));
+    assert!(cx.update(|_, cx| area.read(cx).is_dock_open(DockPlacement::Right)));
+}
