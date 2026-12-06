@@ -169,13 +169,23 @@ pub enum AuditKind {
     MembershipChanged,
     /// A project membership was removed (job 058).
     MembershipRemoved,
+    /// An admin configured or updated a server-side connector (job 094).
+    ConnectorConfigured,
+    /// An admin removed a server-side connector (job 094).
+    ConnectorRemoved,
+    /// An admin updated a project's connector field mapping (job 094).
+    ConnectorMapped,
+    /// A requirement or control was pushed to an external tool (job 094).
+    ConnectorPushed,
+    /// Issue statuses were pulled from an external tool (job 094).
+    ConnectorPulled,
 }
 
 impl AuditKind {
     /// Every kind, so a backend can read a stored name back. Adding a kind
     /// means adding it here; the test `every_kind_is_listed_and_round_trips`
     /// fails if it is missing.
-    pub const ALL: [AuditKind; 15] = [
+    pub const ALL: [AuditKind; 20] = [
         AuditKind::LoginOk,
         AuditKind::LoginFailed,
         AuditKind::Logout,
@@ -191,6 +201,11 @@ impl AuditKind {
         AuditKind::EventsTrimmed,
         AuditKind::MembershipChanged,
         AuditKind::MembershipRemoved,
+        AuditKind::ConnectorConfigured,
+        AuditKind::ConnectorRemoved,
+        AuditKind::ConnectorMapped,
+        AuditKind::ConnectorPushed,
+        AuditKind::ConnectorPulled,
     ];
 
     /// The kind with this stored name, if there is one.
@@ -220,6 +235,11 @@ impl AuditKind {
             AuditKind::EventsTrimmed => 12,
             AuditKind::MembershipChanged => 13,
             AuditKind::MembershipRemoved => 14,
+            AuditKind::ConnectorConfigured => 15,
+            AuditKind::ConnectorRemoved => 16,
+            AuditKind::ConnectorMapped => 17,
+            AuditKind::ConnectorPushed => 18,
+            AuditKind::ConnectorPulled => 19,
         }
     }
 
@@ -242,6 +262,11 @@ impl AuditKind {
             AuditKind::EventsTrimmed => "events_trimmed",
             AuditKind::MembershipChanged => "membership_changed",
             AuditKind::MembershipRemoved => "membership_removed",
+            AuditKind::ConnectorConfigured => "connector_configured",
+            AuditKind::ConnectorRemoved => "connector_removed",
+            AuditKind::ConnectorMapped => "connector_mapped",
+            AuditKind::ConnectorPushed => "connector_pushed",
+            AuditKind::ConnectorPulled => "connector_pulled",
         }
     }
 }
