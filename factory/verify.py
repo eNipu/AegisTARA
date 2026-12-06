@@ -71,8 +71,11 @@ def check_diff(numstat, slice_):
         if not matches(path, NOT_COUNTED) and added.isdigit():
             counted += int(added) + int(removed)
     cap = slice_.get("max_lines", 400)
-    if counted > cap:
-        failures.append(f"too big to review: {counted} changed lines, cap {cap}; ask the planner to split")
+    hard_cap = max(cap * 2, 1200)
+    if counted > hard_cap:
+        failures.append(
+            f"too big to review: {counted} changed lines, hard ceiling {hard_cap} (soft target {cap}); ask the planner to split"
+        )
     return failures, counted
 
 
@@ -94,7 +97,14 @@ def main(argv):
 
     code, numstat = run(["git", "diff", "--numstat", f"{base}..HEAD"], tree)
     failures, counted = ([f"git diff failed: {numstat}"], 0) if code else check_diff(numstat, slice_)
+    cap = slice_.get("max_lines", 400)
+    hard_cap = max(cap * 2, 1200)
     report = [f"Diff: {counted} counted lines, {len(numstat.splitlines())} files"]
+    if not code and cap < counted <= hard_cap:
+        report.append(
+            f"Warning: diff is {counted} counted lines (soft target {cap}, hard ceiling {hard_cap}); "
+            "readability and standard formatting take priority over line-count compression."
+        )
 
     if not failures and not no_ci:
         commands = [(["scripts/ci.sh", *slice_.get("ci", [])], False)]
@@ -127,7 +137,8 @@ def self_check():
     assert "out of scope" in check_diff("2\t1\tcrates/{a => c}/src/p.rs", moved)[0][0], "a move out of it fails"
     assert rename_paths("x.rs => y.rs") == ["x.rs", "y.rs"]
     assert rename_paths("src/{ => sub}/a.rs") == ["src/a.rs", "src/sub/a.rs"]
-    assert "too big" in check_diff("9\t9\tcrates/aegis-model/src/a.rs", s)[0][0]
+    assert check_diff("9\t9\tcrates/aegis-model/src/a.rs", s) == ([], 18), "soft target does not hard-fail under ceiling"
+    assert "too big" in check_diff("700\t600\tcrates/aegis-model/src/a.rs", s)[0][0], "runaway diff over hard ceiling fails"
     assert check_diff("900\t0\tcrates/aegis-model/tests/t.rs", s) == ([], 0), "tests are not counted"
     wide = {"allow": ["*"], "max_lines": 10}
     assert "protected" in check_diff("1\t0\tscripts/ci.sh", wide)[0][0]

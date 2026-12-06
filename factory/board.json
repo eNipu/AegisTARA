@@ -4281,7 +4281,7 @@
       "id": "144-blocks-in-outputs",
       "title": "Shared blocks in outputs (BLK-05), remaining part",
       "branch": "factory/144-blocks-in-outputs",
-      "stage": "needs-human",
+      "stage": "merged",
       "slice": null,
       "base": null,
       "reviews": {},
@@ -4604,6 +4604,249 @@
       ],
       "decision": "",
       "updated": "2026-12-03T21:19:20Z"
+    },
+    {
+      "id": "076-external-refs-and-trace-links",
+      "title": "External references and trace links (D16), remaining part",
+      "branch": "factory/076-external-refs-and-trace-links",
+      "stage": "merged",
+      "slice": "076c",
+      "base": "abc27571ff92ff4c6ae637c6f943b2f70943a21f",
+      "reviews": {
+        "slice": "076c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "076a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gemini-4-neon-medium",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 97
+        },
+        {
+          "slice": "076b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "mistral-large-4-0-high",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 849
+        },
+        {
+          "slice": "076c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 535
+        }
+      ],
+      "decision": "Integrated into local master at 910e8cf after 169 combined Traceability and requirements tests passed.",
+      "updated": "2026-12-05T23:01:21Z"
+    },
+    {
+      "id": "077-requirements-and-verification",
+      "title": "Requirements and verification (TRC-03, TRC-06), remaining part",
+      "branch": "factory/077-requirements-and-verification",
+      "stage": "merged",
+      "slice": "077c",
+      "base": "88dd29eab132c73e4dc7fb3e94546ade9a718463",
+      "reviews": {
+        "slice": "077c",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "077a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 210
+        },
+        {
+          "slice": "077b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "mistral-large-4-0-high",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 617
+        },
+        {
+          "slice": "077c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 227
+        }
+      ],
+      "decision": "",
+      "updated": "2026-12-04T16:39:33Z"
+    },
+    {
+      "id": "087-company-library",
+      "title": "Company library on the server",
+      "branch": "factory/087-company-library",
+      "stage": "merged",
+      "slice": "087f",
+      "base": "d11104cd199634f4733c4aa32d28b44858f127e1",
+      "reviews": {
+        "slice": "087f",
+        "gate": "pending",
+        "review": "pending",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "087a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "mistral-large-4-0-high",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 550
+        },
+        {
+          "slice": "087b",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "opencode-opencode-go-qwen4-max",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 326
+        },
+        {
+          "slice": "087c",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "sonnet",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 470
+        },
+        {
+          "slice": "087d",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "claude-sonnet-5-5-medium",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 390
+        },
+        {
+          "slice": "087e",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "gpt-6.2-sol-medium",
+          "gate_tries": 1,
+          "review_tries": 1,
+          "lines": 521
+        }
+      ],
+      "decision": "gate failed twice on slice 087f: command failed: scripts/ci.sh",
+      "updated": "2026-12-06T00:04:38Z"
+    },
+    {
+      "id": "075-architecture-diagram",
+      "title": "Architecture diagram (ARC-03), remaining part",
+      "branch": "factory/075-architecture-diagram",
+      "stage": "merged",
+      "slice": "075a",
+      "base": "20f0f7c187e320c2b955b92657f438e59c07550a",
+      "reviews": {
+        "slice": "075a",
+        "gate": "pending",
+        "review": "pending",
+        "owner": "auto"
+      },
+      "history": [],
+      "decision": "gate failed twice on slice 075a: out of scope: crates/aegis-client/tests/undo_every_op.rs (allowed: crates/aegis-model/src/item.rs, crates/aegis-model/src/lib.rs, crates/aegis-model/src/op.rs, crates/aegis-model/src/project.rs, crate",
+      "updated": "2026-12-04T19:18:10Z"
+    },
+    {
+      "id": "079-reqif",
+      "title": "ReqIF export and import (INT-01), remaining part",
+      "branch": "factory/079-reqif",
+      "stage": "merged",
+      "slice": "079a",
+      "base": "20f0f7c187e320c2b955b92657f438e59c07550a",
+      "reviews": {
+        "slice": "079a",
+        "gate": "PASS",
+        "review": "pending",
+        "owner": "auto"
+      },
+      "history": [],
+      "decision": "reviewer verdict CHANGES (NEXT: planner) on slice 079a",
+      "updated": "2026-12-04T20:07:03Z"
+    },
+    {
+      "id": "103-manual-and-samples",
+      "title": "User manual and sample projects in English and Japanese (an ECU, a gateway, a telematics unit), ",
+      "branch": "factory/103-manual-and-samples",
+      "stage": "needs-human",
+      "slice": "103a",
+      "base": "20f0f7c187e320c2b955b92657f438e59c07550a",
+      "reviews": {
+        "slice": "103a",
+        "gate": "pending",
+        "review": "pending",
+        "owner": "auto"
+      },
+      "history": [],
+      "decision": "All six samples open and evaluate (db2c43b). The screenshot gate still requires genuine English and Japanese Workbench captures.",
+      "updated": "2026-12-05T23:01:21Z"
+    },
+    {
+      "id": "105-tool-qualification-kit",
+      "title": "Tool qualification evidence document",
+      "branch": "factory/105-tool-qualification-kit",
+      "stage": "merged",
+      "slice": "105a",
+      "base": "20f0f7c187e320c2b955b92657f438e59c07550a",
+      "reviews": {
+        "slice": "105a",
+        "gate": "PASS",
+        "review": "PASS",
+        "owner": "auto"
+      },
+      "history": [
+        {
+          "slice": "105a",
+          "gate": "PASS",
+          "review": "PASS",
+          "owner": "auto",
+          "model": "zai-glm-5-3-flash-vibe-free",
+          "gate_tries": 2,
+          "review_tries": 1,
+          "lines": 0
+        }
+      ],
+      "decision": "Integrated into local master at 0262d04.",
+      "updated": "2026-12-05T23:01:21Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

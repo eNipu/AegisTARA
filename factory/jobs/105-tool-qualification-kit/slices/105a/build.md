@@ -1,0 +1,17 @@
+Commit: (created by the Taktfab driver on finish) Document tool qualification evidence (105a)
+Files: docs/tool-qualification.md
+
+Done when:
+1. Evidence scope, checklist, gate/review and hosted CI present — `test -s docs/tool-qualification.md` — not executed here (file-edit harness); the file exists with 205 lines and the Taktfab driver runs `factory/verify.py`, which runs `scripts/ci.sh` and the slice's checks after this handoff.
+2. Repeat runs distinguished from independent oracle values — `cargo test --locked -p aegis-model --test eval_properties` — not executed here; the document separates the determinism section (equal evaluations, Debug text, leaf-call order across original/clone/rebuilt tree) from the property-test section (values and derivations computed by independently written `naive_gate` rules), and the cited test is unchanged and expected to pass.
+3. Worked example with decisive child — `cargo test --locked -p aegis-model --test explain explain_contents -- --exact` — not executed here; the document's example is taken directly from the `explain_contents` assertions (AND min 1, SAND min 2, OR selects SAND; MinTime SAND combines 50+20+60=130 with `decisive()` `None`), and the test is unchanged.
+4. Client threat/capped-step trace — `cargo test --locked -p aegis-client --test inspector_view primary_cause_resolves_threat_tree_gate_step_damage_and_condition -- --exact` — not executed here; the document cites the test's assertions (threat primary cause is the deciding step, causes include deciding damage; capped step's first cause is "Capped by" the control) via `explain_selection`/`InspectorExplain::causes`, and the test is unchanged.
+5. Benchmark reproduction instructions and targets — `cargo bench --locked -p aegis-model --bench eval` — not executed here; the document gives the command, seed `0x5EED_0005`, sizes 100,000/1,000,000, the 200 ms/3 s and 5 ms internal targets, the 2022 four-core reference laptop, `topological_order_only` as diagnostic, and the context-retention list. See Notes for the missing output summary.
+
+Notes:
+- This slice was built in Taktfab's file-edit harness, which explicitly forbids running `cargo`, `git`, or `scripts/ci.sh`; the driver runs `cargo fmt --all`, the unsigned commit, and `factory/verify.py` after the handoff. I therefore could not run the "Before you commit" commands or the benchmark myself and could not record a benchmark output summary in this file. The benchmark section of the document deliberately keeps release-specific timings out (per the prompt) and describes what to record; the gate's `scripts/ci.sh` run covers fmt/clippy/tests for the doc-only change. If the gate requires a recorded benchmark summary, that check needs a runner.
+- The change is a single new markdown document; no code, tests, benchmarks, workflows, dependencies, or snapshot format were touched.
+- `NAIVE_BUDGET` is named without a numeric value because its definition was outside the prompt's read ranges; the document describes its behavior (one unit per recursive call, over-budget cases skipped via `prop_assume!`, coverage keeps skips under 5%).
+- Certification, compliance, clause mappings, and formal qualification determinations are kept out of the document, as required; the customer-determines-applicability statement is in the introduction.
+- Prior gate failure for this slice ("no changes since base") was an empty commit; this round commits the document.
+NEXT: reviewer

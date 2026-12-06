@@ -1,0 +1,56 @@
+{
+  "job": "077-requirements-and-verification",
+  "slices": [
+    {
+      "id": "077a",
+      "title": "Add undoable verification edits and component coverage",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/inspector.rs",
+        "crates/aegis-client/tests/requirements.rs",
+        "crates/aegis-workbench/tests/inspector_view.rs"
+      ],
+      "max_lines": 256,
+      "new_deps": false,
+      "ci": ["crates/aegis-client", "crates/aegis-workbench"],
+      "checks": ["cargo test --locked -p aegis-client --test requirements", "cargo test --locked -p aegis-workbench --test inspector_view component_inspector_lists_allocated_requirements"]
+    },
+    {
+      "id": "077b",
+      "title": "Edit requirements and verification details in Traceability",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/trace_tab.rs",
+        "crates/aegis-workbench/src/app/requirements_editor.rs",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 592,
+      "new_deps": false,
+      "ci": ["crates/aegis-client", "crates/aegis-workbench"],
+      "checks": ["cargo test --locked -p aegis-workbench --test v3_workbench_ui requirement_editor_fields"]
+    },
+    {
+      "id": "077c",
+      "title": "Edit requirement allocation and verification links",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/requirements_editor.rs",
+        "crates/aegis-workbench/tests/v3_workbench_ui.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 332,
+      "new_deps": false,
+      "ci": [],
+      "checks": ["cargo test --locked -p aegis-workbench --test v3_workbench_ui requirement_editor_links", "cargo test --locked -p aegis-client --test requirements"]
+    }
+  ]
+}
