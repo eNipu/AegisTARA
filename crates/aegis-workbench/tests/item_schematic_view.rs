@@ -5,13 +5,17 @@
 
 use std::rc::Rc;
 
+use aegis_canvas::Item;
 use aegis_client::commands::Edit;
 use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
-use aegis_model::{ComponentId, ElementId};
+use aegis_model::{ComponentId, ComponentPosition, ElementId};
 use aegis_workbench::app::{ItemTab, Workbench, apply_appearance, bind_all};
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{
+    AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
+    VisualTestContext, point, px,
+};
 
 fn redraw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
@@ -259,4 +263,269 @@ fn keys_rename_and_delete(cx: &mut TestAppContext) {
     assert_eq!(picked(&tab, cx), None);
     undo(&view, cx);
     assert!(cx.read_entity(&view, |w, _| *w.workspace().project() == before));
+}
+
+fn redo(view: &Entity<Workbench>, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| view.update(cx, |w, cx| w.run("redo", window, cx)));
+    redraw(cx);
+}
+
+fn position_of(
+    view: &Entity<Workbench>,
+    cx: &mut VisualTestContext,
+    id: ComponentId,
+) -> Option<ComponentPosition> {
+    cx.read_entity(view, |w, _| {
+        let p = w.workspace().project();
+        p.component(p.component_idx(&id).expect("component"))
+            .expect("live")
+            .diagram_position()
+    })
+}
+
+fn rendered_origin(tab: &Entity<ItemTab>, cx: &mut VisualTestContext, at: usize) -> (f32, f32) {
+    cx.read_entity(tab, |t, _| {
+        let d = t.diagram().expect("diagram");
+        d.list
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Rect {
+                    rect,
+                    node: Some(n),
+                    ..
+                } if *n as usize == at => Some((rect.origin.x, rect.origin.y)),
+                _ => None,
+            })
+            .expect("rendered box")
+    })
+}
+
+#[gpui::test]
+fn drag_box_previews_saves_undoes_and_allows_click(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let system = empty_system(&view, cx);
+    let tab = tab_of(&view, cx, Owner::System(system));
+    add_named(&tab, cx);
+    let id = boxes(&tab, cx)[0];
+    let (orig_x, orig_y) = rendered_origin(&tab, cx, 0);
+    assert_eq!(position_of(&view, cx, id), None);
+
+    let hit = cx.debug_bounds("item-hit-0").expect("hit target");
+    let start = hit.center();
+    let end = point(start.x + px(60.0), start.y + px(35.0));
+
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("item-drag-preview").is_some(),
+        "preview outline should appear during drag"
+    );
+    assert_eq!(
+        position_of(&view, cx, id),
+        None,
+        "project must remain unchanged before release"
+    );
+
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+    redraw(cx);
+    assert!(cx.debug_bounds("item-drag-preview").is_none());
+    let expected = ComponentPosition {
+        x: (orig_x + 60.0).round() as u16,
+        y: (orig_y + 35.0).round() as u16,
+    };
+    assert_eq!(position_of(&view, cx, id), Some(expected));
+
+    // Clicking the moved box still selects it.
+    cx.update(|_, cx| tab.update(cx, |t, cx| t.pick_box(99, cx)));
+    let moved_hit = cx.debug_bounds("item-hit-0").expect("moved hit target");
+    cx.simulate_click(moved_hit.center(), Modifiers::default());
+    redraw(cx);
+    assert_eq!(picked(&tab, cx), Some(id));
+
+    undo(&view, cx);
+    assert_eq!(position_of(&view, cx, id), None);
+    assert_eq!(rendered_origin(&tab, cx, 0), (orig_x, orig_y));
+}
+
+#[gpui::test]
+fn cancel_click_connect_and_read_only_do_not_save_position(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let system = empty_system(&view, cx);
+    let tab = tab_of(&view, cx, Owner::System(system));
+    add_named(&tab, cx);
+    add_named(&tab, cx);
+    let ids = boxes(&tab, cx);
+    let hit = cx.debug_bounds("item-hit-0").expect("hit target");
+    let start = hit.center();
+
+    // Escape cancels drag.
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        point(start.x + px(40.0), start.y + px(25.0)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    redraw(cx);
+    assert!(cx.debug_bounds("item-drag-preview").is_some());
+    cx.simulate_keystrokes("escape");
+    redraw(cx);
+    assert!(cx.debug_bounds("item-drag-preview").is_none());
+    cx.simulate_mouse_up(
+        point(start.x + px(40.0), start.y + px(25.0)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    redraw(cx);
+    assert_eq!(position_of(&view, cx, ids[0]), None);
+
+    // Releasing outside the canvas cancels drag.
+    let canvas = cx.debug_bounds("item-canvas").expect("canvas");
+    let outside = point(canvas.left() - px(10.0), canvas.top() - px(10.0));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        point(start.x + px(30.0), start.y + px(20.0)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    redraw(cx);
+    assert!(cx.debug_bounds("item-drag-preview").is_some());
+    cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::default());
+    redraw(cx);
+    assert!(cx.debug_bounds("item-drag-preview").is_none());
+    assert_eq!(position_of(&view, cx, ids[0]), None);
+
+    // Small movement (< 4px) acts as a click and writes no position.
+    let tiny = point(start.x + px(2.0), start.y + px(1.0));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(tiny, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(tiny, MouseButton::Left, Modifiers::default());
+    redraw(cx);
+    assert_eq!(picked(&tab, cx), Some(ids[0]));
+    assert_eq!(position_of(&view, cx, ids[0]), None);
+
+    // Connect mode does not drag or save position.
+    assert!(edit(&tab, cx, |t, cx| t.begin_connect(cx)));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        point(start.x + px(50.0), start.y + px(20.0)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    redraw(cx);
+    assert!(cx.debug_bounds("item-drag-preview").is_none());
+    cx.simulate_mouse_up(
+        point(start.x + px(50.0), start.y + px(20.0)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    redraw(cx);
+    assert_eq!(position_of(&view, cx, ids[0]), None);
+    assert!(edit(&tab, cx, |t, cx| {
+        t.cancel_connect(cx);
+        true
+    }));
+
+    // Read-only fixture does not drag or save position.
+    cx.update(|_, cx| {
+        view.update(cx, |w, cx| {
+            w.set_read_only(Some("Read-only fixture".into()), cx);
+        });
+    });
+    redraw(cx);
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        point(start.x + px(50.0), start.y + px(20.0)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    redraw(cx);
+    assert!(cx.debug_bounds("item-drag-preview").is_none());
+    cx.simulate_mouse_up(
+        point(start.x + px(50.0), start.y + px(20.0)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    redraw(cx);
+    assert_eq!(position_of(&view, cx, ids[0]), None);
+}
+
+#[gpui::test]
+fn auto_layout_clears_only_visible_positions_in_one_undo_step(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let system = empty_system(&view, cx);
+    let tab = tab_of(&view, cx, Owner::System(system));
+    add_named(&tab, cx);
+    add_named(&tab, cx);
+    let sys_ids = boxes(&tab, cx);
+
+    // Add a positioned component outside this system view.
+    let outside = ComponentId::new_v7();
+    for edit in [
+        Edit::AddComponent {
+            id: outside,
+            name: "Outside ECU".into(),
+            parent: None,
+        },
+        Edit::SetComponentPosition {
+            component: outside,
+            position: Some(ComponentPosition { x: 410, y: 220 }),
+        },
+        Edit::SetComponentPosition {
+            component: sys_ids[0],
+            position: Some(ComponentPosition { x: 120, y: 40 }),
+        },
+        Edit::SetComponentPosition {
+            component: sys_ids[1],
+            position: Some(ComponentPosition { x: 260, y: 110 }),
+        },
+    ] {
+        assert!(cx.update(|_, cx| view.update(cx, |w, cx| w.apply_edit(&edit, cx))));
+    }
+    redraw(cx);
+
+    let btn = cx
+        .debug_bounds("item-tool-auto-layout")
+        .expect("auto-layout button");
+    cx.simulate_click(btn.center(), Modifiers::default());
+    redraw(cx);
+    assert_eq!(position_of(&view, cx, sys_ids[0]), None);
+    assert_eq!(position_of(&view, cx, sys_ids[1]), None);
+    assert_eq!(
+        position_of(&view, cx, outside),
+        Some(ComponentPosition { x: 410, y: 220 })
+    );
+
+    // Clicking the now-disabled Auto-layout button has no effect.
+    let after_reset = cx.read_entity(&view, |w, _| w.workspace().project().clone());
+    let btn_disabled = cx
+        .debug_bounds("item-tool-auto-layout")
+        .expect("disabled button");
+    cx.simulate_click(btn_disabled.center(), Modifiers::default());
+    redraw(cx);
+    assert!(cx.read_entity(&view, |w, _| *w.workspace().project() == after_reset));
+
+    // One undo restores both visible overrides; one redo clears them again.
+    undo(&view, cx);
+    assert_eq!(
+        position_of(&view, cx, sys_ids[0]),
+        Some(ComponentPosition { x: 120, y: 40 })
+    );
+    assert_eq!(
+        position_of(&view, cx, sys_ids[1]),
+        Some(ComponentPosition { x: 260, y: 110 })
+    );
+    assert_eq!(
+        position_of(&view, cx, outside),
+        Some(ComponentPosition { x: 410, y: 220 })
+    );
+
+    redo(&view, cx);
+    assert_eq!(position_of(&view, cx, sys_ids[0]), None);
+    assert_eq!(position_of(&view, cx, sys_ids[1]), None);
+    assert_eq!(
+        position_of(&view, cx, outside),
+        Some(ComponentPosition { x: 410, y: 220 })
+    );
 }

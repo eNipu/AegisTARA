@@ -26,6 +26,7 @@ use crate::id::{
     ControlId, DamageId, DataFlowId, ElementId, GoalId, InterfaceId, NodeId, PartyId, PartyIdx,
     SharedStepId, ThreatId, TreeId, TrustBoundaryId, VisualPrefix,
 };
+use crate::item::ComponentPosition;
 use crate::methodology::Methodology;
 use crate::op::{Op, StepTarget};
 use crate::project::Project;
@@ -787,6 +788,8 @@ struct ComponentView<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     system: Option<Text<ElementId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    diagram_position: Option<[u16; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<ProvenanceView<'a>>,
 }
 
@@ -1172,6 +1175,7 @@ impl Serialize for Components<'_> {
                     .parent()
                     .map(|par| Required(p.component_id(par).map(Text))),
                 system: c.system().map(Text),
+                diagram_position: c.diagram_position().map(|p| [p.x, p.y]),
                 provenance: ProvenanceView::of(c.provenance()),
             }
         }))
@@ -1633,6 +1637,13 @@ impl Project {
                 provenance: provenance.clone(),
             })?;
             project.set_component_loaded_visual(&id, vis, next_vis);
+            if let Some([x, y]) = c.diagram_position {
+                project.apply(Op::SetComponentPosition {
+                    id,
+                    position: Some(ComponentPosition { x, y }),
+                    provenance: provenance.clone(),
+                })?;
+            }
             if let Some(parent) = c.parent {
                 pending_parents.push((id, parent.0, provenance.clone()));
             }

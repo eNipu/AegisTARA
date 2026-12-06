@@ -161,6 +161,7 @@ impl Op {
             | Self::RenameComponent { id, .. }
             | Self::SetComponentParent { id, .. }
             | Self::SetComponentSystem { id, .. }
+            | Self::SetComponentPosition { id, .. }
             | Self::RemoveComponent { id, .. } => E::Component(*id),
             Self::AddInterface { id, .. }
             | Self::RenameInterface { id, .. }

@@ -19,10 +19,10 @@ use std::sync::Arc;
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::ItemRef;
 use aegis_model::{
-    AssetId, AssumptionId, AttackTree, AttrValue, ClaimId, ComponentId, ConditionId, ControlId,
-    DamageId, DataFlowId, ElementId, ElementKind, ElementRef, GateKind, GoalId, InterfaceId,
-    LinkTarget, Methodology, Node, NodeId, Op, PartyId, PartyKind, Project, Provenance,
-    SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole, TrustBoundaryId,
+    AssetId, AssumptionId, AttackTree, AttrValue, ClaimId, ComponentId, ComponentPosition,
+    ConditionId, ControlId, DamageId, DataFlowId, ElementId, ElementKind, ElementRef, GateKind,
+    GoalId, InterfaceId, LinkTarget, Methodology, Node, NodeId, Op, PartyId, PartyKind, Project,
+    Provenance, SharedStepId, StepRef, StepTarget, ThreatId, TreeId, TreeRole, TrustBoundaryId,
 };
 
 /// The variant names declared in `op.rs`: lines like `    AddAsset {`.
@@ -110,6 +110,16 @@ fn walk_item_definition_trees_and_descriptions(seen: &mut BTreeSet<String>) {
     go(Op::SetComponentParent {
         id: c2,
         parent: None,
+        provenance: who(),
+    });
+    go(Op::SetComponentPosition {
+        id: c2,
+        position: Some(ComponentPosition { x: 10, y: 20 }),
+        provenance: who(),
+    });
+    go(Op::SetComponentPosition {
+        id: c2,
+        position: None,
         provenance: who(),
     });
     go(Op::SetAssetComponent {

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use aegis_canvas::{Align, Item, Paint, Point};
+use aegis_canvas::{Align, Item, Paint, Point, Rect};
 use aegis_client::base::{BaseMark, ReviewKind};
 use aegis_client::commands::Edit;
 use aegis_client::explorer::Owner;
@@ -15,12 +15,13 @@ use aegis_client::i18n::Catalog;
 use aegis_client::item_diagram::{ComponentBox, ItemDiagram};
 use aegis_client::templates::IntegrationRow;
 use aegis_client::view::Selection;
-use aegis_model::{ComponentId, ElementId, ElementRef};
+use aegis_model::{ComponentId, ComponentPosition, ElementId, ElementRef};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyWindowHandle, Bounds, Context, FocusHandle, Focusable as _, Hsla, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, point, px,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
+    PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, canvas, div, point, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
@@ -87,6 +88,19 @@ pub enum ItemPage {
     Text,
 }
 
+const DRAG_THRESHOLD_PX: f32 = 4.0;
+
+struct BoxDrag {
+    component: ComponentId,
+    original_rect: Rect,
+    press: gpui::Point<Pixels>,
+    preview: Option<ComponentPosition>,
+}
+
+fn clamp_coord(value: f32) -> u16 {
+    value.clamp(0.0, f32::from(u16::MAX)).round() as u16
+}
+
 /// The item definition schematic.
 pub struct ItemTab {
     focus_handle: FocusHandle,
@@ -110,6 +124,8 @@ pub struct ItemTab {
     pub(super) renaming: Option<EntryRename>,
     pub(super) read_only: bool,
     pub(super) connecting: Option<ComponentId>,
+    drag: Option<BoxDrag>,
+    suppress_click: bool,
     pub(super) refocus: bool,
     light: Tokens,
     dark: Tokens,
@@ -152,6 +168,8 @@ impl ItemTab {
             renaming: None,
             read_only: false,
             connecting: None,
+            drag: None,
+            suppress_click: false,
             refocus: false,
             light: light(),
             dark: dark(),
@@ -175,6 +193,7 @@ impl ItemTab {
                 });
             }
         }
+        self.drag = None;
         self.page = page;
         cx.notify();
     }
@@ -250,6 +269,10 @@ impl ItemTab {
             "delete" | "backspace" if at.is_some() => {
                 self.remove_picked(cx);
             }
+            "escape" if self.drag.is_some() => {
+                self.drag = None;
+                cx.notify();
+            }
             "escape" if self.connecting.is_some() => self.cancel_connect(cx),
             "escape" if at.is_some() => {
                 self.picked = None;
@@ -269,6 +292,7 @@ impl ItemTab {
     ) {
         self.project_name = project_name;
         self.diagram = diagram;
+        self.drag = None;
         cx.notify();
     }
 
@@ -696,10 +720,12 @@ impl Render for ItemTab {
                 continue;
             };
             let at = *b as usize;
+            let orig_rect = *rect;
             let mark = d.boxes.get(at).and_then(|b| self.base_mark(b.id));
             surface = surface.child(
                 div()
                     .id(("item-hit", n))
+                    .debug_selector(move || format!("item-hit-{at}"))
                     .absolute()
                     .left(px(rect.origin.x))
                     .top(px(rect.origin.y))
@@ -718,13 +744,64 @@ impl Render for ItemTab {
                                 .child(self.catalog.tr(mark.text_key())),
                         )
                     })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            this.suppress_click = false;
+                            if this.page != ItemPage::Schematic
+                                || this.is_read_only(cx)
+                                || this.connecting.is_some()
+                                || this.renaming.is_some()
+                            {
+                                return;
+                            }
+                            let Some(component) = this
+                                .diagram
+                                .as_ref()
+                                .and_then(|d| d.boxes.get(at))
+                                .map(|b| b.id)
+                            else {
+                                return;
+                            };
+                            window.focus(&this.focus_handle, cx);
+                            this.drag = Some(BoxDrag {
+                                component,
+                                original_rect: orig_rect,
+                                press: ev.position,
+                                preview: None,
+                            });
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.drag.as_ref().is_some_and(|d| d.preview.is_some())
+                            || std::mem::take(&mut this.suppress_click)
+                        {
+                            return;
+                        }
                         if this.connecting.is_some() {
                             this.connect_to(at, cx);
                         } else {
                             this.pick_box(at, cx);
                         }
                     })),
+            );
+        }
+        if let Some(drag) = &self.drag
+            && let Some(pos) = drag.preview
+        {
+            surface = surface.child(
+                div()
+                    .id("item-drag-preview")
+                    .debug_selector(|| "item-drag-preview".to_owned())
+                    .absolute()
+                    .left(px(f32::from(pos.x)))
+                    .top(px(f32::from(pos.y)))
+                    .w(px(drag.original_rect.size.w))
+                    .h(px(drag.original_rect.size.h))
+                    .rounded(px(4.0))
+                    .border_2()
+                    .border_dashed()
+                    .border_color(color(&t.accent)),
             );
         }
         let threats = self.picked().map(|b| {
@@ -786,11 +863,63 @@ impl Render for ItemTab {
                 .child(
                     div()
                         .id("item-canvas")
+                        .debug_selector(|| "item-canvas".to_owned())
                         .flex_1()
                         .min_w_0()
                         .h_full()
                         .overflow_scroll()
                         .p_3()
+                        .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                            let Some(drag) = this.drag.as_mut() else {
+                                return;
+                            };
+                            if ev.pressed_button != Some(MouseButton::Left) {
+                                this.drag = None;
+                                cx.notify();
+                                return;
+                            }
+                            let dx = f32::from(ev.position.x - drag.press.x);
+                            let dy = f32::from(ev.position.y - drag.press.y);
+                            if drag.preview.is_some() || dx.hypot(dy) >= DRAG_THRESHOLD_PX {
+                                drag.preview = Some(ComponentPosition {
+                                    x: clamp_coord(drag.original_rect.origin.x + dx),
+                                    y: clamp_coord(drag.original_rect.origin.y + dy),
+                                });
+                                cx.notify();
+                            }
+                        }))
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                let Some(drag) = this.drag.take() else {
+                                    return;
+                                };
+                                let Some(dest) = drag.preview else {
+                                    return;
+                                };
+                                this.suppress_click = true;
+                                let still_drawn = !this.is_read_only(cx)
+                                    && this.diagram.as_ref().is_some_and(|d| {
+                                        d.boxes.iter().any(|b| b.id == drag.component)
+                                    });
+                                let orig = ComponentPosition {
+                                    x: clamp_coord(drag.original_rect.origin.x),
+                                    y: clamp_coord(drag.original_rect.origin.y),
+                                };
+                                if still_drawn && dest != orig {
+                                    this.set_component_position(drag.component, dest, cx);
+                                }
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_up_out(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                if this.drag.take().is_some() {
+                                    cx.notify();
+                                }
+                            }),
+                        )
                         .child(surface),
                 )
                 .when_some(threats, |d, panel| d.child(panel)),

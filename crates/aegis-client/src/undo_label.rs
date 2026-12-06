@@ -189,6 +189,18 @@ pub fn describe(ops: &[Op], project: &Project) -> Label {
     {
         return Label::bulk("move", "components", ops.len());
     }
+    if !ops.is_empty()
+        && ops
+            .iter()
+            .all(|op| matches!(op, Op::SetComponentPosition { position: None, .. }))
+    {
+        let noun = if ops.len() == 1 {
+            "component layout"
+        } else {
+            "component layouts"
+        };
+        return Label::bulk("reset", noun, ops.len());
+    }
     if let Some((id, name)) = ops.iter().find_map(|op| match op {
         Op::AddAttackTree {
             role: aegis_model::TreeRole::Fragment,
@@ -397,6 +409,7 @@ fn target_of(op: &Op) -> Option<Selection> {
         Op::AddComponent { id, .. }
         | Op::RenameComponent { id, .. }
         | Op::SetComponentParent { id, .. }
+        | Op::SetComponentPosition { id, .. }
         | Op::RemoveComponent { id } => Selection::Component(*id),
         Op::AddInterface { id, .. }
         | Op::RenameInterface { id, .. }
@@ -658,6 +671,7 @@ fn parts(op: &Op, p: &Project) -> Parts {
         Op::AddComponent { name, .. } => ("add", "component", some(name)),
         Op::RenameComponent { id, .. } => ("rename", "component", component(id)),
         Op::SetComponentParent { id, .. } => ("change", "parent of component", component(id)),
+        Op::SetComponentPosition { id, .. } => ("change", "position of component", component(id)),
         Op::RemoveComponent { id } => ("remove", "component", component(id)),
         Op::AddInterface { name, .. } => ("add", "interface", some(name)),
         Op::RenameInterface { id, .. } => ("rename", "interface", interface(id)),

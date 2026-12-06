@@ -401,6 +401,12 @@ pub enum ModelError {
         /// The component.
         component: ComponentId,
     },
+    /// A still-positioned component cannot be removed.
+    #[error("component {component} has a saved diagram position; clear its position first")]
+    ComponentHasPosition {
+        /// The component.
+        component: ComponentId,
+    },
     /// The element is not of kind `System`.
     #[error("element {element} is not a system")]
     NotASystem {
