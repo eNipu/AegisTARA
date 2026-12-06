@@ -81,6 +81,8 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features =
 unic-langid = "0.9"
 # Versions timeline (job 203, D32, D40): embedded git library, MIT OR Apache-2.0 (D5); no network, no hooks, no git executable.
 gix = { version = "=0.91.0", default-features = false, features = ["sha1"] }
+# Document conversion, Markdown fmt/lint, PDF/DOCX import, and DOCX export (D45, job 237), MIT OR Apache-2.0 (D5).
+weavon = { version = "=0.2.0", default-features = false, features = ["format-markdown", "format-office", "reader-pdf"] }
 
 # Shipped binaries (standards R10). Tests and benches use the dev profile.
 [profile.release]

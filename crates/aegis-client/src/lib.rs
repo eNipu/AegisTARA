@@ -11,6 +11,7 @@ pub mod commands;
 pub mod company_library;
 pub mod configuration;
 pub mod connection;
+pub mod doc_import;
 pub mod error;
 pub mod excel;
 pub mod excel_import;

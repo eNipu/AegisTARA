@@ -765,6 +765,64 @@ pub fn item_functions(project: &Project, owner: Owner) -> Vec<ItemEntry> {
         .collect()
 }
 
+/// A structural Markdown lint finding reported by the Weavon linter (D45).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkdownDiagnostic {
+    /// Stable Weavon lint code (e.g. `"W001"`, `"W003"`).
+    pub code: String,
+    /// Human-readable description of the finding.
+    pub message: String,
+}
+
+/// Formats `text` into canonical Pandoc/GFM Markdown using Weavon's AST-verified
+/// formatter (`weavon::fmt::format_markdown`, D45). Preserves document semantics.
+///
+/// # Errors
+///
+/// Returns an error string if parsing fails or AST equivalence verification rejects
+/// the formatted output.
+pub fn format_markdown_text(text: &str) -> Result<String, String> {
+    if text.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let mut ctx = weavon::Context::pure();
+    let res = weavon::fmt::format_markdown(text, &weavon::fmt::FmtOptions::default(), &mut ctx)
+        .map_err(|e| e.to_string())?;
+    Ok(res.formatted)
+}
+
+/// Lints `text` with Weavon's structural document linter (`weavon::lint`, D45),
+/// detecting skipped heading levels (`W001`), missing image alt text (`W002`),
+/// empty links (`W003`), duplicate identifiers (`W004`), and headerless tables (`W007`).
+#[must_use]
+pub fn lint_markdown_text(text: &str) -> Vec<MarkdownDiagnostic> {
+    if text.trim().is_empty() {
+        return Vec::new();
+    }
+    let Some(reader) = weavon::formats::text_reader("markdown") else {
+        return Vec::new();
+    };
+    let mut ctx = weavon::Context::pure();
+    let Ok(doc) = reader.read(
+        &weavon::Sources::from_text(text),
+        &weavon::ReaderOptions::default(),
+        &mut ctx,
+    ) else {
+        return Vec::new();
+    };
+    let opts = weavon::lint::LintOptions {
+        check_local_files: false,
+        ..weavon::lint::LintOptions::default()
+    };
+    weavon::lint::lint_document(&doc, Some(text), &opts, &mut ctx)
+        .into_iter()
+        .map(|d| MarkdownDiagnostic {
+            code: d.code,
+            message: d.message,
+        })
+        .collect()
+}
+
 /// Every assumption of the project, in project order.
 #[must_use]
 pub fn item_assumptions(project: &Project) -> Vec<ItemEntry> {

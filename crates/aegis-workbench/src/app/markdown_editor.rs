@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use aegis_client::i18n::Catalog;
 use aegis_client::item_text::{
-    Format, Mention, format_change, indent_line_change, mention_query, parse_mention,
-    smart_enter_change,
+    Format, MarkdownDiagnostic, Mention, format_change, format_markdown_text, indent_line_change,
+    lint_markdown_text, mention_query, parse_mention, smart_enter_change,
 };
 use aegis_client::spell_check::{MAX_DRAFT_BYTES, SpellError, WordList};
 use aegis_client::view::Selection;
@@ -159,6 +159,7 @@ pub struct MarkdownEditor {
     input: Option<(Entity<TextareaState>, Subscription)>,
     mentions: Option<MentionSource>,
     popup: Option<MentionPopup>,
+    md_lints: Vec<MarkdownDiagnostic>,
     error: Option<SharedString>,
     light: Tokens,
     dark: Tokens,
@@ -193,6 +194,7 @@ impl MarkdownEditor {
             input: None,
             mentions: None,
             popup: None,
+            md_lints: Vec::new(),
             error: None,
             light: light(),
             dark: dark(),
@@ -290,6 +292,7 @@ impl MarkdownEditor {
             let s = input.read(cx);
             (s.value().to_string(), s.cursor())
         };
+        self.md_lints = lint_markdown_text(&value);
         self.popup = match (mention_query(&value, cursor), &self.mentions) {
             (Some((range, query)), Some(source)) => {
                 let items = source(query, cx);
@@ -422,11 +425,43 @@ impl MarkdownEditor {
         let sub = cx.subscribe(&input, Self::on_input);
         self.input = Some((input, sub));
         self.popup = None;
+        self.md_lints = lint_markdown_text(&self.text);
         self.error = None;
         self.editing = true;
         cx.emit(MarkdownEditorEvent::Began);
         cx.notify();
         true
+    }
+
+    /// Formats the active Markdown draft using Weavon's AST-verified formatter (D45).
+    pub fn format_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.input.as_ref().map(|(i, _)| i.clone()) else {
+            return;
+        };
+        let draft = input.read(cx).value().to_string();
+        match format_markdown_text(&draft) {
+            Ok(formatted) => {
+                self.error = None;
+                self.md_lints = lint_markdown_text(&formatted);
+                let end = formatted.len();
+                input.update(cx, |s, cx| {
+                    s.set_value(SharedString::from(formatted), window, cx);
+                    s.set_selected_range(end..end, cx);
+                    s.focus(window, cx);
+                });
+                cx.notify();
+            }
+            Err(err) => {
+                self.error = Some(SharedString::from(err));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Current Weavon Markdown lint findings for the active draft.
+    #[must_use]
+    pub fn markdown_lints(&self) -> &[MarkdownDiagnostic] {
+        &self.md_lints
     }
 
     /// Replaces the text box value, as typing does.
@@ -530,6 +565,7 @@ impl MarkdownEditor {
         self.source = false;
         self.input = None;
         self.popup = None;
+        self.md_lints.clear();
         self.error = None;
     }
 
@@ -596,6 +632,11 @@ impl MarkdownEditor {
                 ("l", true) => Some(Tool::Checklist),
                 ("p", true) => {
                     self.toggle_preview(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                ("f", true) => {
+                    self.format_draft(window, cx);
                     cx.stop_propagation();
                     return;
                 }
@@ -708,6 +749,12 @@ impl MarkdownEditor {
                     .on_click(cx.listener(move |s, _, window, cx| s.apply_tool(tool, window, cx))),
             );
         }
+        let format_btn = Button::new(SharedString::from(format!("md-format-{id}")))
+            .ghost()
+            .small()
+            .icon(lucide_icon("sparkles"))
+            .tooltip("Format Markdown with Weavon (Ctrl/Cmd+Shift+F)")
+            .on_click(cx.listener(|s, _, window, cx| s.format_draft(window, cx)));
         let preview_btn = Button::new(SharedString::from(format!("md-preview-{id}")))
             .ghost()
             .small()
@@ -715,7 +762,7 @@ impl MarkdownEditor {
             .tooltip("Toggle live preview (Ctrl/Cmd+Shift+P)")
             .when(self.preview, |b| b.primary())
             .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx)));
-        tools = tools.child(preview_btn);
+        tools = tools.child(format_btn).child(preview_btn);
         if self.offers_spell_check(cx) {
             tools = tools.child(
                 Button::new(SharedString::from(format!("md-spell-{id}")))
@@ -780,6 +827,16 @@ impl MarkdownEditor {
                     .text_sm()
                     .children(rows),
             );
+        }
+        if !self.md_lints.is_empty() {
+            let summary = self
+                .md_lints
+                .iter()
+                .take(3)
+                .map(|d| format!("{}: {}", d.code, d.message))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            col = col.child(div().text_xs().text_color(color(&t.warning)).child(summary));
         }
         col.when_some(self.error.clone(), |d, e| {
             d.child(div().text_color(color(&t.error)).child(e))
