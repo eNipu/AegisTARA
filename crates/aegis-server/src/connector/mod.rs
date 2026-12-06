@@ -5,6 +5,7 @@
 //! trigger push-and-link and status pull through a bounded queue with timeouts,
 //! `Retry-After` backoff, and audit logging.
 
+pub mod jira;
 pub mod queue;
 pub mod secret;
 
@@ -295,6 +296,7 @@ impl ConnectorRegistry {
     /// Returns [`ConnectorError::Forbidden`] for non-admins,
     /// [`ConnectorError::InvalidInput`] on invalid URL/kind/credentials/timeout,
     /// or [`ConnectorError::CapacityExceeded`] if the connector cap is reached.
+    #[allow(clippy::too_many_arguments)]
     pub async fn set_connector(
         &self,
         principal: &Principal,
