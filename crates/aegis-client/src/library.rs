@@ -903,3 +903,169 @@ impl LibraryView {
             .map_or_else(String::new, CatalogView::preview)
     }
 }
+
+/// Converts a live shared fragment in `project` into a detached, validated
+/// [`LibraryItem`] (`ItemKind::Fragment`) for explicit saving (144a).
+///
+/// Expands nested fragment references in place and copies DAG descendants on
+/// each path, enforcing [`aegis_model::library::MAX_LIBRARY_ITEM_NODES`],
+/// [`aegis_model::library::MAX_LIBRARY_ITEM_DEPTH`], and
+/// [`aegis_model::MAX_FRAGMENT_DEPTH`]. Direct step feasibility is included
+/// only when `with_ratings` is true.
+///
+/// # Errors
+///
+/// Returns [`EditError`] if `tree` is missing or not a [`TreeRole::Fragment`],
+/// if a referenced fragment is missing, non-fragment, or cyclic, if limits are
+/// exceeded, if a methodology key cannot be resolved, or if the resulting item
+/// fails [`LibraryItem::validate`].
+pub fn fragment_library_item(
+    project: &Project,
+    tree: TreeId,
+    item_id: String,
+    with_ratings: bool,
+) -> Result<LibraryItem, EditError> {
+    use aegis_model::library::{ItemKind, MAX_LIBRARY_ITEM_DEPTH, MAX_LIBRARY_ITEM_NODES};
+    use aegis_model::{MAX_FRAGMENT_DEPTH, NodeIdx, TreeIdx, TreeRole};
+
+    let root_tree = project.attack_tree_idx(&tree).ok_or(EditError::Missing)?;
+    if project.attack_tree_role(root_tree) != Some(TreeRole::Fragment) {
+        return Err(err("only a shared fragment can be exported to the library"));
+    }
+    let attack_tree = project.attack_tree(root_tree).ok_or(EditError::Missing)?;
+    let root_idx = attack_tree.root();
+    let name = attack_tree
+        .get(root_idx)
+        .ok_or(EditError::Missing)?
+        .label()
+        .to_owned();
+
+    struct Converter<'a> {
+        project: &'a Project,
+        with_ratings: bool,
+        emitted: usize,
+        active_fragments: Vec<TreeIdx>,
+    }
+
+    impl Converter<'_> {
+        fn convert(
+            &mut self,
+            tree_idx: TreeIdx,
+            node_idx: NodeIdx,
+            depth: usize,
+        ) -> Result<ItemNode, EditError> {
+            if depth > MAX_LIBRARY_ITEM_DEPTH {
+                return Err(err("expanded fragment exceeds maximum library item depth"));
+            }
+            let tree = self
+                .project
+                .attack_tree(tree_idx)
+                .ok_or(EditError::Missing)?;
+            let node = tree.get(node_idx).ok_or(EditError::Missing)?;
+
+            if let Some(target_idx) = self.project.step_fragment(tree_idx, node_idx) {
+                if self.project.attack_tree_role(target_idx) != Some(TreeRole::Fragment) {
+                    return Err(err("fragment reference does not point to a fragment"));
+                }
+                if self.active_fragments.contains(&target_idx) {
+                    return Err(err("fragment references form a cycle"));
+                }
+                if self.active_fragments.len() > MAX_FRAGMENT_DEPTH {
+                    return Err(err("nested fragment references exceed maximum depth"));
+                }
+                let target_tree = self
+                    .project
+                    .attack_tree(target_idx)
+                    .ok_or(EditError::Missing)?;
+                self.active_fragments.push(target_idx);
+                let out = self.convert(target_idx, target_tree.root(), depth);
+                self.active_fragments.pop();
+                return out;
+            }
+
+            self.emitted += 1;
+            if self.emitted > MAX_LIBRARY_ITEM_NODES {
+                return Err(err("expanded fragment exceeds maximum library item nodes"));
+            }
+
+            if let Some(gate) = node.gate_kind() {
+                let mut children = Vec::new();
+                for &child_idx in tree.children(node_idx) {
+                    children.push(self.convert(tree_idx, child_idx, depth + 1)?);
+                }
+                return Ok(ItemNode {
+                    label: node.label().to_owned(),
+                    gate: Some(gate),
+                    feasibility: None,
+                    attack_type: None,
+                    children,
+                    needs: Vec::new(),
+                    key: None,
+                });
+            }
+
+            let label = if let Some(shared_idx) = self.project.step_shared(tree_idx, node_idx) {
+                self.project
+                    .shared_step(shared_idx)
+                    .ok_or(EditError::Missing)?
+                    .name()
+                    .to_owned()
+            } else {
+                node.label().to_owned()
+            };
+
+            let meth = self.project.methodology();
+            let attack_type = match self.project.step_attack_type(tree_idx, node_idx) {
+                Some(kind) => Some(
+                    meth.attack_type_key(kind)
+                        .ok_or_else(|| err("attack type has no methodology key"))?
+                        .to_owned(),
+                ),
+                None => None,
+            };
+            let feasibility = if self.with_ratings {
+                match self.project.step_feasibility(tree_idx, node_idx) {
+                    Some(level) => Some(
+                        meth.feasibility_level_key(level)
+                            .ok_or_else(|| err("feasibility level has no methodology key"))?
+                            .to_owned(),
+                    ),
+                    None => None,
+                }
+            } else {
+                None
+            };
+
+            Ok(ItemNode {
+                label,
+                gate: None,
+                feasibility,
+                attack_type,
+                children: Vec::new(),
+                needs: Vec::new(),
+                key: None,
+            })
+        }
+    }
+
+    let mut conv = Converter {
+        project,
+        with_ratings,
+        emitted: 0,
+        active_fragments: vec![root_tree],
+    };
+    let tree_node = conv.convert(root_tree, root_idx, 1)?;
+    let item = LibraryItem {
+        id: item_id,
+        kind: ItemKind::Fragment,
+        name,
+        aliases: Vec::new(),
+        tags: Vec::new(),
+        facets: std::collections::BTreeMap::new(),
+        notes: String::new(),
+        tree: tree_node,
+        system: None,
+    };
+    item.validate().map_err(|e| err(&e.to_string()))?;
+    Ok(item)
+}
