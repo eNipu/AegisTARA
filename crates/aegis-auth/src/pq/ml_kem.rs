@@ -156,8 +156,8 @@ impl Poly {
 
     fn sub(&self, other: &Self) -> Self {
         let mut out = Self::zero();
-        for i in 0..N {
-            out.0[i] = sub_mod(self.0[i], other.0[i]);
+        for (dst, (&a, &b)) in out.0.iter_mut().zip(self.0.iter().zip(&other.0)) {
+            *dst = sub_mod(a, b);
         }
         out
     }
@@ -349,8 +349,8 @@ fn kpke_encrypt(ek: &[u8; EK_LEN], msg: &[u8; 32], r_seed: &[u8; 32]) -> Option<
         u_i.inv_ntt();
         u_i.add_assign(&e1[i]);
         let mut comp = [0_u16; N];
-        for idx in 0..N {
-            comp[idx] = compress(u_i.0[idx], 10);
+        for (dst, &src) in comp.iter_mut().zip(&u_i.0) {
+            *dst = compress(src, 10);
         }
         byte_encode(&comp, 10, &mut ct[i * 320..(i + 1) * 320]);
     }
@@ -363,12 +363,12 @@ fn kpke_encrypt(ek: &[u8; EK_LEN], msg: &[u8; 32], r_seed: &[u8; 32]) -> Option<
     v.inv_ntt();
     v.add_assign(&e2);
     let m_bits = byte_decode(msg, 1);
-    for idx in 0..N {
-        v.0[idx] = add_mod(v.0[idx], decompress(m_bits[idx], 1));
+    for (dst, &bit) in v.0.iter_mut().zip(&m_bits) {
+        *dst = add_mod(*dst, decompress(bit, 1));
     }
     let mut v_comp = [0_u16; N];
-    for idx in 0..N {
-        v_comp[idx] = compress(v.0[idx], 4);
+    for (dst, &src) in v_comp.iter_mut().zip(&v.0) {
+        *dst = compress(src, 4);
     }
     byte_encode(&v_comp, 4, &mut ct[320 * K..]);
     Some(ct)
@@ -378,15 +378,15 @@ fn kpke_decrypt(dk_pke: &[u8], ct: &[u8; CT_LEN]) -> [u8; 32] {
     let mut u_hat = [Poly::zero(); K];
     for (i, slot) in u_hat.iter_mut().enumerate() {
         let comp = byte_decode(&ct[i * 320..(i + 1) * 320], 10);
-        for idx in 0..N {
-            slot.0[idx] = decompress(comp[idx], 10);
+        for (dst, &src) in slot.0.iter_mut().zip(&comp) {
+            *dst = decompress(src, 10);
         }
         slot.ntt();
     }
     let v_comp = byte_decode(&ct[320 * K..], 4);
     let mut v = Poly::zero();
-    for idx in 0..N {
-        v.0[idx] = decompress(v_comp[idx], 4);
+    for (dst, &src) in v.0.iter_mut().zip(&v_comp) {
+        *dst = decompress(src, 4);
     }
     let mut s_hat = [Poly::zero(); K];
     for (i, slot) in s_hat.iter_mut().enumerate() {
@@ -399,8 +399,8 @@ fn kpke_decrypt(dk_pke: &[u8], ct: &[u8; CT_LEN]) -> [u8; 32] {
     acc.inv_ntt();
     let w = v.sub(&acc);
     let mut bits = [0_u16; N];
-    for idx in 0..N {
-        bits[idx] = compress(w.0[idx], 1);
+    for (dst, &src) in bits.iter_mut().zip(&w.0) {
+        *dst = compress(src, 1);
     }
     let mut out = [0_u8; 32];
     byte_encode(&bits, 1, &mut out);
