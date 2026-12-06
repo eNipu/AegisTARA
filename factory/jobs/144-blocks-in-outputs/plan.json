@@ -1,0 +1,38 @@
+{
+  "job": "144-blocks-in-outputs",
+  "slices": [
+    {
+      "id": "144a",
+      "title": "Convert a project fragment into a library item",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-model/src/library.rs",
+        "crates/aegis-client/src/library.rs",
+        "crates/aegis-client/tests/fragment_library.rs"
+      ],
+      "max_lines": 320,
+      "new_deps": false,
+      "ci": ["crates/aegis-model", "crates/aegis-client"],
+      "checks": ["cargo test --locked -p aegis-client --test fragment_library"]
+    },
+    {
+      "id": "144b",
+      "title": "Save a fragment draft from the tree tab",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-workbench/src/app/tree_tab.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-workbench/tests/fragment_library_view.rs"
+      ],
+      "max_lines": 360,
+      "new_deps": false,
+      "ci": [],
+      "checks": ["cargo test --locked -p aegis-workbench --test fragment_library_view"]
+    }
+  ]
+}

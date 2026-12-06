@@ -1,0 +1,22 @@
+{
+  "job": "105-tool-qualification-kit",
+  "slices": [
+    {
+      "id": "105a",
+      "title": "Document tool qualification evidence",
+      "tier": "small",
+      "risk": "normal",
+      "allow": ["docs/tool-qualification.md"],
+      "max_lines": 240,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "test -s docs/tool-qualification.md",
+        "cargo test --locked -p aegis-model --test eval_properties",
+        "cargo test --locked -p aegis-model --test explain explain_contents -- --exact",
+        "cargo test --locked -p aegis-client --test inspector_view primary_cause_resolves_threat_tree_gate_step_damage_and_condition -- --exact",
+        "cargo bench --locked -p aegis-model --bench eval"
+      ]
+    }
+  ]
+}

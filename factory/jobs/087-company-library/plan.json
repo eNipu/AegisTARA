@@ -1,0 +1,155 @@
+{
+  "job": "087-company-library",
+  "slices": [
+    {
+      "id": "087a",
+      "title": "Store and validate company library items",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-model/src/library.rs",
+        "crates/aegis-model/src/library/company.rs",
+        "crates/aegis-model/tests/company_library.rs",
+        "crates/aegis-server/src/store/mod.rs",
+        "crates/aegis-server/src/store/company_library.rs",
+        "crates/aegis-server/src/store/memory.rs",
+        "crates/aegis-server/src/store/postgres.rs",
+        "crates/aegis-server/migrations/009_company_library.sql",
+        "crates/aegis-server/tests/postgres.rs",
+        "crates/aegis-server/tests/company_library_store.rs"
+      ],
+      "max_lines": 588,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-model",
+        "crates/aegis-server"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-model --test company_library",
+        "cargo test --locked -p aegis-server --test company_library_store",
+        "cargo test --locked -p aegis-server --test postgres company_library"
+      ]
+    },
+    {
+      "id": "087b",
+      "title": "Expose company library lifecycle over authenticated RPCs",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-proto/proto/aegis/v1/aegis.proto",
+        "crates/aegis-server/src/access.rs",
+        "crates/aegis-server/src/service.rs",
+        "crates/aegis-server/src/service/company_library.rs",
+        "crates/aegis-server/tests/company_library_rpc.rs"
+      ],
+      "max_lines": 470,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-proto",
+        "crates/aegis-server",
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-server --test company_library_rpc lifecycle"
+      ]
+    },
+    {
+      "id": "087c",
+      "title": "Count committed company library inserts atomically",
+      "tier": "hard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-proto/proto/aegis/v1/aegis.proto",
+        "crates/aegis-server/src/actor.rs",
+        "crates/aegis-server/src/service.rs",
+        "crates/aegis-server/src/store/mod.rs",
+        "crates/aegis-server/src/store/memory.rs",
+        "crates/aegis-server/src/store/postgres.rs",
+        "crates/aegis-server/tests/api.rs",
+        "crates/aegis-server/tests/common/mod.rs",
+        "crates/aegis-server/tests/postgres.rs",
+        "crates/aegis-server/tests/review_rpc.rs",
+        "crates/aegis-server/tests/company_library_rpc.rs",
+        "crates/aegis-client/src/connection.rs"
+      ],
+      "max_lines": 416,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-proto",
+        "crates/aegis-server",
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-server --test company_library_rpc usage",
+        "cargo test --locked -p aegis-server --test postgres company_library"
+      ]
+    },
+    {
+      "id": "087d",
+      "title": "Prepare reusable selections and explain ranked matches",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/lib.rs",
+        "crates/aegis-client/src/company_library.rs",
+        "crates/aegis-client/src/connection.rs",
+        "crates/aegis-client/src/library.rs",
+        "crates/aegis-client/tests/company_library.rs"
+      ],
+      "max_lines": 565,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test company_library",
+        "cargo test --locked -p aegis-client --test library_insert"
+      ]
+    },
+    {
+      "id": "087e",
+      "title": "Route company library actions through the hosted session",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-client/src/commands.rs",
+        "crates/aegis-client/src/company_library.rs",
+        "crates/aegis-client/src/session.rs",
+        "crates/aegis-client/src/session/company_library.rs",
+        "crates/aegis-client/src/state.rs",
+        "crates/aegis-client/src/workspace.rs",
+        "crates/aegis-client/tests/company_library_session.rs"
+      ],
+      "max_lines": 490,
+      "new_deps": false,
+      "ci": [
+        "crates/aegis-client"
+      ],
+      "checks": [
+        "cargo test --locked -p aegis-client --test company_library_session"
+      ]
+    },
+    {
+      "id": "087f",
+      "title": "Add the company library and save offer to the tree drawer",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "crates/aegis-workbench/src/app/tree_tab.rs",
+        "crates/aegis-workbench/src/app/tree_tab/company_library.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/hosted.rs",
+        "crates/aegis-workbench/tests/company_library_view.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl"
+      ],
+      "max_lines": 600,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-workbench --test company_library_view"
+      ]
+    }
+  ]
+}

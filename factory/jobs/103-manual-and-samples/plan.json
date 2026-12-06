@@ -1,0 +1,29 @@
+{
+  "job": "103-manual-and-samples",
+  "slices": [
+    {
+      "id": "103a",
+      "title": "Publish bilingual Workbench manuals and sample projects",
+      "tier": "standard",
+      "risk": "normal",
+      "allow": [
+        "docs/manual/en.md",
+        "docs/manual/ja.md",
+        "docs/manual/capture.md",
+        "docs/manual/screenshots/en/*.png",
+        "docs/manual/screenshots/ja/*.png",
+        "docs/manual/samples/en/ecu/*.json",
+        "docs/manual/samples/en/gateway/*.json",
+        "docs/manual/samples/en/telematics/*.json",
+        "docs/manual/samples/ja/ecu/*.json",
+        "docs/manual/samples/ja/gateway/*.json",
+        "docs/manual/samples/ja/telematics/*.json",
+        "crates/aegis-client/tests/manual_samples.rs"
+      ],
+      "max_lines": 0,
+      "new_deps": false,
+      "ci": [],
+      "checks": ["cargo test --locked -p aegis-client --test manual_samples"]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "job": "079-reqif",
+  "slices": [
+    {
+      "id": "079a",
+      "title": "Exchange ReqIF files from the workbench",
+      "tier": "standard",
+      "risk": "high",
+      "allow": [
+        "crates/aegis-client/src/reqif.rs",
+        "crates/aegis-client/src/command_table.rs",
+        "crates/aegis-client/locales/en/main.ftl",
+        "crates/aegis-client/locales/ja/main.ftl",
+        "crates/aegis-client/locales/pseudo/main.ftl",
+        "crates/aegis-client/tests/reqif.rs",
+        "crates/aegis-client/tests/fixtures/reqif/*",
+        "crates/aegis-client/tests/command_table.rs",
+        "crates/aegis-client/tests/palette.rs",
+        "crates/aegis-workbench/src/app/mod.rs",
+        "crates/aegis-workbench/src/app/commands.rs",
+        "crates/aegis-workbench/src/app/workbench.rs",
+        "crates/aegis-workbench/src/app/reqif_exchange.rs",
+        "crates/aegis-workbench/tests/command_wiring.rs"
+      ],
+      "max_lines": 440,
+      "new_deps": false,
+      "ci": [],
+      "checks": [
+        "cargo test --locked -p aegis-client --test reqif --test command_table --test palette",
+        "cargo test --locked -p aegis-workbench --test command_wiring --lib"
+      ]
+    }
+  ]
+}
