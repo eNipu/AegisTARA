@@ -17,6 +17,24 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SUITE = REPO_ROOT / "crates/aegis-server/data/golden_tara_cases.json"
 
 
+def normalize_answer(parsed: dict[str, Any]) -> dict[str, Any]:
+    raw_items = parsed.get("items", [])
+    items: list[dict[str, Any]] = []
+    if isinstance(raw_items, list):
+        for entry in raw_items:
+            if not isinstance(entry, dict) or "key" not in entry or entry["key"] is None:
+                continue
+            item: dict[str, Any] = {"key": str(entry["key"])}
+            if entry.get("rating") is not None:
+                item["rating"] = str(entry["rating"])
+            items.append(item)
+    raw_citations = parsed.get("citations", [])
+    citations: list[str] = []
+    if isinstance(raw_citations, list):
+        citations = [str(c) for c in raw_citations if c is not None]
+    return {"items": items, "citations": citations}
+
+
 def parse_json_response(raw: str) -> dict[str, Any]:
     text = raw.strip()
     if "</think>" in text:
@@ -28,7 +46,7 @@ def parse_json_response(raw: str) -> dict[str, Any]:
     try:
         parsed = json.loads(text)
         if isinstance(parsed, dict):
-            return parsed
+            return normalize_answer(parsed)
     except json.JSONDecodeError:
         pass
     return {"items": [], "citations": []}
@@ -50,7 +68,10 @@ def main() -> None:
     args = parser.parse_args()
 
     suite = json.loads(Path(args.suite).read_text(encoding="utf-8"))
-    model, tokenizer = load(args.model, adapter_path=args.adapter_path)
+    if args.adapter_path:
+        model, tokenizer = load(args.model, adapter_path=args.adapter_path)
+    else:
+        model, tokenizer = load(args.model)
 
     answers: dict[str, Any] = {}
     for case in suite["cases"]:

@@ -10,15 +10,82 @@
 //! well as out-of-domain prompts so the model learns to emit
 //! `<|out_of_domain|>` for anything outside TARA and cybersecurity.
 
+use std::fmt;
+use std::str::FromStr;
+
 use aegis_model::GateKind;
 use aegis_model::library::ItemNode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::dsl::ThreatProposal;
+
+/// Target TARA domain profile for corpus compilation and CLI operations (Task AI-13 / E6).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum DomainProfile {
+    /// Default automotive / embedded TARA corpus (`ISO/SAE 21434` + `UN R155` + `MITRE EMB3D` + embedded `CAPEC`).
+    #[default]
+    Embedded,
+    /// Opt-in Web / API / Cloud Application TARA corpus (`STRIDE for Services and Cloud` + OWASP API/Web + Web/API `CAPEC`).
+    WebApi,
+    /// Combined Embedded + Web/API/Cloud multi-domain TARA corpus.
+    All,
+}
+
+impl DomainProfile {
+    /// Canonical CLI and serialization key (`embedded`, `web-api`, `all`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Embedded => "embedded",
+            Self::WebApi => "web-api",
+            Self::All => "all",
+        }
+    }
+
+    /// Returns `true` if this profile includes the embedded/automotive corpus.
+    #[must_use]
+    pub const fn includes_embedded(self) -> bool {
+        matches!(self, Self::Embedded | Self::All)
+    }
+
+    /// Returns `true` if this profile includes the Web/API/Cloud corpus.
+    #[must_use]
+    pub const fn includes_web_api(self) -> bool {
+        matches!(self, Self::WebApi | Self::All)
+    }
+}
+
+impl fmt::Display for DomainProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for DomainProfile {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "embedded" => Ok(Self::Embedded),
+            "web-api" | "web_api" => Ok(Self::WebApi),
+            "all" => Ok(Self::All),
+            other => Err(format!(
+                "unknown domain `{other}` (expected `embedded`, `web-api`, or `all`)"
+            )),
+        }
+    }
+}
 
 /// Embedded open-source cybersecurity catalog (`packs/open_cyber_en.json`)
 /// compiled from MITRE EMB3D v2.0.1 and MITRE CAPEC STIX 2.1.
 const OPEN_CYBER_EN_JSON: &str = include_str!("../packs/open_cyber_en.json");
+
+/// Opt-in open-source Web/API/Cloud cybersecurity catalog (`packs/open_cyber_web_api_en.json`)
+/// compiled from MITRE CAPEC STIX 2.1 Web/API execution flows for `stride-services-cloud`.
+const OPEN_CYBER_WEB_API_EN_JSON: &str = include_str!("../packs/open_cyber_web_api_en.json");
 
 /// A normalized open-source cybersecurity scenario loaded from
 /// `packs/open_cyber_en.json` (MITRE EMB3D + MITRE CAPEC).
@@ -67,6 +134,19 @@ struct OpenCatalogPack {
 pub fn open_catalog_scenarios() -> Vec<OpenCatalogScenario> {
     let pack: OpenCatalogPack =
         serde_json::from_str(OPEN_CYBER_EN_JSON).expect("packs/open_cyber_en.json is valid JSON");
+    pack.scenarios
+}
+
+/// Loads the opt-in open-source English Web/API/Cloud catalog (`packs/open_cyber_web_api_en.json`)
+/// derived from MITRE CAPEC STIX 2.1 Web/API attack patterns and aligned with `stride-services-cloud`.
+///
+/// # Panics
+///
+/// Panics only if the compile-time embedded `packs/open_cyber_web_api_en.json` is malformed.
+#[must_use]
+pub fn open_catalog_web_api_scenarios() -> Vec<OpenCatalogScenario> {
+    let pack: OpenCatalogPack = serde_json::from_str(OPEN_CYBER_WEB_API_EN_JSON)
+        .expect("packs/open_cyber_web_api_en.json is valid JSON");
     pack.scenarios
 }
 
@@ -122,6 +202,8 @@ fn step(label: &str, feas: &str) -> ItemNode {
         feasibility: Some(feas.to_owned()),
         attack_type: None,
         children: Vec::new(),
+        needs: Vec::new(),
+        key: None,
     }
 }
 
@@ -132,6 +214,8 @@ fn gate(kind: GateKind, label: &str, children: Vec<ItemNode>) -> ItemNode {
         feasibility: None,
         attack_type: None,
         children,
+        needs: Vec::new(),
+        key: None,
     }
 }
 
@@ -588,6 +672,545 @@ pub fn seed_scenarios() -> Vec<SeedScenario> {
                         ],
                     ),
                     step("フラッシュおよび鍵領域のメモリをダンプする", "low"),
+                ],
+            ),
+        },
+    ]
+}
+
+/// Returns the curated Web / API / Cloud Application TARA seed scenarios
+/// aligned with `stride-services-cloud` (Task AI-13 / E6).
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn web_api_seed_scenarios() -> Vec<SeedScenario> {
+    vec![
+        SeedScenario {
+            id: "web-bola-idor-rest-en",
+            methodology_key: "stride-services-cloud",
+            lang: "en",
+            asset_name: "Multi-Tenant Customer Account REST API",
+            interfaces: &["rest-api", "api-gateway", "tls"],
+            properties: &["authorization", "confidentiality", "integrity"],
+            threat_name: "Exploit Broken Object Level Authorization (BOLA / IDOR) on tenant REST endpoints",
+            stride: "elevation-of-privilege",
+            catalog_ids: &["OWASP-API1", "CAPEC-1", "CWE-639"],
+            damage_name: "Unauthorized cross-tenant read and modification of customer account records",
+            impact: "service-impact:severe",
+            threat_proposals: vec![
+                ThreatProposal {
+                    name: "Exploit Broken Object Level Authorization (BOLA / IDOR) on tenant REST endpoints"
+                        .into(),
+                    stride: "elevation-of-privilege".into(),
+                    catalog_ids: vec!["OWASP-API1".into(), "CAPEC-1".into(), "CWE-639".into()],
+                    damage_name: "Unauthorized cross-tenant read and modification of customer account records"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+                ThreatProposal {
+                    name: "Enumerate cross-tenant invoice records via predictable numeric REST resource IDs"
+                        .into(),
+                    stride: "information-disclosure".into(),
+                    catalog_ids: vec!["OWASP-API1".into(), "CAPEC-1".into(), "CWE-639".into()],
+                    damage_name: "Bulk disclosure of confidential tenant billing and profile records"
+                        .into(),
+                    impact: "service-impact:major".into(),
+                },
+                ThreatProposal {
+                    name: "Mutate another tenant's webhook configuration via unchecked PUT object reference"
+                        .into(),
+                    stride: "tampering".into(),
+                    catalog_ids: vec!["OWASP-API1".into(), "CAPEC-1".into(), "CWE-639".into()],
+                    damage_name: "Hijacking of outbound customer event notifications".into(),
+                    impact: "service-impact:major".into(),
+                },
+            ],
+            tree: gate(
+                GateKind::Or,
+                "Access or modify another tenant's objects via REST API BOLA",
+                vec![
+                    gate(
+                        GateKind::SeqAnd,
+                        "Manipulate object identifiers on unguarded REST endpoints",
+                        vec![
+                            gate(
+                                GateKind::Or,
+                                "Obtain an authenticated low-privilege API bearer token",
+                                vec![
+                                    step("Register a self-service trial tenant account", "high"),
+                                    step(
+                                        "Extract a valid bearer token from a leaked test script",
+                                        "medium",
+                                    ),
+                                ],
+                            ),
+                            step(
+                                "Enumerate sequential or leaked target tenant resource IDs",
+                                "high",
+                            ),
+                            step(
+                                "Submit GET or PATCH request with victim object ID lacking ownership check",
+                                "high",
+                            ),
+                        ],
+                    ),
+                    gate(
+                        GateKind::SeqAnd,
+                        "Bypass tenant scoping in bulk export or batch REST endpoints",
+                        vec![
+                            step("Authenticate as an unprivileged tenant API client", "high"),
+                            step(
+                                "Supply cross-tenant resource ID array in batch export payload",
+                                "medium",
+                            ),
+                            step(
+                                "Download aggregated export archive containing victim tenant data",
+                                "medium",
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        },
+        SeedScenario {
+            id: "web-oauth2-jwt-bypass-en",
+            methodology_key: "stride-services-cloud",
+            lang: "en",
+            asset_name: "OAuth2 / OIDC Identity Provider & Token Verification Middleware",
+            interfaces: &["oauth2", "oidc", "rest-api", "tls"],
+            properties: &["authenticity", "authorization", "integrity"],
+            threat_name: "Forge or replay OAuth2 / OIDC JWT access tokens via signature verification bypass",
+            stride: "spoofing",
+            catalog_ids: &["OWASP-API2", "CAPEC-60", "CWE-287"],
+            damage_name: "Impersonation of privileged service accounts and tenant administrators",
+            impact: "service-impact:severe",
+            threat_proposals: vec![
+                ThreatProposal {
+                    name: "Forge or replay OAuth2 / OIDC JWT access tokens via signature verification bypass"
+                        .into(),
+                    stride: "spoofing".into(),
+                    catalog_ids: vec!["OWASP-API2".into(), "CAPEC-60".into(), "CWE-287".into()],
+                    damage_name: "Impersonation of privileged service accounts and tenant administrators"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+                ThreatProposal {
+                    name: "Escalate OAuth2 scopes via redirect URI manipulation and PKCE downgrade"
+                        .into(),
+                    stride: "elevation-of-privilege".into(),
+                    catalog_ids: vec!["OWASP-API2".into(), "CAPEC-60".into(), "CWE-287".into()],
+                    damage_name: "Unauthorized issuance of administrative API scopes".into(),
+                    impact: "service-impact:severe".into(),
+                },
+                ThreatProposal {
+                    name: "Replay revoked JWT bearer tokens against services lacking revocation checks"
+                        .into(),
+                    stride: "repudiation".into(),
+                    catalog_ids: vec!["OWASP-API2".into(), "CAPEC-60".into(), "CWE-287".into()],
+                    damage_name: "Unattributed privileged actions performed under stale user identity"
+                        .into(),
+                    impact: "service-impact:major".into(),
+                },
+            ],
+            tree: gate(
+                GateKind::Or,
+                "Impersonate a privileged identity using forged or replayed OAuth2/OIDC JWTs",
+                vec![
+                    gate(
+                        GateKind::SeqAnd,
+                        "Bypass JWT signature verification in API middleware",
+                        vec![
+                            step(
+                                "Inspect OIDC discovery metadata and public JWKS endpoint",
+                                "high",
+                            ),
+                            gate(
+                                GateKind::Or,
+                                "Subvert JWT cryptographic signature validation",
+                                vec![
+                                    step(
+                                        "Downgrade JWT header to alg:none or symmetric HS256 using public RSA key",
+                                        "medium",
+                                    ),
+                                    step(
+                                        "Inject attacker-controlled jku or kid header pointing to rogue JWKS",
+                                        "medium",
+                                    ),
+                                ],
+                            ),
+                            step(
+                                "Mint JWT with elevated admin claims and call privileged REST API",
+                                "medium",
+                            ),
+                        ],
+                    ),
+                    gate(
+                        GateKind::SeqAnd,
+                        "Replay stolen OAuth2 access or refresh token across microservices",
+                        vec![
+                            step(
+                                "Capture bearer token from browser storage, proxy logs, or open redirect",
+                                "medium",
+                            ),
+                            step(
+                                "Submit captured JWT to downstream service that skips audience or jti revocation checks",
+                                "high",
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        },
+        SeedScenario {
+            id: "web-ssrf-cloud-imds-en",
+            methodology_key: "stride-services-cloud",
+            lang: "en",
+            asset_name: "Webhook & Document Fetch Microservice",
+            interfaces: &["rest-api", "imds", "vpc-internal"],
+            properties: &["confidentiality", "authorization", "integrity"],
+            threat_name: "Exploit Server-Side Request Forgery (SSRF) to query cloud IMDSv1 metadata and internal VPC endpoints",
+            stride: "information-disclosure",
+            catalog_ids: &["OWASP-API7", "CAPEC-664", "CWE-918"],
+            damage_name: "Exfiltration of cloud instance IAM credentials and internal service secrets",
+            impact: "service-impact:severe",
+            threat_proposals: vec![
+                ThreatProposal {
+                    name: "Exploit Server-Side Request Forgery (SSRF) to query cloud IMDSv1 metadata and internal VPC endpoints"
+                        .into(),
+                    stride: "information-disclosure".into(),
+                    catalog_ids: vec!["OWASP-API7".into(), "CAPEC-664".into(), "CWE-918".into()],
+                    damage_name: "Exfiltration of cloud instance IAM credentials and internal service secrets"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+                ThreatProposal {
+                    name: "Pivot via SSRF to invoke unauthenticated internal VPC administration APIs"
+                        .into(),
+                    stride: "elevation-of-privilege".into(),
+                    catalog_ids: vec!["OWASP-API7".into(), "CAPEC-664".into(), "CWE-918".into()],
+                    damage_name: "Unauthorized configuration changes on internal cluster services"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+            ],
+            tree: gate(
+                GateKind::Or,
+                "Exfiltrate cloud metadata credentials or internal VPC data via SSRF",
+                vec![
+                    gate(
+                        GateKind::SeqAnd,
+                        "Query cloud instance metadata service (IMDSv1) through URL fetch API",
+                        vec![
+                            step(
+                                "Locate webhook registration or remote preview endpoint accepting user URLs",
+                                "high",
+                            ),
+                            gate(
+                                GateKind::Or,
+                                "Bypass egress URL allowlist and private IP filters",
+                                vec![
+                                    step(
+                                        "Use HTTP 302 redirect or alternate IP encoding to target 169.254.169.254",
+                                        "medium",
+                                    ),
+                                    step(
+                                        "Trigger DNS rebinding resolving an allowed domain to link-local metadata IP",
+                                        "medium",
+                                    ),
+                                ],
+                            ),
+                            step(
+                                "Retrieve temporary IAM role credentials from IMDSv1 response body",
+                                "high",
+                            ),
+                        ],
+                    ),
+                    gate(
+                        GateKind::SeqAnd,
+                        "Pivot to unauthenticated internal VPC management services",
+                        vec![
+                            step(
+                                "Probe internal RFC 1918 subnet ports using SSRF timing or error oracle",
+                                "medium",
+                            ),
+                            step(
+                                "Relay crafted HTTP request to internal service mesh or cache admin port",
+                                "medium",
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        },
+        SeedScenario {
+            id: "web-sqli-graphql-cmdi-en",
+            methodology_key: "stride-services-cloud",
+            lang: "en",
+            asset_name: "Public API Gateway & GraphQL Backend-for-Frontend",
+            interfaces: &["api-gateway", "graphql", "rest-api", "database"],
+            properties: &["integrity", "confidentiality", "authorization"],
+            threat_name: "Execute SQL, GraphQL resolver, or OS command injection through unsanitized API parameters",
+            stride: "tampering",
+            catalog_ids: &["OWASP-A03", "CAPEC-66", "CWE-89"],
+            damage_name: "Arbitrary database manipulation, credential extraction, or remote code execution",
+            impact: "service-impact:severe",
+            threat_proposals: vec![
+                ThreatProposal {
+                    name: "Execute SQL, GraphQL resolver, or OS command injection through unsanitized API parameters"
+                        .into(),
+                    stride: "tampering".into(),
+                    catalog_ids: vec!["OWASP-A03".into(), "CAPEC-66".into(), "CWE-89".into()],
+                    damage_name: "Arbitrary database manipulation, credential extraction, or remote code execution"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+                ThreatProposal {
+                    name: "Extract password hashes and API keys via blind SQL injection in GraphQL search filter"
+                        .into(),
+                    stride: "information-disclosure".into(),
+                    catalog_ids: vec!["OWASP-A03".into(), "CAPEC-66".into(), "CWE-89".into()],
+                    damage_name: "Compromise of backend database secrets and customer credentials"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+                ThreatProposal {
+                    name: "Execute arbitrary shell commands via unsanitized filename in report export API"
+                        .into(),
+                    stride: "elevation-of-privilege".into(),
+                    catalog_ids: vec!["OWASP-A03".into(), "CAPEC-88".into(), "CWE-78".into()],
+                    damage_name: "Remote code execution inside the API worker container".into(),
+                    impact: "service-impact:severe".into(),
+                },
+            ],
+            tree: gate(
+                GateKind::Or,
+                "Compromise backend data or worker execution via API gateway injection",
+                vec![
+                    gate(
+                        GateKind::SeqAnd,
+                        "Exploit SQL injection through a GraphQL filter or REST sort parameter",
+                        vec![
+                            step(
+                                "Introspect GraphQL schema or API OpenAPI spec to identify dynamic filter fields",
+                                "high",
+                            ),
+                            step(
+                                "Inject SQL syntax payload into unparameterized ORDER BY or WHERE resolver clause",
+                                "medium",
+                            ),
+                            step(
+                                "Extract sensitive tables or alter database records via stacked or UNION query",
+                                "medium",
+                            ),
+                        ],
+                    ),
+                    gate(
+                        GateKind::SeqAnd,
+                        "Exploit OS command injection in backend document export worker",
+                        vec![
+                            step(
+                                "Submit shell metacharacters inside report filename or webhook header parameter",
+                                "medium",
+                            ),
+                            step(
+                                "Execute arbitrary shell payload inside the containerized API worker process",
+                                "medium",
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        },
+        SeedScenario {
+            id: "web-api-ratelimit-graphql-dos-en",
+            methodology_key: "stride-services-cloud",
+            lang: "en",
+            asset_name: "Edge API Gateway & GraphQL Query Engine",
+            interfaces: &["api-gateway", "graphql", "rest-api", "tls"],
+            properties: &["availability"],
+            threat_name: "Exhaust compute and database pools via API rate-limit evasion and deeply nested GraphQL batching",
+            stride: "denial-of-service",
+            catalog_ids: &["OWASP-API4", "CAPEC-125", "CWE-770"],
+            damage_name: "Service-wide API outage and cascading backend resource exhaustion",
+            impact: "service-impact:major",
+            threat_proposals: vec![
+                ThreatProposal {
+                    name: "Exhaust compute and database pools via API rate-limit evasion and deeply nested GraphQL batching"
+                        .into(),
+                    stride: "denial-of-service".into(),
+                    catalog_ids: vec!["OWASP-API4".into(), "CAPEC-125".into(), "CWE-770".into()],
+                    damage_name: "Service-wide API outage and cascading backend resource exhaustion"
+                        .into(),
+                    impact: "service-impact:major".into(),
+                },
+                ThreatProposal {
+                    name: "Bypass API gateway rate limits by spoofing X-Forwarded-For headers on expensive search endpoints"
+                        .into(),
+                    stride: "denial-of-service".into(),
+                    catalog_ids: vec!["OWASP-API4".into(), "CAPEC-125".into(), "CWE-770".into()],
+                    damage_name: "Sustained latency degradation and worker thread starvation"
+                        .into(),
+                    impact: "service-impact:major".into(),
+                },
+            ],
+            tree: gate(
+                GateKind::Or,
+                "Cause API service outage through query amplification or rate-limit bypass",
+                vec![
+                    gate(
+                        GateKind::SeqAnd,
+                        "Amplify backend load via GraphQL alias batching and deep nesting",
+                        vec![
+                            step(
+                                "Identify cyclic object relations and missing query-depth limits in GraphQL schema",
+                                "high",
+                            ),
+                            step(
+                                "Send single HTTP request containing hundreds of aliased deeply nested resolvers",
+                                "high",
+                            ),
+                            step(
+                                "Saturate database connection pool and trigger gateway 503 outage",
+                                "high",
+                            ),
+                        ],
+                    ),
+                    gate(
+                        GateKind::SeqAnd,
+                        "Evade edge API gateway throttling on unpaginated REST endpoints",
+                        vec![
+                            step(
+                                "Rotate spoofed X-Forwarded-For headers or disposable API keys to evade per-IP quotas",
+                                "medium",
+                            ),
+                            step(
+                                "Flood unpaginated search and PDF export endpoints concurrently",
+                                "high",
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        },
+        SeedScenario {
+            id: "cloud-iam-role-storage-misconfig-en",
+            methodology_key: "stride-services-cloud",
+            lang: "en",
+            asset_name: "Cloud IAM Control Plane & Multi-Tenant Object Storage",
+            interfaces: &["cloud-iam", "object-storage", "rest-api"],
+            properties: &["authorization", "confidentiality", "integrity"],
+            threat_name: "Abuse overly permissive cloud IAM trust policies and cross-tenant object storage ACLs",
+            stride: "elevation-of-privilege",
+            catalog_ids: &["CAPEC-122", "CWE-269"],
+            damage_name: "Cross-tenant cloud account takeover and bulk exfiltration of customer storage buckets",
+            impact: "service-impact:severe",
+            threat_proposals: vec![
+                ThreatProposal {
+                    name: "Abuse overly permissive cloud IAM trust policies and cross-tenant object storage ACLs"
+                        .into(),
+                    stride: "elevation-of-privilege".into(),
+                    catalog_ids: vec!["CAPEC-122".into(), "CWE-269".into()],
+                    damage_name: "Cross-tenant cloud account takeover and bulk exfiltration of customer storage buckets"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+                ThreatProposal {
+                    name: "Exfiltrate multi-tenant backups from misconfigured public or wildcard object storage bucket policies"
+                        .into(),
+                    stride: "information-disclosure".into(),
+                    catalog_ids: vec!["CAPEC-122".into(), "CWE-269".into()],
+                    damage_name: "Public exposure of encrypted or plaintext customer storage artifacts"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+                ThreatProposal {
+                    name: "Overwrite cloud deployment artifacts in shared build storage bucket"
+                        .into(),
+                    stride: "tampering".into(),
+                    catalog_ids: vec!["CAPEC-122".into(), "CWE-269".into()],
+                    damage_name: "Supply-chain compromise of production cloud container images"
+                        .into(),
+                    impact: "service-impact:severe".into(),
+                },
+            ],
+            tree: gate(
+                GateKind::Or,
+                "Escalate cloud IAM privileges or exfiltrate cross-tenant object storage",
+                vec![
+                    gate(
+                        GateKind::SeqAnd,
+                        "Chain overly permissive IAM role assumption from a workload identity",
+                        vec![
+                            gate(
+                                GateKind::Or,
+                                "Obtain low-privilege cloud workload credentials",
+                                vec![
+                                    step(
+                                        "Extract temporary workload credentials via SSRF or container escape",
+                                        "medium",
+                                    ),
+                                    step(
+                                        "Recover leaked CI/CD service account key from repository history",
+                                        "medium",
+                                    ),
+                                ],
+                            ),
+                            step(
+                                "Enumerate IAM policies permitting wildcard sts:AssumeRole or iam:PassRole",
+                                "high",
+                            ),
+                            step(
+                                "Assume privileged cross-account administrative role lacking ExternalId condition",
+                                "medium",
+                            ),
+                        ],
+                    ),
+                    gate(
+                        GateKind::SeqAnd,
+                        "Exfiltrate customer data from misconfigured multi-tenant storage bucket",
+                        vec![
+                            step(
+                                "Discover predictable tenant object storage bucket names and prefixes",
+                                "high",
+                            ),
+                            step(
+                                "List and download cross-tenant objects permitted by wildcard bucket policy ACL",
+                                "high",
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        },
+        SeedScenario {
+            id: "web-bola-idor-rest-ja",
+            methodology_key: "stride-services-cloud",
+            lang: "ja",
+            asset_name: "マルチテナント顧客アカウントREST API",
+            interfaces: &["rest-api", "api-gateway", "tls"],
+            properties: &["authorization", "confidentiality", "integrity"],
+            threat_name: "REST APIエンドポイント上のオブジェクトレベル認可不備 (BOLA / IDOR) を悪用する",
+            stride: "elevation-of-privilege",
+            catalog_ids: &["OWASP-API1", "CAPEC-1", "CWE-639"],
+            damage_name: "他テナント顧客アカウント情報の不正閲覧および改ざん",
+            impact: "service-impact:severe",
+            threat_proposals: vec![ThreatProposal {
+                name: "REST APIエンドポイント上のオブジェクトレベル認可不備 (BOLA / IDOR) を悪用する"
+                    .into(),
+                stride: "elevation-of-privilege".into(),
+                catalog_ids: vec!["OWASP-API1".into(), "CAPEC-1".into(), "CWE-639".into()],
+                damage_name: "他テナント顧客アカウント情報の不正閲覧および改ざん".into(),
+                impact: "service-impact:severe".into(),
+            }],
+            tree: gate(
+                GateKind::SeqAnd,
+                "オブジェクトID操作により他テナントのRESTリソースへ不正アクセスする",
+                vec![
+                    step("低権限のテナントアカウントでAPIアクセストークンを取得する", "high"),
+                    step("連番または漏洩した他テナントのリソースIDを列挙する", "high"),
+                    step(
+                        "所有者検証が欠落したRESTエンドポイントへGETまたはPATCHリクエストを送信する",
+                        "high",
+                    ),
                 ],
             ),
         },

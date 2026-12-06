@@ -1,0 +1,35 @@
+# AegisTARA local small-model inference sidecar (098-assist-model, D12).
+#
+# Serves an Apache-2.0 open-weight small model (default: Qwen3-1.7B 4-bit GGUF,
+# or Qwen3-4B 4-bit GGUF) with optional TARA LoRA adapter over an
+# OpenAI-compatible HTTP API (`POST /v1/chat/completions`).
+#
+# Build from the repository root:
+#   docker build -f deploy/Dockerfile.assist-model -t aegistara-assist-model .
+#
+# Model weights are NOT baked into the image or tracked in git; mount them
+# read-only at `/models` at runtime (see `deploy/compose.assist.yaml`).
+
+FROM ghcr.io/ggml-org/llama.cpp:server
+
+LABEL org.opencontainers.image.title="aegistara-assist-model" \
+      org.opencontainers.image.description="Local Apache-2.0 OpenAI-compatible TARA assist model sidecar" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+RUN groupadd --system --gid 10001 assist \
+    && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin assist \
+    && mkdir -p /models \
+    && chown assist:assist /models
+
+ENV LLAMA_ARG_HOST=0.0.0.0 \
+    LLAMA_ARG_PORT=8080 \
+    LLAMA_ARG_MODEL=/models/qwen3-1.7b-q4_k_m.gguf \
+    LLAMA_ARG_ALIAS=qwen3-1.7b-tara-lora \
+    LLAMA_ARG_CTX_SIZE=8192
+
+EXPOSE 8080
+
+USER assist
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+    CMD ["curl", "-fsS", "http://127.0.0.1:8080/health"]

@@ -35,7 +35,7 @@ The roadmap is broken down into **12 verifiable tasks** across 5 milestones:
 
 | ID | Task | Scope | Status |
 |---|---|---|---|
-| **AI-13** | **Web / API / Cloud Application TARA Corpus & Model Head** | Extend `fetch_open_cyber_catalogs.py` and `CompiledDataset` with an opt-in Web/API/Cloud profile (`--domain web-api` alongside the default `--domain embedded`) ingesting **MITRE CAPEC Web/API execution flows** (authentication bypass, broken object-level authorization, token replay, SSRF, injection, API rate-limit abuse), **CWE Web/API weaknesses**, and **STRIDE for Services & Cloud** (aligned with `factory/backlog.md` job `112-catalog-packs`), keeping embedded/automotive predictions clean while supporting backend, companion-app, and off-board cloud TARA. | **Backlog (v2)** |
+| **AI-13** | **Web / API / Cloud Application TARA Corpus & Model Head** | `src/corpus.rs` (`DomainProfile`, `web_api_seed_scenarios`, `open_catalog_web_api_scenarios`), `src/dataset.rs` (`build_verified_for_domain`), `src/verifier.rs` (`Verifier::stride_services_cloud`), `src/main.rs` (`--domain embedded\|web-api\|all`), `scripts/fetch_open_cyber_catalogs.py` (`--domain web-api` -> `packs/open_cyber_web_api_en.json`): Opt-in Web/API/Cloud profile covering BOLA/IDOR, OAuth2/OIDC JWT bypass, Cloud IMDSv1 SSRF, SQL/GraphQL/OS command injection, API rate-limit/GraphQL batching DoS, Cloud IAM role assumption & cross-tenant storage misconfiguration, and 60 MITRE CAPEC Web/API execution-flow trees verified against `stride-services-cloud` (aligned with `factory/backlog.md` job `112-catalog-packs`), while keeping `--domain embedded` 100% isolated by default. | **Done** |
 
 ---
 
@@ -50,6 +50,14 @@ python3 tools/aegis-ai/scripts/fetch_open_cyber_catalogs.py
 cargo test --manifest-path tools/aegis-ai/Cargo.toml
 cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- generate --out-dir tools/aegis-ai/data
 cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- stats
+```
+
+For the opt-in **Web / API / Cloud** domain (`stride-services-cloud`, Task AI-13 / E6), pass `--domain web-api` (or `--domain all` for a combined corpus):
+
+```sh
+python3 tools/aegis-ai/scripts/fetch_open_cyber_catalogs.py --domain web-api
+cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- generate --domain web-api --out-dir tools/aegis-ai/data-web-api
+cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- stats --domain web-api
 ```
 
 ### 2. Prune Domain Vocabulary & Train Gear 1 From Scratch

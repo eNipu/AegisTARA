@@ -32,9 +32,43 @@ uv run --with mlx-lm python -m mlx_lm server \
   --adapter-path tools/assist-model/adapters/aegis-tara-lora \
   --host 127.0.0.1 --port 8080
 
-# 4. Evaluate on the held-out golden suite and gate with aegis-golden
-uv run --with mlx-lm python tools/assist-model/eval_golden_mlx.py
-cargo run -p aegis-server --bin aegis-golden -- \
+# 4. Evaluate both base model and LoRA adapter on the held-out golden suite and gate with aegis-golden
+uv run --with mlx-lm python tools/assist-model/eval_golden_mlx.py \
+  --adapter-path "" --out tools/assist-model/data/golden_base.json
+uv run --with mlx-lm python tools/assist-model/eval_golden_mlx.py \
+  --out tools/assist-model/data/golden_lora.json
+
+cargo run --locked -p aegis-server --bin aegis-golden -- \
+  --suite builtin --prompt v1 --model qwen3-1.7b-base \
+  --mode answers-file --answers tools/assist-model/data/golden_base.json
+cargo run --locked -p aegis-server --bin aegis-golden -- \
   --suite builtin --prompt v1 --model qwen3-1.7b-tara-lora \
-  --mode answers-file --answers tools/assist-model/data/golden_answers.json
+  --mode answers-file --answers tools/assist-model/data/golden_lora.json
 ```
+
+See [RESULTS.md](RESULTS.md) for measured base-vs-LoRA `aegis-golden` benchmarks.
+
+## Containerized Local Deployment (`deploy/Dockerfile.assist-model` + `deploy/compose.assist.yaml`)
+
+For air-gapped or on-premise server deployments, `deploy/Dockerfile.assist-model`
+packages a non-root OpenAI-compatible inference server (`POST /v1/chat/completions`
+on port `8080`, `HEALTHCHECK` on `/health`) for Apache-2.0 GGUF weights mounted
+read-only at `/models`.
+
+Layer `deploy/compose.assist.yaml` over `deploy/compose.yaml`:
+
+```bash
+docker compose -f deploy/compose.yaml -f deploy/compose.assist.yaml --env-file deploy/.env up --build
+```
+
+- **Network isolation**: `assist-model` attaches **only** to the internal
+  `backend` network (`internal: true` in `deploy/compose.yaml`) and exposes no
+  host ports, enforcing `data_leaves_company = false` by container network
+  isolation.
+- **AiGateway provider config**: register `id = "assist-model"`,
+  `adapter = OpenAiCompatible`, `model = "qwen3-1.7b-tara-lora"`,
+  `data_leaves_company = false`, `model_license = "Apache-2.0"`, and
+  `base_url = "http://127.0.0.1:8080"` (local loopback) or
+  `"https://assist-model:8080"` (internal TLS proxy). Gate the
+  `(feature, prompt, model)` version with `aegis-golden` before enabling it on
+  `Restricted` projects.
