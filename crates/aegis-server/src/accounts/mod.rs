@@ -179,13 +179,17 @@ pub enum AuditKind {
     ConnectorPushed,
     /// Issue statuses were pulled from an external tool (job 094).
     ConnectorPulled,
+    /// An admin issued a scoped service account API token (job 106).
+    ServiceTokenCreated,
+    /// An admin revoked a service account API token (job 106).
+    ServiceTokenRevoked,
 }
 
 impl AuditKind {
     /// Every kind, so a backend can read a stored name back. Adding a kind
     /// means adding it here; the test `every_kind_is_listed_and_round_trips`
     /// fails if it is missing.
-    pub const ALL: [AuditKind; 20] = [
+    pub const ALL: [AuditKind; 22] = [
         AuditKind::LoginOk,
         AuditKind::LoginFailed,
         AuditKind::Logout,
@@ -206,6 +210,8 @@ impl AuditKind {
         AuditKind::ConnectorMapped,
         AuditKind::ConnectorPushed,
         AuditKind::ConnectorPulled,
+        AuditKind::ServiceTokenCreated,
+        AuditKind::ServiceTokenRevoked,
     ];
 
     /// The kind with this stored name, if there is one.
@@ -240,6 +246,8 @@ impl AuditKind {
             AuditKind::ConnectorMapped => 17,
             AuditKind::ConnectorPushed => 18,
             AuditKind::ConnectorPulled => 19,
+            AuditKind::ServiceTokenCreated => 20,
+            AuditKind::ServiceTokenRevoked => 21,
         }
     }
 
@@ -267,6 +275,8 @@ impl AuditKind {
             AuditKind::ConnectorMapped => "connector_mapped",
             AuditKind::ConnectorPushed => "connector_pushed",
             AuditKind::ConnectorPulled => "connector_pulled",
+            AuditKind::ServiceTokenCreated => "service_token_created",
+            AuditKind::ServiceTokenRevoked => "service_token_revoked",
         }
     }
 }
