@@ -33,8 +33,14 @@ pub(super) struct CompanyDrawer {
     seen_offer: u64,
     offer: bool,
     draft: Option<Draft>,
-    write: Option<(bool, u64, Option<Result<Row, String>>)>,
+    write: Option<PendingCompanyWrite>,
     feedback: Option<String>,
+}
+
+struct PendingCompanyWrite {
+    save: bool,
+    sent_after: u64,
+    baseline: Option<Result<Row, String>>,
 }
 
 const FACETS: [(Facet, &str); 3] = [
@@ -170,7 +176,12 @@ impl TreeTab {
                 .is_none_or(|old| !Arc::ptr_eq(old, &p.current));
         state.project = Some(p.current.clone());
         state.view = p.company_library.clone();
-        if let Some((save, sent_after, baseline)) = &mut state.write {
+        if let Some(PendingCompanyWrite {
+            save,
+            sent_after,
+            baseline,
+        }) = &mut state.write
+        {
             if state.view.writing {
                 *baseline = None;
             } else if let Some(result) = &state.view.write_result
@@ -321,11 +332,11 @@ impl TreeTab {
         }
         self.company.feedback = None;
         if self.company_send(command, cx) {
-            self.company.write = Some((
+            self.company.write = Some(PendingCompanyWrite {
                 save,
-                self.company.handled,
-                self.company.view.write_result.clone(),
-            ));
+                sent_after: self.company.handled,
+                baseline: self.company.view.write_result.clone(),
+            });
             return true;
         }
         false
