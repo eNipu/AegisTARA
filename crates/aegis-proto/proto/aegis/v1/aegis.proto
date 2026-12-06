@@ -150,6 +150,23 @@ service Aegis {
   // Removes a membership row. Requires `manage` on the project. The last
   // owner row cannot be removed.
   rpc RemoveMembership(RemoveMembershipRequest) returns (RemoveMembershipResponse);
+
+  // ---- external connectors (job 094, INT-03, INT-04, D18) ----
+
+  // Admin only. Creates or updates a server-side connector with encrypted credentials.
+  rpc SetConnector(SetConnectorRequest) returns (ConnectorInfo);
+  // Admin only. Removes a connector.
+  rpc RemoveConnector(RemoveConnectorRequest) returns (RemoveConnectorResponse);
+  // Admin only. Lists redacted summaries of configured connectors.
+  rpc ListConnectors(ListConnectorsRequest) returns (ListConnectorsResponse);
+  // Admin only. Sets a project's field mapping for a connector.
+  rpc SetProjectConnectorMapping(SetProjectConnectorMappingRequest) returns (SetProjectConnectorMappingResponse);
+  // Pushes a requirement or security control to the mapped connector and links
+  // the created issue in the project. Requires `write` and the edit lease.
+  rpc PushConnectorItem(PushConnectorItemRequest) returns (PushConnectorItemResponse);
+  // Pulls current statuses for linked issues and updates their external refs.
+  // Requires `write` and the edit lease.
+  rpc PullConnectorStatuses(PullConnectorStatusesRequest) returns (PullConnectorStatusesResponse);
 }
 
 // Login. Callable without credentials: a client learns how to log in from
@@ -718,4 +735,81 @@ message EventInfo {
 
 message ListEventsResponse {
   repeated EventInfo events = 1;
+}
+
+message ConnectorInfo {
+  string id = 1;
+  // "jira_cloud" or "jira_data_center".
+  string kind = 2;
+  string base_url = 3;
+  uint64 timeout_ms = 4;
+  bool enabled = 5;
+}
+
+message SetConnectorRequest {
+  string id = 1;
+  // "jira_cloud" or "jira_data_center".
+  string kind = 2;
+  string base_url = 3;
+  uint64 timeout_ms = 4;
+  bool enabled = 5;
+  // Account email for jira_cloud (ignored for jira_data_center).
+  string email = 6;
+  // API token (jira_cloud) or personal access token (jira_data_center).
+  string secret_token = 7;
+}
+
+message RemoveConnectorRequest {
+  string id = 1;
+}
+
+message RemoveConnectorResponse {}
+
+message ListConnectorsRequest {}
+
+message ListConnectorsResponse {
+  repeated ConnectorInfo connectors = 1;
+}
+
+message SetProjectConnectorMappingRequest {
+  string project_id = 1;
+  string connector_id = 2;
+  string remote_project_key = 3;
+  string requirement_issue_type = 4;
+  string control_issue_type = 5;
+  map<string, string> extra_fields = 6;
+}
+
+message SetProjectConnectorMappingResponse {}
+
+message PushConnectorItemRequest {
+  string project_id = 1;
+  string lock_token = 2;
+  // "requirement" or "control".
+  string target_kind = 3;
+  // Hyphenated UUID of the requirement or control.
+  string target_id = 4;
+}
+
+message PushConnectorItemResponse {
+  string issue_key = 1;
+  string issue_url = 2;
+  uint64 last_seq = 3;
+}
+
+message PullConnectorStatusesRequest {
+  string project_id = 1;
+  string lock_token = 2;
+}
+
+message PulledIssueStatus {
+  string issue_key = 1;
+  string summary = 2;
+  string status = 3;
+  uint64 synced_ms = 4;
+}
+
+message PullConnectorStatusesResponse {
+  repeated PulledIssueStatus statuses = 1;
+  uint64 last_seq = 2;
 }
