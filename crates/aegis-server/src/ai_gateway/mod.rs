@@ -10,6 +10,8 @@
 
 pub mod audit;
 pub mod context;
+pub mod translate;
+pub mod wave1;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -24,6 +26,7 @@ use thiserror::Error;
 
 use crate::access::{Access, Permission};
 use crate::auth::{AuthMethod, Principal};
+use crate::golden::{Gate as GoldenGate, Version as GoldenVersion};
 use crate::ids::ProjectId;
 
 use audit::{AiAuditLog, AiAuditRetention, AiDecision};
@@ -76,6 +79,12 @@ pub enum AiGatewayError {
     /// Model output cited unknown element IDs not present in the readable context (AI-04).
     #[error("AI output contained unresolved citations: {0:?}")]
     InvalidCitations(Vec<String>),
+    /// Golden-set evaluation gate blocked this (feature, prompt, model) version (AI-06).
+    #[error("AI feature version has not passed the golden evaluation gate")]
+    GoldenGateBlocked,
+    /// Report summary stated a number that disagrees with the deterministic risk engine (AI-07).
+    #[error("AI summary number disagrees with engine: {0}")]
+    EngineNumberMismatch(String),
 }
 
 /// AI features governed by the gateway policy table (AI-01, AI-07, AI-09).
@@ -91,6 +100,20 @@ pub enum AiFeature {
     ReportSummary,
     /// Translate element text.
     Translation,
+}
+
+impl AiFeature {
+    /// Canonical key used by policy logs and the golden-set gate.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DamageWriter => "damage_writer",
+            Self::ThreatSuggestions => "threat_suggestions",
+            Self::RatingRationale => "rating_rationale",
+            Self::ReportSummary => "report_summary",
+            Self::Translation => "translation",
+        }
+    }
 }
 
 /// Security classification of a TARA project (AI-01, AI-03).
@@ -273,6 +296,7 @@ struct State {
     enabled: bool,
     providers: BTreeMap<String, StoredProvider>,
     policies: BTreeMap<(AiFeature, ProjectClassification), PolicyRule>,
+    golden_gate: Option<GoldenGate>,
 }
 
 /// Server-side AI gateway, **off by default** (AI-01 to AI-05).
@@ -295,6 +319,7 @@ impl<H: HttpClient> AiGateway<H> {
                 enabled: false,
                 providers: BTreeMap::new(),
                 policies: BTreeMap::new(),
+                golden_gate: None,
             })),
             audit: AiAuditLog::new(retention),
         }
@@ -441,6 +466,27 @@ impl<H: HttpClient> AiGateway<H> {
         Ok(())
     }
 
+    /// Attaches or removes the optional golden-set evaluation gate (AI-06, 090).
+    /// Admin only. Off by default (`None`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AiGatewayError::Forbidden`] for non-admins.
+    pub fn set_golden_gate(
+        &self,
+        principal: &Principal,
+        gate: Option<GoldenGate>,
+    ) -> Result<(), AiGatewayError> {
+        if !principal.admin {
+            return Err(AiGatewayError::Forbidden);
+        }
+        self.state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .golden_gate = gate;
+        Ok(())
+    }
+
     /// Records the human accept or reject decision on a prior AI audit entry.
     pub fn record_decision(&self, audit_id: u64, decision: AiDecision) -> bool {
         self.audit.set_decision(audit_id, decision)
@@ -465,6 +511,42 @@ impl<H: HttpClient> AiGateway<H> {
         project: &Project,
         access: &Access,
         user_prompt: &str,
+        schema: &OutputSchema,
+        now_ms: u64,
+    ) -> Result<AiResponse, AiGatewayError> {
+        self.invoke_with_prompt_version(
+            principal,
+            project_id,
+            classification,
+            feature,
+            project,
+            access,
+            user_prompt,
+            "default",
+            schema,
+            now_ms,
+        )
+        .await
+    }
+
+    /// Same as [`invoke`](Self::invoke), tagging the request with an explicit
+    /// `prompt_version` checked against the golden-set gate when enabled (AI-06).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AiGatewayError`] on any policy, golden-gate, permission,
+    /// transport, schema, or citation failure.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn invoke_with_prompt_version(
+        &self,
+        principal: &Principal,
+        project_id: ProjectId,
+        classification: ProjectClassification,
+        feature: AiFeature,
+        project: &Project,
+        access: &Access,
+        user_prompt: &str,
+        prompt_version: &str,
         schema: &OutputSchema,
         now_ms: u64,
     ) -> Result<AiResponse, AiGatewayError> {
@@ -515,6 +597,26 @@ impl<H: HttpClient> AiGateway<H> {
                     AiDecision::Denied,
                 );
                 return Err(AiGatewayError::DataEgressBlocked);
+            }
+            if let Some(gate) = &g.golden_gate {
+                let ver = GoldenVersion {
+                    feature: feature.as_str().to_owned(),
+                    prompt: prompt_version.to_owned(),
+                    model: format!("{}/{}", stored.summary.id, stored.summary.model),
+                };
+                if !gate.allows(&ver) {
+                    let _ = self.audit.record(
+                        now_ms,
+                        &principal.subject,
+                        feature,
+                        &stored.summary.id,
+                        &stored.summary.model,
+                        Vec::new(),
+                        "blocked: golden evaluation gate not passed",
+                        AiDecision::Denied,
+                    );
+                    return Err(AiGatewayError::GoldenGateBlocked);
+                }
             }
             let api_key = self.key.open(&stored.summary.id, &stored.sealed_key)?;
             (stored.summary.clone(), api_key)

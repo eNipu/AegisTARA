@@ -64,12 +64,15 @@ use aegis_server::auth::Principal;
 #[cfg(feature = "dev-auth")]
 use aegis_server::auth_layer::DevAuthn;
 use aegis_server::auth_layer::{
-    AuthLayer, Authn, HybridAuthn, OidcAuthn, PasswordAuthn, RequestInfo,
+    AuthLayer, Authn, HybridAuthn, OidcAuthn, PasswordAuthn, RequestInfo, WithServiceTokens,
 };
 use aegis_server::config::ServerConfig;
+use aegis_server::connector::ConnectorRegistry;
+use aegis_server::connector::secret::SecretKey;
 use aegis_server::license::system_clock_arc;
 use aegis_server::methodologies::Methodologies;
 use aegis_server::pb::get_login_options_response::Method;
+use aegis_server::service_accounts::ServiceAccountStore;
 use aegis_server::store::{DbTls, FolderStore, PostgresOptions};
 use aegis_server::{
     AegisService, LicenseGate, MemoryStore, PostgresStore, ProjectStore, Registry, server,
@@ -534,6 +537,12 @@ async fn start<S: ProjectStore>(
             )
         }
     };
+    let connector_key = SecretKey::generate().map_err(|e| e.to_string())?;
+    let connectors = ConnectorRegistry::new(connector_key, service.event_log().cloned());
+    let service_accounts = ServiceAccountStore::new(service.event_log().cloned());
+    service = service
+        .with_connectors(connectors)
+        .with_service_accounts(service_accounts.clone());
     service
         .load_access_cache()
         .await
@@ -550,7 +559,13 @@ async fn start<S: ProjectStore>(
         None => None,
     };
     let public = AccountsService::new(accounts, options);
-    let layer = AuthLayer::new(Arc::new(mode), &public_url);
+    let layer = AuthLayer::new(
+        Arc::new(WithServiceTokens {
+            inner: mode,
+            tokens: service_accounts,
+        }),
+        &public_url,
+    );
     let result = serve(registry, service, public, setup.listen, layer).await;
     for task in [purger, trimmer].into_iter().flatten() {
         task.abort();
@@ -558,12 +573,12 @@ async fn start<S: ProjectStore>(
     result
 }
 
-async fn serve<S: ProjectStore>(
+async fn serve<S: ProjectStore, A: Authn>(
     registry: Arc<Registry<S>>,
     service: AegisService<S>,
     public: AccountsService,
     listen: SocketAddr,
-    layer: AuthLayer<Mode>,
+    layer: AuthLayer<A>,
 ) -> Result<(), String> {
     tracing::info!(%listen, "serving gRPC and gRPC-Web");
     let (stopping, stop_requested) = tokio::sync::oneshot::channel::<()>();
