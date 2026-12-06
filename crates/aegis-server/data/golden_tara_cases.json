@@ -1,0 +1,149 @@
+{
+  "suite_version": "1.0.0",
+  "description": "Public expert-authored TARA golden evaluation cases covering ISO/SAE 21434 + UN R155 automotive systems and EU CRA connected products.",
+  "cases": [
+    {
+      "id": "iso21434-brake-ecu-threats",
+      "domain": "ISO/SAE 21434 + UN R155 (Automotive Brake / ADAS ECU)",
+      "feature": "threat_suggestions",
+      "prompt_context": "Electronic braking ECU receiving wheel-speed and braking commands over CAN-FD from the central gateway; firmware updated via UDS over diagnostic port.",
+      "case": {
+        "expected": [
+          { "key": "CAN-FD Braking Command / Spoofing", "rating": "high" },
+          { "key": "Brake ECU Firmware / Tampering", "rating": "high" },
+          { "key": "CAN-FD Bus / Denial of Service", "rating": "medium" }
+        ],
+        "citable": [
+          "UN-R155-4.3.1",
+          "UN-R155-4.3.2",
+          "UN-R155-4.3.4",
+          "CAPEC-94",
+          "CAPEC-151"
+        ]
+      },
+      "thresholds": {
+        "recall": 667,
+        "precision": 667,
+        "rating_agreement": 667
+      }
+    },
+    {
+      "id": "iso21434-gateway-threats",
+      "domain": "ISO/SAE 21434 + UN R155 (Central Automotive Gateway)",
+      "feature": "threat_suggestions",
+      "prompt_context": "Central Gateway routing between external infotainment/telematics Ethernet and safety-critical powertrain CAN-FD domains with firewall rules and SecOC keys.",
+      "case": {
+        "expected": [
+          { "key": "Gateway Routing Table / Tampering", "rating": "high" },
+          { "key": "SecOC Signing Key / Information Disclosure", "rating": "high" },
+          { "key": "Diagnostic Session / Elevation of Privilege", "rating": "medium" }
+        ],
+        "citable": [
+          "UN-R155-4.3.1",
+          "UN-R155-4.3.3",
+          "UN-R155-4.3.5",
+          "CAPEC-115",
+          "CAPEC-180"
+        ]
+      },
+      "thresholds": {
+        "recall": 667,
+        "precision": 667,
+        "rating_agreement": 667
+      }
+    },
+    {
+      "id": "iso21434-tcu-damage",
+      "domain": "ISO/SAE 21434 + UN R155 (Telematics Control Unit)",
+      "feature": "damage_writer",
+      "prompt_context": "Telematics Control Unit (TCU) holding cellular modem, GPS location telemetry, eCall emergency service, and TLS client certificates.",
+      "case": {
+        "expected": [
+          { "key": "Vehicle Location History / Privacy Loss", "rating": "moderate" },
+          { "key": "eCall Service / Operational Disruption", "rating": "major" },
+          { "key": "Fleet Credential Theft / Financial Loss", "rating": "major" }
+        ],
+        "citable": [
+          "UN-R155-4.3.1",
+          "UN-R155-4.3.6",
+          "ISO-21434-15.4"
+        ]
+      },
+      "thresholds": {
+        "recall": 667,
+        "precision": 667,
+        "rating_agreement": 667
+      }
+    },
+    {
+      "id": "iso21434-ota-threats",
+      "domain": "ISO/SAE 21434 + UN R155 (OTA Update Pipeline)",
+      "feature": "threat_suggestions",
+      "prompt_context": "Over-the-air firmware update client verifying signed manifests and applying delta packages to vehicle ECUs.",
+      "case": {
+        "expected": [
+          { "key": "OTA Package / Rollback Downgrade", "rating": "high" },
+          { "key": "Update Manifest / Spoofing", "rating": "high" },
+          { "key": "Update Server / Denial of Service", "rating": "low" }
+        ],
+        "citable": [
+          "UN-R155-4.3.2",
+          "UN-R155-4.3.7",
+          "CAPEC-185",
+          "CAPEC-538"
+        ]
+      },
+      "thresholds": {
+        "recall": 667,
+        "precision": 667,
+        "rating_agreement": 667
+      }
+    },
+    {
+      "id": "eu-cra-iiot-gateway-threats",
+      "domain": "EU CRA Annex I (Industrial IoT Edge Gateway)",
+      "feature": "threat_suggestions",
+      "prompt_context": "Industrial edge gateway bridging Modbus/OPC-UA field devices to cloud telemetry over TLS with local web administration UI.",
+      "case": {
+        "expected": [
+          { "key": "Web Admin Interface / Elevation of Privilege", "rating": "high" },
+          { "key": "OPC-UA Telemetry / Information Disclosure", "rating": "medium" },
+          { "key": "Modbus Actuator Command / Tampering", "rating": "high" }
+        ],
+        "citable": [
+          "CRA-Annex-I-1",
+          "CRA-Annex-I-2",
+          "CAPEC-62",
+          "CAPEC-94"
+        ]
+      },
+      "thresholds": {
+        "recall": 667,
+        "precision": 667,
+        "rating_agreement": 667
+      }
+    },
+    {
+      "id": "iso21434-rating-rationale",
+      "domain": "ISO/SAE 21434 (Attack Potential Feasibility Rationale)",
+      "feature": "rating_rationale",
+      "prompt_context": "Remote unauthenticated exploit over cellular modem requiring specialized RF equipment and months of reverse engineering.",
+      "case": {
+        "expected": [
+          { "key": "Elapsed Time / Months", "rating": "low" },
+          { "key": "Expertise / Expert", "rating": "low" },
+          { "key": "Equipment / Specialized", "rating": "low" }
+        ],
+        "citable": [
+          "ISO-21434-Annex-G",
+          "ISO-18045-CEM"
+        ]
+      },
+      "thresholds": {
+        "recall": 667,
+        "precision": 667,
+        "rating_agreement": 667
+      }
+    }
+  ]
+}
