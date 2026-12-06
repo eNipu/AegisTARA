@@ -5,7 +5,7 @@
 //! (Q4), call the project's actor through the [`Registry`], and map the
 //! result or [`ServerError`] to a response or status.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -30,6 +30,9 @@ use crate::lease::Grant;
 use crate::license::LicenseGate;
 use crate::pb;
 use crate::registry::{Registry, missing};
+use crate::service_accounts::{
+    ServiceAccountError, ServiceAccountStore, ServiceTokenInfo, TokenScope,
+};
 use crate::store::{BaselineMeta, FigureMeta, ProjectMembership, ProjectMeta, ProjectStore};
 
 /// Largest gRPC message the server accepts. A `SubmitOps` batch has at most
@@ -57,6 +60,8 @@ pub struct AegisService<S> {
     /// The role and membership table, rebuilt from the store before serving
     /// and kept current by the membership RPCs (`ACC-01`).
     access: Access,
+    /// Scoped service account tokens for external plugins (`INT-07`, D20).
+    service_accounts: Option<ServiceAccountStore>,
 }
 
 impl<S: ProjectStore> AegisService<S> {
@@ -68,7 +73,15 @@ impl<S: ProjectStore> AegisService<S> {
             accounts: None,
             events: None,
             access: Access::new(),
+            service_accounts: None,
         }
+    }
+
+    /// Enables scoped service account API tokens for external plugins (`INT-07`).
+    #[must_use]
+    pub fn with_service_accounts(mut self, store: ServiceAccountStore) -> Self {
+        self.service_accounts = Some(store);
+        self
     }
 
     /// Adds password accounts: enables the user administration calls and
@@ -1459,6 +1472,107 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         )
         .await;
         Ok(Response::new(pb::RemoveMembershipResponse {}))
+    }
+
+    async fn create_service_token(
+        &self,
+        request: Request<pb::CreateServiceTokenRequest>,
+    ) -> Result<Response<pb::CreateServiceTokenResponse>, Status> {
+        let who = Principal::of(&request)?.clone();
+        let store = self
+            .service_accounts
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("service accounts not enabled"))?;
+        let req = request.into_inner();
+        let mut scopes = BTreeSet::new();
+        for s in &req.scopes {
+            let scope = TokenScope::parse(s)
+                .ok_or_else(|| Status::invalid_argument("unknown token scope"))?;
+            scopes.insert(scope);
+        }
+        let mut allowed = Vec::with_capacity(req.allowed_project_ids.len());
+        for raw in &req.allowed_project_ids {
+            allowed.push(project_id(raw)?);
+        }
+        let expires = (req.expires_ms > 0).then_some(req.expires_ms);
+        let issued = store
+            .create_token(
+                &who,
+                &req.name,
+                scopes,
+                allowed,
+                crate::config::system_clock_ms(),
+                expires,
+            )
+            .await
+            .map_err(sa_status)?;
+        Ok(Response::new(pb::CreateServiceTokenResponse {
+            info: Some(sa_info(issued.info)),
+            secret_token: issued.secret_token,
+        }))
+    }
+
+    async fn list_service_tokens(
+        &self,
+        request: Request<pb::ListServiceTokensRequest>,
+    ) -> Result<Response<pb::ListServiceTokensResponse>, Status> {
+        let who = Principal::of(&request)?;
+        let store = self
+            .service_accounts
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("service accounts not enabled"))?;
+        let tokens = store
+            .list_tokens(who)
+            .map_err(sa_status)?
+            .into_iter()
+            .map(sa_info)
+            .collect();
+        Ok(Response::new(pb::ListServiceTokensResponse { tokens }))
+    }
+
+    async fn revoke_service_token(
+        &self,
+        request: Request<pb::RevokeServiceTokenRequest>,
+    ) -> Result<Response<pb::RevokeServiceTokenResponse>, Status> {
+        let who = Principal::of(&request)?.clone();
+        let store = self
+            .service_accounts
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("service accounts not enabled"))?;
+        store
+            .revoke_token(&who, &request.into_inner().id)
+            .await
+            .map_err(sa_status)?;
+        Ok(Response::new(pb::RevokeServiceTokenResponse {}))
+    }
+}
+
+fn sa_info(info: ServiceTokenInfo) -> pb::ServiceTokenInfo {
+    pb::ServiceTokenInfo {
+        id: info.id,
+        name: info.name,
+        scopes: info.scopes.into_iter().map(|s| s.as_str().into()).collect(),
+        allowed_project_ids: info
+            .allowed_projects
+            .into_iter()
+            .map(|p| p.to_string())
+            .collect(),
+        created_ms: info.created_ms,
+        expires_ms: info.expires_ms.unwrap_or(0),
+        revoked: info.revoked,
+    }
+}
+
+fn sa_status(err: ServiceAccountError) -> Status {
+    match err {
+        ServiceAccountError::Forbidden | ServiceAccountError::InsufficientScope => {
+            Status::permission_denied(err.to_string())
+        }
+        ServiceAccountError::InvalidInput(_) => Status::invalid_argument(err.to_string()),
+        ServiceAccountError::NotFound => Status::not_found(err.to_string()),
+        ServiceAccountError::CapacityExceeded => Status::resource_exhausted(err.to_string()),
+        ServiceAccountError::Unauthorized => Status::unauthenticated(err.to_string()),
+        ServiceAccountError::Random => Status::internal(err.to_string()),
     }
 }
 

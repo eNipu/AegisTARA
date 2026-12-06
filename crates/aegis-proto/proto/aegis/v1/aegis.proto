@@ -150,6 +150,16 @@ service Aegis {
   // Removes a membership row. Requires `manage` on the project. The last
   // owner row cannot be removed.
   rpc RemoveMembership(RemoveMembershipRequest) returns (RemoveMembershipResponse);
+
+  // ---- service accounts for external plugins (job 106, INT-07, D20, D36) ----
+
+  // Admin only. Issues a scoped API token (`read`, `propose`, `write`). The
+  // plaintext secret is returned once.
+  rpc CreateServiceToken(CreateServiceTokenRequest) returns (CreateServiceTokenResponse);
+  // Admin only. Lists redacted metadata for all service tokens.
+  rpc ListServiceTokens(ListServiceTokensRequest) returns (ListServiceTokensResponse);
+  // Admin only. Revokes a service token by ID.
+  rpc RevokeServiceToken(RevokeServiceTokenRequest) returns (RevokeServiceTokenResponse);
 }
 
 // Login. Callable without credentials: a client learns how to log in from
@@ -719,3 +729,42 @@ message EventInfo {
 message ListEventsResponse {
   repeated EventInfo events = 1;
 }
+
+message ServiceTokenInfo {
+  string id = 1;
+  string name = 2;
+  // Subset of: "read", "propose", "write".
+  repeated string scopes = 3;
+  // Empty means all accessible projects.
+  repeated string allowed_project_ids = 4;
+  uint64 created_ms = 5;
+  // 0 means no expiration.
+  uint64 expires_ms = 6;
+  bool revoked = 7;
+}
+
+message CreateServiceTokenRequest {
+  string name = 1;
+  repeated string scopes = 2;
+  repeated string allowed_project_ids = 3;
+  // 0 means no expiration.
+  uint64 expires_ms = 4;
+}
+
+message CreateServiceTokenResponse {
+  ServiceTokenInfo info = 1;
+  // Returned once; the server retains only its SHA-256 digest.
+  string secret_token = 2;
+}
+
+message ListServiceTokensRequest {}
+
+message ListServiceTokensResponse {
+  repeated ServiceTokenInfo tokens = 1;
+}
+
+message RevokeServiceTokenRequest {
+  string id = 1;
+}
+
+message RevokeServiceTokenResponse {}
