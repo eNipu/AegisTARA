@@ -537,6 +537,7 @@ item-tool-connect = ⟦Çônnéçt␣⟧
 item-tool-boundary = ⟦Trûst bôûndârý␣⟧
 item-tool-rename = ⟦Rénâmé␣⟧
 item-tool-delete = ⟦Délété␣⟧
+item-tool-auto-layout = ⟦Âûtô-lâýôût␣⟧
 item-connect-hint = ⟦Çlîçk thé bôx tô çônnéçt tô, ôr préss Ésçâpé␣⟧
 item-new-component = ⟦Néw çômpônént␣⟧
 item-new-flow = ⟦Dâtâ flôw␣⟧

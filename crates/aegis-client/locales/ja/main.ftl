@@ -536,6 +536,7 @@ item-tool-connect = 接続
 item-tool-boundary = 信頼境界
 item-tool-rename = 名前を変更
 item-tool-delete = 削除
+item-tool-auto-layout = 自動配置
 item-connect-hint = 接続先のボックスをクリックするか、Escape を押してください
 item-new-component = 新しいコンポーネント
 item-new-flow = データフロー
