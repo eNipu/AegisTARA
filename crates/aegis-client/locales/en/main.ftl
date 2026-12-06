@@ -549,6 +549,7 @@ item-tool-connect = Connect
 item-tool-boundary = Trust boundary
 item-tool-rename = Rename
 item-tool-delete = Delete
+item-tool-auto-layout = Auto-layout
 item-connect-hint = Click the box to connect to, or press Escape
 item-new-component = New component
 item-new-flow = Data flow

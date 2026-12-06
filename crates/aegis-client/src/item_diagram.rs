@@ -3,8 +3,10 @@
 //! flows of one owner (the project, one system or the components in no
 //! system), laid out by `aegis_canvas::data_flow_diagram`.
 
-use aegis_canvas::{DiagramConfig, DisplayList, Flow, Part, Size, data_flow_diagram};
-use aegis_model::{ComponentId, ComponentIdx, Project, ThreatId};
+use aegis_canvas::{
+    DiagramConfig, DisplayList, Flow, Part, Point, Size, data_flow_diagram_with_positions,
+};
+use aegis_model::{ComponentId, ComponentIdx, ComponentPosition, Project, ThreatId};
 
 use crate::explorer::Owner;
 use crate::relations::{self, RelationKey};
@@ -43,6 +45,8 @@ pub struct ComponentBox {
     pub id: ComponentId,
     /// `visual id name`.
     pub label: String,
+    /// Saved diagram origin when manually placed.
+    pub position: Option<ComponentPosition>,
     /// The threats on an asset of this component, each once, as
     /// `visual id · name`, in project order.
     pub threats: Vec<(ThreatId, String)>,
@@ -54,10 +58,17 @@ fn component_boxes(project: &Project, ids: &[ComponentId], labels: &[Part]) -> V
     let mut boxes: Vec<ComponentBox> = ids
         .iter()
         .zip(labels)
-        .map(|(&id, part)| ComponentBox {
-            id,
-            label: part.label.clone(),
-            threats: Vec::new(),
+        .map(|(&id, part)| {
+            let position = project
+                .component_idx(&id)
+                .and_then(|idx| project.component(idx))
+                .and_then(aegis_model::Component::diagram_position);
+            ComponentBox {
+                id,
+                label: part.label.clone(),
+                position,
+                threats: Vec::new(),
+            }
         })
         .collect();
     let at: std::collections::HashMap<ComponentId, usize> =
@@ -141,7 +152,16 @@ pub fn item_diagram(project: &Project, owner: Owner) -> Option<ItemDiagram> {
         })
         .collect();
     let names: Vec<String> = boundaries.iter().map(|(n, _)| n.clone()).collect();
-    let (list, size) = data_flow_diagram(&parts, &names, &flows, CONFIG);
+    let positions: Vec<Option<Point>> = comps
+        .iter()
+        .map(|&c| {
+            project
+                .component(c)
+                .and_then(aegis_model::Component::diagram_position)
+                .map(|p| Point::new(f32::from(p.x), f32::from(p.y)))
+        })
+        .collect();
+    let (list, size) = data_flow_diagram_with_positions(&parts, &names, &flows, CONFIG, &positions);
     let ids: Vec<ComponentId> = comps
         .iter()
         .filter_map(|&c| project.component_id(c))

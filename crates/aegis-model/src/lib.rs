@@ -315,8 +315,8 @@ pub use id::{
     TrustBoundaryId, TrustBoundaryIdx, VisualPrefix, format_visual_id,
 };
 pub use item::{
-    Component, DataFlow, Interface, ItemRef, MAX_COMPONENT_DEPTH, MAX_TRUST_BOUNDARY_MEMBERS,
-    TrustBoundary,
+    Component, ComponentPosition, DataFlow, Interface, ItemRef, MAX_COMPONENT_DEPTH,
+    MAX_TRUST_BOUNDARY_MEMBERS, TrustBoundary,
 };
 pub use lint::{LintCode, LintFinding, LintSeverity};
 pub use methodology::{

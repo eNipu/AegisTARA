@@ -8,10 +8,10 @@ use std::sync::Arc;
 use aegis_client::commands::Edit;
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
-    AssetId, AttackTree, AttrValue, ClaimId, ComponentId, ConditionId, ControlId, DamageId,
-    DataFlowId, ElementId, ElementKind, ElementRef, GateKind, GoalId, InterfaceId, ItemRef,
-    LinkTarget, Methodology, Node, NodeId, Op, PartyId, PartyKind, Provenance, RiskTreatment,
-    StepTarget, ThreatId, TreeId, TrustBoundaryId,
+    AssetId, AttackTree, AttrValue, ClaimId, ComponentId, ComponentPosition, ConditionId,
+    ControlId, DamageId, DataFlowId, ElementId, ElementKind, ElementRef, GateKind, GoalId,
+    InterfaceId, ItemRef, LinkTarget, Methodology, Node, NodeId, Op, PartyId, PartyKind,
+    Provenance, RiskTreatment, StepTarget, ThreatId, TreeId, TrustBoundaryId,
 };
 
 fn who() -> Provenance {
@@ -438,6 +438,15 @@ fn asset_and_parent_component_removals_undo_byte_for_byte() {
         let ops = edit.to_ops(ws.project(), "alice", 1).expect("ops");
         ws.apply(ops, Origin::Edit).expect("threat removed");
     }
+    // Position the parent component first: the removal edit must clear the
+    // position in the same transaction, and undo must restore it.
+    let position = Op::SetComponentPosition {
+        id: i.c1,
+        position: Some(ComponentPosition { x: 10, y: 20 }),
+        provenance: who(),
+    };
+    ws.apply(vec![position], Origin::Edit)
+        .expect("position parent");
     for (what, edit) in [
         ("asset", Edit::RemoveAsset { asset: i.asset }),
         (
