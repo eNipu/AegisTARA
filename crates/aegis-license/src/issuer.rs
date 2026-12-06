@@ -9,9 +9,11 @@ use crate::error::LicenseError;
 use crate::license::{DOMAIN as LICENSE_DOMAIN, FILE_PREFIX, License};
 use crate::manifest::{DOMAIN as MANIFEST_DOMAIN, MANIFEST_PREFIX, Manifest, ManifestError};
 
-/// Holds a signing key and produces license files.
+/// Holds a signing key (Ed25519 plus optional NIST FIPS 205
+/// `SLH-DSA-SHA2-128f` key) and produces license files and update manifests.
 pub struct Issuer {
     pair: Ed25519KeyPair,
+    pq: Option<crate::pq::PqSigningKey>,
 }
 
 impl Issuer {
@@ -34,7 +36,21 @@ impl Issuer {
     /// [`LicenseError::Signing`] if the bytes are not an Ed25519 key.
     pub fn from_pkcs8(pkcs8: &[u8]) -> Result<Self, LicenseError> {
         let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| LicenseError::Signing)?;
-        Ok(Issuer { pair })
+        Ok(Issuer { pair, pq: None })
+    }
+
+    /// Attaches a NIST FIPS 205 `SLH-DSA-SHA2-128f` post-quantum signing key
+    /// so every issued license and manifest carries a hybrid dual signature.
+    #[must_use]
+    pub fn with_pq_key(mut self, pq: crate::pq::PqSigningKey) -> Self {
+        self.pq = Some(pq);
+        self
+    }
+
+    /// The paired post-quantum public key, if configured.
+    #[must_use]
+    pub fn pq_public_key(&self) -> Option<[u8; crate::pq::PK_LEN]> {
+        self.pq.as_ref().map(crate::pq::PqSigningKey::public_key)
     }
 
     /// The public key to put in `keys/vendor.keys`.
@@ -56,6 +72,7 @@ impl Issuer {
         let payload = license.payload()?;
         Ok(envelope::seal(
             &self.pair,
+            self.pq.as_ref(),
             FILE_PREFIX,
             LICENSE_DOMAIN,
             &payload,
@@ -72,6 +89,7 @@ impl Issuer {
         let payload = manifest.payload()?;
         Ok(envelope::seal(
             &self.pair,
+            self.pq.as_ref(),
             MANIFEST_PREFIX,
             MANIFEST_DOMAIN,
             &payload,

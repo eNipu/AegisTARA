@@ -25,6 +25,7 @@ mod error;
 mod keys;
 mod license;
 mod manifest;
+pub mod pq;
 mod seats;
 
 #[cfg(feature = "issuer")]
@@ -49,3 +50,5 @@ pub const SEAT_WINDOW_SECS: u64 = SeatLedger::WINDOW_DAYS * DAY;
 
 #[cfg(feature = "issuer")]
 pub use issuer::Issuer;
+#[cfg(feature = "issuer")]
+pub use pq::PqSigningKey;

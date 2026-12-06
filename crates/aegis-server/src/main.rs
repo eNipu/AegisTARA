@@ -30,7 +30,8 @@
 //! | `AEGIS_EVENT_MAX_ROWS` | `1000000` | Most events kept; the oldest go first, so a flood of failed logins cannot fill the disk |
 //! | `AEGIS_PACKS_DIR` | unset | Directory of extra methodology pack files |
 //! | `AEGIS_STATE_DIR` | unset | Directory for persisting encrypted connector credentials, service account token digests, and AI gateway configuration across restarts (`0600` files) |
-//! | `AEGIS_SECRET_KEY` | ephemeral random | 64-character hex 256-bit key for encrypting connector and AI provider secrets at rest; required when `AEGIS_STATE_DIR` is set |
+//! | `AEGIS_SECRET_KEY` | ephemeral random | 64-character hex 256-bit master key (HKDF-SHA-256 domain-separated into distinct AES-256-GCM subkeys for connectors and AI providers); required when `AEGIS_STATE_DIR` is set |
+//! | `AEGIS_TLS_PQ_POLICY` | `hybrid_preferred` | Hybrid post-quantum TLS policy for outgoing connections (`hybrid_preferred` offers `X25519MLKEM768` first with classical fallback; `hybrid_required` enforces TLS 1.3 `X25519MLKEM768` + PQ/Catalyst certificates) |
 //! | `RUST_LOG` | `info` | Log filter |
 //!
 //! `aegis-server import-folder <project folder>` copies a standalone project
@@ -544,8 +545,10 @@ async fn start<S: ProjectStore>(
     let state_dir = var("AEGIS_STATE_DIR").map(PathBuf::from);
     let (connector_key, gateway_key) = match var("AEGIS_SECRET_KEY") {
         Some(hex) => (
-            SecretKey::from_hex(&hex).map_err(|e| format!("AEGIS_SECRET_KEY: {e}"))?,
-            GatewayKey::from_hex(&hex).map_err(|e| format!("AEGIS_SECRET_KEY: {e}"))?,
+            SecretKey::derive_from_master_hex(&hex, b"aegis-tara/v1/connectors-aes256gcm")
+                .map_err(|e| format!("AEGIS_SECRET_KEY: {e}"))?,
+            GatewayKey::derive_from_master_hex(&hex, b"aegis-tara/v1/ai-gateway-aes256gcm")
+                .map_err(|e| format!("AEGIS_SECRET_KEY: {e}"))?,
         ),
         None => {
             if state_dir.is_some() {

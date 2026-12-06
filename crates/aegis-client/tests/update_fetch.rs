@@ -160,7 +160,11 @@ async fn errors_and_garbage_are_named() {
         .expect_err("binary");
     assert!(matches!(err, UpdateError::NotAManifest), "{err}");
 
-    let url = serve("200 OK", vec![b'a'; 40 * 1024]).await;
+    let url = serve(
+        "200 OK",
+        vec![b'a'; aegis_license::MAX_MANIFEST_BYTES + 1024],
+    )
+    .await;
     let err = fetch_manifest(&trusting_client(), &url)
         .await
         .expect_err("large");

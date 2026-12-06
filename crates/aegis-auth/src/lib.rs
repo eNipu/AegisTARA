@@ -17,6 +17,7 @@ pub mod layer;
 pub mod loopback;
 pub mod oidc;
 pub mod pkce;
+pub mod pq;
 pub mod session;
 pub mod store;
 #[cfg(any(test, feature = "test-support"))]

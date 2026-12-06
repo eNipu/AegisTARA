@@ -42,6 +42,7 @@ Most TARA workflows live in brittle spreadsheets or slow, cloud-only web forms w
 | **Governance & Collaboration** | Role-based project access control, review threads with hash-chained review records, immutable versioned **Baselines**, and edit leases. |
 | **Connectors & Plugin API** | Encrypted **Jira Cloud (v3) & Jira Data Center (v2)** push/link/status-sync connectors; **Public Plugin API** with scoped `aegis_sa_` service-account tokens (`read`, `propose`, `write`) and an example GitHub Issues bridge. |
 | **Guardrailed AI Gateway** | **Off by default.** Admin-configured OpenAI-compatible & Anthropic providers with AES-256-GCM encrypted keys, classification-based egress policies, golden-set evaluation gate, Wave 1 drafting (damage, threats, rating rationale, engine-verified report summaries), and human-reviewed translation (`Provenance::ai`). |
+| **Hybrid Post-Quantum Security** | Default **TLS 1.3 `X25519MLKEM768` (`0x11EC`, NIST FIPS 203)** hybrid key exchange, **ITU-T X.509 Catalyst** dual-signature certificate verification, **Ed25519 + FIPS 205 `SLH-DSA-SHA2-128f`** hybrid offline licenses/manifests, and HKDF-SHA-256 domain-separated AES-256-GCM encryption ([ADR 0077](docs/adr/0077-hybrid-post-quantum-cryptography.md)). |
 | **Persistent Admin State** | Optional atomic `0600` encrypted state persistence (`AEGIS_STATE_DIR` + `AEGIS_SECRET_KEY`) for connectors, hashed service tokens, and AI gateway configuration across server restarts. |
 
 ---
@@ -193,7 +194,7 @@ tools/deny-fixtures/run.sh             # policy negative-test suite
 | Category | Documents |
 |---|---|
 | **Deployment & Operations** | [Deployment Guide](docs/deployment.md) · [Release Checklist](docs/release-checklist.md) · [Railway Test Server](docs/railway.md) |
-| **Architecture & Decisions** | [Current Architecture](docs/current-architecture.md) · [Detailed Architecture](docs/architecture.md) · [Decisions Log](docs/decisions.md) · [ADRs (0001–0076)](docs/adr) |
+| **Architecture & Decisions** | [Current Architecture](docs/current-architecture.md) · [Detailed Architecture](docs/architecture.md) · [Decisions Log](docs/decisions.md) · [ADRs (0001–0077)](docs/adr) |
 | **Integrations & AI** | [Public Plugin API](docs/plugin-api.md) · [AI Backlog & Guardrails](docs/ai-backlog.md) · [Direction v1](docs/direction-v1.md) |
 | **Compliance & Quality** | [Security Pack (EN/JA)](docs/security-pack/README.md) · [ISO/SAE 21434 Tool Qualification Kit](docs/tool-qualification.md) · [Engineering Standards](docs/engineering-standards.md) · [Status & Roadmap](docs/status-and-roadmap.md) |
 

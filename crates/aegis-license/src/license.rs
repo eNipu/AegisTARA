@@ -24,7 +24,7 @@ pub const DAY: u64 = 86_400;
 /// a few hours off does not lock out a new customer.
 pub const SKEW: u64 = DAY;
 /// Largest license file accepted (R3).
-pub const MAX_FILE_BYTES: usize = 16 * 1024;
+pub const MAX_FILE_BYTES: usize = 48 * 1024;
 /// Most feature flags in one license.
 pub const MAX_FEATURES: usize = 64;
 /// Longest grace period a license may grant.
@@ -108,16 +108,26 @@ impl License {
     ///
     /// A [`LicenseError`] naming the first thing wrong.
     pub fn verify(file: &str, keys: &TrustedKeys) -> Result<License, LicenseError> {
-        let (payload, signature) = envelope::split(file, FILE_PREFIX, MAX_FILE_BYTES)?;
+        let env = envelope::split(file, FILE_PREFIX, MAX_FILE_BYTES)?;
         // Read the record first only to learn which key signed it. Nothing
         // from it is trusted until the signature checks out.
         let license: License =
-            serde_json::from_slice(&payload).map_err(|_| LicenseError::Malformed)?;
+            serde_json::from_slice(&env.payload).map_err(|_| LicenseError::Malformed)?;
         if license.version != FORMAT_VERSION {
             return Err(LicenseError::UnsupportedVersion(license.version));
         }
-        let key = keys.get(&license.kid).ok_or(LicenseError::UnknownKey)?;
-        envelope::verify(key, DOMAIN, &payload, &signature)?;
+        let (key, pq_key) = keys
+            .get_pair(&license.kid)
+            .ok_or(LicenseError::UnknownKey)?;
+        envelope::verify(
+            key,
+            pq_key,
+            keys.pq_required(),
+            DOMAIN,
+            &env.payload,
+            &env.signature,
+            env.pq_signature.as_deref(),
+        )?;
         license.check()?;
         Ok(license)
     }

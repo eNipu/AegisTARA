@@ -183,6 +183,27 @@ impl GatewayKey {
         Ok(Self(bytes))
     }
 
+    /// Derives a domain-separated 256-bit key from a 64-character hex master
+    /// secret using HKDF-SHA-256 (`ring::hkdf`), preventing key reuse across
+    /// independent AES-256-GCM domains.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AiGatewayError::InvalidInput`] if `hex` is invalid, or
+    /// [`AiGatewayError::Crypto`] if HKDF expansion fails.
+    pub fn derive_from_master_hex(hex: &str, domain: &[u8]) -> Result<Self, AiGatewayError> {
+        let master = Self::from_hex(hex)?;
+        let salt = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"aegis-tara-master-kdf-v1");
+        let prk = salt.extract(&master.0);
+        let info = [domain];
+        let okm = prk
+            .expand(&info, ring::hkdf::HKDF_SHA256)
+            .map_err(|_| AiGatewayError::Crypto)?;
+        let mut derived = [0_u8; 32];
+        okm.fill(&mut derived).map_err(|_| AiGatewayError::Crypto)?;
+        Ok(Self(derived))
+    }
+
     fn seal(&self, aad: &str, plaintext: &str) -> Result<SealedApiKey, AiGatewayError> {
         let mut nonce_bytes = [0_u8; NONCE_LEN];
         SystemRandom::new()

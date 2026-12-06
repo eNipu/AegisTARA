@@ -18,6 +18,9 @@ use std::sync::{Arc, OnceLock};
 
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::connect::HttpConnector;
+use rustls::client::WebPkiServerVerifier;
+
+use crate::pq::{HybridPqCertVerifier, PqTlsPolicy, hybrid_crypto_provider};
 
 /// Why TLS could not be set up.
 #[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
@@ -54,20 +57,23 @@ pub fn system_roots() -> Result<rustls::RootCertStore, TlsError> {
     Ok(roots)
 }
 
-fn build() -> Result<Arc<rustls::ClientConfig>, TlsError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| TlsError::Setup(e.to_string()))?
-        .with_root_certificates(system_roots()?)
-        .with_no_client_auth();
-    Ok(Arc::new(config))
+/// Reads `AEGIS_TLS_PQ_POLICY` from the environment, defaulting to
+/// [`PqTlsPolicy::HybridPreferred`].
+#[must_use]
+pub fn policy_from_env() -> PqTlsPolicy {
+    std::env::var("AEGIS_TLS_PQ_POLICY")
+        .ok()
+        .and_then(|v| PqTlsPolicy::parse(&v))
+        .unwrap_or(PqTlsPolicy::HybridPreferred)
 }
 
-/// A client configuration that trusts exactly `roots`: ring, no client
-/// certificate. For a private certificate authority (a company that signs its
-/// own server certificates) and for tests; production code that trusts the
-/// operating system uses [`client_config`].
+fn build() -> Result<Arc<rustls::ClientConfig>, TlsError> {
+    config_with_policy(system_roots()?, policy_from_env())
+}
+
+/// A client configuration that trusts exactly `roots` with hybrid post-quantum
+/// TLS (`X25519MLKEM768` preferred + Catalyst dual-signature verification)
+/// using [`policy_from_env`].
 ///
 /// # Errors
 ///
@@ -75,11 +81,44 @@ fn build() -> Result<Arc<rustls::ClientConfig>, TlsError> {
 pub fn config_with_roots(
     roots: rustls::RootCertStore,
 ) -> Result<Arc<rustls::ClientConfig>, TlsError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| TlsError::Setup(e.to_string()))?
-        .with_root_certificates(roots)
+    config_with_policy(roots, policy_from_env())
+}
+
+/// Builds a `rustls` [`rustls::ClientConfig`] with an explicit [`PqTlsPolicy`].
+///
+/// - [`PqTlsPolicy::HybridPreferred`]: offers `X25519MLKEM768` first (falling
+///   back to classical X25519/P-256/P-384) and verifies Catalyst PQ certificate
+///   extensions whenever present.
+/// - [`PqTlsPolicy::HybridRequired`]: TLS 1.3 only with `X25519MLKEM768` only,
+///   and requires peer certificates to carry a verified Catalyst PQ dual
+///   signature or recognized PQ/composite algorithm OID.
+///
+/// # Errors
+///
+/// [`TlsError::Setup`] if rustls refuses the configuration.
+pub fn config_with_policy(
+    roots: rustls::RootCertStore,
+    policy: PqTlsPolicy,
+) -> Result<Arc<rustls::ClientConfig>, TlsError> {
+    let provider = hybrid_crypto_provider(policy);
+    let webpki =
+        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::clone(&provider))
+            .build()
+            .map_err(|e| TlsError::Setup(e.to_string()))?;
+    let verifier = Arc::new(HybridPqCertVerifier::new(webpki, policy));
+
+    let builder = rustls::ClientConfig::builder_with_provider(provider);
+    let builder = match policy {
+        PqTlsPolicy::HybridPreferred => builder
+            .with_safe_default_protocol_versions()
+            .map_err(|e| TlsError::Setup(e.to_string()))?,
+        PqTlsPolicy::HybridRequired => builder
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .map_err(|e| TlsError::Setup(e.to_string()))?,
+    };
+    let config = builder
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
     Ok(Arc::new(config))
 }
