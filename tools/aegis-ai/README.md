@@ -8,6 +8,8 @@ This subproject builds **Aegis-Core**, an in-house, domain-restricted AI engine 
 4. **CPU-First Speed & Compact Size:** Run in **~93 µs (0.093 ms) on CPU** for structural/catalog/ghost-node predictions (Gear 1, **~4.8 MB**) and **~120 ms on CPU** for open-ended prose/subtree drafting (Gear 2, **~95–210 MB** 4-bit quantized), trained locally on an **Apple M2 Max (32 GB unified memory)**.
 5. **Deterministic Engine Guarantee (`D6`, `D12`):** Every training example and runtime output is validated through `crates/aegis-model` (`AttackTree`, `Methodology`, `evaluate`, `Project::lint`). The AI never computes risk or feasibility scores; the deterministic engine does.
 
+See [docs/ai-model-playbook.md](../../docs/ai-model-playbook.md) for the end-to-end data evaluation, engineering, public-source dataset creation, training, review, and verification guidelines.
+
 ---
 
 ## Subproject Task Breakdown (Backlog & Status)

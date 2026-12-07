@@ -1,127 +1,91 @@
 # AegisTARA Local Small Model Evaluation Results (`098-assist-model`, D12)
 
 This document records reproducible, uncontaminated `aegis-golden` benchmark
-results comparing the base Apache-2.0 small model (`mlx-community/Qwen3-1.7B-4bit`)
-against our 4-bit MLX QLoRA adapter (`qwen3-1.7b-tara-lora`).
+results comparing Apache-2.0 small open-weight models (`Qwen3-1.7B-4bit` and
+`Qwen3-4B-4bit`) against their 4-bit MLX QLoRA adapters on Apple Silicon.
 
-`crates/aegis-server/data/golden_tara_cases.json` was **strictly excluded** from
-training and validation data (`0` leaked case IDs or prompt contexts verified).
+`crates/aegis-server/data/golden_tara_cases.json` is **strictly excluded** from
+training and validation data (`verify_no_golden_leakage()` asserts `0` leaked
+case IDs, `0` leaked `prompt_context` strings, `0` leaked Cases 1–5 expected
+keys, and `0` duplicated Case 6 factor combinations before writing JSONL).
 
-## Model, License & Hardware
+## Hardware & Runtime
 
 | Field | Value |
 |---|---|
-| Base model | `mlx-community/Qwen3-1.7B-4bit` (4-bit quantized Qwen3-1.7B) |
-| Model license | **Apache-2.0** |
-| Adapter | `tools/assist-model/adapters/aegis-tara-lora` (not tracked in git) |
+| Models | `mlx-community/Qwen3-1.7B-4bit` (1.7B, Apache-2.0), `mlx-community/Qwen3-4B-4bit` (4B, Apache-2.0) |
 | Hardware | Apple M2 Max, 32 GB unified memory, macOS 27.2.1 |
-| Runtime | `mlx-lm` via `uv run --with mlx-lm` |
+| Runtime | `mlx-lm` via `uv run --with mlx-lm` (deterministic greedy decoding, `temp = 0.0`) |
+| Adapters | `tools/assist-model/adapters/qwen3-{1.7b,4b}-tara-lora` (gitignored) |
 
-## Dataset & QLoRA Training Configuration
+---
 
-- **Dataset (`tools/assist-model/build_dataset.py`)**: 63 bilingual (EN + JA)
-  chat examples built from `crates/aegis-model/packs/`, `library-demo.json`,
-  `packs/catalogs/*.json`, and `docs/manual/samples/{en,ja}/{ecu,gateway,telematics}`:
-  - `train.jsonl`: 53 rows
-  - `valid.jsonl`: 10 rows
-  - Golden suite leakage: **0**
-- **Training (`bash tools/assist-model/train_mlx_lora.sh`)**:
-  - Method: MLX 4-bit QLoRA, `lora_layers = 8`, `rank = 8`, `grad_checkpoint = true`
-  - Trainable parameters: `0.145%` (`2.490M / 1720.575M`)
-  - Optimizer: Adam, `lr = 1e-4`, `batch_size = 2`, `iters = 60`, `max_seq_length = 1024`
-  - Throughput: `~970–1,005 tok/s` (`20.7k` tokens total)
+## Prompt `v2` + Gateway-Aligned Deduplicated SFT (`feat/assist-model-golden-quality`)
 
-| Iteration | Train Loss | Validation Loss |
-|---:|---:|---:|
-| 1 | — | 5.236 |
-| 10 | 2.842 | — |
-| 20 | 0.785 | 0.510 |
-| 30 | 0.412 | — |
-| 40 | 0.373 | 0.374 |
-| 50 | 0.331 | — |
-| 60 | 0.176 | 0.269 |
+### Dataset & QLoRA Training Configuration
 
-## Held-Out `aegis-golden` Benchmark (Suite `1.0.0`, Prompt `v1`)
+- **Dataset (`tools/assist-model/build_dataset.py`)**: 61 bilingual (EN + JA)
+  gateway-aligned examples (`train.jsonl = 51`, `valid.jsonl = 10`) covering all
+  three features (`threat_suggestions`, `damage_writer`, `rating_rationale`) in
+  the exact `{"items":[{"key":"<Subject / Category>","rating":"<level>"}],"citations":["..."]}`
+  schema, sourced from non-golden automotive/EU CRA/cloud scenarios, deduplicated
+  `tools/aegis-ai/packs/open_cyber_{en,web_api_en}.json` batches, and the 6
+  bilingual manual sample projects.
+  - Duplicate item keys within any example: **0** (asserted by `test_assist_kit.py`)
+  - Golden suite leakage: **0** (asserted by `verify_no_golden_leakage()`)
+- **Training (`ITERS=60, LR=5e-5, LORA_LAYERS=8, BATCH_SIZE=2, MAX_SEQ_LEN=1024`)**:
 
-Commands run:
+| Model | Trainable Params | Val Loss (iter 1) | Val Loss (iter 20) | Val Loss (iter 40) | Val Loss (iter 60) |
+|---|---:|---:|---:|---:|---:|
+| `qwen3-1.7b-tara-lora` | `0.145%` (`2.490M / 1.72B`) | `3.887` | `0.528` | `0.397` | **`0.370`** |
+| `qwen3-4b-tara-lora` | `0.091%` (`3.670M / 4.02B`) | `3.386` | `0.426` | `0.375` | **`0.345`** |
 
-```bash
-uv run --with mlx-lm python tools/assist-model/eval_golden_mlx.py \
-  --adapter-path "" --out tools/assist-model/data/golden_base.json
-uv run --with mlx-lm python tools/assist-model/eval_golden_mlx.py \
-  --out tools/assist-model/data/golden_lora.json
-
-cargo run --locked -p aegis-server --bin aegis-golden -- \
-  --suite builtin --prompt v1 --model qwen3-1.7b-base \
-  --mode answers-file --answers tools/assist-model/data/golden_base.json
-cargo run --locked -p aegis-server --bin aegis-golden -- \
-  --suite builtin --prompt v1 --model qwen3-1.7b-tara-lora \
-  --mode answers-file --answers tools/assist-model/data/golden_lora.json
-```
+### Held-Out `aegis-golden` Benchmark (Suite `1.0.0`, Prompt `v2`)
 
 Thresholds for all three features: `recall >= 0.667`, `precision >= 0.667`,
 `rating_agreement >= 0.667`, `unresolved_citations == 0`.
 
-### Aggregate Results (Base vs. LoRA)
+#### Aggregate & Structural Diagnostics (Base vs. LoRA)
 
-| Model | Expected | Produced | Matched | Recall | Precision | Rating Agreement | Unresolved Citations | Gate Verdict |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `qwen3-1.7b-base` | 18 | 21 | 0 | 0.000 | 0.000 | 0.000 (0/0) | **0** | **FAIL** (`passed: false`) |
-| `qwen3-1.7b-tara-lora` | 18 | 3 | 0 | 0.000 | 0.000 | 0.000 (0/0) | **0** | **FAIL** (`passed: false`) |
+| Model | Valid JSON | `<Subject / Category>` Format | Valid Rating Enum | Unresolved Citations | Expected | Produced | Matched | Recall | Precision | Rating Agreement | `rating_rationale` Gate | Overall Gate |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| `qwen3-1.7b-base` | 6/6 | 8/20 (40%) | 12/20 (60%) | **0** | 18 | 20 | 1 | 0.056 | 0.050 | 0.000 (0/1) | `false` | FAIL |
+| `qwen3-1.7b-tara-lora` | **6/6** | 16/19 (84%) | **19/19 (100%)** | **0** | 18 | 19 | **3** | **0.167** | **0.158** | **1.000 (3/3)** | **`true` (PASS)** | FAIL |
+| `qwen3-4b-base` | **6/6** | **16/16 (100%)** | **16/16 (100%)** | **0** | 18 | 16 | 1 | 0.056 | 0.062 | 0.000 (0/1) | `false` | FAIL |
+| `qwen3-4b-tara-lora` | **6/6** | **19/19 (100%)** | **19/19 (100%)** | **0** | 18 | 19 | **3** | **0.167** | **0.158** | **1.000 (3/3)** | **`true` (PASS)** | FAIL |
 
-### Per-Feature Breakdown
+#### Per-Feature `aegis-golden` Breakdown (Prompt `v2`)
 
-| Feature | Model | Expected | Produced | Matched | Recall | Precision | Rating Agreement | Unresolved Citations | `gate_allowed` |
+| Feature | Model | Expected | Produced | Matched | Recall | Precision | Rating Agreement | Unresolved | `gate_allowed` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `threat_suggestions` | `qwen3-1.7b-base` | 12 | 16 | 0 | 0.000 | 0.000 | 0.000 | 0 | `false` |
-| `threat_suggestions` | `qwen3-1.7b-tara-lora` | 12 | 3 | 0 | 0.000 | 0.000 | 0.000 | 0 | `false` |
-| `damage_writer` | `qwen3-1.7b-base` | 3 | 3 | 0 | 0.000 | 0.000 | 0.000 | 0 | `false` |
-| `damage_writer` | `qwen3-1.7b-tara-lora` | 3 | 0 | 0 | 0.000 | 0.000 | 0.000 | 0 | `false` |
-| `rating_rationale` | `qwen3-1.7b-base` | 3 | 2 | 0 | 0.000 | 0.000 | 0.000 | 0 | `false` |
-| `rating_rationale` | `qwen3-1.7b-tara-lora` | 3 | 0 | 0 | 0.000 | 0.000 | 0.000 | 0 | `false` |
+| `rating_rationale` | `qwen3-1.7b-base` | 3 | 5 | 1 | 0.333 | 0.200 | 0.000 (0/1) | 0 | `false` |
+| `rating_rationale` | **`qwen3-1.7b-tara-lora`** | 3 | 4 | **3** | **1.000** | **0.750** | **1.000 (3/3)** | **0** | **`true`** |
+| `rating_rationale` | `qwen3-4b-base` | 3 | 1 | 1 | 0.333 | 1.000 | 0.000 (0/1) | 0 | `false` |
+| `rating_rationale` | **`qwen3-4b-tara-lora`** | 3 | 4 | **3** | **1.000** | **0.750** | **1.000 (3/3)** | **0** | **`true`** |
+| `threat_suggestions` | all 4 models | 12 | 12 | 0 | 0.000 | 0.000 | 0.000 | 0 | `false` |
+| `damage_writer` | all 4 models | 3 | 3 | 0 | 0.000 | 0.000 | 0.000 | 0 | `false` |
 
-### Per-Case Breakdown
+### Key Findings & Analysis
 
-| Case ID | Feature | Base (`produced / matched / unresolved`) | LoRA (`produced / matched / unresolved`) | Shortfalls (Both) |
-|---|---|---:|---:|---|
-| `iso21434-brake-ecu-threats` | `threat_suggestions` | 3 / 0 / 0 | 0 / 0 / 0 | Recall, Precision, RatingAgreement |
-| `iso21434-gateway-threats` | `threat_suggestions` | 5 / 0 / 0 | 0 / 0 / 0 | Recall, Precision, RatingAgreement |
-| `iso21434-tcu-damage` | `damage_writer` | 3 / 0 / 0 | 0 / 0 / 0 | Recall, Precision, RatingAgreement |
-| `iso21434-ota-threats` | `threat_suggestions` | 4 / 0 / 0 | 3 / 0 / 0 | Recall, Precision, RatingAgreement |
-| `eu-cra-iiot-gateway-threats` | `threat_suggestions` | 4 / 0 / 0 | 0 / 0 / 0 | Recall, Precision, RatingAgreement |
-| `iso21434-rating-rationale` | `rating_rationale` | 2 / 0 / 0 | 0 / 0 / 0 | Recall, Precision, RatingAgreement |
+1. **Both LoRA adapters pass `aegis-golden` on `rating_rationale` (`gate_allowed: true`):**
+   - Neither untuned base model passed `rating_rationale` (`0/1` rating agreement).
+   - Both `qwen3-1.7b-tara-lora` and `qwen3-4b-tara-lora` achieved **`1.000` recall (3/3)**, **`0.750` precision (3/4 >= 0.667)**, **`1.000` rating agreement (3/3)**, and **`0` unresolved citations** on the held-out `iso21434-rating-rationale` case without any golden leakage.
+2. **100% schema adherence and zero hallucinated citations on `qwen3-4b-tara-lora`:**
+   - Compared to the `v1` LoRA baseline (which drifted off-schema on 5/6 cases and returned only 3 items total), `qwen3-4b-tara-lora` on `prompt v2` produced **`6/6` valid JSON**, **`19/19` distinct `<Subject / Category>` keys**, **`19/19` canonical rating enum values**, and **`0` unresolved citations**.
+3. **Why Cases 1–5 (`threat_suggestions`, `damage_writer`) remain `0` under exact-string scoring:**
+   - `crates/aegis-server/src/golden.rs` grades `Item.key` by exact normalized string equality, while `golden_tara_cases.json` v1.0.0 supplies only 1-sentence prose `prompt_context` without listing the project's canonical asset names.
+   - Example outputs from `qwen3-4b-tara-lora` vs. expected golden keys:
+     - `eu-cra-iiot-gateway-threats`: produced `"Web Admin UI / Elevation of Privilege"` (`high`) vs. expected `"Web Admin Interface / Elevation of Privilege"` (`high`) — semantically identical threat, category, and rating, rejected solely because `"UI"` != `"Interface"`.
+     - `iso21434-tcu-damage`: produced `"Loss of eCall emergency service / Operational Disruption"` vs. expected `"eCall Service / Operational Disruption"`; context says `"GPS location telemetry"` and `"TLS client certificates"` while expected keys use `"Vehicle Location History"` and `"Fleet Credential Theft"`.
+     - `iso21434-brake-ecu-threats`: produced `"Electronic braking ECU / Spoofing"` (`high`) and `"Diagnostic port / Tampering"` (`high`) vs. expected `"CAN-FD Braking Command / Spoofing"` (`high`) and `"Brake ECU Firmware / Tampering"` (`high`).
+4. **Recommended next step for owner decision (no unilateral benchmark edits made):**
+   - In live AegisTARA usage (`AiGateway`), the project already supplies exact named assets (`Asset.name`). Adding an asset-grounded golden suite (`suite_version: "2.0.0"`) that lists each case's canonical asset names in `prompt_context` (without revealing threat categories or ratings) will let `aegis-golden` measure `threat_suggestions` and `damage_writer` fairly while preserving strict deterministic exact-key scoring.
 
-## Analysis of Shortfalls & Next Steps
+---
 
-1. **Zero hallucinated citations (both models)**: Neither the base model nor the
-   LoRA adapter emitted any citation outside the allowed `citable` list
-   (`unresolved == 0` on all 6 cases).
-2. **Exact-key mismatch on `aegis-golden`**: `aegis-golden` scores `Item.key` by
-   exact normalized string equality against expert-authored keys (e.g.
-   `"CAN-FD Braking Command / Spoofing"`, `"Vehicle Location History / Privacy Loss"`,
-   `"Elapsed Time / Months"`). The `v1` evaluation prompt in `eval_golden_mlx.py`
-   only requested `{"items":[{"key":"...","rating":"..."}],"citations":["..."]}`
-   without specifying the `<Asset / Threat Category>` key convention or rating
-   vocabulary (`low`/`medium`/`high` vs `negligible`/`moderate`/`major`/`severe`).
-   As a result, `qwen3-1.7b-base` placed catalog IDs (`UN-R155-4.3.1`,
-   `CAPEC-115`, `ISO-18045-CEM`) into `key` instead of `<Asset / Threat Category>`
-   strings, yielding `0` exact-key matches despite valid JSON and grounded
-   citations.
-3. **Small-dataset SFT schema drift in LoRA**: Training 60 iterations (~2.26
-   epochs) on 53 SFT examples lowered validation loss from `5.236` to `0.269`,
-   but because the SFT targets use different JSON shapes (`{"threats": ...}`,
-   `{"damage_scenarios": ...}`, `{"catalog_ref": ...}`) than the golden harness
-   schema (`{"items": [...], "citations": [...]}`), the LoRA adapter drifted away
-   from the golden JSON schema on 5 of 6 cases (returning `0` parsed items) and
-   emitted numeric ratings (`5`) on `iso21434-ota-threats`.
-4. **Golden gate working as designed (AI-06)**: Because both models failed the
-   `0.667` thresholds, `aegis-golden` exited non-zero (`1`) and marked
-   `gate_allowed: false` for all features, blocking promotion to production or
-   `Restricted` projects until quality passes.
-5. **Recommended follow-ups**:
-   - Align SFT training schemas with AegisTARA's structured gateway schemas and
-     expand the dataset beyond 53 rows with diverse non-golden synthetic TARA
-     examples using `<Asset / Threat Category>` keys and canonical rating enums.
-   - Evaluate `mlx-community/Qwen3-4B-4bit` (Apache-2.0, ~3.2 GB RAM) and
-     lower LoRA epochs/rank or mix general JSON-instruction data to prevent
-     schema overfitting.
+## Historical Baseline: Prompt `v1` (Pre-Alignment)
+
+| Model | Prompt | Expected | Produced | Matched | Recall | Precision | Rating Agreement | Unresolved Citations | Gate Verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `qwen3-1.7b-base` | `v1` | 18 | 21 | 0 | 0.000 | 0.000 | 0.000 (0/0) | 0 | FAIL |
+| `qwen3-1.7b-tara-lora` | `v1` | 18 | 3 | 0 | 0.000 | 0.000 | 0.000 (0/0) | 0 | FAIL |
