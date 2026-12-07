@@ -20,33 +20,39 @@ and serves it locally behind `aegis-server`'s OpenAI-compatible `AiGateway`
 ## Quick Start (Apple Silicon, Isolated `uv` Environment)
 
 ```bash
-# 1. Build bilingual EN+JA TARA dataset (keeps golden_tara_cases.json held out)
+# 1. Build gateway-aligned bilingual EN+JA TARA dataset (asserts 0 leakage from golden_tara_cases.json)
 python3 tools/assist-model/build_dataset.py
+python3 -m unittest -v tools/assist-model/test_assist_kit.py
 
-# 2. Train 4-bit QLoRA adapter (~1.3 GB RAM for Qwen3-1.7B-4bit; set MODEL=mlx-community/Qwen3-4B-4bit for 4B)
-bash tools/assist-model/train_mlx_lora.sh
+# 2. Train 4-bit QLoRA adapters (~1.3 GB RAM for Qwen3-1.7B-4bit; ~3.2 GB RAM for Qwen3-4B-4bit)
+MODEL=mlx-community/Qwen3-4B-4bit \
+ADAPTER_DIR=tools/assist-model/adapters/qwen3-4b-tara-lora \
+ITERS=60 LR=5e-5 bash tools/assist-model/train_mlx_lora.sh
 
 # 3. Serve locally behind AegisTARA's OpenAI-compatible AiGateway (no cloud egress)
 uv run --with mlx-lm python -m mlx_lm server \
-  --model mlx-community/Qwen3-1.7B-4bit \
-  --adapter-path tools/assist-model/adapters/aegis-tara-lora \
+  --model mlx-community/Qwen3-4B-4bit \
+  --adapter-path tools/assist-model/adapters/qwen3-4b-tara-lora \
   --host 127.0.0.1 --port 8080
 
-# 4. Evaluate both base model and LoRA adapter on the held-out golden suite and gate with aegis-golden
+# 4. Evaluate base vs. LoRA on the held-out golden suite (prompt v2, greedy temp=0.0) and gate with aegis-golden
 uv run --with mlx-lm python tools/assist-model/eval_golden_mlx.py \
-  --adapter-path "" --out tools/assist-model/data/golden_base.json
+  --model mlx-community/Qwen3-4B-4bit --adapter-path "" --prompt-version v2 \
+  --out tools/assist-model/data/golden_v2_4b_base.json
 uv run --with mlx-lm python tools/assist-model/eval_golden_mlx.py \
-  --out tools/assist-model/data/golden_lora.json
+  --model mlx-community/Qwen3-4B-4bit \
+  --adapter-path tools/assist-model/adapters/qwen3-4b-tara-lora --prompt-version v2 \
+  --out tools/assist-model/data/golden_v2_4b_lora.json
 
 cargo run --locked -p aegis-server --bin aegis-golden -- \
-  --suite builtin --prompt v1 --model qwen3-1.7b-base \
-  --mode answers-file --answers tools/assist-model/data/golden_base.json
+  --suite builtin --prompt v2 --model qwen3-4b-base \
+  --mode answers-file --answers tools/assist-model/data/golden_v2_4b_base.json
 cargo run --locked -p aegis-server --bin aegis-golden -- \
-  --suite builtin --prompt v1 --model qwen3-1.7b-tara-lora \
-  --mode answers-file --answers tools/assist-model/data/golden_lora.json
+  --suite builtin --prompt v2 --model qwen3-4b-tara-lora \
+  --mode answers-file --answers tools/assist-model/data/golden_v2_4b_lora.json
 ```
 
-See [RESULTS.md](RESULTS.md) for measured base-vs-LoRA `aegis-golden` benchmarks.
+See [RESULTS.md](RESULTS.md) for measured base-vs-LoRA `aegis-golden` benchmarks and [docs/ai-model-playbook.md](../../docs/ai-model-playbook.md) for the full data engineering, public-source curation, training, review, and evaluation playbook.
 
 ## Containerized Local Deployment (`deploy/Dockerfile.assist-model` + `deploy/compose.assist.yaml`)
 
