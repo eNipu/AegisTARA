@@ -15,8 +15,8 @@ use crate::{pages, table};
 
 const CONFIG: DiagramConfig = DiagramConfig {
     box_w: 190.0,
-    box_h: 34.0,
-    gap_y: 14.0,
+    box_h: 42.0,
+    gap_y: 16.0,
     lane_w: 34.0,
     font: 12.0,
 };

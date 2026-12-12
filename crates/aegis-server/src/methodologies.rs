@@ -84,19 +84,20 @@ pub struct Methodologies {
 
 impl Methodologies {
     /// The built-in methodology packs (`"iso21434-r155"`, `"eu-cra"`, and
-    /// `"stride-services-cloud"`).
+    /// `"stride-services-cloud"`), and their former versions for projects
+    /// that pin them.
     ///
     /// # Errors
     ///
     /// [`PackLoadError::Invalid`] if an embedded pack is broken (a bug).
     pub fn builtin() -> Result<Self, PackLoadError> {
         let mut me = Methodologies::default();
-        let pack = Methodology::iso21434_r155_pack().as_bytes();
-        me.add_bytes("built-in:iso21434-r155", pack)?;
-        let cra_pack = Methodology::eu_cra_pack();
-        me.add_bytes("built-in:eu-cra", cra_pack)?;
-        let stride_pack = Methodology::stride_services_cloud_pack();
-        me.add_bytes("built-in:stride-services-cloud", stride_pack)?;
+        for pack in Methodology::builtin_packs() {
+            me.add_bytes("built-in", pack)?;
+        }
+        for pack in Methodology::retired_packs() {
+            me.add_pinned_bytes("built-in (former version)", pack)?;
+        }
         Ok(me)
     }
 
@@ -244,6 +245,18 @@ mod tests {
         let stride_again = Methodology::read_pack(&*stride.pack).expect("stride pack");
         assert_eq!(&stride_again, &*stride.methodology);
         assert!(me.get("nope").is_none());
+    }
+
+    #[test]
+    fn former_versions_serve_their_projects_but_no_new_ones() {
+        let me = Methodologies::builtin().expect("builtin");
+        for pack in Methodology::retired_packs() {
+            let old = Methodology::read_pack(pack).expect("retired pack");
+            let by_digest = me.get_by_digest(old.pack_digest()).expect("held");
+            assert_eq!(by_digest.methodology.version(), old.version());
+            let current = me.get(old.key()).expect("current");
+            assert_ne!(current.methodology.version(), old.version());
+        }
     }
 
     #[test]

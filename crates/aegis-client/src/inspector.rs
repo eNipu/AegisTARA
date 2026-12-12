@@ -489,13 +489,17 @@ fn explain_tree(
     let inh = ws.cache().evaluate_tree(project, tree_id).ok();
     res.or(inh)?;
     let mut lines = Vec::new();
-    if let Some(e) = inh {
-        let lvl = m.feasibility_level_label(*e.root_value()).unwrap_or("?");
-        lines.push(format!("Feasibility before controls: {lvl}"));
-    }
-    if let Some(e) = res {
-        let lvl = m.feasibility_level_label(*e.root_value()).unwrap_or("?");
-        lines.push(format!("Feasibility after controls: {lvl}"));
+    if let Some(catalog) = catalog {
+        let lang = catalog.language().code();
+        for (key, eval) in [
+            ("feasibility-before-controls", inh),
+            ("feasibility-after-controls", res),
+        ] {
+            if let Some(e) = eval {
+                let level = feasibility_text(m, lang, *e.root_value());
+                lines.push(format!("{}: {level}", catalog.tr(key)));
+            }
+        }
     }
     let mut causes = Vec::new();
     push_tree_deciding_step(ws, catalog, tree_id, tree_idx, res, inh, &mut causes);
@@ -786,13 +790,16 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             if let Some(cat) = vocab.threat_categories.get(d.category) {
                 fields.push(field(catalog.tr("category"), cat.clone(), None));
             }
-            fields.push(field(
-                catalog.tr("feasibility"),
-                d.residual_feasibility
-                    .or(d.feasibility)
-                    .unwrap_or_else(unrated),
-                None,
-            ));
+            for (label, value) in [
+                ("feasibility-before-controls", d.feasibility),
+                ("feasibility-after-controls", d.residual_feasibility),
+            ] {
+                fields.push(field(
+                    catalog.tr(label),
+                    value.unwrap_or_else(unrated),
+                    None,
+                ));
+            }
             if let Ok(risk) = ws.cache().evaluate_risk(project, id)
                 && let Some(entry) = risk.deciding_entry()
             {
@@ -854,12 +861,17 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                 .evaluate_residual_tree(project, id)
                 .ok()
                 .map(|e| *e.root_value());
-            for lvl in [inh, res].into_iter().flatten() {
-                fields.push(field(
-                    catalog.tr("feasibility"),
-                    feasibility_text(m, lang, lvl),
-                    Some(feasibility_tone(m, lvl)),
-                ));
+            for (label, lvl) in [
+                ("feasibility-before-controls", inh),
+                ("feasibility-after-controls", res),
+            ] {
+                if let Some(lvl) = lvl {
+                    fields.push(field(
+                        catalog.tr(label),
+                        feasibility_text(m, lang, lvl),
+                        Some(feasibility_tone(m, lvl)),
+                    ));
+                }
             }
             if fields.is_empty() {
                 fields.push(field(catalog.tr("feasibility"), unrated(), None));

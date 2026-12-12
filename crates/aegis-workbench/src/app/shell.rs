@@ -353,11 +353,16 @@ impl Shell {
     fn on_start(&mut self, ev: &StartEvent, window: &mut Window, cx: &mut Context<Self>) {
         let res = match ev {
             StartEvent::Open { folder, license } => self.open(folder, license, window, cx),
-            StartEvent::Create { folder, license } => {
-                create(folder).and_then(|()| self.open(folder, license, window, cx))
-            }
-            StartEvent::Sample => {
+            StartEvent::Create {
+                folder,
+                license,
+                rules,
+            } => create(folder, rules).and_then(|()| self.open(folder, license, window, cx)),
+            StartEvent::Sample | StartEvent::Demo => {
                 let wb = self.workbench_view(window, cx);
+                if matches!(ev, StartEvent::Demo) {
+                    wb.update(cx, |w, cx| w.show_demo(window, cx));
+                }
                 self.show_workbench(wb, false, window, cx);
                 Ok(())
             }
@@ -487,9 +492,12 @@ fn start(
     (Screen::Start(s), sub)
 }
 
-/// Creates an empty ISO 21434 workspace in `folder` and releases its lock.
-fn create(folder: &Path) -> Result<(), String> {
-    let methodology = Methodology::iso21434_r155().map_err(|e| e.to_string())?;
+/// Creates an empty workspace in `folder` that uses the built-in methodology
+/// `rules`, and releases its lock.
+fn create(folder: &Path, rules: &str) -> Result<(), String> {
+    let methodology = Methodology::builtins()
+        .find(|m| m.key() == rules)
+        .ok_or_else(|| format!("no methodology {rules}"))?;
     let project = Project::new(Arc::new(methodology));
     drop(WorkspaceFolder::create(folder, &project).map_err(|e| e.to_string())?);
     Ok(())

@@ -11,7 +11,10 @@
 //! the session thread). [`Language`] is the cheap, `Copy` choice that the
 //! view model and settings carry.
 
+use std::cell::RefCell;
 use std::fmt;
+
+use aegis_model::{ElementNamesDef, Methodology};
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
 use unic_langid::LanguageIdentifier;
@@ -115,10 +118,116 @@ fn strip_bidi_controls(text: &str) -> String {
         .collect()
 }
 
+/// The words that differ between methodologies, for use in sentences: what
+/// one calls a "damage scenario" is a "harm" in another. Every message can
+/// use them as `$pack-…` values; `$Pack-…` starts with a capital letter.
+struct Terms {
+    /// "damage", without the word "scenario".
+    damage: String,
+    damage_scenario: String,
+    damage_scenarios: String,
+    feasibility: String,
+    goal: String,
+    goals: String,
+}
+
+impl Terms {
+    fn standard(language: Language) -> Self {
+        let words = match language {
+            Language::Ja => [
+                "損害",
+                "損害シナリオ",
+                "損害シナリオ",
+                "実現可能性",
+                "目標",
+                "目標",
+            ],
+            Language::En | Language::Pseudo => [
+                "damage",
+                "damage scenario",
+                "damage scenarios",
+                "feasibility",
+                "goal",
+                "goals",
+            ],
+        };
+        let [
+            damage,
+            damage_scenario,
+            damage_scenarios,
+            feasibility,
+            goal,
+            goals,
+        ] = words.map(str::to_owned);
+        Self {
+            damage,
+            damage_scenario,
+            damage_scenarios,
+            feasibility,
+            goal,
+            goals,
+        }
+    }
+
+    /// The standard words, except where the methodology has its own.
+    fn of(m: &Methodology, language: Language) -> Self {
+        let mut out = Self::standard(language);
+        let (own, default) = (m.element_names_for_lang("en"), ElementNamesDef::default());
+        let shown = m.element_names_for_lang(language.code());
+        if own.damage_scenario != default.damage_scenario {
+            out.damage = lower(&shown.damage_scenario.singular);
+            out.damage_scenario = out.damage.clone();
+            out.damage_scenarios = lower(&shown.damage_scenario.plural);
+        }
+        if own.feasibility != default.feasibility {
+            out.feasibility = lower(&shown.feasibility);
+        }
+        if own.cybersecurity_goal != default.cybersecurity_goal {
+            out.goal = lower(&shown.cybersecurity_goal.singular);
+            out.goals = lower(&shown.cybersecurity_goal.plural);
+        }
+        out
+    }
+
+    fn set<'a>(&'a self, args: &mut FluentArgs<'a>) {
+        for (lower, capital, word) in [
+            ("pack-damage", "Pack-damage", &self.damage),
+            (
+                "pack-damage-scenario",
+                "Pack-damage-scenario",
+                &self.damage_scenario,
+            ),
+            (
+                "pack-damage-scenarios",
+                "Pack-damage-scenarios",
+                &self.damage_scenarios,
+            ),
+            ("pack-feasibility", "Pack-feasibility", &self.feasibility),
+            ("pack-goal", "Pack-goal", &self.goal),
+            ("pack-goals", "Pack-goals", &self.goals),
+        ] {
+            args.set(lower, word.as_str());
+            args.set(capital, first(word, str::to_uppercase));
+        }
+    }
+}
+
+/// `word` with its first letter changed by `case`.
+fn first(word: &str, case: fn(&str) -> String) -> String {
+    let at = word.chars().next().map_or(0, char::len_utf8);
+    let (head, tail) = word.split_at(at);
+    case(head) + tail
+}
+
+fn lower(word: &str) -> String {
+    first(word, str::to_lowercase)
+}
+
 /// A loaded Fluent catalog for one language.
 pub struct Catalog {
     language: Language,
     bundle: FluentBundle<FluentResource>,
+    terms: RefCell<Terms>,
 }
 
 impl Catalog {
@@ -140,7 +249,17 @@ impl Catalog {
         bundle
             .add_resource(resource)
             .expect("the bundled Fluent catalog loads");
-        Catalog { language, bundle }
+        Catalog {
+            language,
+            bundle,
+            terms: RefCell::new(Terms::standard(language)),
+        }
+    }
+
+    /// Uses the words of `m` in every message from now on. Call it when a
+    /// project is opened: the texts then match the names in its tables.
+    pub fn speak(&self, m: &Methodology) {
+        self.terms.replace(Terms::of(m, self.language));
     }
 
     /// The language this catalog was loaded for.
@@ -172,7 +291,9 @@ impl Catalog {
         let Some(pattern) = message.value() else {
             return format!("[{id}]");
         };
+        let terms = self.terms.borrow();
         let mut fluent_args = FluentArgs::new();
+        terms.set(&mut fluent_args);
         for (name, value) in args {
             fluent_args.set(*name, *value);
         }
@@ -210,6 +331,27 @@ mod tests {
     fn a_missing_key_is_visible_not_silent() {
         let c = Catalog::load(Language::En);
         assert_eq!(c.tr("no-such-message"), "[no-such-message]");
+    }
+
+    #[test]
+    fn messages_use_the_words_of_the_methodology() {
+        let cra = Methodology::eu_cra().expect("built-in");
+        let iso = Methodology::iso21434_r155().expect("built-in");
+        for (language, iso_text, cra_text) in [
+            (Language::En, "Deciding damage", "Deciding harm"),
+            (Language::Ja, "決定する損害", "決定する被害"),
+        ] {
+            let c = Catalog::load(language);
+            assert_eq!(c.tr("deciding-damage"), iso_text);
+            c.speak(&cra);
+            assert_eq!(c.tr("deciding-damage"), cra_text);
+            c.speak(&iso);
+            assert_eq!(c.tr("deciding-damage"), iso_text);
+        }
+        let c = Catalog::load(Language::En);
+        c.speak(&cra);
+        assert_eq!(c.tr("feasibility"), "Likelihood");
+        assert_eq!(c.tr("goals"), "Security requirements");
     }
 
     #[test]

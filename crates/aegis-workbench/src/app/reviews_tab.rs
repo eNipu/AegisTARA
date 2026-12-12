@@ -16,16 +16,20 @@ use gpui::{
     Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::Button;
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
 use super::review_thread::ReviewThreadBody;
-use super::widgets::{breadcrumb_bar, section_heading, styled_chip};
+use super::widgets::{breadcrumb_bar, columns, section_heading};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
 const MAX_PICKER_TARGETS: usize = 200;
+
+/// How many matches of the target search are shown at once.
+const SHOWN_TARGETS: usize = 8;
 
 const FALLBACK_KINDS: [ElementKind; 7] = [
     ElementKind::System,
@@ -138,6 +142,7 @@ pub struct ReviewsTab {
     open_items: Vec<ReviewQueueItem>,
     resolved_fallback: Vec<ReviewQueueItem>,
     picker_targets: Vec<ReviewTargetChoice>,
+    target_search: Option<Entity<InputState>>,
     show_resolved: bool,
     inline: Option<Entity<ReviewThreadBody>>,
     read_error: Option<String>,
@@ -172,6 +177,7 @@ impl ReviewsTab {
             open_items: Vec::new(),
             resolved_fallback: Vec::new(),
             picker_targets: Vec::new(),
+            target_search: None,
             show_resolved: false,
             inline: None,
             read_error: None,
@@ -322,6 +328,32 @@ impl ReviewsTab {
         cx.notify();
     }
 
+    /// The search field of the target list, made when the tab is first drawn.
+    fn target_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        if let Some(input) = &self.target_search {
+            return input.clone();
+        }
+        let hint = self.catalog.tr("review-find-target");
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+        cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify())
+            .detach();
+        self.target_search = Some(input.clone());
+        input
+    }
+
+    /// The targets whose ID or name contains `query`, at most
+    /// [`SHOWN_TARGETS`], and how many more there are.
+    #[must_use]
+    pub fn matching_targets(&self, query: &str) -> (Vec<&ReviewTargetChoice>, usize) {
+        let query = query.trim().to_lowercase();
+        let mut found = self
+            .picker_targets
+            .iter()
+            .filter(|c| c.label.to_lowercase().contains(&query));
+        let shown: Vec<_> = found.by_ref().take(SHOWN_TARGETS).collect();
+        (shown, found.count())
+    }
+
     fn tokens(&self, cx: &Context<Self>) -> &Tokens {
         if cx.theme().is_dark() {
             &self.dark
@@ -332,7 +364,8 @@ impl ReviewsTab {
 }
 
 impl Render for ReviewsTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let target_search = self.target_search(window, cx);
         let t = self.tokens(cx).clone();
         let (line, ink, muted) = (color(&t.line), color(&t.ink), color(&t.ink_muted));
         let tr = |key| self.catalog.tr(key);
@@ -363,12 +396,25 @@ impl Render for ReviewsTab {
             .iter()
             .enumerate()
             .map(|(i, item)| row(format!("review-resolved-{i}").into(), item.clone()));
-        let picker_chips = self.picker_targets.iter().enumerate().map(|(i, choice)| {
+        let query = target_search.read(cx).value();
+        let (matches, more) = self.matching_targets(&query);
+        let more = (more > 0).then(|| {
+            let count = more.to_string();
+            div().text_xs().text_color(muted).child(
+                self.catalog
+                    .tr_with("review-more-targets", &[("count", &count)]),
+            )
+        });
+        let picker_rows = matches.into_iter().enumerate().map(|(i, choice)| {
             let target = choice.target;
-            styled_chip(color(&t.surface), line)
+            div()
                 .id(format!("review-picker-{i}"))
                 .cursor_pointer()
-                .text_color(ink)
+                .px_2()
+                .py_1()
+                .rounded_sm()
+                .truncate()
+                .hover(|d| d.bg(color(&t.accent_wash)))
                 .child(choice.label.clone())
                 .on_click(cx.listener(move |this, _, _, cx| this.open_picker_target(target, cx)))
         });
@@ -420,7 +466,9 @@ impl Render for ReviewsTab {
                 .when(self.show_resolved, |d| d.children(resolved_rows))
             })
             .child(section_heading(tr("review-new-target"), muted))
-            .child(h_flex().flex_wrap().gap_1().children(picker_chips));
+            .child(Input::new(&target_search).small())
+            .child(v_flex().children(picker_rows))
+            .children(more);
 
         let detail = v_flex()
             .id("reviews-detail")
@@ -437,6 +485,6 @@ impl Render for ReviewsTab {
             .text_color(ink)
             .bg(color(&t.surface))
             .child(breadcrumb_bar(&crumbs, None, &t))
-            .child(h_flex().flex_1().min_h_0().child(queue).child(detail))
+            .child(columns().child(queue).child(detail))
     }
 }

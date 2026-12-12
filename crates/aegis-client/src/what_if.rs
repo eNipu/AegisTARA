@@ -2,11 +2,11 @@
 //! worked out on a copy of the project. Dropping the [`WhatIf`] discards it;
 //! applying its ops as one batch is one undo step.
 
-use aegis_model::{ConditionId, ControlId, ControlStatus, Op, ThreatId};
+use aegis_model::{AssumptionId, ConditionId, ControlId, ControlStatus, Op, ThreatId};
 
 use crate::commands::{Edit, EditError};
 use crate::pages;
-use crate::report::doc::risk_text;
+use crate::view::RiskView;
 use crate::workspace::{Origin, Workspace, WorkspaceError};
 
 /// One threat scenario whose risk the edits would change.
@@ -16,10 +16,10 @@ pub struct RiskChange {
     pub threat: ThreatId,
     /// `visual id · name`.
     pub name: String,
-    /// Risk before controls, now and afterwards.
-    pub inherent: (String, String),
-    /// Risk after controls, now and afterwards.
-    pub residual: (String, String),
+    /// Risk before controls, now and afterwards. `None` is not rated.
+    pub inherent: (Option<RiskView>, Option<RiskView>),
+    /// Risk after controls, now and afterwards. `None` is not rated.
+    pub residual: (Option<RiskView>, Option<RiskView>),
 }
 
 /// The outcome of a preview.
@@ -43,15 +43,17 @@ pub enum WhatIfError {
     Apply(#[from] WorkspaceError),
 }
 
-fn risks(ws: &Workspace) -> Vec<(ThreatId, String, String, String)> {
+type Risks = (ThreatId, String, Option<RiskView>, Option<RiskView>);
+
+fn risks(ws: &Workspace) -> Vec<Risks> {
     pages::risk_rows(ws)
         .into_iter()
         .map(|r| {
             (
                 r.id,
                 format!("{} · {}", r.visual_id, r.threat),
-                risk_text(r.inherent.as_ref()),
-                risk_text(r.residual.as_ref()),
+                r.inherent,
+                r.residual,
             )
         })
         .collect()
@@ -76,6 +78,8 @@ pub fn if_condition_off(ws: &Workspace, id: aegis_model::ConditionId) -> Option<
 /// One change a user can try on the what-if screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
+    /// The assumption holds (`true`) or not.
+    Assumption(AssumptionId, bool),
     /// The condition is set to present (`true`) or not.
     Condition(ConditionId, bool),
     /// The control gets this status.
@@ -87,6 +91,7 @@ impl Pick {
     #[must_use]
     pub fn edit(self) -> Edit {
         match self {
+            Pick::Assumption(assumption, holds) => Edit::SetAssumptionHolds { assumption, holds },
             Pick::Condition(condition, present) => Edit::SetConditionPresent { condition, present },
             Pick::Control(control, status) => Edit::SetControlStatus { control, status },
         }
@@ -96,6 +101,7 @@ impl Pick {
     #[must_use]
     pub fn same_target(self, other: Pick) -> bool {
         match (self, other) {
+            (Pick::Assumption(a, _), Pick::Assumption(b, _)) => a == b,
             (Pick::Condition(a, _), Pick::Condition(b, _)) => a == b,
             (Pick::Control(a, _), Pick::Control(b, _)) => a == b,
             _ => false,
@@ -103,32 +109,47 @@ impl Pick {
     }
 }
 
-/// One element that can be changed, with the changes it offers.
+/// One element that can be changed, with the states it can have.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
-    /// The condition's or control's name.
+    /// `visual id · name` of the assumption, condition or control.
     pub name: String,
-    /// The changes that differ from the element's current state.
-    pub picks: Vec<Pick>,
+    /// The state it has now.
+    pub current: Pick,
+    /// Every state it can have, the current one included.
+    pub options: Vec<Pick>,
 }
 
-/// Every condition, then every control. Time O(conditions + controls).
+impl Choice {
+    /// Whether `pick` would change this element.
+    #[must_use]
+    pub fn offers(&self, pick: Pick) -> bool {
+        pick != self.current && self.options.contains(&pick)
+    }
+}
+
+/// Every assumption, then every condition, then every control.
+/// Time O(assumptions + conditions + controls).
 #[must_use]
 pub fn choices(ws: &Workspace) -> Vec<Choice> {
     let project = ws.project();
-    let conditions = project.conditions().map(|(_, id, c)| Choice {
-        name: c.name().to_owned(),
-        picks: vec![Pick::Condition(id, !c.present())],
+    let name = |id: Option<String>, name: &str| format!("{} · {name}", id.unwrap_or_default());
+    let assumptions = project.assumptions().map(|(idx, id, a)| Choice {
+        name: name(project.assumption_visual_id(idx), a.name()),
+        current: Pick::Assumption(id, a.holds()),
+        options: [true, false].map(|on| Pick::Assumption(id, on)).to_vec(),
     });
-    let controls = project.security_controls().map(|(_, id, c)| Choice {
-        name: c.name().to_owned(),
-        picks: ControlStatus::ALL
-            .into_iter()
-            .filter(|&s| s != c.status())
-            .map(|s| Pick::Control(id, s))
-            .collect(),
+    let conditions = project.conditions().map(|(idx, id, c)| Choice {
+        name: name(project.condition_visual_id(idx), c.name()),
+        current: Pick::Condition(id, c.present()),
+        options: [true, false].map(|on| Pick::Condition(id, on)).to_vec(),
     });
-    conditions.chain(controls).collect()
+    let controls = project.security_controls().map(|(idx, id, c)| Choice {
+        name: name(project.security_control_visual_id(idx), c.name()),
+        current: Pick::Control(id, c.status()),
+        options: ControlStatus::ALL.map(|s| Pick::Control(id, s)).to_vec(),
+    });
+    assumptions.chain(conditions).chain(controls).collect()
 }
 
 /// Previews `edits`, each built on the result of the ones before it. `ws` is

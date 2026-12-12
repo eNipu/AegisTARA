@@ -37,7 +37,7 @@ impl Methodology {
     /// # fn main() -> Result<(), aegis_model::PackError> {
     /// let m = Methodology::eu_cra()?;
     /// assert_eq!(m.key(), "eu-cra");
-    /// assert_eq!(m.version(), "0.1.0");
+    /// assert_eq!(m.version(), "0.2.0");
     /// assert_eq!(&*m.element_names().damage_scenario.singular, "Harm");
     /// assert_eq!(&*m.element_names().cybersecurity_goal.singular, "Security requirement");
     /// assert_eq!(m.feasibility_label(), "Likelihood");

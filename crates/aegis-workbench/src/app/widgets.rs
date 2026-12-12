@@ -41,6 +41,15 @@ pub fn pill_box(bg: Hsla, fg: Hsla) -> Div {
         .text_color(fg)
 }
 
+/// The row below a page header that holds its columns side by side.
+///
+/// The columns get the full height, so each can scroll. A plain `h_flex`
+/// centres its children, and a tall column would then slide up under the
+/// page header.
+pub fn columns() -> Div {
+    div().flex().flex_1().w_full().min_h_0()
+}
+
 /// Bordered neutral chip styled from the active GPUI [`Theme`].
 pub fn chip_box(theme: &Theme) -> Div {
     h_flex()
@@ -67,6 +76,46 @@ pub fn styled_chip(bg: Hsla, border: Hsla) -> Div {
         .border_1()
         .border_color(border)
         .text_xs()
+}
+
+/// How one state of a [`segment`] is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Segment {
+    /// The state the element has.
+    Current,
+    /// The state the user picked but did not apply yet.
+    Picked,
+    /// Any other state.
+    Other,
+}
+
+/// One state in a row of mutually exclusive states, see [`segments`].
+pub fn segment(label: impl Into<SharedString>, state: Segment, t: &Tokens) -> Div {
+    let base = div().px_2().py_0p5().rounded_sm().text_xs();
+    let base = match state {
+        Segment::Current => base
+            .bg(color(&t.accent_wash))
+            .text_color(color(&t.ink))
+            .font_semibold(),
+        Segment::Picked => base
+            .bg(color(&t.accent))
+            .text_color(color(&t.surface))
+            .font_semibold(),
+        Segment::Other => base.text_color(color(&t.ink_muted)),
+    };
+    base.cursor_pointer().child(label.into())
+}
+
+/// The frame around the [`segment`]s of one element.
+pub fn segments(t: &Tokens) -> Div {
+    h_flex()
+        .flex_shrink_0()
+        .p_0p5()
+        .gap_0p5()
+        .rounded_md()
+        .border_1()
+        .border_color(color(&t.line))
+        .bg(color(&t.surface))
 }
 
 /// Small uppercase-style section heading used in the inspector, overview, and

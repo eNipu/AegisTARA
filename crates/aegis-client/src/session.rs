@@ -4384,22 +4384,20 @@ fn nav_dots(open: &Open) -> Vec<bool> {
 }
 
 /// Builds the model from a downloaded snapshot, with the built-in
-/// methodology of that key and version, or else the server's.
+/// methodology its header names, or else the server's.
 pub(crate) async fn load_snapshot<P: CredentialProvider>(
     conn: &Connection<P>,
     key: &str,
     version: &str,
     snapshot: Vec<u8>,
 ) -> Result<(Arc<Methodology>, Project), ClientError> {
-    let methodology = match [
-        Methodology::iso21434_r155(),
-        Methodology::eu_cra(),
-        Methodology::stride_services_cloud(),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|m| m.key() == key && m.version() == version)
-    {
+    let pin = aegis_model::inspect_methodology_pin(&snapshot).unwrap_or_else(|_| {
+        aegis_model::MethodologyPin::LegacyUnpinned {
+            key: key.to_owned(),
+            version: version.to_owned(),
+        }
+    });
+    let methodology = match Methodology::builtin_for(&pin) {
         Some(builtin) => Arc::new(builtin),
         None => conn.methodology(key).await?,
     };

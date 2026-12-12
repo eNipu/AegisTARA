@@ -319,6 +319,13 @@ fn reviews_tab_dispatches_navigates_and_resets(cx: &mut TestAppContext) {
             .iter()
             .find(|c| c.target == ReviewTarget::Element(ElementRef::Element(system)))
             .expect("generic system target");
+        // The list is searched by ID or name and stays short.
+        let (all, more) = t.matching_targets("");
+        assert!(all.len() <= 8);
+        assert_eq!(all.len() + more, t.picker_targets().len());
+        let (found, _) = t.matching_targets(&choice.label.to_uppercase());
+        assert!(found.contains(&choice));
+        assert_eq!(t.matching_targets("no such name"), (Vec::new(), 0));
         (
             rows[0].clone(),
             rows[2].clone(),

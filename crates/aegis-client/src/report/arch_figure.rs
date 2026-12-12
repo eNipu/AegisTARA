@@ -11,7 +11,7 @@ use crate::i18n::Catalog;
 use crate::systems::Scope;
 
 const CONFIG: DiagramConfig = DiagramConfig {
-    box_w: 150.0,
+    box_w: 112.0,
     box_h: 26.0,
     gap_y: 10.0,
     lane_w: 26.0,

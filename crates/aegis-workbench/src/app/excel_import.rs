@@ -21,7 +21,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, section_heading, styled_chip};
+use super::widgets::{breadcrumb_bar, columns, section_heading, styled_chip};
 use super::workbench::{Workbench, now_ms, remove};
 use crate::local;
 use crate::theme::{Tokens, dark, light};
@@ -378,7 +378,7 @@ impl Render for ExcelImportTab {
             .text_color(ink)
             .bg(color(&t.surface))
             .child(breadcrumb_bar(&crumbs, None, &t))
-            .child(h_flex().flex_1().min_h_0().child(form).child(preview))
+            .child(columns().child(form).child(preview))
             .child(bar)
     }
 }

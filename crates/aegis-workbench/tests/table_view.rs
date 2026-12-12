@@ -615,8 +615,8 @@ fn wide_risks_table_renders_tone_pills_and_computed_columns_in_both_themes(
     vcx.read_entity(&tab, |t, _| {
         let total_width: u16 = t.visible_columns().iter().map(|c| c.width).sum();
         assert_eq!(
-            total_width, 1206,
-            "default Risks columns must total 1206 px"
+            total_width, 1296,
+            "default Risks columns must total 1296 px"
         );
         assert!(
             t.visible_columns()

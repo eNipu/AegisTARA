@@ -29,6 +29,7 @@ Goal: a first release a customer can install and that we can support. Scope: the
 
 - [ ] Honest Gear-1 evaluation: `split_bucket` in `tools/aegis-ai/src/dataset.rs` splits by row, so 480 of 509 held-out rows come from attack trees also used in training. Split by whole tree, report those numbers, and keep the new features and the memory layer only if they win there (2026-12-12 measurement, label top-3: 95.7% by row, 87.1% by tree; `master`'s smaller model also gets 87.1%). Then use one feature extractor for `tools/aegis-ai` and `crates/aegis-client/src/suggest.rs`, and decide how the model file reaches an installed app; today the app falls back to its small built-in table (248-gear1-honest-split)
 - [ ] Assistant golden suite 2.0 with the project's asset names in the prompt, as the gateway sends them; keep suite 1.0.0 for comparison. No AI feature is switched on until it passes (249-golden-suite-2)
+- [x] Non-automotive demo "Midnight at the Museum": a complete EU CRA analysis in English and Japanese with a rated attack tree for every threat, opened from the start screen without a license, with the presenter script `docs/demo-script.md`. Also: CRA and STRIDE packs 0.2.0 (the 0.1.0 packs still open old projects), the words of the methodology in every message, new item diagram layout, assumptions on the Configuration and What if pages (250-non-automotive-demo)
 
 ## First: architecture safety and recovery (review 2026-11-22)
 

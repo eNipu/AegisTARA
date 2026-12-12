@@ -433,7 +433,7 @@ pub(crate) const TREE_TABLE_COLUMNS: [ColumnSpec; 8] = [
     ),
     col("comment", ColumnKind::Text, msg("tree-table-comment"), 260),
 ];
-const THREATS: ColumnSpec = col("threats", ColumnKind::Computed, msg("threats"), 90);
+const THREATS: ColumnSpec = col("threats", ColumnKind::Computed, msg("threats"), 116);
 const RESPONSIBLE_G: ColumnSpec = col(
     "responsible",
     ColumnKind::Links(RelationKey::GOAL_RESPONSIBLE),
@@ -446,8 +446,8 @@ const RESPONSIBLE_C: ColumnSpec = col(
     msg("responsible"),
     160,
 );
-const BEFORE: ColumnSpec = col("before", ColumnKind::Computed, msg("risk-before"), 100);
-const AFTER: ColumnSpec = col("after", ColumnKind::Computed, msg("risk-after"), 100);
+const BEFORE: ColumnSpec = col("before", ColumnKind::Computed, msg("risk-before"), 130);
+const AFTER: ColumnSpec = col("after", ColumnKind::Computed, msg("risk-after"), 130);
 
 const fn name(e: ElementType) -> ColumnSpec {
     col("name", ColumnKind::Name, element(e), 240)
@@ -517,7 +517,7 @@ impl TableId {
                     ),
                     col("properties", Rating, msg("properties"), 200),
                     THREATS,
-                    col("worst-risk", Computed, msg("worst-risk"), 110),
+                    col("worst-risk", Computed, msg("worst-risk"), 136),
                     hidden(
                         "conditions",
                         Links(RelationKey::ASSET_CONDITIONS),
@@ -546,7 +546,7 @@ impl TableId {
                         element(E::Asset),
                         160,
                     ),
-                    col("scales", Rating, msg("scales"), 64),
+                    col("scales", Rating, msg("scales"), 92),
                     BEFORE,
                     AFTER,
                     hidden(
@@ -588,12 +588,12 @@ impl TableId {
                         160,
                     ),
                     col("damage", Computed, msg("deciding-damage"), 160),
-                    col("impact", Computed, msg("impact"), 110),
-                    col("feasibility", Computed, msg("feasibility"), 110),
-                    col("rationale", Computed, msg("pair-rationale"), 200),
+                    col("impact", Computed, msg("impact"), 120),
+                    col("feasibility", Computed, msg("feasibility"), 130),
                     BEFORE,
                     AFTER,
                     col("treatment", Rating, msg("treatment"), 110),
+                    col("rationale", Computed, msg("pair-rationale"), 200),
                     hidden("backing", Computed, msg("goal-or-claim"), 160),
                     hidden("reduced-by", Computed, msg("reduced-by"), 200),
                 ];
@@ -603,9 +603,9 @@ impl TableId {
                 const C: &[ColumnSpec] = &[
                     ID,
                     name(E::SecurityControl),
-                    col("steps", Computed, msg("attack-steps"), 100),
-                    col("goals", Computed, msg("goals"), 90),
-                    hidden("lowers", Computed, msg("risks-lowered"), 110),
+                    col("steps", Computed, msg("attack-steps"), 140),
+                    col("goals", Computed, msg("goals"), 110),
+                    hidden("lowers", Computed, msg("risks-lowered"), 150),
                 ];
                 C
             }
@@ -614,7 +614,7 @@ impl TableId {
                     ID,
                     name(E::CybersecurityGoal),
                     RESPONSIBLE_G,
-                    col("controls", Computed, msg("controls"), 90),
+                    col("controls", Computed, msg("controls"), 116),
                     THREATS,
                     hidden(
                         "conditions",

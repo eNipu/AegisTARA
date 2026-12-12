@@ -6,21 +6,22 @@ use aegis_client::base::base_review;
 use aegis_client::commands::Edit;
 use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::i18n::Catalog;
+use aegis_client::risk_matrix::{RiskMatrix, risk_matrices};
 use aegis_client::templates::template_of;
 use aegis_model::library::LibraryPack;
-use aegis_model::{ElementKind, Methodology, Project, VisualPrefix};
+use aegis_model::{ElementKind, Project, VisualPrefix};
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div,
+    WeakEntity, Window, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, section_heading};
+use super::widgets::{breadcrumb_bar, pill_box, section_heading, tone_pill_colors};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -158,6 +159,17 @@ impl ProjectSettingsTab {
         }
     }
 
+    /// The risk matrices of the methodology, drawn below its section.
+    #[must_use]
+    pub fn matrices(&self, cx: &App) -> Vec<RiskMatrix> {
+        self.workbench.upgrade().map_or_else(Vec::new, |wb| {
+            risk_matrices(
+                wb.read(cx).workspace().project().methodology(),
+                self.catalog.language().code(),
+            )
+        })
+    }
+
     /// The nine titled sections and display rows `render` draws.
     #[must_use]
     pub fn sections(&self, cx: &App) -> Vec<(String, Vec<String>)> {
@@ -213,19 +225,20 @@ impl ProjectSettingsTab {
             }));
         }
         let lang = c.language().code();
-        let pack = format!(
-            "{} · {} @ {} · {}",
-            m.label_for_lang(lang),
-            m.key(),
-            m.version(),
-            m.pack_digest()
+        let pack = c.tr_with(
+            "project-settings-pack",
+            &[("name", m.label_for_lang(lang)), ("version", m.version())],
         );
-        let pin = project.methodology_pin().unwrap_or(&missing);
-        let mut methodology = vec![pack, field("project-settings-pin", pin)];
-        methodology.push(c.tr("project-settings-no-cal"));
-        methodology.extend(methodology_rows(m, lang, &missing));
-        let mut general_rows = vec![wb.project_name().to_owned()];
-        general_rows.push(field("project-settings-unrecorded-fields", &missing));
+        // The first characters are enough to compare two projects by eye.
+        let pin = project.methodology_pin().map(|pin| {
+            let digest = pin.trim_start_matches("sha256:");
+            digest.chars().take(12).collect::<String>()
+        });
+        let methodology = vec![
+            pack,
+            field("project-settings-pin", pin.as_deref().unwrap_or(&missing)),
+        ];
+        let general_rows = vec![wb.project_name().to_owned()];
         use VisualPrefix as P;
         let e = [P::Threat, P::Damage, P::Control];
         let examples = e.iter().map(|p| p.format(0)).collect::<Vec<_>>().join(", ");
@@ -238,14 +251,8 @@ impl ProjectSettingsTab {
             field("project-settings-content-languages", cl),
             field("project-settings-report-language", &language),
         ];
-        let risk = vec![
-            c.tr("project-settings-claims"),
-            c.tr("project-settings-no-acceptance"),
-        ];
-        let checks = vec![
-            c.tr("project-settings-severities"),
-            c.tr("project-settings-no-overrides"),
-        ];
+        let risk = vec![c.tr("project-settings-claims")];
+        let checks = vec![c.tr("project-settings-severities")];
         let access = (!hosted).then(|| c.tr("project-settings-local-access"));
         let member_rows: Vec<String> = access.into_iter().collect();
         let library_rows = catalogue_rows(project, wb.library(), c);
@@ -275,47 +282,44 @@ fn present<'a>(value: &'a str, missing: &'a str) -> &'a str {
     }
 }
 
-fn methodology_rows(m: &Methodology, lang: &str, missing: &str) -> Vec<String> {
-    let feas: Vec<_> = m
-        .feasibility_levels()
-        .map(|(l, _, d)| (l, m.feasibility_level_label_for_lang(l, lang).unwrap_or(d)))
-        .collect();
-    let mut rows = vec![
-        format!(
-            "{} · {}",
-            m.feasibility_label_for_lang(lang),
-            feas.iter().map(|(_, l)| *l).collect::<Vec<_>>().join(" / ")
-        ),
-        m.risk_levels()
-            .map(|(level, _, d)| m.risk_level_label_for_lang(level, lang).unwrap_or(d))
-            .collect::<Vec<_>>()
-            .join(" / "),
-    ];
-    for category in m.impact_categories() {
-        let cat = m
-            .impact_category_label_for_lang(category, lang)
-            .unwrap_or(missing);
-        for (i, impact) in m.levels(category).enumerate() {
-            let level = m
-                .level_label_for_lang(category, impact, lang)
-                .unwrap_or(missing);
-            let cells = feas
+/// One risk matrix: impact down, feasibility across, the risk in the cells.
+fn matrix(m: &RiskMatrix, t: &Tokens, is_dark: bool) -> gpui::Div {
+    let (line, muted) = (color(&t.line), color(&t.ink_muted));
+    let cell = || div().flex_1().min_w_0().px_1().py_0p5();
+    let head = h_flex()
+        .w_full()
+        .child(
+            div()
+                .w(px(130.))
+                .flex_shrink_0()
+                .text_color(muted)
+                .child(m.axis.clone()),
+        )
+        .children(
+            m.columns
                 .iter()
-                .map(|&(f, col)| {
-                    let risk = m
-                        .risk_for(category, impact, f)
-                        .and_then(|r| m.risk_level_label_for_lang(r, lang))
-                        .unwrap_or(missing);
-                    format!("{col}→{risk}")
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            let head = if i == 0 { cat } else { "" };
-            let sep = if i == 0 { " · " } else { "" };
-            rows.push(format!("{head}{sep}{level}: {cells}"));
-        }
-    }
-    rows
+                .map(|label| cell().text_color(muted).child(label.clone())),
+        );
+    let rows = m.rows.iter().map(|(impact, cells)| {
+        h_flex()
+            .w_full()
+            .border_t_1()
+            .border_color(line)
+            .child(div().w(px(130.)).flex_shrink_0().child(impact.clone()))
+            .children(cells.iter().map(|(label, tone)| {
+                let (bg, fg) = tone_pill_colors(*tone, is_dark, t);
+                cell().child(pill_box(bg, fg).text_center().child(label.clone()))
+            }))
+    });
+    v_flex()
+        .w_full()
+        .max_w(px(720.))
+        .text_xs()
+        .pt_2()
+        .gap_1()
+        .child(div().font_semibold().child(m.categories.join(" \u{b7} ")))
+        .child(head)
+        .children(rows)
 }
 
 fn catalogue_rows(project: &Project, library: &LibraryPack, c: &Catalog) -> Vec<String> {
@@ -380,11 +384,8 @@ fn section(title: String, rows: Vec<String>, t: &Tokens) -> gpui::Div {
 
 impl Render for ProjectSettingsTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = if cx.theme().is_dark() {
-            &self.dark
-        } else {
-            &self.light
-        };
+        let is_dark = cx.theme().is_dark();
+        let t = if is_dark { &self.dark } else { &self.light };
         let crumbs = [self.project_name.clone(), self.title.clone()];
         let wb = self.workbench.upgrade();
         let hosted = wb.as_ref().is_some_and(|e| e.read(cx).hosted.is_some());
@@ -403,6 +404,7 @@ impl Render for ProjectSettingsTab {
             let panel = section(title, rows, t);
             panels.push(match i {
                 0 => panel.children(desc.take()).children(rename.take()),
+                1 => panel.children(self.matrices(cx).iter().map(|m| matrix(m, t, is_dark))),
                 4 => panel.child(self.language_editor(editable, cx)),
                 6 => panel.children(members.take()),
                 7 => panel.child(self.action("settings-problems", "explorer-problems", obp, cx)),

@@ -159,6 +159,18 @@ pub fn is_workspace(root: &Path) -> bool {
     root.join("aegis.json").is_file()
 }
 
+/// The methodology the files' `aegis.json` names, or `given` when that is
+/// it or this build does not carry it (the project then refuses to load).
+/// O(`aegis.json` bytes + total built-in pack bytes).
+fn named_in(files: &BTreeMap<String, Vec<u8>>, given: Arc<Methodology>) -> Arc<Methodology> {
+    files
+        .get("aegis.json")
+        .and_then(|bytes| aegis_model::inspect_methodology_pin(bytes).ok())
+        .filter(|pin| !given.matches_pin(pin))
+        .and_then(|pin| Methodology::builtin_for(&pin))
+        .map_or(given, Arc::new)
+}
+
 impl WorkspaceFolder {
     /// Opens the workspace in `root` and reads its project. Only
     /// `*.json` at the root (except `manifest.json`) and the files under
@@ -166,6 +178,10 @@ impl WorkspaceFolder {
     /// skipped. The folder stays locked while the result lives. A save
     /// that was cut off is first finished, or undone if its journal was not
     /// yet written; left-over staged files are removed.
+    ///
+    /// The project is read with the methodology its `aegis.json` names:
+    /// `methodology` if that is the one, else the built-in pack (former
+    /// versions included) it was made with.
     ///
     /// # Errors
     ///
@@ -205,6 +221,7 @@ impl WorkspaceFolder {
             }
             written.insert(rel, bytes);
         }
+        let methodology = named_in(&written, methodology);
         let project = Project::from_workspace_files(
             written.iter().map(|(p, b)| (p.as_str(), b.as_slice())),
             methodology,

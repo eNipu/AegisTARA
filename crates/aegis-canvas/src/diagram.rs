@@ -1,11 +1,11 @@
 //! The data-flow diagram of an item definition (ARC-03), laid out
 //! automatically.
 //!
-//! Components stand in one column, those of the same trust boundaries next to
-//! each other. Each data flow runs in its own lane to the right, so no line
-//! crosses a box. A boundary is drawn as dashed frames around runs of its
-//! members only, never around a component outside it, and every box also
-//! names its boundaries.
+//! Components inside the same trust boundaries stand in one column (or more,
+//! when there are many) with a titled, dashed frame around them. Data flows
+//! run in the gaps between the columns and below them, so no line crosses a
+//! box. As soon as one component has a place chosen by the user, flows are
+//! drawn as straight lines behind the boxes instead.
 
 use crate::display::{Align, DisplayList, Item};
 use crate::geometry::{Point, Rect, Size};
@@ -59,19 +59,143 @@ pub struct Flow {
     pub label: String,
 }
 
-/// Space left of the boxes for boundary frames.
-const FRAME_ROOM: f32 = 20.0;
-/// Distance between nested frames, and how many differ before they repeat.
-const FRAME_STEP: f32 = 3.0;
-const FRAME_DEPTHS: usize = 5;
+/// Space between two nested frames and around the innermost one.
+const FRAME_PAD: f32 = 9.0;
 /// Vertical room each flow end needs on its box.
-const END_ROOM: f32 = 7.0;
+const END_ROOM: f32 = 9.0;
+/// Space around the drawing.
+const MARGIN: f32 = 12.0;
+/// The most boxes in a column.
+const MAX_ROWS: usize = 6;
+/// Distance between the lines below the columns.
+const BUS_STEP: f32 = 10.0;
+
+/// Where a flow end touches its box.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+/// How a flow gets from one column to another.
+#[derive(Clone, Copy)]
+struct Route {
+    from: Side,
+    to: Side,
+    /// The gap the flow leaves into and the gap it arrives from. Gap `g` is
+    /// to the right of column `g`.
+    out_gap: usize,
+    in_gap: usize,
+}
+
+/// The parts of each column, top to bottom.
+///
+/// Parts of the same boundaries share columns. Neighbouring columns are
+/// swapped while that shortens the flows, and parts are sorted by the rows
+/// of the parts they exchange data with.
+fn columns(parts: &[Part], flows: &[&Flow]) -> Vec<Vec<usize>> {
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    order.sort_by_key(|&i| (parts[i].boundaries.is_empty(), &parts[i].boundaries));
+    let mut cols: Vec<Vec<usize>> = Vec::new();
+    for i in order {
+        match cols.last_mut() {
+            Some(col)
+                if col.len() < MAX_ROWS && parts[col[0]].boundaries == parts[i].boundaries =>
+            {
+                col.push(i);
+            }
+            _ => cols.push(vec![i]),
+        }
+    }
+    let length = |cols: &[Vec<usize>]| -> usize {
+        let at = places(cols, parts.len());
+        flows
+            .iter()
+            .map(|f| at[f.from].0.abs_diff(at[f.to].0))
+            .sum()
+    };
+    let mut best = length(&cols);
+    for _ in 0..cols.len() {
+        let before = best;
+        for i in 1..cols.len() {
+            cols.swap(i - 1, i);
+            let now = length(&cols);
+            if now < best {
+                best = now;
+            } else {
+                cols.swap(i - 1, i);
+            }
+        }
+        if best == before {
+            break;
+        }
+    }
+    for c in 0..cols.len() {
+        let at = places(&cols, parts.len());
+        let row = |i: usize| {
+            let rows: Vec<usize> = flows
+                .iter()
+                .filter_map(|f| match (f.from == i, f.to == i) {
+                    (true, false) => Some(f.to),
+                    (false, true) => Some(f.from),
+                    _ => None,
+                })
+                .filter(|&o| at[o].0 != c)
+                .map(|o| at[o].1)
+                .collect();
+            // In tenths, so the order does not depend on float compares.
+            match rows.len() {
+                0 => at[i].1 * 10,
+                n => rows.iter().sum::<usize>() * 10 / n,
+            }
+        };
+        let mut keyed: Vec<(usize, usize)> = cols[c].iter().map(|&i| (row(i), i)).collect();
+        keyed.sort_by_key(|&(r, _)| r);
+        cols[c] = keyed.into_iter().map(|(_, i)| i).collect();
+    }
+    cols
+}
+
+/// The column and row of each of `n` parts.
+fn places(cols: &[Vec<usize>], n: usize) -> Vec<(usize, usize)> {
+    let mut at = vec![(0, 0); n];
+    for (c, col) in cols.iter().enumerate() {
+        for (r, &i) in col.iter().enumerate() {
+            at[i] = (c, r);
+        }
+    }
+    at
+}
+
+fn route(from: usize, to: usize) -> Route {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    match from.cmp(&to) {
+        Equal => Route {
+            from: Side::Right,
+            to: Side::Right,
+            out_gap: from,
+            in_gap: from,
+        },
+        Less => Route {
+            from: Side::Right,
+            to: Side::Left,
+            out_gap: from,
+            in_gap: to - 1,
+        },
+        Greater => Route {
+            from: Side::Left,
+            to: Side::Right,
+            out_gap: from - 1,
+            in_gap: to,
+        },
+    }
+}
 
 /// Draws the diagram and returns it with its extent. A box rectangle carries
 /// its part's position as its node, for click-through. Flows that name no part
 /// are left out.
 ///
-/// Time O(p log p + f + b x p), space O(p + f).
+/// Time O(c^2 f + p log p + b p^2) for c columns, space O(p + f).
 #[must_use]
 pub fn data_flow_diagram(
     parts: &[Part],
@@ -86,7 +210,7 @@ pub fn data_flow_diagram(
 /// and automatic column placement for the rest. Missing entries in `positions`
 /// are treated as automatic and entries past `parts.len()` are ignored.
 ///
-/// Time O(p log p + f + b x p), space O(p + f).
+/// Time O(c^2 f + p log p + b p^2) for c columns, space O(p + f).
 #[must_use]
 pub fn data_flow_diagram_with_positions(
     parts: &[Part],
@@ -100,20 +224,67 @@ pub fn data_flow_diagram_with_positions(
         .iter()
         .filter(|f| f.from < parts.len() && f.to < parts.len())
         .collect();
-    let mut order: Vec<usize> = (0..parts.len()).collect();
-    order.sort_by_key(|&i| (parts[i].boundaries.is_empty(), &parts[i].boundaries));
+    let cols = columns(parts, &flows);
+    let at = places(&cols, parts.len());
+    let routes: Vec<Route> = flows
+        .iter()
+        .map(|f| route(at[f.from].0, at[f.to].0))
+        .collect();
 
-    let mut ends = vec![0_usize; parts.len()];
-    for f in &flows {
-        ends[f.from] += 1;
-        ends[f.to] += 1;
+    let title_h = c.font * 1.8;
+    let depth = parts.iter().map(|p| p.boundaries.len()).max().unwrap_or(0);
+    let pad = depth as f32 * FRAME_PAD;
+    let heads = depth as f32 * title_h;
+
+    // Flow ends by part and side, each with the flow and whether it starts
+    // there, sorted by where the other end is.
+    let mut ends: Vec<[Vec<(usize, bool)>; 2]> = vec![[Vec::new(), Vec::new()]; parts.len()];
+    for (n, (f, r)) in flows.iter().zip(&routes).enumerate() {
+        ends[f.from][r.from as usize].push((n, true));
+        ends[f.to][r.to as usize].push((n, false));
     }
+    for sides in &mut ends {
+        for side in sides {
+            side.sort_by_key(|&(n, starts)| {
+                let other = if starts { flows[n].to } else { flows[n].from };
+                (routes[n].out_gap != routes[n].in_gap, at[other].1, n)
+            });
+        }
+    }
+
+    // The vertical lines of each gap; a flow over several columns has one in
+    // the first gap and one in the last.
+    let mut lanes = vec![0_usize; cols.len()];
+    let lane_of: Vec<(usize, usize)> = routes
+        .iter()
+        .map(|r| {
+            let mut next = |g: usize| {
+                lanes[g] += 1;
+                lanes[g] - 1
+            };
+            let out = next(r.out_gap);
+            if r.in_gap == r.out_gap {
+                (out, out)
+            } else {
+                (out, next(r.in_gap))
+            }
+        })
+        .collect();
+
     let mut rects = vec![Rect::new(0.0, 0.0, 0.0, 0.0); parts.len()];
-    let mut y = c.gap_y;
-    for &i in &order {
-        let h = c.box_h.max(END_ROOM * (ends[i] + 1) as f32);
-        rects[i] = Rect::new(FRAME_ROOM, y, c.box_w, h);
-        y += h + c.gap_y;
+    let mut gap_x = Vec::with_capacity(cols.len());
+    let (mut x, mut bottom) = (MARGIN + pad, 0.0_f32);
+    for (col, &lanes) in cols.iter().zip(&lanes) {
+        let mut y = MARGIN + heads;
+        for &i in col {
+            let most = ends[i].iter().map(Vec::len).max().unwrap_or(0);
+            let h = c.box_h.max(END_ROOM * (most + 1) as f32);
+            rects[i] = Rect::new(x, y, c.box_w, h);
+            y += h + c.gap_y;
+            bottom = bottom.max(y - c.gap_y);
+        }
+        gap_x.push(x + c.box_w + pad + 10.0);
+        x += c.box_w + 2.0 * pad + 20.0 + lanes as f32 * c.lane_w;
     }
     let mut manual = false;
     for (i, rect) in rects.iter_mut().enumerate() {
@@ -124,50 +295,10 @@ pub fn data_flow_diagram_with_positions(
     }
 
     let mut items = Vec::new();
-    let mut max_frame_right = 0.0_f32;
-    let mut max_bottom = 0.0_f32;
-    for b in 0..boundaries.len() {
-        let depth = (b % FRAME_DEPTHS) as f32 * FRAME_STEP;
-        let inside = |i: &usize| parts[*i].boundaries.contains(&b);
-        if manual {
-            let pad_x = (10.0 - depth / 2.0).max(2.0);
-            let pad_y = (c.gap_y / 2.0 - depth / 3.0).max(2.0);
-            for &i in order.iter().filter(|i| inside(i)) {
-                let r = rects[i];
-                let fx = (r.origin.x - pad_x).max(0.0);
-                let fy = (r.origin.y - pad_y).max(0.0);
-                let frame = Rect::new(fx, fy, r.right() + pad_x - fx, r.bottom() + pad_y - fy);
-                max_frame_right = max_frame_right.max(frame.right());
-                max_bottom = max_bottom.max(frame.bottom());
-                items.push(Item::Rect {
-                    rect: frame,
-                    fill: None,
-                    stroke: Some(Stroke::dashed(Paint::Graphite, 1.0)),
-                    radius: 6.0,
-                    node: None,
-                });
-            }
-        } else {
-            for run in order.split(|i| !inside(i)).filter(|run| !run.is_empty()) {
-                let (first, last) = (rects[run[0]], rects[run[run.len() - 1]]);
-                let x = 2.0 + depth;
-                let pad = c.gap_y / 2.0 - depth / 3.0;
-                items.push(Item::Rect {
-                    rect: Rect::new(
-                        x,
-                        first.origin.y - pad,
-                        FRAME_ROOM + c.box_w + 10.0 - depth - x,
-                        last.bottom() - first.origin.y + 2.0 * pad,
-                    ),
-                    fill: None,
-                    stroke: Some(Stroke::dashed(Paint::Graphite, 1.0)),
-                    radius: 6.0,
-                    node: None,
-                });
-            }
-        }
-    }
-
+    let mut extent = Point::new(0.0, 0.0);
+    let mut reach = |x: f32, y: f32| {
+        extent = Point::new(extent.x.max(x), extent.y.max(y));
+    };
     let text = |x, y, text, bold, paint| Item::Text {
         at: Point::new(x, y),
         text,
@@ -176,49 +307,94 @@ pub fn data_flow_diagram_with_positions(
         paint,
         align: Align::Start,
     };
-    let right = rects
-        .iter()
-        .map(Rect::right)
-        .fold(FRAME_ROOM + c.box_w, f32::max);
-    let mut used = vec![0_usize; parts.len()];
-    let mut end_y = |i: usize| {
-        used[i] += 1;
-        let r = rects[i];
-        r.origin.y + r.size.h * used[i] as f32 / (ends[i] + 1) as f32
+    for rect in &rects {
+        reach(rect.right(), rect.bottom());
+    }
+
+    for (b, name) in boundaries.iter().enumerate() {
+        for (frame, rect_w) in frames(parts, &rects, &cols, b, title_h, manual) {
+            reach(frame.right(), frame.bottom());
+            items.push(Item::Rect {
+                rect: frame,
+                fill: None,
+                stroke: Some(Stroke::dashed(Paint::Graphite, 1.0)),
+                radius: 6.0,
+                node: None,
+            });
+            let fit = chars_that_fit(rect_w - 8.0, c.font);
+            for line in wrap(name, fit, 1) {
+                items.push(text(
+                    frame.origin.x + 6.0,
+                    frame.origin.y + c.font * 1.1,
+                    line,
+                    false,
+                    Paint::Graphite,
+                ));
+            }
+        }
+    }
+
+    let label = |x: f32, y: f32, label: &str| {
+        wrap(label, chars_that_fit(c.lane_w - 3.0, c.font), 1)
+            .into_iter()
+            .map(move |line| text(x, y, line, false, Paint::Ink))
     };
-    for (lane, f) in flows.iter().enumerate() {
-        let x = right + 16.0 + lane as f32 * c.lane_w;
-        let (from_x, to_x) = (rects[f.from].right(), rects[f.to].right());
-        let (from, to) = (end_y(f.from), end_y(f.to));
-        let stroke = Stroke::solid(Paint::Graphite, 1.0);
-        items.push(Item::Polyline {
-            points: vec![
-                Point::new(from_x, from),
-                Point::new(x, from),
-                Point::new(x, to),
-                Point::new(to_x, to),
-            ],
-            stroke,
-        });
-        items.push(Item::Polyline {
-            points: vec![
-                Point::new(to_x + 6.0, to - 3.0),
-                Point::new(to_x, to),
-                Point::new(to_x + 6.0, to + 3.0),
-            ],
-            stroke,
-        });
-        for line in wrap(&f.label, chars_that_fit(c.lane_w - 3.0, c.font), 1) {
-            let ly = f32::midpoint(from, to) + c.font / 3.0;
-            max_bottom = max_bottom.max(ly);
-            items.push(text(x + 2.0, ly, line, false, Paint::Ink));
+    if manual {
+        for (n, f) in flows.iter().enumerate() {
+            let twin = flows[..n]
+                .iter()
+                .filter(|o| {
+                    (o.from.min(o.to), o.from.max(o.to)) == (f.from.min(f.to), f.from.max(f.to))
+                })
+                .count();
+            let Some((a, b)) = straight(rects[f.from], rects[f.to], twin as f32 * 14.0) else {
+                continue;
+            };
+            push_arrow(&mut items, vec![a, b]);
+            let mid = Point::new(f32::midpoint(a.x, b.x), f32::midpoint(a.y, b.y));
+            reach(mid.x + c.lane_w, mid.y);
+            items.extend(label(mid.x + 4.0, mid.y - 3.0, &f.label));
+        }
+    } else {
+        let end = |part: usize, side: Side, n: usize, starts: bool| {
+            let (r, list) = (rects[part], &ends[part][side as usize]);
+            let place = list.iter().position(|&e| e == (n, starts)).unwrap_or(0);
+            let x = match side {
+                Side::Left => r.origin.x,
+                Side::Right => r.right(),
+            };
+            let y = r.origin.y + r.size.h * (place + 1) as f32 / (list.len() + 1) as f32;
+            Point::new(x, y)
+        };
+        let mut bus = bottom + pad + BUS_STEP;
+        for (n, (f, r)) in flows.iter().zip(&routes).enumerate() {
+            let (a, b) = (end(f.from, r.from, n, true), end(f.to, r.to, n, false));
+            let out_x = gap_x[r.out_gap] + lane_of[n].0 as f32 * c.lane_w;
+            let in_x = gap_x[r.in_gap] + lane_of[n].1 as f32 * c.lane_w;
+            let mut points = vec![a, Point::new(out_x, a.y)];
+            let label_y = if r.out_gap == r.in_gap && (a.y - b.y).abs() < 2.0 * c.font {
+                // Too short to write beside.
+                a.y.min(b.y) - 3.0
+            } else if r.out_gap == r.in_gap {
+                f32::midpoint(a.y, b.y) + c.font / 3.0
+            } else {
+                points.extend([Point::new(out_x, bus), Point::new(in_x, bus)]);
+                bus += BUS_STEP;
+                bus - BUS_STEP - 3.0
+            };
+            points.extend([Point::new(in_x, b.y), b]);
+            for p in &points {
+                reach(p.x, p.y);
+            }
+            reach(out_x + c.lane_w - 4.0, label_y);
+            push_arrow(&mut items, points);
+            items.extend(label(out_x + 2.0, label_y, &f.label));
         }
     }
 
     let fit = chars_that_fit(c.box_w - 12.0, c.font);
-    for &i in &order {
-        let (rect, part) = (rects[i], &parts[i]);
-        max_bottom = max_bottom.max(rect.bottom());
+    for &i in cols.iter().flatten() {
+        let rect = rects[i];
         items.push(Item::Rect {
             rect,
             fill: Some(Paint::Panel),
@@ -226,45 +402,120 @@ pub fn data_flow_diagram_with_positions(
             radius: 4.0,
             node: u32::try_from(i).ok(),
         });
-        let inside: Vec<&str> = part
-            .boundaries
-            .iter()
-            .filter_map(|&b| boundaries.get(b).map(String::as_str))
-            .collect();
-        let mut line_y = rect.origin.y + c.font * 1.2;
-        let title_lines = if inside.is_empty() { 2 } else { 1 };
-        for line in wrap(&part.label, fit, title_lines) {
+        let rows = ((rect.size.h - c.font * 0.4) / (c.font * 1.25)).max(1.0) as usize;
+        let lines = wrap(&parts[i].label, fit, rows.min(2));
+        let block = lines.len() as f32 * c.font * 1.25;
+        let mut line_y = rect.origin.y + (rect.size.h - block) / 2.0 + c.font * 0.95;
+        for line in lines {
             items.push(text(rect.origin.x + 6.0, line_y, line, true, Paint::Ink));
             line_y += c.font * 1.25;
         }
-        if !inside.is_empty() {
-            for line in wrap(&format!("[{}]", inside.join(", ")), fit, 2) {
-                items.push(text(
-                    rect.origin.x + 6.0,
-                    line_y,
-                    line,
-                    false,
-                    Paint::Graphite,
-                ));
-                line_y += c.font * 1.25;
-            }
-        }
     }
-
-    let lanes = if flows.is_empty() {
-        0.0
-    } else {
-        16.0 + flows.len() as f32 * c.lane_w
-    };
-    let size = if manual {
-        Size::new(
-            (right + lanes.max(12.0)).max(max_frame_right + 12.0),
-            y.max(max_bottom + c.gap_y),
-        )
-    } else {
-        Size::new(right + lanes.max(12.0), y)
-    };
+    let size = Size::new(extent.x + MARGIN, extent.y + MARGIN);
     (DisplayList { items }, size)
+}
+
+/// The frames of boundary `b`, each with the room for its title. One frame
+/// holds all members when nothing else is in the way; otherwise each column,
+/// or with places chosen by the user each member, has its own.
+fn frames(
+    parts: &[Part],
+    rects: &[Rect],
+    cols: &[Vec<usize>],
+    b: usize,
+    title_h: f32,
+    manual: bool,
+) -> Vec<(Rect, f32)> {
+    // Outer boundaries need room for the frames and titles inside them.
+    let level = |i: usize| {
+        let at = parts[i].boundaries.iter().position(|&x| x == b)?;
+        Some(parts[i].boundaries.len() - at)
+    };
+    let around = |group: &[usize]| {
+        let level = group.iter().filter_map(|&i| level(i)).max()? as f32;
+        let hull = group
+            .iter()
+            .filter_map(|&i| rects.get(i).copied())
+            .reduce(|a, r| a.union(&r))?;
+        let pad = level * FRAME_PAD;
+        let (x, y) = (
+            (hull.origin.x - pad).max(0.0),
+            (hull.origin.y - level * title_h).max(0.0),
+        );
+        Some(Rect::new(
+            x,
+            y,
+            hull.right() + pad - x,
+            hull.bottom() + pad - y,
+        ))
+    };
+    let members: Vec<usize> = cols
+        .iter()
+        .flatten()
+        .copied()
+        .filter(|&i| level(i).is_some())
+        .collect();
+    let clear = |frame: &Rect| {
+        rects
+            .iter()
+            .enumerate()
+            .all(|(i, r)| level(i).is_some() || !frame.intersects(r))
+    };
+    let groups: Vec<Vec<usize>> = match around(&members) {
+        None => return Vec::new(),
+        Some(all) if clear(&all) => vec![members],
+        Some(_) if manual => members.into_iter().map(|i| vec![i]).collect(),
+        Some(_) => cols
+            .iter()
+            .filter(|col| col.first().is_some_and(|&i| level(i).is_some()))
+            .cloned()
+            .collect(),
+    };
+    groups
+        .iter()
+        .filter_map(|g| around(g).map(|r| (r, r.size.w)))
+        .collect()
+}
+
+/// The line between the borders of two boxes, moved sideways by `shift`;
+/// `None` when the boxes overlap or are the same.
+fn straight(from: Rect, to: Rect, shift: f32) -> Option<(Point, Point)> {
+    let (a, b) = (from.center(), to.center());
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length = dx.hypot(dy);
+    if length < 1.0 || from.intersects(&to) {
+        return None;
+    }
+    let (sx, sy) = (-dy / length * shift, dx / length * shift);
+    let border = |r: Rect, from: Point, dx: f32, dy: f32| {
+        let reach = |d: f32, side: f32| if d == 0.0 { f32::MAX } else { side / d.abs() };
+        let t = reach(dx, r.size.w / 2.0).min(reach(dy, r.size.h / 2.0));
+        Point::new(from.x + dx * t + sx, from.y + dy * t + sy)
+    };
+    Some((border(from, a, dx, dy), border(to, b, -dx, -dy)))
+}
+
+/// Adds a line through `points` with an arrowhead at its end.
+fn push_arrow(items: &mut Vec<Item>, points: Vec<Point>) {
+    let stroke = Stroke::solid(Paint::Graphite, 1.0);
+    let head = match points.as_slice() {
+        [.., before, tip] => {
+            let (dx, dy) = (before.x - tip.x, before.y - tip.y);
+            let length = dx.hypot(dy).max(1.0);
+            let (ux, uy) = (dx / length * 6.0, dy / length * 6.0);
+            vec![
+                Point::new(tip.x + ux - uy / 2.0, tip.y + uy + ux / 2.0),
+                *tip,
+                Point::new(tip.x + ux + uy / 2.0, tip.y + uy - ux / 2.0),
+            ]
+        }
+        _ => return,
+    };
+    items.push(Item::Polyline { points, stroke });
+    items.push(Item::Polyline {
+        points: head,
+        stroke,
+    });
 }
 
 #[cfg(test)]
@@ -278,18 +529,61 @@ mod tests {
         }
     }
 
-    fn boxes(list: &DisplayList) -> Vec<(u32, Rect)> {
-        list.items
+    fn flow(from: usize, to: usize) -> Flow {
+        Flow {
+            from,
+            to,
+            label: "DF00".into(),
+        }
+    }
+
+    fn boxes(list: &DisplayList) -> Vec<(usize, Rect)> {
+        let mut out: Vec<_> = list
+            .items
             .iter()
             .filter_map(|i| match i {
                 Item::Rect {
                     rect,
                     node: Some(n),
                     ..
-                } => Some((*n, *rect)),
+                } => Some((*n as usize, *rect)),
+                _ => None,
+            })
+            .collect();
+        out.sort_by_key(|(n, _)| *n);
+        out
+    }
+
+    fn dashed(list: &DisplayList) -> Vec<Rect> {
+        list.items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Rect {
+                    rect,
+                    stroke: Some(s),
+                    ..
+                } if s.dashed => Some(*rect),
                 _ => None,
             })
             .collect()
+    }
+
+    /// The flow lines without their arrowheads.
+    fn lines(list: &DisplayList) -> Vec<Vec<Point>> {
+        let all: Vec<_> = list
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Polyline { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(all.len() % 2, 0, "each line has an arrowhead");
+        all.into_iter().step_by(2).collect()
+    }
+
+    fn zones() -> Vec<String> {
+        ["zone", "other", "third"].map(str::to_owned).to_vec()
     }
 
     #[test]
@@ -301,198 +595,167 @@ mod tests {
             part("d", &[0, 1]),
             part("e", &[0]),
         ];
-        let names = ["zone".to_owned(), "other".to_owned()];
-        let (list, size) = data_flow_diagram(&parts, &names, &[], DiagramConfig::default());
-        let frames: Vec<Rect> = list
+        let places = [
+            None,
+            Some(Point::new(1200.0, 60.0)),
+            None,
+            Some(Point::new(300.0, 10.0)),
+            Some(Point::new(700.0, 400.0)),
+        ];
+        for positions in [&[][..], &places[..]] {
+            let (list, size) = data_flow_diagram_with_positions(
+                &parts,
+                &zones(),
+                &[],
+                DiagramConfig::default(),
+                positions,
+            );
+            // Each member is in as many frames as it has boundaries.
+            for (n, rect) in boxes(&list) {
+                let around = dashed(&list)
+                    .iter()
+                    .filter(|f| f.contains(rect.center()))
+                    .count();
+                assert_eq!(around, parts[n].boundaries.len(), "part {n}");
+                assert!(rect.bottom() <= size.h && rect.right() <= size.w);
+            }
+        }
+    }
+
+    #[test]
+    fn each_boundary_is_one_titled_column() {
+        let parts = [
+            part("a", &[0]),
+            part("b", &[1]),
+            part("c", &[0]),
+            part("d", &[1]),
+        ];
+        let (list, _) = data_flow_diagram(&parts, &zones(), &[], DiagramConfig::default());
+        let b = boxes(&list);
+        assert_eq!(b[0].1.origin.x, b[2].1.origin.x);
+        assert_eq!(b[1].1.origin.x, b[3].1.origin.x);
+        assert!(b[0].1.right() < b[1].1.origin.x);
+        assert_eq!(dashed(&list).len(), 2);
+        let texts: Vec<_> = list
             .items
             .iter()
             .filter_map(|i| match i {
-                Item::Rect {
-                    rect,
-                    stroke: Some(s),
-                    ..
-                } if s.dashed => Some(*rect),
+                Item::Text { text, .. } => Some(text.as_str()),
                 _ => None,
             })
             .collect();
-        // Each member is in as many frames as it has boundaries.
-        for (n, rect) in boxes(&list) {
-            let around = frames.iter().filter(|f| f.contains(rect.center())).count();
-            assert_eq!(around, parts[n as usize].boundaries.len(), "part {n}");
-            assert!(rect.bottom() <= size.h && rect.right() <= size.w);
-        }
+        assert!(texts.contains(&"zone") && texts.contains(&"other"));
     }
 
     #[test]
-    fn flows_keep_to_the_right_of_every_box_and_bad_ones_are_dropped() {
-        let parts = [part("a", &[]), part("b", &[])];
-        let flow = |from, to| Flow {
-            from,
-            to,
-            label: "DF00".into(),
-        };
-        let (list, size) = data_flow_diagram(
-            &parts,
-            &[],
-            &[flow(0, 1), flow(1, 1), flow(0, 7)],
-            DiagramConfig::default(),
-        );
-        let right = boxes(&list)[0].1.right();
-        let lines: Vec<&Vec<Point>> = list
-            .items
+    fn no_flow_crosses_a_box_and_bad_ones_are_dropped() {
+        // Every pair of twelve parts in four zones, both ways and to itself.
+        let parts: Vec<Part> = (0..12)
+            .map(|i| {
+                part(
+                    "part",
+                    if i % 4 == 3 {
+                        &[]
+                    } else {
+                        &[[0], [1], [2]][i % 4]
+                    },
+                )
+            })
+            .collect();
+        let mut flows: Vec<Flow> = (0..12)
+            .flat_map(|a| (0..12).map(move |b| flow(a, b)))
+            .collect();
+        flows.push(flow(0, 99));
+        let (list, size) = data_flow_diagram(&parts, &zones(), &flows, DiagramConfig::default());
+        let (boxes, lines) = (boxes(&list), lines(&list));
+        assert_eq!(lines.len(), 144);
+        for line in &lines {
+            for pair in line.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                assert!(a.x == b.x || a.y == b.y, "only straight angles");
+                let span = Rect::new(
+                    a.x.min(b.x),
+                    a.y.min(b.y),
+                    (a.x - b.x).abs(),
+                    (a.y - b.y).abs(),
+                );
+                for (n, r) in &boxes {
+                    assert!(!span.intersects(&r.inflate(-0.5)), "line over box {n}");
+                }
+            }
+            assert!(
+                line.iter()
+                    .all(|p| p.x >= 0.0 && p.y >= 0.0 && p.x <= size.w && p.y <= size.h)
+            );
+        }
+        // Flow ends of one box never touch the same spot.
+        let mut tips: Vec<(i32, i32)> = lines
             .iter()
-            .filter_map(|i| match i {
-                Item::Polyline { points, .. } => Some(points),
-                _ => None,
-            })
+            .flat_map(|l| [l[0], l[l.len() - 1]])
+            .map(|p| ((p.x * 100.0) as i32, (p.y * 100.0) as i32))
             .collect();
-        assert_eq!(lines.len(), 4, "two flows and their arrowheads");
-        for p in lines.into_iter().flatten() {
-            assert!(p.x >= right && p.x <= size.w && p.y <= size.h);
-        }
-        for (n, rect) in boxes(&list) {
-            assert_eq!(list.node_at(rect.center()), Some(n));
+        tips.sort_unstable();
+        tips.dedup();
+        assert_eq!(tips.len(), 288);
+        for (n, rect) in boxes {
+            assert_eq!(list.node_at(rect.center()), u32::try_from(n).ok());
         }
     }
 
     #[test]
-    fn automatic_geometry_matches_config_coordinates_and_sizes() {
-        let cfg = DiagramConfig {
-            box_w: 180.0,
-            box_h: 40.0,
-            gap_y: 12.0,
-            lane_w: 36.0,
-            font: 12.0,
-        };
-        let parts = [part("free", &[]), part("zoned", &[0])];
-        let names = ["Zone".to_owned()];
-        let flows = [Flow {
-            from: 1,
-            to: 0,
-            label: "DF1".into(),
-        }];
-        let (list, size) = data_flow_diagram(&parts, &names, &flows, cfg);
-        let (list_none, size_none) =
-            data_flow_diagram_with_positions(&parts, &names, &flows, cfg, &[None, None, None]);
-        assert_eq!(list, list_none);
-        assert_eq!(size, size_none);
-
-        let by_node: std::collections::HashMap<u32, Rect> = boxes(&list).into_iter().collect();
-        // Boundary member (1) sorts ahead of unzoned part (0).
-        assert_eq!(by_node[&1], Rect::new(FRAME_ROOM, 12.0, 180.0, 40.0));
-        assert_eq!(by_node[&0], Rect::new(FRAME_ROOM, 64.0, 180.0, 40.0));
-        assert_eq!(
-            size,
-            Size::new(
-                FRAME_ROOM + 180.0 + 16.0 + 36.0,
-                12.0 + 40.0 + 12.0 + 40.0 + 12.0
-            )
-        );
+    fn connected_columns_stand_next_to_each_other() {
+        let parts = [part("a", &[0]), part("b", &[1]), part("c", &[2])];
+        let flows = [flow(0, 2), flow(2, 0), flow(2, 1)];
+        let (list, _) = data_flow_diagram(&parts, &zones(), &flows, DiagramConfig::default());
+        let x: Vec<f32> = boxes(&list).iter().map(|(_, r)| r.origin.x).collect();
+        assert!(x[2] > x[0].min(x[1]) && x[2] < x[0].max(x[1]));
     }
 
     #[test]
-    fn partial_positions_move_placed_boxes_frames_flows_and_extent() {
+    fn many_parts_of_a_boundary_use_more_columns_in_one_frame() {
+        let parts: Vec<Part> = (0..MAX_ROWS + 1).map(|_| part("p", &[0])).collect();
+        let (list, _) = data_flow_diagram(&parts, &zones(), &[], DiagramConfig::default());
+        let b = boxes(&list);
+        assert!(b[MAX_ROWS].1.origin.x > b[0].1.right());
+        assert_eq!(dashed(&list).len(), 1);
+    }
+
+    #[test]
+    fn placed_boxes_keep_their_place_and_flows_meet_their_borders() {
         let cfg = DiagramConfig::default();
-        let parts = [part("ecu", &[0, 1]), part("gw", &[])];
-        let names = ["Internal".to_owned(), "Safety".to_owned()];
-        let flows = [Flow {
-            from: 0,
-            to: 1,
-            label: "DF1".into(),
-        }];
+        let parts = [part("ecu", &[0]), part("gw", &[]), part("far", &[])];
+        let flows = [flow(0, 2), flow(2, 0), flow(1, 1)];
         let positions = [
             Some(Point::new(4.0, 3.0)),
             None,
+            Some(Point::new(500.0, 420.0)),
             Some(Point::new(999.0, 999.0)),
         ];
+        let (auto, _) = data_flow_diagram(&parts, &zones(), &flows, cfg);
         let (list, size) =
-            data_flow_diagram_with_positions(&parts, &names, &flows, cfg, &positions);
-        let by_node: std::collections::HashMap<u32, Rect> = boxes(&list).into_iter().collect();
-        assert_eq!(by_node[&0], Rect::new(4.0, 3.0, cfg.box_w, cfg.box_h));
-        // Unplaced part keeps its automatic column origin (second row after zoned part 0).
-        assert_eq!(
-            by_node[&1],
-            Rect::new(
-                FRAME_ROOM,
-                cfg.gap_y + cfg.box_h + cfg.gap_y,
-                cfg.box_w,
-                cfg.box_h,
-            )
-        );
-
-        let frames: Vec<Rect> = list
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Rect {
-                    rect,
-                    stroke: Some(s),
-                    ..
-                } if s.dashed => Some(*rect),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(frames.len(), 2);
-        // Outer boundary (depth 0): pad_x=10, pad_y=7 -> clamped to (0, 0).
-        assert_eq!(
-            frames[0],
-            Rect::new(0.0, 0.0, 4.0 + cfg.box_w + 10.0, 3.0 + cfg.box_h + 7.0)
-        );
-        // Inner boundary (depth 3): pad_x=8.5, pad_y=6 -> clamped to (0, 0).
-        assert_eq!(
-            frames[1],
-            Rect::new(0.0, 0.0, 4.0 + cfg.box_w + 8.5, 3.0 + cfg.box_h + 6.0)
-        );
-
-        let lines: Vec<&Vec<Point>> = list
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Polyline { points, .. } => Some(points),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(lines.len(), 2, "flow polyline and arrowhead");
-        let max_right = by_node[&1].right();
-        let lane_x = max_right + 16.0;
-        let from_y = by_node[&0].origin.y + by_node[&0].size.h / 2.0;
-        let to_y = by_node[&1].origin.y + by_node[&1].size.h / 2.0;
-        assert_eq!(
-            lines[0],
-            &vec![
-                Point::new(by_node[&0].right(), from_y),
-                Point::new(lane_x, from_y),
-                Point::new(lane_x, to_y),
-                Point::new(by_node[&1].right(), to_y),
-            ]
-        );
-        assert_eq!(
-            lines[1],
-            &vec![
-                Point::new(by_node[&1].right() + 6.0, to_y - 3.0),
-                Point::new(by_node[&1].right(), to_y),
-                Point::new(by_node[&1].right() + 6.0, to_y + 3.0),
-            ]
-        );
-        assert!(size.w >= lane_x + cfg.lane_w);
-        assert!(size.h >= by_node[&1].bottom() + cfg.gap_y);
+            data_flow_diagram_with_positions(&parts, &zones(), &flows, cfg, &positions);
+        let b = boxes(&list);
+        assert_eq!(b[0].1.origin, Point::new(4.0, 3.0));
+        assert_eq!(b[1].1.origin, boxes(&auto)[1].1.origin);
+        assert_eq!(b[2].1.origin, Point::new(500.0, 420.0));
+        assert!(size.w >= b[2].1.right() + 12.0 && size.h >= b[2].1.bottom() + 12.0);
+        let lines = lines(&list);
+        // The two flows between the same boxes do not lie on each other.
+        assert_eq!(lines.len(), 2);
+        assert_ne!(lines[0][0], lines[1][1]);
+        assert!(b[0].1.inflate(0.5).contains(lines[0][0]));
+        assert!(b[2].1.inflate(0.5).contains(lines[0][1]));
+        assert!(!b[0].1.inflate(-0.5).contains(lines[0][0]));
     }
 
     #[test]
-    fn extent_expands_for_far_placed_box() {
+    fn no_positions_is_the_same_as_automatic() {
+        let parts = [part("free", &[]), part("zoned", &[0])];
+        let flows = [flow(1, 0)];
         let cfg = DiagramConfig::default();
-        let parts = [part("far", &[0])];
-        let names = ["Zone".to_owned()];
-        let (list, size) = data_flow_diagram_with_positions(
-            &parts,
-            &names,
-            &[],
-            cfg,
-            &[Some(Point::new(500.0, 420.0))],
+        assert_eq!(
+            data_flow_diagram(&parts, &zones(), &flows, cfg),
+            data_flow_diagram_with_positions(&parts, &zones(), &flows, cfg, &[None, None, None])
         );
-        let (_, rect) = boxes(&list)[0];
-        assert_eq!(rect.origin, Point::new(500.0, 420.0));
-        assert!(size.w >= rect.right() + 12.0);
-        assert!(size.h >= rect.bottom() + cfg.gap_y);
     }
 }

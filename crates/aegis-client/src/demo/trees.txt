@@ -1,0 +1,107 @@
+# The attack trees of the demo. One block per threat or bypass, opened by
+# `== key`. A node line is `GATE English || Japanese`; a step line adds
+# `| where | attack type | likelihood | attacker`. `| @key` uses a shared
+# step. `?guard` marks a step the trusted guards rule out.
+
+== forged-unlock
+OR Open the case with a forged unlock command || 偽の解錠コマンドでケースを開ける
+  SEQ Ride in on the guest Wi-Fi || 来館者用Wi-Fiから侵入する
+    - Join the museum Wi-Fi from the café || カフェから美術館のWi-Fiに接続する | wifi | wireless-proximity | high | opportunist
+    - Reach the gallery gateway from the guest network || 来館者用ネットワークから展示室ゲートウェイに到達する | wifi | remote-network | high | remote-attacker
+    - Replay a recorded unlock command || 記録した解錠コマンドを再送する | case-ethernet | remote-network | medium | remote-attacker
+  AND Command the case through the cloud || クラウド経由でケースに命令する
+    - Find the case number on the press photo || 報道写真からケース番号を読み取る | fleet-api | remote-network | high | opportunist
+    - Send an unlock request for somebody else's case || 他者のケースの解錠要求を送る | fleet-api | remote-network | medium | remote-attacker
+  SEQ Command the case over the Bluetooth service key || Bluetoothサービスキーでケースに命令する
+    - Stand next to the case during the courier handover || 輸送担当の引き渡し中にケースのそばに立つ | bluetooth | wireless-proximity | high | opportunist
+    - Copy the Bluetooth service key || Bluetoothサービスキーを複製する | bluetooth | wireless-proximity | high | organised-crime
+
+== silent-alarm
+OR Keep the alarm from reaching the security desk || 警報が警備室に届かないようにする
+  AND Cut both alarm routes || 警報の経路を両方とも断つ
+    - Unplug the gallery network cabinet || 展示室のネットワーク盤の配線を抜く | gateway | physical-tampering | high | insider
+    - Jam the 4G backup link || 4Gバックアップ回線を妨害する | cellular | wireless-proximity | medium | organised-crime
+  SEQ Tire the guards with false alarms || 誤報で警備員を疲弊させる
+    - Trigger the vibration sensor every night for a week || 1週間毎晩、振動センサーを作動させる | sensor-bus | physical-tampering | medium | insider
+    - Send a false all-clear to the security desk || 偽の復旧通知を警備室に送る | alarm-line | remote-network | medium | remote-attacker
+  - Ask the night guard to mute the alarm || 夜間警備員に警報の消音を頼む | desk | physical-tampering | high | insider ?guard
+
+== altered-firmware
+OR Run altered firmware that always reports a closed lid || 常に「閉」と報告する改変ファームウェアを動かす
+  SEQ Send a false update || 偽の更新を送る
+    - Put a false image on the update route || 更新経路に偽イメージを置く | update-download | remote-network | medium | remote-attacker
+    - Let the case install the unsigned image || 署名のないイメージをケースに導入させる | controller | firmware-modification | high | remote-attacker
+  SEQ Load it at the case || ケースの前で書き込む
+    - Get inside the museum after closing || 閉館後に館内へ入る | @after-hours
+    - Plug a stick into the USB service port || USBサービスポートにメモリを挿す | usb | physical-tampering | high | organised-crime
+    - Start the old bootloader that skips the check || 検証を省く旧ブートローダーを起動する | controller | bootloader-exploit | medium | organised-crime
+
+== copied-keys
+OR Copy the device keys from one case and use them on all || 1台のケースから機器鍵を複製し全台で使う
+  SEQ Read a retired case from the online auction || オークションで入手した廃棄ケースを読み取る
+    - Buy a retired display case || 廃棄された展示ケースを購入する | controller | physical-tampering | high | organised-crime
+    - Connect to the debug header || デバッグ端子に接続する | debug | debug-access | high | organised-crime
+    - Read the keys from flash || フラッシュから鍵を読み出す | controller | flash-read-out | high | organised-crime
+  SEQ Listen to the chip while it signs || 署名中のチップを観測する
+    - Take the controller to a laboratory || コントローラーを研究室に持ち込む | controller | physical-tampering | medium | organised-crime
+    - Recover the key from the power trace || 消費電力波形から鍵を復元する | controller | side-channel | medium | organised-crime
+
+== slow-climate
+OR Change the climate slowly so nobody notices || 誰にも気づかれないよう空調を少しずつ変える
+  SEQ Change the set-point from the cloud || クラウドから設定値を変える
+    - Guess the password of a curator || 学芸員のパスワードを推測する | login-page | remote-network | medium | remote-attacker
+    - Raise the humidity by one percent a day || 湿度を1日1%ずつ上げる | fleet-api | remote-network | high | remote-attacker
+  SEQ Speak on the climate bus || 空調バスに割り込む
+    - Get inside the museum after closing || 閉館後に館内へ入る | @after-hours
+    - Clip a device onto the climate bus || 空調バスに機器を取り付ける | climate-bus | local-bus-injection | high | organised-crime
+
+== curator-rights
+OR Turn a visitor account into a curator account || 来館者アカウントを学芸員権限にする
+  - Change the role in the sign-up request || 登録要求の役割を書き換える | fleet-api | remote-network | high | remote-attacker
+  SEQ Take over a real curator account || 本物の学芸員アカウントを乗っ取る
+    - Send the curator a false loan agreement || 偽の貸出契約書を学芸員に送る | login-page | remote-network | high | organised-crime
+    - Sign in with the stolen password || 盗んだパスワードでログインする | login-page | remote-network | high | organised-crime
+
+== guard-rota
+OR Read the guard rota || 警備シフト表を読む
+  - Guess the address of the rota export || シフト表の出力先アドレスを推測する | fleet-api | remote-network | low | remote-attacker
+  - Photograph the rota at the security desk || 警備室でシフト表を撮影する | desk | physical-tampering | low | opportunist
+
+== wiped-record
+OR Remove the opening from the record || 開閉記録から痕跡を消す
+  SEQ Wipe the record in the case || ケース内の記録を消す
+    - Open the service menu over USB || USBからサービスメニューを開く | usb | physical-tampering | medium | insider
+    - Reset the record to the factory state || 記録を工場出荷状態に戻す | controller | diagnostic-access | high | insider
+  SEQ Delete the record in the cloud || クラウドの記録を削除する
+    - Sign in as an administrator of the fleet || フリート管理者としてログインする | fleet-api | remote-network | low | insider
+    - Delete one line of the opening record || 開閉記録の1行を削除する | fleet-api | remote-network | high | insider
+
+== cloned-badge
+OR Open the case with a cloned curator badge || 複製した学芸員バッジでケースを開ける
+  SEQ Clone the badge in the crowd || 人混みでバッジを複製する
+    - Stand behind the curator in the museum shop || ミュージアムショップで学芸員の後ろに立つ | badge-field | wireless-proximity | high | opportunist
+    - Copy the badge number to a blank card || バッジ番号を空のカードに写す | badge-field | wireless-proximity | high | organised-crime
+    - Get inside the museum after closing || 閉館後に館内へ入る | @after-hours
+
+== emergency-key
+OR Open the case with the emergency key || 非常用の鍵でケースを開ける
+  - Pay the night guard to open the case || 夜間警備員に金を払って開けさせる | lock | physical-tampering | high | insider ?guard
+  AND Take the key from the safe || 金庫から鍵を取り出す
+    - Get inside the museum after closing || 閉館後に館内へ入る | @after-hours
+    - Open the safe without the code || 暗証番号なしで金庫を開ける | lock | physical-tampering | very-low | organised-crime
+
+== cloud-outage
+OR Block the fleet cloud on opening night || 開幕の夜にフリートクラウドを止める
+  - Flood the fleet service with requests || 大量の要求でフリートサービスをあふれさせる | fleet-api | remote-network | medium | remote-attacker
+  - Let the name of the service expire || サービスのドメイン名を失効させる | fleet-api | remote-network | low | insider
+
+== moving-lid
+OR Move the glass lid while hands are inside || 手が入っている間にガラス蓋を動かす
+  SEQ Close the lid from far away || 遠隔から蓋を閉じる
+    - Get curator rights in the app || アプリで学芸員権限を得る | login-page | remote-network | medium | remote-attacker
+    - Send a close command during the installation || 設置作業中に閉鎖コマンドを送る | fleet-api | remote-network | medium | remote-attacker
+
+== bypass-updates
+OR Get round the signed updates || 署名付き更新を回避する
+  - Steal the signing key from the build server || ビルドサーバーから署名鍵を盗む | update-download | remote-network | very-low | organised-crime
+  - Install an old signed image with a known fault || 既知の欠陥がある旧署名イメージを導入する | controller | firmware-modification | low | remote-attacker

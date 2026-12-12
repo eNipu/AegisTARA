@@ -101,6 +101,52 @@ fn add_or_fragment(
     .expect("add fragment");
 }
 
+/// A tree that shows how a control is got round, or stands inside another
+/// tree, has a use; only one with no use is reported.
+#[test]
+fn only_a_tree_without_any_use_is_reported_as_unlinked() {
+    let m = builtin();
+    let high = feas(&m, "high");
+    let (mut p, _, main, _) = setup_threat_project(&m);
+    let (bypass, inner) = (tree_id(2), tree_id(3));
+    let step = node_id(21);
+    add_or_fragment(&mut p, inner, node_id(30), &[(node_id(31), Some(high))]);
+    add_or_fragment(&mut p, bypass, node_id(20), &[(step, None)]);
+    let unlinked = |p: &Project| -> Vec<TreeId> {
+        p.lint()
+            .iter()
+            .filter_map(|f| match f.code() {
+                aegis_model::LintCode::AttackTreeUnlinked { tree } => Some(tree),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(unlinked(&p), [bypass, inner]);
+    let control = control_id(1);
+    p.apply(Op::AddSecurityControl {
+        id: control,
+        name: "Signed updates".into(),
+        provenance: prov(40),
+    })
+    .expect("control");
+    p.apply(Op::SetControlBypass {
+        control,
+        tree: Some(bypass),
+        provenance: prov(41),
+    })
+    .expect("bypass");
+    assert_eq!(unlinked(&p), [inner]);
+    p.apply(Op::UseFragment {
+        tree: bypass,
+        node: step,
+        fragment: inner,
+        provenance: prov(42),
+    })
+    .expect("fragment");
+    assert_eq!(unlinked(&p), []);
+    assert!(p.attack_tree_idx(&main).is_some());
+}
+
 #[test]
 fn ceiling_follows_bypass_leaf_gate_shared_and_subfragment_edits() {
     let m = builtin();

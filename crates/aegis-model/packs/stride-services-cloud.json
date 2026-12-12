@@ -3,7 +3,7 @@
   "version": 1,
   "methodology": {
     "key": "stride-services-cloud",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "label": "STRIDE for Services and Cloud",
     "element_names": {
       "component": {
@@ -259,6 +259,32 @@
         }
       }
     ],
+    "interface_kinds": [
+      {
+        "key": "public-web",
+        "label": "Public web"
+      },
+      {
+        "key": "public-api",
+        "label": "Public API"
+      },
+      {
+        "key": "internal-api",
+        "label": "Internal API"
+      },
+      {
+        "key": "message-queue",
+        "label": "Message queue"
+      },
+      {
+        "key": "database",
+        "label": "Database connection"
+      },
+      {
+        "key": "admin-console",
+        "label": "Admin console"
+      }
+    ],
     "attack_types": [
       {
         "key": "network-exposure",
@@ -289,6 +315,12 @@
       {
         "key": "network-segmentation",
         "label": "Network segmentation and firewall",
+        "interface_kinds": [
+          "internal-api",
+          "message-queue",
+          "database",
+          "admin-console"
+        ],
         "rules": {
           "network-exposure": "low"
         }
@@ -317,6 +349,10 @@
       {
         "key": "waf",
         "label": "Web application firewall",
+        "interface_kinds": [
+          "public-web",
+          "public-api"
+        ],
         "rules": {
           "injection": "medium"
         }
@@ -345,6 +381,15 @@
     ],
     "translations": {
       "ja": {
+        "label": "サービスとクラウドのSTRIDE",
+        "interface_kinds": {
+          "admin-console": "管理コンソール",
+          "database": "データベース接続",
+          "internal-api": "内部API",
+          "message-queue": "メッセージキュー",
+          "public-api": "公開API",
+          "public-web": "公開Web"
+        },
         "attack_types": {
           "credential-theft": "認証情報の窃取",
           "injection": "インジェクション",

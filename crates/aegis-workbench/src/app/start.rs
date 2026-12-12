@@ -1,5 +1,5 @@
-//! The start screen: a project folder and a license file on this computer,
-//! Open, New workspace and Try the sample. The license is checked with
+//! The start screen: two examples to look around in, a project folder and a
+//! license file on this computer, Open and New workspace. The license is checked with
 //! `read_license`; the folder is opened by the shell's workbench.
 
 use std::path::{Path, PathBuf};
@@ -11,15 +11,17 @@ use aegis_client::license_file::{LocalLicense, now_secs, read_license};
 use aegis_client::provider::Secrets;
 use aegis_client::settings::{Appearance, Settings, default_export_dir};
 use aegis_license::TrustedKeys;
+use aegis_model::Methodology;
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window, div, px,
+    AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 
-use super::server::ServerPane;
+use super::server::{ServerPane, choice};
 
 /// Runtime and secret store for the company-server column.
 #[derive(Clone)]
@@ -47,6 +49,31 @@ pub struct StartConfig {
     pub server: Option<ServerSetup>,
 }
 
+/// One set of analysis rules (a built-in methodology) offered for new work.
+#[derive(Clone, Debug)]
+pub struct RuleSet {
+    /// The methodology key.
+    pub key: String,
+    /// Its name in the app's language.
+    pub label: String,
+}
+
+impl AsRef<str> for RuleSet {
+    fn as_ref(&self) -> &str {
+        &self.label
+    }
+}
+
+/// The built-in methodologies, named in the language of `catalog`.
+pub(super) fn rule_sets(catalog: &Catalog) -> Vec<RuleSet> {
+    Methodology::builtins()
+        .map(|m| RuleSet {
+            key: m.key().to_owned(),
+            label: m.label_for_lang(catalog.language().code()).to_owned(),
+        })
+        .collect()
+}
+
 /// What the start screen asks the shell to do.
 #[derive(Clone, Debug)]
 pub enum StartEvent {
@@ -63,9 +90,13 @@ pub enum StartEvent {
         folder: PathBuf,
         /// The checked license.
         license: LocalLicense,
+        /// The key of the methodology the workspace uses.
+        rules: String,
     },
     /// Open the in-memory sample; no license needed.
     Sample,
+    /// Open the in-memory demo; no license needed.
+    Demo,
 }
 
 /// The start screen view.
@@ -76,6 +107,9 @@ pub struct StartScreen {
     license_path: Entity<InputState>,
     error: Option<String>,
     license: Option<LocalLicense>,
+    rule_sets: Vec<RuleSet>,
+    /// Position in `rule_sets` of the rules for a new workspace.
+    rules: usize,
     _subscriptions: [Subscription; 2],
 }
 
@@ -131,6 +165,8 @@ impl StartScreen {
             license_path,
             error: None,
             license: None,
+            rule_sets: rule_sets(&config.catalog),
+            rules: 0,
             _subscriptions: subscriptions,
         }
     }
@@ -164,6 +200,19 @@ impl StartScreen {
     /// The license file path in the field.
     pub fn license_file(&self, cx: &gpui::App) -> PathBuf {
         PathBuf::from(self.license_path.read(cx).value().trim())
+    }
+
+    /// The methodologies offered for a new workspace.
+    pub fn rule_sets(&self) -> &[RuleSet] {
+        &self.rule_sets
+    }
+
+    /// Picks the methodology with this key for a new workspace.
+    pub fn set_rules(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some(i) = self.rule_sets.iter().position(|r| r.key == key) {
+            self.rules = i;
+            cx.notify();
+        }
     }
 
     /// Moves the keyboard focus to the folder field.
@@ -219,8 +268,15 @@ impl StartScreen {
         let empty = !folder.exists()
             || std::fs::read_dir(&folder).is_ok_and(|mut entries| entries.next().is_none());
         if empty {
+            let Some(rules) = self.rule_sets.get(self.rules) else {
+                return;
+            };
             self.error = None;
-            cx.emit(StartEvent::Create { folder, license });
+            cx.emit(StartEvent::Create {
+                folder,
+                license,
+                rules: rules.key.clone(),
+            });
         } else {
             let path = folder.display().to_string();
             self.error = Some(
@@ -236,6 +292,12 @@ impl StartScreen {
     pub fn open_sample(&mut self, cx: &mut Context<Self>) {
         self.error = None;
         cx.emit(StartEvent::Sample);
+    }
+
+    /// Asks to open the in-memory demo.
+    pub fn open_demo(&mut self, cx: &mut Context<Self>) {
+        self.error = None;
+        cx.emit(StartEvent::Demo);
     }
 
     /// Asks the OS for a folder or a license file and fills its field.
@@ -322,39 +384,94 @@ impl Render for StartScreen {
             &self.license_path,
             browse("start-browse-license", Pick::License, cx),
         );
-        let buttons = div()
-            .flex()
-            .gap_2()
-            .child(
-                Button::new("start-open")
-                    .primary()
-                    .label(tr("start-open"))
-                    .on_click(cx.listener(|s, _, _, cx| s.open_local(cx))),
-            )
-            .child(
-                Button::new("start-new")
-                    .label(tr("start-new"))
-                    .on_click(cx.listener(|s, _, window, cx| s.prompt_new(window, cx))),
-            )
-            .child(
-                Button::new("start-sample")
-                    .ghost()
-                    .label(tr("start-sample"))
-                    .on_click(cx.listener(|s, _, _, cx| s.open_sample(cx))),
-            );
+        let open = Button::new("start-open")
+            .primary()
+            .label(tr("start-open"))
+            .on_click(cx.listener(|s, _, _, cx| s.open_local(cx)));
+        let new = Button::new("start-new")
+            .label(tr("start-new"))
+            .on_click(cx.listener(|s, _, window, cx| s.prompt_new(window, cx)));
+        let rules = choice("start-rules", &self.rule_sets, self.rules, cx, |s, i| {
+            s.rules = i;
+        });
+        let demo = Button::new("start-demo")
+            .primary()
+            .label(tr("start-demo"))
+            .on_click(cx.listener(|s, _, _, cx| s.open_demo(cx)));
+        let sample = Button::new("start-sample")
+            .label(tr("start-sample"))
+            .on_click(cx.listener(|s, _, _, cx| s.open_sample(cx)));
         let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let heading = |text: SharedString| div().text_lg().child(text);
+        let hint = |text: SharedString| div().text_sm().text_color(muted).child(text);
+        let example = |title: SharedString, about: SharedString, button: Button| {
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .justify_between()
+                .gap_3()
+                .p_4()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.sidebar)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(heading(title))
+                        .child(hint(about)),
+                )
+                .child(div().flex().child(button))
+        };
+        let examples = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(hint(tr("start-try")))
+            .child(
+                div()
+                    .flex()
+                    .gap_4()
+                    .child(example(
+                        tr("start-demo-title"),
+                        tr("start-demo-about"),
+                        demo,
+                    ))
+                    .child(example(
+                        tr("start-sample-title"),
+                        tr("start-sample-about"),
+                        sample,
+                    )),
+            );
         let local = div()
-            .w(px(500.))
+            .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_lg().child(tr("start-local")))
+            .child(heading(tr("start-local")))
             .child(folder_row)
             .child(license_row)
-            .children(
-                license_line.map(|t| div().text_sm().text_color(theme.muted_foreground).child(t)),
+            .children(license_line.map(|t| hint(t.into())))
+            .child(div().flex().child(open))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .pt_4()
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .child(heading(tr("start-new-title")))
+                    .child(hint(tr("start-rules")))
+                    .child(rules)
+                    .child(div().flex().child(new)),
             )
-            .child(buttons)
             .children(error.map(|e| div().text_color(theme.danger).child(e)));
         let columns = div()
             .flex()
@@ -369,19 +486,30 @@ impl Render for StartScreen {
                     .child(server)
             }));
         div()
+            .id("start-screen")
             .size_full()
-            .flex()
-            .justify_center()
-            .pt(px(96.))
+            .overflow_y_scroll()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_6()
-                    .child(div().text_2xl().child("AegisTARA"))
-                    .child(columns),
+                div().flex().justify_center().py(px(48.)).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_8()
+                        .w(px(if self.server.is_some() { 1064. } else { 640. }))
+                        .max_w_full()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(div().text_2xl().child("AegisTARA"))
+                                .child(hint(tr("start-tagline"))),
+                        )
+                        .child(examples)
+                        .child(columns),
+                ),
             )
     }
 }

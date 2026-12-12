@@ -131,6 +131,11 @@ impl Window<'_> {
             .update(|_, cx| start.read(cx).error().map(str::to_owned))
     }
 
+    /// The start screen's error, when the start screen is shown.
+    fn error_on_start(&mut self) -> Option<String> {
+        self.on_start().then(|| self.error()).flatten()
+    }
+
     fn folder(&mut self) -> Option<PathBuf> {
         let wb = self.workbench()?;
         self.cx
@@ -268,6 +273,87 @@ fn new_workspace_creates_and_opens_an_empty_folder(cx: &mut TestAppContext) {
     for d in [&dir, &full] {
         let _ = fs::remove_dir_all(d);
     }
+}
+
+/// Each offered methodology makes a workspace that opens again with its own
+/// rules, whatever was open before.
+#[gpui::test]
+fn a_new_workspace_uses_the_chosen_rules(cx: &mut TestAppContext) {
+    let (issuer, keys) = issuer();
+    let lic = license_file(&issuer, &scratch("rules-lic"), now_secs() + 30 * DAY);
+    let mut w = open(cx, "rules", keys);
+    let start = w.start();
+    let offered: Vec<String> = w.cx.update(|_, cx| {
+        start
+            .read(cx)
+            .rule_sets()
+            .iter()
+            .map(|r| r.key.clone())
+            .collect()
+    });
+    assert_eq!(
+        offered,
+        ["iso21434-r155", "eu-cra", "stride-services-cloud"]
+    );
+    let key = |w: &mut Window<'_>| {
+        let wb = w.workbench().expect("workbench");
+        w.cx.update(|_, cx| {
+            let ws = wb.read(cx).workspace();
+            ws.project().methodology().key().to_owned()
+        })
+    };
+    let mut dirs = Vec::new();
+    for rules in &offered {
+        let dir = scratch(&format!("rules-{rules}"));
+        w.fill(&dir, &lic);
+        let start = w.start();
+        start.update(w.cx, |s, cx| {
+            s.set_rules(rules, cx);
+            s.create_local(cx);
+        });
+        w.cx.run_until_parked();
+        assert_eq!(key(&mut w), *rules);
+        w.run("back-to-start");
+        dirs.push(dir);
+    }
+    for (dir, rules) in dirs.iter().zip(&offered) {
+        w.open_local(dir, &lic);
+        assert_eq!(w.error_on_start(), None);
+        assert_eq!(key(&mut w), *rules);
+        w.run("back-to-start");
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+/// The demo opens without a license, reads as a project of its own, and
+/// Save As keeps it in a folder that opens again.
+#[gpui::test]
+fn the_demo_opens_without_a_license_and_can_be_kept(cx: &mut TestAppContext) {
+    let (issuer, keys) = issuer();
+    let dir = scratch("demo-kept");
+    let lic = license_file(&issuer, &scratch("demo-lic"), now_secs() + 30 * DAY);
+    let mut w = open(cx, "demo", keys);
+    let start = w.start();
+    start.update(w.cx, |s, cx| s.open_demo(cx));
+    w.cx.run_until_parked();
+    let wb = w.workbench().expect("workbench");
+    let (name, threats) = w.cx.update(|_, cx| {
+        let wb = wb.read(cx);
+        let threats = wb.workspace().project().threat_scenario_count();
+        (wb.project_name().to_owned(), threats)
+    });
+    assert_eq!(name, "Midnight at the Museum");
+    assert_eq!(threats, 12);
+    assert_eq!(w.folder(), None);
+    wb.update_in(w.cx, |w, window, cx| w.save_as(&dir, window, cx))
+        .expect("saved");
+    drop(wb); // holds the folder's lock
+    w.run("back-to-start");
+    assert!(w.on_start());
+    w.open_local(&dir, &lic);
+    assert_eq!(w.error_on_start(), None);
+    assert_eq!(w.folder().as_deref(), Some(dir.as_path()));
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]

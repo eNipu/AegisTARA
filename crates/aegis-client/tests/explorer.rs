@@ -356,7 +356,11 @@ fn analysis_and_settings_are_uncounted_project_only_leaves() {
     }
     let tara = ix.rows(&tara);
     for (folder, label, icon) in [
-        (F::Configurations, "Configurations", "settings-2"),
+        (
+            F::Configurations,
+            "Configuration and assumptions",
+            "settings-2",
+        ),
         (F::AttackerProfile, "Attacker profile", "eye"),
         (F::ProjectSettings, "Project settings", "settings-2"),
     ] {

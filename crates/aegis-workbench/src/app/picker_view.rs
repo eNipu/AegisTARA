@@ -261,15 +261,17 @@ impl MultiLinkPickerView {
                 .border_1()
                 .border_color(border)
                 .text_xs()
+                .max_w_full()
                 .child(
                     div()
                         .id(("picker-chip", ix))
+                        .min_w_0()
                         .flex()
                         .items_center()
                         .gap_1()
                         .cursor_pointer()
                         .when(has_vid, |d| d.child(div().text_color(muted).child(vid)))
-                        .child(div().truncate().child(label))
+                        .child(div().min_w_0().truncate().child(label))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_chip(selection, window, cx);
                         })),

@@ -92,10 +92,10 @@ pub use project_settings_tab::ProjectSettingsTab;
 pub use reports_tab::ReportsTab;
 pub use review_thread::ReviewThreadBody;
 pub use reviews_tab::{ReviewQueueItem, ReviewTargetChoice, ReviewsTab};
-pub use server::{METHODOLOGIES, ServerEvent, ServerPane};
+pub use server::{ServerEvent, ServerPane};
 pub use settings_tab::{AnalysisPage, SettingsTab, SettingsViews};
 pub use shell::{Screen, Shell};
-pub use start::{ServerSetup, StartConfig, StartEvent, StartScreen};
+pub use start::{RuleSet, ServerSetup, StartConfig, StartEvent, StartScreen};
 pub use status_bar::{RiskPill, StatusSnapshot, TableTelemetry};
 pub use summary_tab::SummaryTab;
 pub use table_tab::TableTab;
@@ -217,6 +217,24 @@ fn apply_tokens(tokens: &Tokens, font_size: gpui::Pixels, cx: &mut App) {
         c.sidebar_foreground = ink;
         c.sidebar_border = line;
         c.primary = accent;
+        c.primary_hover = accent.blend(ink.opacity(0.12));
+        c.primary_active = accent.blend(ink.opacity(0.24));
+        c.primary_foreground = surface;
+        // Buttons have colours of their own; without them they keep the
+        // black of the component library.
+        c.button_primary = c.primary;
+        c.button_primary_hover = c.primary_hover;
+        c.button_primary_active = c.primary_active;
+        c.button_primary_foreground = c.primary_foreground;
+        c.link = accent;
+        c.link_hover = c.primary_hover;
+        c.link_active = c.primary_active;
+        c.caret = accent;
+        c.progress_bar = accent;
+        c.slider_bar = accent;
+        c.drag_border = accent;
+        c.popover = surface;
+        c.popover_foreground = ink;
         c.ring = accent;
         c.accent = wash;
         c.list_active = wash;

@@ -809,6 +809,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
     let sections = profile.sections;
     let project = ws.project();
     let m = project.methodology();
+    catalog.speak(m);
     let names = m.element_names_for_lang(lang.code());
     let vocab = pages::vocabulary_for_lang(m, lang.code());
     let meth_line = methodology_line_lang(project, lang.code());

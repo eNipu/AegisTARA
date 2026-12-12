@@ -955,12 +955,17 @@ fn eu_cra_pack_is_canonical_and_evaluates_plain_likelihood() {
             "wireless-pairing-auth",
         ]
     );
-    assert!(
-        m.control_kinds()
-            .all(|k| m.control_kind_interface_kinds(k).is_empty())
-    );
+    let debug = m.control_kind("debug-port-locked").expect("preset");
+    let kinds: Vec<_> = m
+        .control_kind_interface_kinds(debug)
+        .iter()
+        .filter_map(|k| m.interface_kind_key(*k))
+        .collect();
+    assert_eq!(kinds, ["debug"]);
+    assert_eq!(m.interface_kinds().count(), 10);
+    assert_eq!(m.attacker_types().count(), 4);
     assert_eq!(m.key(), "eu-cra");
-    assert_eq!(m.version(), "0.1.0");
+    assert_eq!(m.version(), "0.2.0");
     assert_eq!(m.label(), "EU Cyber Resilience Act (Annex I)");
     assert!(!m.has_attack_potential());
     assert_eq!(m.feasibility_factor_count(), 0);

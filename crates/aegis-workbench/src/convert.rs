@@ -42,9 +42,9 @@ use std::sync::Arc;
 
 use aegis_client::folder::{WorkspaceFolder, is_workspace};
 use aegis_client::versions::{MAX_NAME_CHARS, VersionIdentity, VersionStore};
-use aegis_model::{Methodology, Project};
+use aegis_model::{Methodology, MethodologyPin, Project};
 use aegis_server::actor::Loaded;
-use aegis_server::store::BaselineMeta;
+use aegis_server::store::{BaselineMeta, ProjectMeta};
 use aegis_server::{FolderStore, ProjectId, ProjectStore};
 
 const SHOWN_CHARS: usize = 64;
@@ -272,6 +272,7 @@ pub fn convert_with(
     let mut archived = old.archived.clone();
     archived.left_behind = left_behind;
     let project = old.project.clone();
+    let methodology = Arc::clone(project.methodology());
     drop(WorkspaceFolder::create(&staging, &project).map_err(write)?);
     let (baselines_kept, not_imported) = old.import_versions(&staging, &methodology, by)?;
     drop(old); // the archive's store and lock must be closed before the rename
@@ -525,6 +526,28 @@ struct OldStore {
     archived: Archived,
 }
 
+/// The methodology the old project was made with: `given`, or the built-in
+/// pack (former versions included) its record names.
+fn methodology_of(
+    meta: &ProjectMeta,
+    given: &Arc<Methodology>,
+) -> Result<Arc<Methodology>, ConvertError> {
+    let (key, version) = (&meta.methodology_key, &meta.methodology_version);
+    if key == given.key() && version == given.version() {
+        return Ok(Arc::clone(given));
+    }
+    let pin = MethodologyPin::LegacyUnpinned {
+        key: key.clone(),
+        version: version.clone(),
+    };
+    Methodology::builtin_for(&pin)
+        .map(Arc::new)
+        .ok_or_else(|| ConvertError::OtherMethodology {
+            found: shown(&format!("{key} {version}")),
+            expected: shown(&format!("{} {}", given.key(), given.version())),
+        })
+}
+
 impl OldStore {
     /// Opens `archive` and reads its project, baselines and inventory.
     /// O(snapshot + ops).
@@ -533,21 +556,12 @@ impl OldStore {
             .enable_all()
             .build()
             .map_err(read)?;
-        let (store, project_id, loaded, baselines, figures, reviews, memberships) = runtime
-            .block_on(async {
+        let (store, project_id, loaded, methodology, baselines, figures, reviews, memberships) =
+            runtime.block_on(async {
                 let store = FolderStore::open_existing(archive).map_err(read)?;
                 let metas = store.list(1).await.map_err(read)?;
                 let meta = metas.into_iter().next().ok_or(ConvertError::NoProject)?;
-                let found = format!("{} {}", meta.methodology_key, meta.methodology_version);
-                let expected = format!("{} {}", methodology.key(), methodology.version());
-                if meta.methodology_key != methodology.key()
-                    || meta.methodology_version != methodology.version()
-                {
-                    return Err(ConvertError::OtherMethodology {
-                        found: shown(&found),
-                        expected: shown(&expected),
-                    });
-                }
+                let methodology = methodology_of(&meta, methodology)?;
                 let loaded = store
                     .load(meta.id)
                     .await
@@ -565,6 +579,7 @@ impl OldStore {
                     store,
                     meta.id,
                     loaded,
+                    methodology,
                     baselines,
                     figures,
                     reviews,
@@ -572,7 +587,7 @@ impl OldStore {
                 ))
             })?;
         let changes = loaded.ops.last().map_or(loaded.snapshot.seq, |op| op.seq);
-        let project = Loaded::rebuild(loaded, Arc::clone(methodology))
+        let project = Loaded::rebuild(loaded, methodology)
             .map_err(read)?
             .project()
             .clone();

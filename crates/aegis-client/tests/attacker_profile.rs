@@ -699,11 +699,18 @@ fn report_method_handles_zero_factor_pack_and_conditions_without_duplicate_exclu
     };
     assert_eq!(
         rows,
-        &[vec![
-            "Scalability".to_owned(),
-            "Non-scalable only".to_owned(),
-            String::new(),
-        ]]
+        &[
+            vec![
+                "Attacker type".to_owned(),
+                "All allowed".to_owned(),
+                "None".to_owned(),
+            ],
+            vec![
+                "Scalability".to_owned(),
+                "Non-scalable only".to_owned(),
+                String::new(),
+            ],
+        ]
     );
 
     // When conditions exist, Method does NOT emit a second Excluded elements and steps table.

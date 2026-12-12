@@ -1614,7 +1614,10 @@ fn what_if_previews_without_changing_then_applies_as_one_undo_step(cx: &mut Test
         w.what_if_view(&[])
             .choices
             .iter()
-            .flat_map(|c| c.picks.clone())
+            .flat_map(|c| {
+                let current = c.current;
+                c.options.clone().into_iter().filter(move |&p| p != current)
+            })
             .find(|&p| {
                 w.what_if_view(&[p])
                     .changes
@@ -1643,9 +1646,7 @@ fn what_if_previews_without_changing_then_applies_as_one_undo_step(cx: &mut Test
     assert!(vcx.read_entity(&tab, |t, _| t.view().picks.is_empty()));
     // Applied, so it is no longer offered; one undo offers it again.
     let offered = |vcx: &mut VisualTestContext| {
-        vcx.read_entity(&tab, |t, _| {
-            t.view().choices.iter().any(|c| c.picks.contains(&pick))
-        })
+        vcx.read_entity(&tab, |t, _| t.view().choices.iter().any(|c| c.offers(pick)))
     };
     assert!(!offered(vcx));
     vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
@@ -1993,24 +1994,19 @@ fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut
     };
     let general = rows("General");
     assert_eq!(general[0], "Sample project");
-    assert_eq!(general[1], "Product, phase and owner: Unrecorded");
     let methodology = rows("Methodology and scales");
     assert!(methodology[0].contains("ISO/SAE 21434 + UN R155"));
-    assert!(methodology[1].starts_with("Pinned digest: "));
-    assert!(methodology.contains(&"CAL is unavailable.".to_owned()));
-    assert_eq!(
-        rows("Risk acceptance")[1],
-        "Acceptance thresholds and designated approvers are unavailable."
-    );
+    let checksum = methodology[1]
+        .strip_prefix("Checksum: ")
+        .expect("pinned checksum");
+    assert_eq!(checksum.len(), 12);
+    assert_eq!(rows("Risk acceptance").len(), 1);
     let identifiers = rows("Identifiers");
     assert!(identifiers[0].contains("SC"));
     assert_eq!(identifiers[1], "At least two digits: T00, D00, SC00");
     let checks = rows("Checks");
     assert!(checks[0].starts_with("Built-in errors flag missing feasibility"));
-    assert_eq!(
-        checks[1],
-        "Project-specific severity overrides are unavailable."
-    );
+    assert_eq!(checks.len(), 1);
     // Standalone projects show local access, not hosted management.
     assert_eq!(rows("Members and roles"), ["Local access"]);
     // Installed catalogue, pinned template with a matching available update,
@@ -2128,39 +2124,28 @@ fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut
             .1
             .clone()
     };
-    let ja_m = ja_rows("方法論と尺度");
-    let feas = ja_m
+    assert!(ja_rows("方法論と尺度")[0].contains("バージョン"));
+    let matrices = ja_vcx.read_entity(&ja_wb, |w, cx| {
+        w.project_settings_tab()
+            .expect("Project settings")
+            .read(cx)
+            .matrices(cx)
+    });
+    let safety = matrices
         .iter()
-        .find(|r| r.starts_with("攻撃実現可能性 · "))
-        .expect("feasibility axis");
-    let ja_feas = ["高い", "中", "低い", "極めて低い"];
-    for label in ja_feas {
-        assert!(feas.contains(label));
+        .find(|m| m.categories.iter().any(|c| c == "安全性"))
+        .expect("safety matrix");
+    assert_eq!(safety.axis, "攻撃実現可能性");
+    let mut columns = safety.columns.clone();
+    columns.sort();
+    let mut expected = ["高い", "中", "低い", "極めて低い"].map(str::to_owned);
+    expected.sort();
+    assert_eq!(columns, expected);
+    assert!(safety.rows.iter().any(|(impact, _)| impact == "無視可能"));
+    let risks = ["リスク 1", "リスク 2", "リスク 3", "リスク 4", "リスク 5"];
+    for (_, cells) in &safety.rows {
+        assert!(cells.iter().all(|(risk, _)| risks.contains(&risk.as_str())));
     }
-    let safety = ja_m
-        .iter()
-        .find(|r| r.starts_with("安全性 · 無視可能: "))
-        .expect("safety matrix row");
-    let cells_part = safety.split_once(": ").expect("cells").1;
-    // Risk labels contain spaces ("リスク 1"); a new cell starts at a token
-    // with the matrix arrow.
-    let mut cells: Vec<String> = Vec::new();
-    for token in cells_part.split(' ') {
-        if token.contains('→') || cells.is_empty() {
-            cells.push(token.to_owned());
-        } else {
-            let last = cells.last_mut().expect("cell");
-            last.push(' ');
-            last.push_str(token);
-        }
-    }
-    assert_eq!(cells.len(), ja_feas.len());
-    for cell in &cells {
-        let (f, r) = cell.split_once('→').expect("matrix cell");
-        assert!(ja_feas.contains(&f));
-        assert!(["リスク 1", "リスク 2", "リスク 3", "リスク 4", "リスク 5"].contains(&r));
-    }
-    assert_eq!(ja_rows("一般")[1], "製品、フェーズ、オーナー：未記録");
     let ja_cover = ja_rows("レポートの既定値");
     assert_eq!(ja_cover[0], "組み込みプロファイル：Default");
     assert!(ja_cover.contains(&"ロゴ：未記録".to_owned()));

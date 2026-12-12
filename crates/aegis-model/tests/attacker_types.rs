@@ -137,7 +137,9 @@ fn a_pack_without_the_list_has_none() {
 
 #[test]
 fn packs_without_attacker_types_keep_their_digest() {
-    let m = Methodology::eu_cra().expect("built-in");
+    // Version 0.1.0 of the CRA pack has no attacker types.
+    let m = Methodology::read_pack(Methodology::retired_packs()[0]).expect("retired");
+    assert_eq!(m.attacker_type_count(), 0);
     assert_eq!(
         m.pack_digest(),
         "sha256:edc7c3167a254744362c472cf1c367b7c1e2f13d3e7edb9d80b94f76e57f03e9"

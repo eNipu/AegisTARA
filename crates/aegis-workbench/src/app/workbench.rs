@@ -326,7 +326,11 @@ impl Workbench {
     ) -> Self {
         let workspace = workbench_sample();
         let project = workspace.project();
-        let names = project.methodology().element_names().clone();
+        catalog.speak(project.methodology());
+        let names = project
+            .methodology()
+            .element_names_for_lang(catalog.language().code())
+            .clone();
         let index = ExplorerIndex::build(&workspace, &names, &catalog, SAMPLE_NAME);
         let tr = |id: &str| SharedString::from(catalog.tr(id));
 
@@ -1338,8 +1342,9 @@ impl Workbench {
                 let title = self.catalog.tr(label).into();
                 let name = self.name.clone().into();
                 let views = self.settings_views();
+                let catalog = Rc::clone(&self.catalog);
                 let wb = cx.weak_entity();
-                let e = cx.new(|cx| SettingsTab::new(title, name, page, views, wb, cx));
+                let e = cx.new(|cx| SettingsTab::new(title, name, page, views, catalog, wb, cx));
                 Tab {
                     handle: panel_handle(e.clone()),
                     body: Body::Analysis(e),
@@ -3206,7 +3211,7 @@ impl Workbench {
         let picks: Vec<_> = picks
             .iter()
             .copied()
-            .filter(|p| choices.iter().any(|c| c.picks.contains(p)))
+            .filter(|p| choices.iter().any(|c| c.offers(*p)))
             .collect();
         let edits: Vec<_> = picks.iter().map(|p| p.edit()).collect();
         // A preview copies and re-evaluates the project, so not without a pick:
@@ -3510,14 +3515,14 @@ impl Workbench {
                     })
             });
         let (on_query, on_pick, on_cancel) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
-        let tip = if commands_only {
-            "Commands only (> ...)"
+        let tip = self.catalog.tr(if commands_only {
+            "palette-commands-only"
         } else {
-            &self.catalog.tr("cmd-palette-tip")
-        };
+            "cmd-palette-tip"
+        });
         let command = Command::new(&p.state)
             .filterable(false)
-            .placeholder(tip.to_owned())
+            .placeholder(tip)
             .items(items)
             .on_query(move |q, _, cx| {
                 let _ = on_query.update(cx, |w, cx| {
@@ -3545,11 +3550,23 @@ impl Workbench {
             .bg(theme.title_bar)
             .text_xs()
             .text_color(theme.muted_foreground)
-            .child("↑↓ move")
-            .child("Enter open")
-            .child("\u{2318}Enter open beside")
-            .child("> commands only")
-            .child("Esc close");
+            .children(
+                [
+                    "palette-hint-move",
+                    "palette-hint-open",
+                    "palette-hint-beside",
+                    "palette-hint-commands",
+                    "palette-hint-close",
+                ]
+                .map(|key| {
+                    let keys = if cfg!(target_os = "macos") {
+                        "\u{2318}Enter"
+                    } else {
+                        "Ctrl+Enter"
+                    };
+                    self.catalog.tr_with(key, &[("keys", keys)])
+                }),
+            );
         let panel = div()
             .w(px(660.))
             .bg(theme.background)
@@ -3566,6 +3583,7 @@ impl Workbench {
                 .absolute()
                 .inset_0()
                 .flex()
+                .items_start()
                 .justify_center()
                 .pt(px(80.))
                 .capture_key_down(

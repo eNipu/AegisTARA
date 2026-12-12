@@ -1,5 +1,8 @@
 //! Analysis tabs for the attacker profile and configuration conditions.
 
+use std::rc::Rc;
+
+use aegis_client::assumptions::{AssumptionsView, assumptions_view};
 use aegis_client::attacker_profile::{
     AttackerProfileView, reset_edit, scalability_edit, select_all_attacker_types_edit,
     select_all_factor_edit, toggle_attacker_type_edit, toggle_chip_edit,
@@ -7,6 +10,7 @@ use aegis_client::attacker_profile::{
 use aegis_client::commands::Edit;
 use aegis_client::configuration::ConfigurationView;
 use aegis_client::i18n::Catalog;
+use aegis_client::view::UiState;
 use aegis_client::workspace::Workspace;
 use aegis_model::Project;
 use gpui::{
@@ -17,7 +21,7 @@ use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, section_heading, styled_chip};
+use super::widgets::{Segment, breadcrumb_bar, section_heading, segment, segments, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -28,6 +32,8 @@ pub struct SettingsViews {
     pub attacker: AttackerProfileView,
     /// The configuration conditions.
     pub configuration: ConfigurationView,
+    /// The assumptions.
+    pub assumptions: AssumptionsView,
 }
 
 impl SettingsViews {
@@ -37,6 +43,7 @@ impl SettingsViews {
         Self {
             attacker: aegis_client::attacker_profile::attacker_profile_view(ws, catalog),
             configuration: aegis_client::configuration::configuration_view(ws, catalog),
+            assumptions: assumptions_view(ws, &UiState::default(), catalog),
         }
     }
 }
@@ -57,6 +64,7 @@ pub struct SettingsTab {
     project_name: SharedString,
     page: AnalysisPage,
     views: SettingsViews,
+    catalog: Rc<Catalog>,
     workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
@@ -71,6 +79,7 @@ impl SettingsTab {
         project_name: SharedString,
         page: AnalysisPage,
         views: SettingsViews,
+        catalog: Rc<Catalog>,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -80,6 +89,7 @@ impl SettingsTab {
             project_name,
             page,
             views,
+            catalog,
             workbench,
             light: light(),
             dark: dark(),
@@ -128,6 +138,16 @@ impl SettingsTab {
         self.run(|_| Edit::SetConditionPresent { condition, present }, cx);
     }
 
+    /// Says whether an assumption holds.
+    pub fn set_assumption(
+        &mut self,
+        assumption: aegis_model::AssumptionId,
+        holds: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.run(|_| Edit::SetAssumptionHolds { assumption, holds }, cx);
+    }
+
     fn tokens(&self, cx: &Context<Self>) -> &Tokens {
         if cx.theme().is_dark() {
             &self.dark
@@ -159,7 +179,7 @@ impl Render for SettingsTab {
             let factor = col.factor;
             let all = chip(
                 format!("attacker-all-{}", col.key).into(),
-                "All",
+                &self.catalog.tr("attacker-profile-all"),
                 col.all_selected,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -203,11 +223,15 @@ impl Render for SettingsTab {
                 this.run(|p| scalability_edit(p, mode), cx);
             }))
         });
-        let reset = chip("attacker-reset".into(), "Reset to default", false)
-            .on_click(cx.listener(|this, _, _, cx| this.run(|_| reset_edit(), cx)));
+        let reset = chip(
+            "attacker-reset".into(),
+            &self.catalog.tr("attacker-profile-reset"),
+            false,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.run(|_| reset_edit(), cx)));
         let all_types = chip(
             "attacker-type-all".into(),
-            "All",
+            &self.catalog.tr("attacker-profile-all"),
             a.all_attacker_types_selected,
         )
         .on_click(cx.listener(|this, _, _, cx| {
@@ -230,48 +254,144 @@ impl Render for SettingsTab {
                     .child(all_types)
                     .children(types),
             )
-            .child(section_heading("SCALABILITY", muted))
+            .child(section_heading(
+                self.catalog
+                    .tr("attacker-profile-scalability")
+                    .to_uppercase(),
+                muted,
+            ))
             .child(h_flex().flex_wrap().gap_1().children(scalability))
             .child(
                 h_flex().gap_2().items_center().child(reset).child(
                     div()
                         .text_xs()
                         .text_color(muted)
-                        .child(format!("{} excluded", a.excluded_total)),
+                        .child(self.catalog.tr_with(
+                            "attacker-profile-excluded",
+                            &[("n", &a.excluded_total.to_string())],
+                        )),
                 ),
             );
 
         let cv = &self.views.configuration;
-        let rows = cv.rows.iter().map(|r| {
-            let (id, present) = (r.id, r.present);
+        let switch = |visual: &str, on: bool, yes: &str, no: &str| {
+            [(true, yes), (false, no)].map(|(value, key)| {
+                let state = if value == on {
+                    Segment::Current
+                } else {
+                    Segment::Other
+                };
+                segment(self.catalog.tr(key), state, &t).id(SharedString::from(format!(
+                    "switch-{visual}-{}",
+                    if value { "on" } else { "off" }
+                )))
+            })
+        };
+        let row = |visual: &str, name: &str, note: String, control: gpui::Div| {
             h_flex()
-                .gap_2()
+                .gap_3()
                 .items_center()
-                .py_1()
+                .py_2()
                 .border_b_1()
                 .border_color(line)
                 .child(
-                    chip(
-                        format!("condition-{}", r.visual_id).into(),
-                        "Present",
-                        r.present,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_condition(id, !present, cx);
-                    })),
+                    div()
+                        .w(px(44.))
+                        .flex_shrink_0()
+                        .text_color(muted)
+                        .child(visual.to_owned()),
                 )
-                .child(div().text_color(muted).child(r.visual_id.clone()))
-                .child(div().flex_1().child(r.name.clone()))
-                .child(div().text_xs().text_color(muted).child(format!(
-                    "{} elements, {} steps",
-                    r.needed_by_elements, r.needed_by_steps
-                )))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().child(name.to_owned()))
+                        .child(div().text_xs().text_color(muted).child(note)),
+                )
+                .child(control)
+        };
+        let rows = cv.rows.iter().map(|r| {
+            let id = r.id;
+            let [on, off] = switch(
+                &r.visual_id,
+                r.present,
+                "workbench-what-if-present",
+                "workbench-what-if-absent",
+            );
+            let note = self.catalog.tr_with(
+                "configuration-needed-by",
+                &[
+                    ("elements", &r.needed_by_elements.to_string()),
+                    ("steps", &r.needed_by_steps.to_string()),
+                ],
+            );
+            row(
+                &r.visual_id,
+                &r.name,
+                note,
+                segments(&t)
+                    .child(on.on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_condition(id, true, cx);
+                    })))
+                    .child(off.on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_condition(id, false, cx);
+                    }))),
+            )
         });
+        let av = &self.views.assumptions;
+        let assumptions = av.rows.iter().map(|r| {
+            let id = r.id;
+            let [on, off] = switch(
+                &r.visual_id,
+                r.holds,
+                "workbench-what-if-holds",
+                "workbench-what-if-fails",
+            );
+            let note = if r.excludes == 0 {
+                String::new()
+            } else {
+                self.catalog
+                    .tr_with("assumption-rules-out", &[("n", &r.excludes.to_string())])
+            };
+            row(
+                &r.visual_id,
+                &r.name,
+                note,
+                segments(&t)
+                    .child(on.on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_assumption(id, true, cx);
+                    })))
+                    .child(off.on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_assumption(id, false, cx);
+                    }))),
+            )
+        });
+        let empty = |none: bool, key: &str| {
+            none.then(|| div().text_color(muted).child(self.catalog.tr(key)))
+        };
+        let part = |key: &str, text: &str| {
+            v_flex()
+                .gap_1()
+                .child(
+                    div()
+                        .text_base()
+                        .font_semibold()
+                        .child(self.catalog.tr(key)),
+                )
+                .child(div().text_color(muted).child(text.to_owned()))
+        };
         let conditions = v_flex()
-            .gap_2()
-            .child(div().text_base().font_semibold().child(self.title.clone()))
-            .child(div().text_color(muted).child(cv.explainer.clone()))
-            .children(rows);
+            .gap_6()
+            .child(
+                part("conditions", &cv.explainer)
+                    .children(rows)
+                    .children(empty(cv.rows.is_empty(), "configuration-none")),
+            )
+            .child(
+                part("assumptions", &av.explainer)
+                    .children(assumptions)
+                    .children(empty(av.rows.is_empty(), "assumptions-none")),
+            );
         let body = match self.page {
             AnalysisPage::AttackerProfile => attacker,
             AnalysisPage::Configurations => conditions,

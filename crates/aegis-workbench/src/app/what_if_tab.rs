@@ -1,10 +1,11 @@
-//! What-if tab (`157-what-if`, APL-08): pick conditions or control statuses to
+//! What-if tab (`157-what-if`, APL-08): pick assumptions, conditions or control statuses to
 //! try, see which risks would change, then apply them as one undo step or
 //! discard them. The preview comes from `aegis_client::what_if`; nothing is
 //! written until Apply.
 
 use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
+use aegis_client::view::RiskView;
 use aegis_client::what_if::{Choice, Pick, RiskChange};
 use aegis_model::ControlStatus;
 use gpui::{
@@ -19,7 +20,10 @@ use std::rc::Rc;
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, section_heading, styled_chip};
+use super::widgets::{
+    Segment, breadcrumb_bar, columns, pill_box, section_heading, segment, segments,
+    tone_pill_colors,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -109,6 +113,18 @@ impl WhatIfTab {
         self.show(&picks, cx);
     }
 
+    /// What a click on a state does: the state the element has already drops
+    /// the pick, any other one is picked.
+    fn choose(&mut self, pick: Pick, cx: &mut Context<Self>) {
+        if self.view.choices.iter().any(|c| c.current == pick) {
+            let mut picks = self.view.picks.clone();
+            picks.retain(|p| !p.same_target(pick));
+            self.show(&picks, cx);
+        } else {
+            self.toggle(pick, cx);
+        }
+    }
+
     /// Forgets every pick. The project was never changed.
     pub fn discard(&mut self, cx: &mut Context<Self>) {
         self.show(&[], cx);
@@ -132,6 +148,8 @@ impl WhatIfTab {
 
     fn label(&self, pick: Pick) -> String {
         self.catalog.tr(match pick {
+            Pick::Assumption(_, true) => "workbench-what-if-holds",
+            Pick::Assumption(_, false) => "workbench-what-if-fails",
             Pick::Condition(_, true) => "workbench-what-if-present",
             Pick::Condition(_, false) => "workbench-what-if-absent",
             Pick::Control(_, ControlStatus::Implemented) => "workbench-what-if-implemented",
@@ -143,39 +161,46 @@ impl WhatIfTab {
 
 impl Render for WhatIfTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = if cx.theme().is_dark() {
-            &self.dark
-        } else {
-            &self.light
-        }
-        .clone();
+        let is_dark = cx.theme().is_dark();
+        let t = if is_dark { &self.dark } else { &self.light }.clone();
         let muted = color(&t.ink_muted);
-        let mut chip = 0usize;
+        let picked: Vec<Pick> = self.view.picks.clone();
+        let mut ix = 0usize;
+        let mut group = "";
         let mut choices = Vec::with_capacity(self.view.choices.len());
         for choice in &self.view.choices {
-            let mut chips = Vec::with_capacity(choice.picks.len());
-            for &pick in &choice.picks {
-                chip += 1;
-                let base = if self.view.picks.contains(&pick) {
-                    styled_chip(color(&t.accent_wash), color(&t.accent))
-                } else {
-                    styled_chip(color(&t.surface), color(&t.line))
-                };
-                chips.push(
-                    base.id(("what-if-pick", chip))
-                        .cursor_pointer()
-                        .child(self.label(pick))
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle(pick, cx))),
-                );
+            let heading = match choice.current {
+                Pick::Assumption(..) => "assumptions",
+                Pick::Condition(..) => "conditions",
+                Pick::Control(..) => "what-if-controls",
+            };
+            if heading != group {
+                group = heading;
+                choices.push(section_heading(self.catalog.tr(heading), muted).pt_3());
             }
+            let changed = picked.iter().any(|p| p.same_target(choice.current));
+            let states = choice.options.iter().map(|&pick| {
+                ix += 1;
+                let state = if picked.contains(&pick) {
+                    Segment::Picked
+                } else if pick == choice.current && !changed {
+                    Segment::Current
+                } else {
+                    Segment::Other
+                };
+                segment(self.label(pick), state, &t)
+                    .id(("what-if-pick", ix))
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose(pick, cx)))
+            });
+            let states = segments(&t).children(states.collect::<Vec<_>>());
             choices.push(
                 v_flex()
                     .gap_1()
-                    .py_1()
+                    .py_2()
                     .border_b_1()
                     .border_color(color(&t.line))
-                    .child(div().text_xs().child(choice.name.clone()))
-                    .child(h_flex().flex_wrap().gap_1().children(chips)),
+                    .child(div().text_sm().child(choice.name.clone()))
+                    .child(h_flex().child(states)),
             );
         }
         let message = |key: &str| {
@@ -196,19 +221,37 @@ impl Render for WhatIfTab {
             Ok(_) if self.view.picks.is_empty() => message("workbench-what-if-pick"),
             Ok(changes) if changes.is_empty() => message("workbench-what-if-none"),
             Ok(changes) => v_flex().children(changes.iter().map(|c| {
-                let step = |key: &str, (old, new): &(String, String)| {
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("{}: {old} → {new}", self.catalog.tr(key)))
+                let pill = |risk: &Option<RiskView>| match risk {
+                    Some(r) => {
+                        let (bg, fg) = tone_pill_colors(r.tone, is_dark, &t);
+                        pill_box(bg, fg).child(r.label.clone())
+                    }
+                    None => pill_box(color(&t.raised), muted).child(self.catalog.tr("not-rated")),
+                };
+                let step = |key: &str, (old, new): &(Option<RiskView>, Option<RiskView>)| {
+                    (old != new).then(|| {
+                        h_flex()
+                            .gap_2()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .w(px(150.))
+                                    .text_color(muted)
+                                    .child(self.catalog.tr(key)),
+                            )
+                            .child(pill(old))
+                            .child(div().text_color(muted).child("→"))
+                            .child(pill(new))
+                    })
                 };
                 v_flex()
-                    .py_1()
+                    .gap_1()
+                    .py_2()
                     .border_b_1()
                     .border_color(color(&t.line))
-                    .child(div().text_xs().font_semibold().child(c.name.clone()))
-                    .child(step("workbench-what-if-inherent", &c.inherent))
-                    .child(step("workbench-what-if-residual", &c.residual))
+                    .child(div().text_sm().font_semibold().child(c.name.clone()))
+                    .children(step("workbench-what-if-inherent", &c.inherent))
+                    .children(step("workbench-what-if-residual", &c.residual))
             })),
         };
         let nothing = self.view.picks.is_empty();
@@ -235,28 +278,21 @@ impl Render for WhatIfTab {
             .id("what-if-tab")
             .track_focus(&self.focus_handle)
             .size_full()
-            .bg(color(&t.sidebar))
+            .bg(color(&t.surface))
             .text_color(color(&t.ink))
             .child(breadcrumb_bar(&crumbs, None, &t))
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_start()
+                columns()
                     .child(
                         div()
                             .id("what-if-choices")
-                            .w(px(320.))
+                            .w(px(360.))
                             .h_full()
                             .flex_shrink_0()
                             .overflow_y_scroll()
                             .p_3()
                             .border_r_1()
                             .border_color(color(&t.line))
-                            .child(section_heading(
-                                self.catalog.tr("workbench-what-if-change"),
-                                muted,
-                            ))
                             .children(choices),
                     )
                     .child(

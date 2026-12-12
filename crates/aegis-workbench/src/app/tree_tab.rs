@@ -61,6 +61,9 @@ pub struct TreeTab {
     ghosts: HashMap<usize, GhostTreeNode>,
     pub(super) focused_ghost: Option<SuggestionId>,
     fit_new_ghosts: bool,
+    /// The zoom and origin of the last fit. While they are unchanged, the
+    /// tree is fitted again when the canvas changes its size.
+    fitted: Option<(f32, Point)>,
     base_marks: HashMap<NodeId, BaseMark>,
     pub(super) selected: Option<NodeId>,
     viewport: Viewport,
@@ -114,6 +117,7 @@ impl TreeTab {
             ghosts: HashMap::new(),
             focused_ghost: None,
             fit_new_ghosts: false,
+            fitted: None,
             base_marks: HashMap::new(),
             selected: selected_node,
             viewport: Viewport::new(Size::new(DEFAULT_VIEW_W, DEFAULT_VIEW_H)),
@@ -435,6 +439,7 @@ impl TreeTab {
     pub fn fit_to_view(&mut self) {
         if !self.scene.is_empty() {
             self.viewport.fit(self.scene.bounds(), 32.0);
+            self.fitted = Some((self.viewport.zoom, self.viewport.origin));
         }
     }
 
@@ -467,6 +472,7 @@ impl TreeTab {
     /// Takes the canvas size the layout gave it.
     fn measured(&mut self, size: Size, cx: &mut Context<Self>) {
         let resized = self.viewport.size != size;
+        let untouched = self.fitted == Some((self.viewport.zoom, self.viewport.origin));
         self.viewport.size = size;
         let visible = self.viewport.world_rect();
         let need_fit = std::mem::take(&mut self.fit_new_ghosts)
@@ -479,7 +485,7 @@ impl TreeTab {
                             || !visible.contains(Point::new(rect.right(), rect.bottom()))
                     })
             });
-        if need_fit {
+        if need_fit || (resized && untouched) {
             self.fit_to_view();
         }
         if resized || need_fit {
@@ -1060,7 +1066,10 @@ impl Render for TreeTab {
         let edge_layer = canvas(
             move |bounds: Bounds<Pixels>, _, cx| {
                 let size = Size::new(f32::from(bounds.size.width), f32::from(bounds.size.height));
-                me.update(cx, |t, cx| t.measured(size, cx));
+                // Changes made while drawing do not draw again, so the size is
+                // taken over right after this frame.
+                let me = me.clone();
+                cx.defer(move |cx| me.update(cx, |t, cx| t.measured(size, cx)));
             },
             move |bounds: Bounds<Pixels>, (), window, _cx| {
                 let ox = bounds.origin.x;
@@ -1086,13 +1095,20 @@ impl Render for TreeTab {
 
         let (ex_bg, ex_fg) = tone_pill_colors(ClientTone::Medium, dark_mode, &t);
         let scaled = |length| px(length * zoom);
-        let line_height = scaled(18.0);
+        // A card has room for every detail. While it shows only the name and
+        // the rating, larger text keeps it readable in a small tree.
+        let text_scale = if detail == DetailLevel::Compact {
+            2.0
+        } else {
+            1.0
+        };
+        let line_height = scaled(18.0 * text_scale);
         let cell = || {
             div()
                 .min_w_0()
                 .h(line_height)
                 .line_height(line_height)
-                .text_size(scaled(12.0))
+                .text_size(scaled(12.0 * text_scale))
                 .truncate()
         };
         let row = || h_flex().flex_none().h(line_height).gap(scaled(4.0));
@@ -1246,10 +1262,14 @@ impl Render for TreeTab {
                         .flex_col()
                         .child(
                             row()
-                                .items_center()
+                                .items_start()
+                                .when(detail == DetailLevel::Compact, |d| d.h(line_height * 2.0))
                                 .child(
                                     cell()
                                         .flex_1()
+                                        .when(detail == DetailLevel::Compact, |d| {
+                                            d.h(line_height * 2.0).whitespace_normal().line_clamp(2)
+                                        })
                                         .font_semibold()
                                         .text_color(color(&t.ink))
                                         .child(label),
@@ -1285,7 +1305,12 @@ impl Render for TreeTab {
                             row()
                                 .items_center()
                                 .when(ghost.is_none_or(|g| g.feasibility.is_some()), |d| {
-                                    d.child(cell().text_color(color(&t.ink_muted)).child(score))
+                                    d.child(
+                                        cell()
+                                            .flex_none()
+                                            .text_color(color(&t.ink_muted))
+                                            .child(score),
+                                    )
                                 })
                                 .when_some(via, |d, v| {
                                     d.child(
@@ -1305,17 +1330,21 @@ impl Render for TreeTab {
                                             .rounded_sm()
                                             .bg(color(&t.accent_wash))
                                             .text_color(color(&t.accent))
-                                            .child(format!("capped: {c}")),
+                                            .child(self.catalog.tr_with(
+                                                "workbench-tree-capped",
+                                                &[("control", &c)],
+                                            )),
                                     )
                                 })
                                 .when_some(excluded, |d, _| {
                                     d.child(
                                         cell()
+                                            .flex_none()
                                             .px(scaled(4.0))
                                             .rounded_sm()
                                             .bg(ex_bg)
                                             .text_color(ex_fg)
-                                            .child("excluded"),
+                                            .child(self.catalog.tr("grid-excluded-badge")),
                                     )
                                 }),
                         )

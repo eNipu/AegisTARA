@@ -80,7 +80,7 @@ fn every_component_and_flow_is_drawn_on_panels_that_fit_the_page() {
         let label = format!("DF{i:02}");
         assert!(texts.contains(&label.as_str()), "no line for {label}");
     }
-    assert!(texts.contains(&"[Chassis]"));
+    assert!(texts.contains(&"Chassis"));
     for panel in &figure.panels {
         let (w, h) = panel.size;
         assert!(w <= 520.0 && h <= 540.0, "{w}x{h}");

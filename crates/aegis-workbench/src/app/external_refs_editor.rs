@@ -545,6 +545,7 @@ impl Render for ExternalRefsEditor {
 
         h_flex()
             .id("external-refs-editor")
+            .items_stretch()
             .flex_1()
             .min_h_0()
             .gap_3()

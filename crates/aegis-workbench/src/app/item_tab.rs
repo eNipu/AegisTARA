@@ -89,6 +89,8 @@ pub enum ItemPage {
 }
 
 const DRAG_THRESHOLD_PX: f32 = 4.0;
+/// The smallest zoom chosen without the user.
+const READABLE_ZOOM: f32 = 0.6;
 const ITEM_ZOOM_MIN: f32 = 0.4;
 const ITEM_ZOOM_MAX: f32 = 2.5;
 
@@ -129,6 +131,9 @@ pub struct ItemTab {
     drag: Option<BoxDrag>,
     suppress_click: bool,
     zoom: f32,
+    /// Whether the zoom follows the size of the drawing area: until the user
+    /// zooms.
+    auto_zoom: bool,
     pub(super) refocus: bool,
     light: Tokens,
     dark: Tokens,
@@ -174,6 +179,7 @@ impl ItemTab {
             drag: None,
             suppress_click: false,
             zoom: 1.0,
+            auto_zoom: true,
             refocus: false,
             light: light(),
             dark: dark(),
@@ -194,18 +200,21 @@ impl ItemTab {
 
     /// Zooms the schematic in by 20%.
     pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        self.auto_zoom = false;
         self.zoom = (self.zoom * 1.2).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
         cx.notify();
     }
 
     /// Zooms the schematic out by 20%.
     pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
+        self.auto_zoom = false;
         self.zoom = (self.zoom / 1.2).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
         cx.notify();
     }
 
     /// Resets schematic zoom to 100%.
     pub fn zoom_reset(&mut self, cx: &mut Context<Self>) {
+        self.auto_zoom = false;
         self.zoom = 1.0;
         cx.notify();
     }
@@ -213,8 +222,23 @@ impl ItemTab {
     /// Zooms the schematic smoothly from a touchpad pinch gesture.
     pub fn zoom_by_pinch(&mut self, delta: f32, cx: &mut Context<Self>) {
         let factor = (1.0 + delta).clamp(0.5, 2.0);
+        self.auto_zoom = false;
         self.zoom = (self.zoom * factor).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
         cx.notify();
+    }
+
+    /// Takes the size of the drawing area and shrinks the schematic to it,
+    /// as far as it stays readable.
+    fn measured(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
+        let Some(d) = self.diagram.as_ref().filter(|_| self.auto_zoom) else {
+            return;
+        };
+        let fit = (width / d.size.w.max(1.0)).min(height / d.size.h.max(1.0));
+        let zoom = fit.clamp(READABLE_ZOOM, 1.0);
+        if (zoom - self.zoom).abs() > 0.005 {
+            self.zoom = zoom;
+            cx.notify();
+        }
     }
 
     /// Shows `page`; leaving the Text page stores every open text.
@@ -924,8 +948,21 @@ impl Render for ItemTab {
                 .children(rows)
                 .child(edit)
         });
+        let me = cx.entity();
+        let measure = canvas(
+            move |bounds: Bounds<Pixels>, _, cx| {
+                let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                let me = me.clone();
+                cx.defer(move |cx| me.update(cx, |t, cx| t.measured(w - 24.0, h - 24.0, cx)));
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .inset_0();
         root.child(header).child(
             h_flex()
+                .relative()
+                .child(measure)
                 .flex_1()
                 .w_full()
                 .min_h_0()

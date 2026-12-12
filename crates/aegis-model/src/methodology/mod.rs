@@ -9,6 +9,7 @@
 //! [`Property`], [`ThreatCategory`], [`CatalogScheme`]) that ops and
 //! entities carry. Text keys are resolved to indices once, at the boundary.
 
+mod builtin;
 mod catalog;
 mod cra;
 mod iso21434;

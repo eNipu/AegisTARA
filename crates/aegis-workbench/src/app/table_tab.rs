@@ -1,5 +1,6 @@
 //! Column-spec-driven GPUI table tab state and UI-14 presentation.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::{rc::Rc, sync::Arc};
 
@@ -88,6 +89,19 @@ pub(super) fn excluded_stripe(excluded: bool, tokens: &Tokens) -> Div {
     slot.child(stripes)
 }
 
+/// How much of the free space at the right of a table `col` takes.
+///
+/// Names get most of it, so they are cut off last. A column the user has
+/// sized keeps that width.
+fn grow_weight(col: &ColumnSpec, sized: bool) -> f32 {
+    match col.kind {
+        _ if sized => 0.,
+        ColumnKind::Name | ColumnKind::EditableText => 4.,
+        _ if col.width >= 160 => 1.,
+        _ => 0.,
+    }
+}
+
 /// Minimum and maximum draggable column width in logical pixels.
 pub(super) const MIN_COL_WIDTH: u16 = 48;
 pub(super) const MAX_COL_WIDTH: u16 = 640;
@@ -127,6 +141,9 @@ pub struct TableTab {
     pub(super) widths: BTreeMap<&'static str, u16>,
     /// Active mouse drag resizing a column, if any.
     pub(super) col_resize: Option<ColResize>,
+    /// The drawn width of each column, which is larger than
+    /// [`TableTab::width_of`] while it takes free space.
+    pub(super) drawn_widths: Rc<RefCell<BTreeMap<&'static str, f32>>>,
     pub(super) filter_col: Option<&'static str>,
     pub(super) filter_input: Entity<InputState>,
     pub(super) syncing_filter: bool,
@@ -203,6 +220,7 @@ impl TableTab {
             chooser_open: false,
             chooser_cursor: 0,
             widths: BTreeMap::new(),
+            drawn_widths: Rc::default(),
             col_resize: None,
             filter_col: None,
             filter_input,
@@ -366,6 +384,15 @@ impl TableTab {
             return r.live_width;
         }
         self.widths.get(col.key).copied().unwrap_or(col.width)
+    }
+
+    /// A cell of `col` that also takes its share of the free space.
+    fn column_box(&self, col: &ColumnSpec, border: Hsla) -> Div {
+        let sized =
+            self.widths.contains_key(col.key) || self.col_resize.is_some_and(|r| r.key == col.key);
+        let mut cell = cell_box(self.width_of(col), border);
+        cell.style().flex_grow = Some(grow_weight(col, sized));
+        cell
     }
 
     /// The currently visible column specifications, in the user's order.
@@ -588,7 +615,7 @@ impl TableTab {
             _ => body,
         };
         let stride = self.visible_cols.len().max(1);
-        cell_box(self.width_of(col), line)
+        self.column_box(col, line)
             .id(("table-cell", vis_row * stride + vis_col))
             .when(self.compact_density, |d| d.py_0p5())
             .when(!self.compact_density, |d| d.py_1())
@@ -664,7 +691,19 @@ impl TableTab {
                 let active = self.filters.column(key).is_some() || self.filter_col == Some(key);
                 let resizing = self.col_resize.is_some_and(|r| r.key == key);
                 let default_width = col.width;
-                let current_width = self.width_of(col);
+                let drawn = Rc::clone(&self.drawn_widths);
+                let record = Rc::clone(&drawn);
+                let measure = gpui::canvas(
+                    move |bounds, _, _| {
+                        record
+                            .borrow_mut()
+                            .insert(key, f32::from(bounds.size.width));
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .inset_0();
+                let spec_width = self.width_of(col);
                 let handle = div()
                     .id(("table-col-resize", vis_col))
                     .absolute()
@@ -683,18 +722,24 @@ impl TableTab {
                                 this.col_resize = None;
                                 this.set_column_width(key, default_width, cx);
                             } else {
+                                let width = drawn.borrow().get(key).map_or(spec_width, |w| {
+                                    w.round()
+                                        .clamp(f32::from(MIN_COL_WIDTH), f32::from(MAX_COL_WIDTH))
+                                        as u16
+                                });
                                 this.col_resize = Some(ColResize {
                                     key,
                                     start_x: f32::from(ev.position.x),
-                                    start_width: current_width,
-                                    live_width: current_width,
+                                    start_width: width,
+                                    live_width: width,
                                 });
                                 cx.notify();
                             }
                         }),
                     );
-                cell_box(current_width, line)
+                self.column_box(col, line)
                     .relative()
+                    .child(measure)
                     .when(self.compact_density, |d| d.py_0p5())
                     .when(!self.compact_density, |d| d.py_1p5())
                     .flex()

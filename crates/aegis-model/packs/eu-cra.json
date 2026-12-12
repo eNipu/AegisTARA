@@ -3,7 +3,7 @@
   "version": 1,
   "methodology": {
     "key": "eu-cra",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "label": "EU Cyber Resilience Act (Annex I)",
     "element_names": {
       "asset": {
@@ -356,6 +356,48 @@
         }
       }
     ],
+    "interface_kinds": [
+      {
+        "key": "ethernet",
+        "label": "Ethernet"
+      },
+      {
+        "key": "wifi",
+        "label": "Wi-Fi"
+      },
+      {
+        "key": "bluetooth",
+        "label": "Bluetooth"
+      },
+      {
+        "key": "nfc",
+        "label": "NFC"
+      },
+      {
+        "key": "cellular",
+        "label": "Cellular"
+      },
+      {
+        "key": "usb",
+        "label": "USB"
+      },
+      {
+        "key": "debug",
+        "label": "Debug port"
+      },
+      {
+        "key": "serial",
+        "label": "Serial or field bus"
+      },
+      {
+        "key": "web-api",
+        "label": "Web API"
+      },
+      {
+        "key": "user-interface",
+        "label": "User interface"
+      }
+    ],
     "attack_types": [
       {
         "key": "firmware-modification",
@@ -396,6 +438,56 @@
       {
         "key": "side-channel",
         "label": "Side channel"
+      }
+    ],
+    "attacker_types": [
+      {
+        "key": "opportunist",
+        "label": "Opportunist"
+      },
+      {
+        "key": "remote-attacker",
+        "label": "Remote attacker"
+      },
+      {
+        "key": "insider",
+        "label": "Insider"
+      },
+      {
+        "key": "organised-crime",
+        "label": "Organised crime"
+      }
+    ],
+    "verification_methods": [
+      {
+        "key": "review",
+        "label": "Review"
+      },
+      {
+        "key": "analysis",
+        "label": "Analysis"
+      },
+      {
+        "key": "test",
+        "label": "Test"
+      },
+      {
+        "key": "penetration-test",
+        "label": "Penetration test"
+      }
+    ],
+    "verification_results": [
+      {
+        "key": "open",
+        "label": "Open"
+      },
+      {
+        "key": "passed",
+        "label": "Passed"
+      },
+      {
+        "key": "failed",
+        "label": "Failed"
       }
     ],
     "control_kinds": [
@@ -439,6 +531,9 @@
       {
         "key": "debug-port-locked",
         "label": "Debug port locked",
+        "interface_kinds": [
+          "debug"
+        ],
         "rules": {
           "debug-access": "low",
           "flash-read-out": "low"
@@ -447,6 +542,12 @@
       {
         "key": "network-firewall",
         "label": "Firewall and network segmentation",
+        "interface_kinds": [
+          "ethernet",
+          "wifi",
+          "cellular",
+          "web-api"
+        ],
         "rules": {
           "remote-network": "low"
         }
@@ -454,6 +555,11 @@
       {
         "key": "wireless-pairing-auth",
         "label": "Authenticated wireless pairing",
+        "interface_kinds": [
+          "wifi",
+          "bluetooth",
+          "nfc"
+        ],
         "rules": {
           "wireless-proximity": "low"
         }
@@ -461,6 +567,109 @@
     ],
     "translations": {
       "ja": {
+        "label": "EUサイバーレジリエンス法（附属書I）",
+        "element_names": {
+          "component": {
+            "singular": "コンポーネント",
+            "plural": "コンポーネント"
+          },
+          "interface": {
+            "singular": "インターフェース",
+            "plural": "インターフェース"
+          },
+          "data_flow": {
+            "singular": "データフロー",
+            "plural": "データフロー"
+          },
+          "trust_boundary": {
+            "singular": "信頼境界",
+            "plural": "信頼境界"
+          },
+          "asset": {
+            "singular": "資産",
+            "plural": "資産"
+          },
+          "damage_scenario": {
+            "singular": "被害",
+            "plural": "被害"
+          },
+          "threat_scenario": {
+            "singular": "脅威シナリオ",
+            "plural": "脅威シナリオ"
+          },
+          "attack_tree": {
+            "singular": "アタックツリー",
+            "plural": "アタックツリー"
+          },
+          "security_control": {
+            "singular": "セキュリティ対策",
+            "plural": "セキュリティ対策"
+          },
+          "cybersecurity_goal": {
+            "singular": "セキュリティ要件",
+            "plural": "セキュリティ要件"
+          },
+          "cybersecurity_claim": {
+            "singular": "サイバーセキュリティ主張",
+            "plural": "サイバーセキュリティ主張"
+          },
+          "feasibility": "発生可能性"
+        },
+        "impact_categories": {
+          "availability-continuity": "可用性と必須機能",
+          "data-privacy": "データとプライバシー",
+          "financial-material": "財務・物的損害",
+          "safety-health": "健康と安全"
+        },
+        "impact_levels": {
+          "major": "重大",
+          "moderate": "中程度",
+          "negligible": "無視可能",
+          "severe": "深刻"
+        },
+        "feasibility_levels": {
+          "high": "高い",
+          "low": "低い",
+          "medium": "中",
+          "very-low": "極めて低い"
+        },
+        "risk_levels": {
+          "critical": "重大",
+          "high": "高",
+          "low": "低",
+          "medium": "中"
+        },
+        "properties": {
+          "authenticity": "真正性",
+          "authorization": "認可",
+          "availability": "可用性",
+          "confidentiality": "機密性",
+          "integrity": "完全性",
+          "non-repudiation": "否認防止"
+        },
+        "threat_categories": {
+          "denial-of-service": "サービス拒否",
+          "elevation-of-privilege": "権限昇格",
+          "information-disclosure": "情報漏洩",
+          "repudiation": "否認",
+          "spoofing": "なりすまし",
+          "tampering": "改ざん"
+        },
+        "catalog_schemes": {
+          "cra-annex1": "EU CRA 附属書I"
+        },
+        "interface_kinds": {
+          "bluetooth": "Bluetooth",
+          "cellular": "セルラー",
+          "debug": "デバッグポート",
+          "ethernet": "Ethernet",
+          "nfc": "NFC",
+          "serial": "シリアル／フィールドバス",
+          "usb": "USB",
+          "user-interface": "ユーザーインターフェース",
+          "web-api": "Web API",
+          "wifi": "Wi-Fi"
+        },
         "attack_types": {
           "bootloader-exploit": "ブートローダの脆弱性悪用",
           "debug-access": "デバッグアクセス",
@@ -472,6 +681,23 @@
           "remote-network": "リモートネットワーク",
           "side-channel": "サイドチャネル",
           "wireless-proximity": "近接無線"
+        },
+        "attacker_types": {
+          "insider": "内部関係者",
+          "opportunist": "愉快犯",
+          "organised-crime": "組織犯罪",
+          "remote-attacker": "リモート攻撃者"
+        },
+        "verification_methods": {
+          "analysis": "解析",
+          "penetration-test": "侵入テスト",
+          "review": "レビュー",
+          "test": "試験"
+        },
+        "verification_results": {
+          "failed": "不合格",
+          "open": "未実施",
+          "passed": "合格"
         },
         "control_kinds": {
           "debug-port-locked": "デバッグポートのロック",

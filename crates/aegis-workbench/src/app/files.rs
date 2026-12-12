@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use aegis_client::demo::{demo_name, demo_workspace};
 use aegis_client::explorer::ExplorerState;
 use aegis_client::folder::{FolderError, WorkspaceFolder};
 use aegis_client::license_file::LocalLicense;
@@ -317,6 +318,14 @@ impl Workbench {
         parts.join(" ")
     }
 
+    /// Shows the demo project, in the app's language. It is in no folder;
+    /// Save As keeps it.
+    pub fn show_demo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let language = self.catalog.language();
+        let project = demo_workspace(language).project().clone();
+        self.replace(project, demo_name(language).to_owned(), None, window, cx);
+    }
+
     /// Shows `project` named `name` from `folder` (`None`: not a folder),
     /// with no undo history, no open tabs but the overview.
     fn replace(
@@ -353,7 +362,11 @@ impl Workbench {
         }
         let project = ws.project();
         self.methodology = Arc::clone(project.methodology());
-        self.names = project.methodology().element_names().clone();
+        self.catalog.speak(&self.methodology);
+        self.names = project
+            .methodology()
+            .element_names_for_lang(self.catalog.language().code())
+            .clone();
         self.saved_seq = ws.confirmed_seq();
         self.workspace = ws;
         self.editor_dirty = false;

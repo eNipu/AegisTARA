@@ -15,7 +15,7 @@ pub use aegis_client::inspector::{
 use aegis_client::picker::MultiLinkPicker;
 use aegis_client::relations::{self, ElementKind, RelationKey};
 use aegis_client::review::target_for_selection;
-use aegis_client::view::Selection;
+use aegis_client::view::{RiskView, Selection};
 use aegis_client::what_if::{WhatIf, if_condition_off};
 use aegis_client::workspace::Workspace;
 use aegis_model::{ElementId, NodeId, TreeId};
@@ -23,7 +23,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Div, Entity, EntityId, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
@@ -37,6 +37,12 @@ use super::review_thread::ReviewThreadBody;
 use super::widgets::{chip_box, pill_box, section_heading, tone_pill_colors};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
+
+/// A tooltip with the full text of a chip that may be cut off.
+fn tip(text: &str) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView + 'static {
+    let text = SharedString::from(text.to_owned());
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
 
 /// Relation-backed inspector dock panel driven by [`inspector_view`] (WBX-06, UI-15).
 pub struct InspectorPanel {
@@ -356,12 +362,24 @@ impl InspectorPanel {
             .text_color(fg)
             .cursor_pointer()
             .when(!cause.role.is_empty(), |d| {
-                d.child(div().text_color(muted).child(format!("{}:", cause.role)))
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(muted)
+                        .child(format!("{}:", cause.role)),
+                )
             })
             .when(!cause.visual_id.is_empty(), |d| {
-                d.child(div().text_color(muted).child(cause.visual_id.clone()))
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(muted)
+                        .child(cause.visual_id.clone()),
+                )
             })
-            .child(div().truncate().child(cause.label.clone()))
+            .child(div().min_w_0().truncate().child(cause.label.clone()))
+            .max_w_full()
+            .tooltip(tip(&cause.label))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_chip(target, window, cx);
             }))
@@ -448,13 +466,26 @@ impl InspectorPanel {
                     let (bg, pill_fg) = tone_pill_colors(tone, is_dark, tokens);
                     pill_box(bg, pill_fg).child(f.value.clone())
                 }
-                None => div().text_xs().text_color(fg).child(f.value.clone()),
+                None => div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_right()
+                    .text_xs()
+                    .text_color(fg)
+                    .child(f.value.clone()),
             };
             h_flex()
                 .justify_between()
-                .items_center()
+                .items_start()
                 .gap_2()
-                .child(div().text_xs().text_color(muted).child(f.label.clone()))
+                .child(
+                    div()
+                        .max_w(px(130.))
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(f.label.clone()),
+                )
                 .child(val)
         });
         v_flex()
@@ -624,20 +655,27 @@ impl InspectorPanel {
         let (muted, fg) = (cx.theme().muted_foreground, cx.theme().foreground);
         let n = what.changes.len();
         let summary = if n == 0 {
-            "No risk changes.".to_owned()
+            self.catalog.tr("inspector-if-off-none")
         } else {
-            format!("{n} risk(s) change.")
+            self.catalog
+                .tr_with("inspector-if-off-some", &[("n", &n.to_string())])
+        };
+        let label = |r: &Option<RiskView>| {
+            r.as_ref()
+                .map_or_else(|| self.catalog.tr("not-rated"), |r| r.label.clone())
         };
         let rows = what.changes.iter().map(|c| {
-            div()
-                .text_xs()
-                .text_color(fg)
-                .child(format!("{}: {} -> {}", c.name, c.residual.0, c.residual.1))
+            div().text_xs().text_color(fg).child(format!(
+                "{}: {} → {}",
+                c.name,
+                label(&c.residual.0),
+                label(&c.residual.1)
+            ))
         });
         let button = Button::new("inspector-switch-off")
             .ghost()
             .xsmall()
-            .label("Switch off")
+            .label(self.catalog.tr("inspector-switch-off"))
             .disabled(read_only)
             .on_click(cx.listener(|this, _, _, cx| this.switch_off(cx)));
         v_flex()
@@ -647,7 +685,7 @@ impl InspectorPanel {
                 h_flex()
                     .justify_between()
                     .items_center()
-                    .child(section_heading("If switched off", muted))
+                    .child(section_heading(self.catalog.tr("inspector-if-off"), muted))
                     .child(button),
             )
             .child(div().text_xs().text_color(fg).child(summary))
@@ -757,9 +795,16 @@ impl InspectorPanel {
                 .text_color(fg)
                 .cursor_pointer()
                 .when(!chip.visual_id.is_empty(), |d| {
-                    d.child(div().text_color(muted).child(chip.visual_id.clone()))
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(muted)
+                            .child(chip.visual_id.clone()),
+                    )
                 })
-                .child(div().truncate().child(chip.label.clone()))
+                .child(div().min_w_0().truncate().child(chip.label.clone()))
+                .max_w_full()
+                .tooltip(tip(&chip.label))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_chip(target, window, cx);
                 }))

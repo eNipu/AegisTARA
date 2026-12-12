@@ -6820,8 +6820,16 @@ impl Project {
         }
         let factor_count = self.methodology.feasibility_factor_count();
         let any_rules = self.controls.iter().any(|(_, _, c)| !c.rules().is_empty());
+        // Trees that stand inside another tree or show how a control is
+        // got round have no threat of their own.
+        let used: std::collections::BTreeSet<TreeIdx> = self
+            .trees
+            .iter()
+            .flat_map(|(_, _, e)| (0..e.tree.len()).filter_map(|i| e.fragment_at(i)))
+            .chain(self.controls.iter().filter_map(|(_, _, c)| c.bypass))
+            .collect();
         for (idx, id, entry) in self.trees.iter() {
-            if self.refs.trees.get(idx.index()).copied().unwrap_or(0) == 0 {
+            if self.refs.trees.get(idx.index()).copied().unwrap_or(0) == 0 && !used.contains(&idx) {
                 findings.push(LintFinding::new(LintCode::AttackTreeUnlinked { tree: id }));
             }
             for (node_idx, node_id, node) in entry.tree.iter() {

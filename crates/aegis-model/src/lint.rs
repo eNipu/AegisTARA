@@ -186,7 +186,8 @@ pub enum LintCode {
         /// The linked cybersecurity claim.
         claim: ClaimId,
     },
-    /// An attack tree in the project is not linked to any threat scenario.
+    /// An attack tree is linked to no threat scenario, used in no other tree
+    /// and is no control's bypass.
     AttackTreeUnlinked {
         /// The unlinked attack tree.
         tree: TreeId,

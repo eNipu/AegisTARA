@@ -84,10 +84,13 @@ fn stride_pack_carries_setting_presets() {
             "datacenter-access",
         ]
     );
-    assert!(
-        m.control_kinds()
-            .all(|k| m.control_kind_interface_kinds(k).is_empty())
-    );
+    let waf = m.control_kind("waf").expect("preset");
+    let kinds: Vec<_> = m
+        .control_kind_interface_kinds(waf)
+        .iter()
+        .filter_map(|k| m.interface_kind_key(*k))
+        .collect();
+    assert_eq!(kinds, ["public-web", "public-api"]);
 
     let dc = m.control_kind("datacenter-access").expect("preset");
     let rules = m.control_kind_rules(dc);

@@ -9,7 +9,7 @@ use aegis_client::commands::Command;
 use aegis_client::i18n::Catalog;
 use aegis_client::session::Session;
 use aegis_client::signin::{LoginForm, SignIn, SignInView, Stage, TRANSPORTS};
-use aegis_model::{Methodology, Project};
+use aegis_model::Project;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, EventEmitter, IntoElement, ParentElement as _,
     PromptButton, PromptLevel, Render, SharedString, Styled as _, Subscription, Window, div,
@@ -19,10 +19,7 @@ use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
 
-use super::start::{ServerSetup, StartConfig};
-
-/// The built-in methodology keys offered when creating a server project.
-pub const METHODOLOGIES: [&str; 3] = ["iso21434-r155", "eu-cra", "stride-services-cloud"];
+use super::start::{RuleSet, ServerSetup, StartConfig, rule_sets};
 
 /// What the server pane asks the shell to show.
 #[derive(Clone)]
@@ -50,7 +47,7 @@ pub struct ServerPane {
     transport: usize,
     remember: bool,
     methodology: usize,
-    methodology_labels: [String; 3],
+    rule_sets: Vec<RuleSet>,
     company_offered: bool,
     shown: Option<String>,
     closing: Option<Arc<Project>>,
@@ -111,7 +108,7 @@ impl ServerPane {
             transport,
             remember: false,
             methodology: 0,
-            methodology_labels: methodology_labels(),
+            rule_sets: rule_sets(&config.catalog),
             company_offered: false,
             shown: None,
             closing: None,
@@ -215,14 +212,13 @@ impl ServerPane {
         if name.is_empty() {
             return;
         }
-        let key = METHODOLOGIES
-            .get(self.methodology)
-            .copied()
-            .unwrap_or(METHODOLOGIES[0]);
+        let Some(rules) = self.rule_sets.get(self.methodology) else {
+            return;
+        };
         self.accept_open = true;
         self.send(Command::CreateProject {
             name,
-            methodology_key: key.to_owned(),
+            methodology_key: rules.key.clone(),
         });
         set_input(&self.new_name, "", window, cx);
         cx.notify();
@@ -495,7 +491,7 @@ impl ServerPane {
         };
         let methods = choice(
             "server-methodology",
-            &self.methodology_labels,
+            &self.rule_sets,
             self.methodology,
             cx,
             |s, i| {
@@ -581,12 +577,13 @@ fn field(label: SharedString, input: impl IntoElement) -> Div {
     div().flex().flex_col().gap_1().child(label).child(input)
 }
 
-fn choice(
+/// A row of buttons of which one is picked.
+pub(super) fn choice<T: 'static>(
     prefix: &'static str,
     labels: &[impl AsRef<str>],
     active: usize,
-    cx: &mut Context<ServerPane>,
-    pick: fn(&mut ServerPane, usize),
+    cx: &mut Context<T>,
+    pick: fn(&mut T, usize),
 ) -> Div {
     div()
         .flex()
@@ -624,13 +621,4 @@ fn on_enter(
             }
         },
     )
-}
-
-fn methodology_labels() -> [String; 3] {
-    [
-        Methodology::iso21434_r155(),
-        Methodology::eu_cra(),
-        Methodology::stride_services_cloud(),
-    ]
-    .map(|r| r.map(|m| m.label().to_owned()).unwrap_or_default())
 }

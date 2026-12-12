@@ -104,7 +104,7 @@ fn project_system_and_unassigned_views_resolve_saved_origins_and_threats() {
     assert_eq!(proj.components, 2);
     let proj_rects = node_rects(&proj);
     assert_eq!(proj_rects[&assigned].origin, Point::new(320.0, 140.0));
-    assert_eq!(proj_rects[&unassigned].origin.x, 20.0);
+    assert!(!proj_rects[&unassigned].intersects(&proj_rects[&assigned]));
     let assigned_box = proj.boxes.iter().find(|b| b.id == assigned).expect("box");
     assert_eq!(assigned_box.position, Some(saved));
     assert_eq!(
@@ -132,7 +132,7 @@ fn project_system_and_unassigned_views_resolve_saved_origins_and_threats() {
     let free = item_diagram(&project, Owner::Unassigned).expect("unassigned diagram");
     assert_eq!(free.components, 1);
     let free_rects = node_rects(&free);
-    assert_eq!(free_rects[&unassigned].origin, Point::new(20.0, 14.0));
+    assert_eq!(free_rects[&unassigned].origin, Point::new(12.0, 12.0));
     assert_eq!(free.boxes[0].id, unassigned);
     assert_eq!(free.boxes[0].position, None);
     assert!(free.boxes[0].threats.is_empty());
