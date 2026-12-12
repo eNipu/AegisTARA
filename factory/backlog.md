@@ -8,7 +8,7 @@ Goal: a first release a customer can install and that we can support. Scope: the
 
 ### Gate 1: nothing known is broken
 
-- [ ] Clear the dependency advisories: `scripts/deny.sh` fails since RUSTSEC-2026-0649, 0650 and 0659 (`serde_json` 1.0.154, fixed in 1.0.157) and the yanked `serde`, `serde_core` and `serde_derive` 1.0.229; update the lock files of the workspace, the fuzz crate and `tools/`. Tests: `scripts/deny.sh`, `tools/deny-fixtures/run.sh` and `scripts/ci.sh` pass; no new ignore entry (238-serde-advisories)
+- [x] Clear the dependency advisories: `scripts/deny.sh` fails since RUSTSEC-2026-0649, 0650 and 0659 (`serde_json` 1.0.154, fixed in 1.0.157) and the yanked `serde`, `serde_core` and `serde_derive` 1.0.229; update the lock files of the workspace, the fuzz crate and `tools/`. Tests: `scripts/deny.sh`, `tools/deny-fixtures/run.sh` and `scripts/ci.sh` pass; no new ignore entry (238-serde-advisories)
 - [ ] GUI tests on every push, macOS and Windows: the repository is public, so GitHub's standard runners are free; drop the `AEGIS_GUI_CI_ENABLED` condition (D44 gated it on cost) and add a Windows job that builds `aegis-workbench` and runs its tests. A Windows failure is fixed here, or recorded with its cause and split into its own line. This proves build and tests on Windows, not RDP or rendering (239-gui-ci-all-platforms)
 - [ ] Audit of the ticked lines: about 25 `[x]` lines below still say "Still open", "Not yet" or "Seen missing", and some of those notes are out of date. Check each one against the code and a test, delete the stale notes, and give every real gap its own `[ ]` line marked 1.0 or later. No product code (240-backlog-truth)
 
