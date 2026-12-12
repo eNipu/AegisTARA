@@ -2,6 +2,34 @@
 
 `/factory next` resumes a job already in build or review, otherwise takes the first `- [ ]` line. Add one independently reviewable outcome per line; put prerequisites before dependants. `[design]`, `[waiting]` and `[owner]` are not runnable checkboxes. The board records started jobs, not every planned backlog item.
 
+## Release 1.0 queue (2026-12-12): take these first
+
+Goal: a first release a customer can install and that we can support. Scope: the desktop app in local-folder mode and against a hosted server, reports, and the server image. The AI assistants, Jira, service tokens and composite projects have code but no screen; they stay out of 1.0 and out of its release notes. No new features before this queue is empty. The order is the priority.
+
+### Gate 1: nothing known is broken
+
+- [ ] Clear the dependency advisories: `scripts/deny.sh` fails since RUSTSEC-2026-0649, 0650 and 0659 (`serde_json` 1.0.154, fixed in 1.0.157) and the yanked `serde`, `serde_core` and `serde_derive` 1.0.229; update the lock files of the workspace, the fuzz crate and `tools/`. Tests: `scripts/deny.sh`, `tools/deny-fixtures/run.sh` and `scripts/ci.sh` pass; no new ignore entry (238-serde-advisories)
+- [ ] GUI tests on every push, macOS and Windows: the repository is public, so GitHub's standard runners are free; drop the `AEGIS_GUI_CI_ENABLED` condition (D44 gated it on cost) and add a Windows job that builds `aegis-workbench` and runs its tests. A Windows failure is fixed here, or recorded with its cause and split into its own line. This proves build and tests on Windows, not RDP or rendering (239-gui-ci-all-platforms)
+- [ ] Audit of the ticked lines: about 25 `[x]` lines below still say "Still open", "Not yet" or "Seen missing", and some of those notes are out of date. Check each one against the code and a test, delete the stale notes, and give every real gap its own `[ ]` line marked 1.0 or later. No product code (240-backlog-truth)
+
+### Gate 2: one real TARA, start to finish
+
+- [ ] End-to-end release test: through the workbench's own commands, from an empty workspace: item definition, assets, damage, threats, attack tree, risk, treatment, controls, goals and claims, save, reopen, PDF and XLSX in English and Japanese; the same against a local server with two users, a lost connection and a reopen. Runs in CI; every point where it needs a workaround becomes a line here (241-end-to-end-release-test)
+- [ ] Screens for finished work that has none: impact and feasibility rationale and threat scaling in the inspector, PDF and DOCX import, DOCX report export. The client code exists; no workbench code refers to it as of 2026-12-12 (242-missing-screens)
+- [ ] Hide what 1.0 does not ship: no menu entry, settings page or manual text offers AI providers, Jira, service tokens or composite projects; the README matches (243-scope-1-0)
+
+### Gate 3: a release we can repeat and recover
+
+- [ ] Release workflow on a `v*` tag: macOS app, Windows app, server image, SBOM, SHA-256 sums and the offline bundle, attached to a draft GitHub release that a person publishes; one workspace version number; signing steps that run only when the secrets exist. Tests: a dry run from a branch makes every file (244-release-workflow)
+- [ ] Upgrade, backup and restore: a script and a test that create data with the last tagged server, upgrade, run `VerifyAudit`, back up, restore into an empty database and compare; add the missing backup and restore section to `docs/deployment.md` (245-upgrade-and-restore)
+- [ ] Release checklist as a script: run every line of `docs/release-checklist.md` a machine can check and print the rest as a short list for the owner; fix its reference to `rust-toolchain.toml`, which does not exist (ADR 0007) (246-release-check-script)
+- [ ] Documents match the product: `docs/current-architecture.md` still describes Slint and calls GPUI hosted editing planned, `docs/status-and-roadmap.md` is from October, `docs/railway.md` describes a test server that no longer exists; check the manuals and the security pack against 1.0 (247-docs-for-1-0)
+
+### After 1.0: AI
+
+- [ ] Honest Gear-1 evaluation: `split_bucket` in `tools/aegis-ai/src/dataset.rs` splits by row, so 480 of 509 held-out rows come from attack trees also used in training. Split by whole tree, report those numbers, and keep the new features and the memory layer only if they win there (2026-12-12 measurement, label top-3: 95.7% by row, 87.1% by tree; `master`'s smaller model also gets 87.1%). Then use one feature extractor for `tools/aegis-ai` and `crates/aegis-client/src/suggest.rs`, and decide how the model file reaches an installed app; today the app falls back to its small built-in table (248-gear1-honest-split)
+- [ ] Assistant golden suite 2.0 with the project's asset names in the prompt, as the gateway sends them; keep suite 1.0.0 for comparison. No AI feature is switched on until it passes (249-golden-suite-2)
+
 ## First: architecture safety and recovery (review 2026-11-22)
 
 Queue update following the architecture review: finish any build/review already in flight, then take these fixes before new features. The existing 135 spec, prompts and board entry are preserved; this update does not start or complete a job. GPUI remains the next feature priority, with its mockup gates unchanged. No new Slint features: only the narrow security/data-loss fixes needed while that client still ships.
@@ -308,7 +336,7 @@ Lines here are marked `[owner]`. They need a person, money or a contract, not co
 
 ## Flagged for owner review
 
-All engineering tasks executable without external hardware, GPU training, or owner sign-off are complete and verified. The items below require a human decision, physical hardware, or commercial action:
+The items below require a human decision, physical hardware, or commercial action. Engineering work still open for the release is in the Release 1.0 queue at the top.
 
 - [review] **Draft PR #36 (`vibe/weavon-doc-import-4289f8`)**: D45 has been adopted on `master` (fixing PR #36's `format-docx` → `format-office` feature typo) and implemented via `237-document-import`; Draft PR #36 can now be closed.
 - [review] **Multi-TARA defaults (`158-external-results` & `159-composite-projects`)**: review and confirm the defaults implemented in `crates/aegis-model/src/multi_tara.rs` against `docs/design/reference-ui-review.md` section 4 (strict same-methodology pin matching vs cross-pack mapping, `ALIAS:ID` cross-member naming, `NdaScope::SummaryOnly` factor redaction, explicit diff-before-update pin policy, and who may update member pins).
