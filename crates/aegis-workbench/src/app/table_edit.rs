@@ -766,38 +766,41 @@ impl TableTab {
             .icon(IconName::Close)
             .on_click(cx.listener(|this, _, w, cx| this.cancel_edit(w, cx)));
         Some(
-            v_flex()
-                .id("table-editor-overlay")
-                .absolute()
-                .top(px(44.))
-                .right(px(12.))
-                .w(px(360.))
-                .bg(th.background)
-                .border_1()
-                .border_color(th.border)
-                .rounded_md()
-                .shadow_lg()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .px_2()
-                        .py_1()
-                        .bg(th.title_bar)
-                        .border_b_1()
-                        .border_color(th.border)
-                        .child(div().text_xs().font_semibold().child(heading))
-                        .child(close),
-                )
-                .child(
-                    div()
-                        .id("table-editor-body")
-                        .p_2()
-                        .max_h(px(420.))
-                        .overflow_y_scroll()
-                        .child(body),
-                )
-                .into_any_element(),
+            super::widgets::fade_in(
+                "table-editor-overlay-in",
+                v_flex()
+                    .id("table-editor-overlay")
+                    .absolute()
+                    .top(px(44.))
+                    .right(px(12.))
+                    .w(px(360.))
+                    .bg(th.background)
+                    .border_1()
+                    .border_color(th.border)
+                    .rounded_md()
+                    .shadow_lg()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .px_2()
+                            .py_1()
+                            .bg(th.title_bar)
+                            .border_b_1()
+                            .border_color(th.border)
+                            .child(div().text_xs().font_semibold().child(heading))
+                            .child(close),
+                    )
+                    .child(
+                        div()
+                            .id("table-editor-body")
+                            .p_2()
+                            .max_h(px(420.))
+                            .overflow_y_scroll()
+                            .child(body),
+                    ),
+            )
+            .into_any_element(),
         )
     }
 }

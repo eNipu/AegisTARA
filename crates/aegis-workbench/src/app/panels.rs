@@ -12,10 +12,11 @@ use aegis_model::library::LibraryPack;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, Stateful,
+    Keystroke, MouseButton, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Input, InputState};
+use gpui_component::kbd::Kbd;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex};
 
 use super::color;
@@ -804,8 +805,11 @@ impl Render for ExplorerPanel {
 }
 
 /// One group of the shortcut list: its name and, per command, icon, label
-/// and shortcut label.
-pub type ShortcutGroup = (SharedString, Vec<(IconName, SharedString, SharedString)>);
+/// and shortcut keystroke.
+pub type ShortcutGroup = (
+    SharedString,
+    Vec<(IconName, SharedString, Option<Keystroke>)>,
+);
 
 /// The shortcut list tab: every command with its keys, by group.
 pub struct ShortcutsTab {
@@ -821,13 +825,16 @@ impl Render for ShortcutsTab {
         let theme = cx.theme();
         let groups = self.groups.iter().map(|(name, rows)| {
             let rows = rows.iter().map(|(icon, label, keys)| {
-                div()
+                let row = div()
                     .flex()
                     .items_center()
                     .gap_2()
                     .child(Icon::new(icon.clone()).small())
-                    .child(div().flex_1().child(label.clone()))
-                    .child(div().text_color(theme.muted_foreground).child(keys.clone()))
+                    .child(div().flex_1().child(label.clone()));
+                match keys {
+                    Some(k) => row.child(Kbd::new(k.clone())),
+                    None => row,
+                }
             });
             div()
                 .flex()

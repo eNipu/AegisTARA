@@ -1280,31 +1280,34 @@ impl MarkdownEditor {
                     .on_click(cx.listener(move |s, _, window, cx| s.pick_mention(n, window, cx)))
             });
             return Some(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .mt_1()
-                    .p_1()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(color(&t.line))
-                    .bg(color(&t.raised))
-                    .shadow_md()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .px_2()
-                            .py_0p5()
-                            .text_xs()
-                            .text_color(color(&t.ink_muted))
-                            .child("Mentions")
-                            .child("↑↓ · Enter/Tab · Esc"),
-                    )
-                    .children(rows)
-                    .into_any_element(),
+                super::widgets::fade_in(
+                    "md-popup-in",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .mt_1()
+                        .p_1()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(color(&t.line))
+                        .bg(color(&t.raised))
+                        .shadow_md()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .px_2()
+                                .py_0p5()
+                                .text_xs()
+                                .text_color(color(&t.ink_muted))
+                                .child("Mentions")
+                                .child("↑↓ · Enter/Tab · Esc"),
+                        )
+                        .children(rows),
+                )
+                .into_any_element(),
             );
         }
 
@@ -1350,31 +1353,34 @@ impl MarkdownEditor {
                     .on_click(cx.listener(move |s, _, window, cx| s.pick_suggestion(n, window, cx)))
             });
             return Some(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .mt_1()
-                    .p_1()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(color(&t.line))
-                    .bg(color(&t.raised))
-                    .shadow_md()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .px_2()
-                            .py_0p5()
-                            .text_xs()
-                            .text_color(color(&t.ink_muted))
-                            .child(heading)
-                            .child("↑↓ · Enter/Tab · Esc"),
-                    )
-                    .children(rows)
-                    .into_any_element(),
+                super::widgets::fade_in(
+                    "md-popup-in",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .mt_1()
+                        .p_1()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(color(&t.line))
+                        .bg(color(&t.raised))
+                        .shadow_md()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .px_2()
+                                .py_0p5()
+                                .text_xs()
+                                .text_color(color(&t.ink_muted))
+                                .child(heading)
+                                .child("↑↓ · Enter/Tab · Esc"),
+                        )
+                        .children(rows),
+                )
+                .into_any_element(),
             );
         }
 
@@ -1474,7 +1480,12 @@ impl MarkdownEditor {
 
         if self.source {
             if let Some((input, _)) = &self.input {
-                col = col.child(Textarea::new(input));
+                col = col.child(
+                    div()
+                        .w_full()
+                        .font_family(super::widgets::mono_font())
+                        .child(Textarea::new(input)),
+                );
                 if let Some(card) = self.render_suggestion_card(t, cx) {
                     col = col.child(card);
                 }
@@ -1522,7 +1533,7 @@ impl MarkdownEditor {
                                     d.italic().text_color(color(&t.ink_muted))
                                 }
                                 MarkdownBlockKind::CodeFence => d
-                                    .font_family("Menlo")
+                                    .font_family(super::widgets::mono_font())
                                     .text_sm()
                                     .px_2()
                                     .py_1()

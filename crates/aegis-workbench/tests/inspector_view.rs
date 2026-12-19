@@ -894,3 +894,33 @@ fn control_inspector_creates_bypass_from_selection_with_read_only_and_undo_guard
     assert_eq!(vcx.read_entity(&wb, |w, _| w.last_tree_selection()), None);
     assert!(!inspector.update(vcx, |i, cx| i.create_bypass_from_selection(cx)));
 }
+
+#[gpui::test]
+fn condition_inspector_renders_a_binary_switch_for_presence(cx: &mut TestAppContext) {
+    let fx = build_fixture();
+    let (wb, inspector, vcx) = open_workbench(cx, Language::En, Appearance::Light);
+    wb.update_in(vcx, |w, window, cx| {
+        w.show_project(fx.project, "Switch test", None, window, cx);
+    });
+    wb.update(vcx, |w, cx| {
+        w.select_element(Some(Selection::Condition(fx.cond)), cx)
+    });
+    // Drawing exercises the Switch render path; a bad element id or a
+    // non-Styled component would panic here.
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.read_entity(&inspector, |i, _| {
+        let view = i.view().expect("condition view");
+        let present = view
+            .properties
+            .iter()
+            .find(|p| p.key == "present")
+            .expect("present property");
+        match &present.value {
+            aegis_client::properties::Value::Choice(items) => {
+                assert_eq!(items.len(), 2, "binary choice renders as a Switch");
+                assert!(items.iter().all(|item| item.tone.is_none()));
+            }
+            other => panic!("expected a binary choice, got {other:?}"),
+        }
+    });
+}

@@ -6,10 +6,12 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use aegis_canvas::{Align, Item, Paint, Point, Rect};
 use aegis_client::base::{BaseMark, ReviewKind};
 use aegis_client::commands::Edit;
+use aegis_client::diagram;
 use aegis_client::explorer::Owner;
 use aegis_client::i18n::Catalog;
 use aegis_client::item_diagram::{ComponentBox, ItemDiagram};
@@ -18,19 +20,21 @@ use aegis_client::view::Selection;
 use aegis_model::{ComponentId, ComponentPosition, ElementId, ElementRef};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyWindowHandle, Bounds, Context, FocusHandle, Focusable as _, Hsla, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
-    PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, canvas, div, point, px,
+    AnyElement, AnyWindowHandle, AppContext as _, Bounds, Context, Div, Entity, FocusHandle,
+    Focusable as _, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, point, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::Input;
-use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
+use gpui_component::input::{Input, Textarea, TextareaState};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 
 use super::color;
 use super::item_text_page::{EntryRename, EntrySlot, TextSlot};
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, styled_chip};
+use super::widgets::{ZOOM_ANIM_MS, breadcrumb_bar, ease_out_quint, fade_in, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -86,6 +90,8 @@ pub enum ItemPage {
     Schematic,
     /// The Description and Scope texts.
     Text,
+    /// The Mermaid sketch of the item specification.
+    Sketch,
 }
 
 const DRAG_THRESHOLD_PX: f32 = 4.0;
@@ -131,10 +137,17 @@ pub struct ItemTab {
     drag: Option<BoxDrag>,
     suppress_click: bool,
     zoom: f32,
+    /// Eased zoom in flight: the painted zoom lerps from the stored value
+    /// toward `zoom`. `None` paints `zoom` directly.
+    zoom_anim: Option<(f32, Instant)>,
     /// Whether the zoom follows the size of the drawing area: until the user
     /// zooms.
     auto_zoom: bool,
     pub(super) refocus: bool,
+    /// The Mermaid source editor of the sketch page, created on first show.
+    sketch_input: Option<Entity<TextareaState>>,
+    /// Whether the editor was filled from the stored sketch once.
+    sketch_loaded: bool,
     light: Tokens,
     dark: Tokens,
 }
@@ -179,8 +192,11 @@ impl ItemTab {
             drag: None,
             suppress_click: false,
             zoom: 1.0,
+            zoom_anim: None,
             auto_zoom: true,
             refocus: false,
+            sketch_input: None,
+            sketch_loaded: false,
             light: light(),
             dark: dark(),
         }
@@ -198,32 +214,67 @@ impl ItemTab {
         (self.zoom * 100.0).round().max(1.0) as u32
     }
 
-    /// Zooms the schematic in by 20%.
+    /// Zooms the schematic in by 20%, eased.
     pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
         self.auto_zoom = false;
-        self.zoom = (self.zoom * 1.2).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
-        cx.notify();
+        self.set_zoom_animated((self.zoom * 1.2).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX), cx);
     }
 
-    /// Zooms the schematic out by 20%.
+    /// Zooms the schematic out by 20%, eased.
     pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
         self.auto_zoom = false;
-        self.zoom = (self.zoom / 1.2).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
-        cx.notify();
+        self.set_zoom_animated((self.zoom / 1.2).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX), cx);
     }
 
-    /// Resets schematic zoom to 100%.
+    /// Resets schematic zoom to 100%, eased.
     pub fn zoom_reset(&mut self, cx: &mut Context<Self>) {
         self.auto_zoom = false;
-        self.zoom = 1.0;
-        cx.notify();
+        self.set_zoom_animated(1.0, cx);
     }
 
-    /// Zooms the schematic smoothly from a touchpad pinch gesture.
+    /// Zooms the schematic directly from a touchpad pinch gesture; the
+    /// gesture itself supplies the smoothing.
     pub fn zoom_by_pinch(&mut self, delta: f32, cx: &mut Context<Self>) {
         let factor = (1.0 + delta).clamp(0.5, 2.0);
         self.auto_zoom = false;
+        self.zoom_anim = None;
         self.zoom = (self.zoom * factor).clamp(ITEM_ZOOM_MIN, ITEM_ZOOM_MAX);
+        cx.notify();
+    }
+
+    /// Sets the logical zoom immediately and eases the painted zoom toward
+    /// it over [`ZOOM_ANIM_MS`]; skipped under reduce-motion.
+    fn set_zoom_animated(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        let from = self.painted_zoom();
+        self.zoom = zoom;
+        if cx.reduce_motion() || (from - zoom).abs() < f32::EPSILON {
+            self.zoom_anim = None;
+        } else {
+            self.zoom_anim = Some((from, Instant::now()));
+        }
+        cx.notify();
+    }
+
+    /// The zoom as painted: the logical one, or the eased one while a zoom
+    /// animation is in flight.
+    fn painted_zoom(&self) -> f32 {
+        if let Some((from, start)) = &self.zoom_anim {
+            let t = start.elapsed().as_millis() as f32 / ZOOM_ANIM_MS as f32;
+            from + (self.zoom - from) * ease_out_quint(t)
+        } else {
+            self.zoom
+        }
+    }
+
+    /// Advances the zoom animation one frame; called from `on_next_frame`.
+    fn tick_zoom_anim(&mut self, cx: &mut Context<Self>) {
+        if self
+            .zoom_anim
+            .as_ref()
+            .is_some_and(|(_, start)| start.elapsed().as_millis() >= ZOOM_ANIM_MS)
+        {
+            self.zoom_anim = None;
+        }
         cx.notify();
     }
 
@@ -236,6 +287,7 @@ impl ItemTab {
         let fit = (width / d.size.w.max(1.0)).min(height / d.size.h.max(1.0));
         let zoom = fit.clamp(READABLE_ZOOM, 1.0);
         if (zoom - self.zoom).abs() > 0.005 {
+            self.zoom_anim = None;
             self.zoom = zoom;
             cx.notify();
         }
@@ -603,6 +655,245 @@ impl ItemTab {
             .py_1()
             .child(button("item-page-schematic", ItemPage::Schematic))
             .child(button("item-page-text", ItemPage::Text))
+            .child(button("item-page-sketch", ItemPage::Sketch))
+    }
+
+    /// The Mermaid sketch page: the source editor on the left, the live
+    /// preview on the right. The source is stored on the item's backing
+    /// document row (`document-id` = `item-diagram`).
+    fn sketch_page(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let (ink, muted, line) = (color(&t.ink), color(&t.ink_muted), color(&t.line));
+        if self.sketch_input.is_none() {
+            self.sketch_input = Some(cx.new(|cx| TextareaState::new(window, cx).auto_grow(10, 40)));
+        }
+        if !self.sketch_loaded {
+            self.sketch_loaded = true;
+            let src = self
+                .workbench
+                .upgrade()
+                .map(|wb| {
+                    let project = wb.read(cx).workspace().project();
+                    diagram::item_diagram_source(project).to_owned()
+                })
+                .unwrap_or_default();
+            if let Some(input) = &self.sketch_input {
+                input.update(cx, |s, cx| s.set_value(src, window, cx));
+            }
+        }
+        let value = self
+            .sketch_input
+            .as_ref()
+            .map(|i| i.read(cx).value().to_string())
+            .unwrap_or_default();
+        let parsed = diagram::parse_mermaid(&value);
+
+        let input = self.sketch_input.clone().expect("created above");
+        let apply = Button::new("sketch-apply")
+            .small()
+            .label(self.catalog.tr("grid-apply"))
+            .disabled(self.read_only)
+            .on_click(cx.listener(|this, _, window, cx| this.apply_sketch(window, cx)));
+        let editor = v_flex()
+            .w(px(360.))
+            .flex_shrink_0()
+            .border_r_1()
+            .border_color(line)
+            .p_3()
+            .gap_2()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .text_color(ink)
+                            .child(self.catalog.tr("sketch-title")),
+                    )
+                    .child(apply),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(self.catalog.tr("sketch-hint")),
+            )
+            .child(
+                div()
+                    .id("sketch-editor")
+                    .w_full()
+                    .max_h(px(320.))
+                    .overflow_scroll()
+                    .border_1()
+                    .border_color(line)
+                    .rounded_md()
+                    .bg(color(&t.surface))
+                    .font_family(super::widgets::mono_font())
+                    .child(Textarea::new(&input).appearance(false).bordered(false)),
+            );
+
+        let preview: AnyElement = match &parsed {
+            Ok(d) => {
+                let (list, size) = diagram::to_display_list(d);
+                let view = self.sketch_preview(&list, size, t, cx);
+                div()
+                    .id("sketch-preview")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_scroll()
+                    .p_3()
+                    .child(view)
+                    .into_any_element()
+            }
+            Err(err) => div()
+                .flex_1()
+                .p_3()
+                .text_sm()
+                .text_color(color(&t.error))
+                .child(err.clone())
+                .into_any_element(),
+        };
+
+        h_flex()
+            .size_full()
+            .child(editor)
+            .child(preview)
+            .into_any_element()
+    }
+
+    /// Stores the sketch source through the workbench, one edit per step so
+    /// the backing document row can be created first.
+    fn apply_sketch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = &self.sketch_input else {
+            return;
+        };
+        let value = input.read(cx).value().to_string();
+        let Some(wb) = self.workbench.upgrade() else {
+            return;
+        };
+        let me = cx.entity_id();
+        let edits = wb.read_with(cx, |w, _| {
+            diagram::set_item_diagram_edits(w.workspace().project(), &value)
+        });
+        for edit in edits {
+            wb.update(cx, |w, cx| {
+                w.apply_edit_skipping(&edit, Some(me), cx);
+            });
+        }
+        let _ = window;
+    }
+
+    /// Paints a sketch display list: lines on a canvas layer, boxes and text
+    /// as absolutely positioned divs (same pattern as the schematic).
+    fn sketch_preview(
+        &self,
+        list: &aegis_canvas::DisplayList,
+        size: aegis_canvas::Size,
+        t: &Tokens,
+        _cx: &mut Context<Self>,
+    ) -> Div {
+        let lines: Vec<(Vec<Point>, Hsla, f32)> = list
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Polyline { points, stroke } => {
+                    Some((points.clone(), paint_color(stroke.paint, t), stroke.width))
+                }
+                Item::Curve {
+                    from,
+                    c1,
+                    c2,
+                    to,
+                    stroke,
+                } => Some((
+                    vec![*from, *c1, *c2, *to],
+                    paint_color(stroke.paint, t),
+                    -stroke.width,
+                )),
+                _ => None,
+            })
+            .collect();
+        let layer = canvas(
+            move |_, _, _| {},
+            move |bounds: Bounds<Pixels>, (), window, _| {
+                let at = |p: &Point| point(bounds.origin.x + px(p.x), bounds.origin.y + px(p.y));
+                for (pts, col, w) in &lines {
+                    let mut pb = PathBuilder::stroke(px(w.abs().max(0.75)));
+                    if *w < 0.0 && pts.len() == 4 {
+                        pb.move_to(at(&pts[0]));
+                        pb.cubic_bezier_to(at(&pts[3]), at(&pts[1]), at(&pts[2]));
+                    } else if let Some((first, rest)) = pts.split_first() {
+                        pb.move_to(at(first));
+                        for p in rest {
+                            pb.line_to(at(p));
+                        }
+                    }
+                    if let Ok(path) = pb.build() {
+                        window.paint_path(path, *col);
+                    }
+                }
+            },
+        )
+        .size_full()
+        .absolute()
+        .top_0()
+        .left_0();
+        let mut surface = div().relative().w(px(size.w)).h(px(size.h)).child(layer);
+        for (n, item) in list.items.iter().enumerate() {
+            match item {
+                Item::Rect {
+                    rect,
+                    fill,
+                    stroke,
+                    radius,
+                    ..
+                } => {
+                    let mut el = div()
+                        .id(("sketch-rect", n))
+                        .absolute()
+                        .left(px(rect.origin.x))
+                        .top(px(rect.origin.y))
+                        .w(px(rect.size.w))
+                        .h(px(rect.size.h))
+                        .rounded(px(*radius));
+                    if let Some(fill) = fill {
+                        el = el.bg(paint_color(*fill, t));
+                    }
+                    if let Some(stroke) = stroke {
+                        el = el.border_1().border_color(paint_color(stroke.paint, t));
+                    }
+                    surface = surface.child(el);
+                }
+                Item::Text {
+                    at,
+                    text,
+                    size,
+                    bold,
+                    paint,
+                    ..
+                } => {
+                    let el = div()
+                        .id(("sketch-text", n))
+                        .absolute()
+                        .left(px(at.x))
+                        .top(px(at.y - size))
+                        .text_size(px(*size))
+                        .text_color(paint_color(*paint, t))
+                        .when(*bold, |d| d.font_semibold())
+                        .child(text.clone());
+                    surface = surface.child(el);
+                }
+                _ => {}
+            }
+        }
+        surface
     }
 }
 
@@ -610,6 +901,14 @@ impl Render for ItemTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.refocus) {
             window.focus(&self.focus_handle, cx);
+        }
+        if self.zoom_anim.is_some() {
+            let this = cx.entity().downgrade();
+            window.on_next_frame(move |_, cx| {
+                if let Some(this) = this.upgrade() {
+                    this.update(cx, |this, cx| this.tick_zoom_anim(cx));
+                }
+            });
         }
         let t = if cx.theme().is_dark() {
             &self.dark
@@ -636,20 +935,37 @@ impl Render for ItemTab {
                 root.child(self.integration_view(&s, &t, cx))
             })
             .child(self.page_row(cx));
+        // The page fades in when it changes: the animation id is keyed by
+        // the page, so re-rendering the same page does not replay it.
         if self.page == ItemPage::Text {
-            return root.child(self.text_page(&t, cx).into_any_element());
+            return root
+                .child(fade_in(
+                    "item-page-text",
+                    div().size_full().child(self.text_page(&t, cx)),
+                ))
+                .into_any_element();
+        }
+        if self.page == ItemPage::Sketch {
+            return root
+                .child(fade_in(
+                    "item-page-sketch",
+                    div().size_full().child(self.sketch_page(&t, window, cx)),
+                ))
+                .into_any_element();
         }
         let root = root.child(self.schematic_tools(&t, cx));
         let Some(d) = &self.diagram else {
-            return root.child(
-                div()
-                    .p_3()
-                    .text_sm()
-                    .text_color(muted)
-                    .child("No components yet."),
-            );
+            return root
+                .child(
+                    div()
+                        .p_3()
+                        .text_sm()
+                        .text_color(muted)
+                        .child("No components yet."),
+                )
+                .into_any_element();
         };
-        let z = self.zoom;
+        let z = self.painted_zoom();
         let zoom_pct = self.zoom_percent();
         let header = h_flex()
             .gap_3()
@@ -959,7 +1275,7 @@ impl Render for ItemTab {
         )
         .absolute()
         .inset_0();
-        root.child(header).child(
+        let page = root.child(header).child(
             h_flex()
                 .relative()
                 .child(measure)
@@ -1044,6 +1360,7 @@ impl Render for ItemTab {
                         .child(surface),
                 )
                 .when_some(threats, |d, panel| d.child(panel)),
-        )
+        );
+        fade_in("item-page-schematic", page).into_any_element()
     }
 }

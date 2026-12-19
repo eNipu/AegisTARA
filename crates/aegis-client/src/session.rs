@@ -1743,7 +1743,10 @@ impl<P: CredentialProvider> Actor<P> {
         if evidence
             || matches!(
                 kind,
-                ExportKind::Report | ExportKind::ReportPdf | ExportKind::ReportXlsx
+                ExportKind::Report
+                    | ExportKind::ReportPdf
+                    | ExportKind::ReportDocx
+                    | ExportKind::ReportXlsx
             )
         {
             let missing =

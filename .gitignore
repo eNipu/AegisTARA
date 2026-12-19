@@ -52,3 +52,8 @@ deploy/license.aegis
 # graphify knowledge graph: generated from the code, rebuild with /graphify
 graphify-out/
 .taktfab/
+
+# Generated AI training data and Python caches (tools/aegis-ai, tools/assist-model)
+tools/aegis-ai/data-all/
+tools/assist-model/data-*/
+__pycache__/

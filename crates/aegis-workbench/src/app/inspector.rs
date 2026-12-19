@@ -13,6 +13,7 @@ pub use aegis_client::inspector::{
     CauseTarget, InspectorExplain, InspectorField, InspectorRelationRow, InspectorView,
 };
 use aegis_client::picker::MultiLinkPicker;
+use aegis_client::properties::{self, Property, TextField, Value};
 use aegis_client::relations::{self, ElementKind, RelationKey};
 use aegis_client::review::target_for_selection;
 use aegis_client::view::{RiskView, Selection};
@@ -21,11 +22,13 @@ use aegis_client::workspace::Workspace;
 use aegis_model::{ElementId, NodeId, TreeId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, Context, Div, Entity, EntityId, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    AnyElement, AppContext as _, Context, Div, Element as _, Entity, EntityId, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::switch::Switch;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -34,7 +37,9 @@ use gpui_component::{
 use super::panels::dock_panel;
 use super::picker_view::MultiLinkPickerView;
 use super::review_thread::ReviewThreadBody;
-use super::widgets::{chip_box, pill_box, section_heading, tone_pill_colors};
+use super::widgets::{
+    Segment, chip_box, pill_box, section_heading, segment, segments, tone_pill_colors,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -56,6 +61,8 @@ pub struct InspectorPanel {
     if_off: Option<WhatIf>,
     review: Option<Entity<ReviewThreadBody>>,
     active_picker: Option<(RelationKey, Entity<MultiLinkPickerView>)>,
+    /// Open inline text draft: property key, its field, input, subscription.
+    text_draft: Option<(String, TextField, Entity<InputState>, Subscription)>,
     light: Tokens,
     dark: Tokens,
 }
@@ -81,6 +88,7 @@ impl InspectorPanel {
             if_off: None,
             review: None,
             active_picker: None,
+            text_draft: None,
             light: light(),
             dark: dark(),
         }
@@ -114,6 +122,7 @@ impl InspectorPanel {
                 )
             }));
             self.active_picker = None;
+            self.text_draft = None;
         }
         cx.notify();
         same
@@ -247,6 +256,91 @@ impl InspectorPanel {
     pub fn close_picker(&mut self, cx: &mut Context<Self>) {
         if self.active_picker.take().is_some() {
             cx.notify();
+        }
+    }
+
+    /// Opens the inline text editor for the property `key` with `field`,
+    /// refusing in read-only mode. Enter applies, the buttons apply/cancel.
+    pub fn begin_text_edit(
+        &mut self,
+        key: &str,
+        field: TextField,
+        initial: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(wb) = self.workbench.upgrade()
+            && wb.read(cx).read_only().is_some()
+        {
+            wb.update(cx, |w, cx| {
+                w.refuse_read_only(cx);
+            });
+            return;
+        }
+        self.text_draft = None;
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(initial.to_owned()));
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
+            if let InputEvent::PressEnter { .. } = ev {
+                this.apply_text_edit(cx);
+            }
+        });
+        self.text_draft = Some((key.to_owned(), field, input, sub));
+        cx.notify();
+    }
+
+    /// Applies the open text draft through [`properties::text_edit`] as one
+    /// undoable edit; discards the draft when the field no longer resolves.
+    pub fn apply_text_edit(&mut self, cx: &mut Context<Self>) {
+        let Some((_, field, input, _)) = self.text_draft.take() else {
+            return;
+        };
+        let text = input.read(cx).value().to_string();
+        let Some(wb) = self.workbench.upgrade() else {
+            cx.notify();
+            return;
+        };
+        let me = cx.entity_id();
+        let sel = self.selection;
+        let edit = wb.read_with(cx, |w, _| {
+            let project = w.workspace().project();
+            sel.and_then(|s| properties::text_edit(project, s, field, &text))
+        });
+        if let Some(edit) = edit {
+            wb.update(cx, |w, cx| {
+                w.apply_edit_skipping(&edit, Some(me), cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// Discards the open text draft without mutating the workspace.
+    pub fn cancel_text_edit(&mut self, cx: &mut Context<Self>) {
+        if self.text_draft.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Applies `edit` as one undoable edit, then opens `then` when it applied.
+    pub fn run_property_edit(
+        &mut self,
+        edit: Edit,
+        then: Option<Selection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(wb) = self.workbench.upgrade() else {
+            return;
+        };
+        let me = cx.entity_id();
+        let ok = wb.update(cx, |w, cx| w.apply_edit_skipping(&edit, Some(me), cx));
+        if ok && let Some(target) = then {
+            wb.update(cx, |w, cx| {
+                w.open_target_skipping(target, Some(me), window, cx);
+            });
         }
     }
 
@@ -826,6 +920,266 @@ impl InspectorPanel {
             .child(h_flex().flex_wrap().gap_1().children(chips))
             .children(active_view)
     }
+
+    /// The editable values of the selection (242): choices as segments, text
+    /// as an inline editor, lists with remove and add.
+    fn render_properties(
+        &self,
+        props: &[Property],
+        read_only: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let is_dark = cx.theme().mode.is_dark();
+        let tokens = if is_dark { &self.dark } else { &self.light };
+        let (muted, fg) = (cx.theme().muted_foreground, cx.theme().foreground);
+        let rows = props.iter().map(|p| {
+            let label = div()
+                .max_w(px(130.))
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(muted)
+                .child(p.label.clone());
+            let body: AnyElement = match &p.value {
+                // A binary choice (yes/no, present/holds) uses the library
+                // Switch; `items[0]` is the "on" option by construction in
+                // `properties::Builder::switch`.
+                Value::Choice(items)
+                    if items.len() == 2 && items.iter().all(|i| i.tone.is_none()) =>
+                {
+                    let key = p.key.clone();
+                    let label = p.label.clone();
+                    let edit_on = items[0].edit.clone();
+                    let edit_off = items[1].edit.clone();
+                    let me = cx.weak_entity();
+                    let sw = Switch::new(SharedString::from(format!("prop-switch-{key}")))
+                        .small()
+                        .checked(items[0].on)
+                        .accessibility_label(label)
+                        .disabled(read_only)
+                        .on_change(move |&on, window, cx| {
+                            let edit = if on {
+                                edit_on.clone()
+                            } else {
+                                edit_off.clone()
+                            };
+                            if let Some(this) = me.upgrade() {
+                                this.update(cx, |this, cx| {
+                                    this.run_property_edit(edit, None, window, cx);
+                                });
+                            }
+                        });
+                    h_flex().child(sw).into_any()
+                }
+                Value::Choice(items) | Value::Toggles(items) => {
+                    let key = p.key.clone();
+                    let chips = items
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, item)| {
+                            let edit = item.edit.clone();
+                            let seg = segment(
+                                item.label.clone(),
+                                if item.on {
+                                    Segment::Current
+                                } else {
+                                    Segment::Other
+                                },
+                                tokens,
+                            )
+                            .id(SharedString::from(format!("prop-{key}-{ix}")));
+                            let seg = match item.tone {
+                                Some(tone) => {
+                                    let (bg, pill_fg) = tone_pill_colors(tone, is_dark, tokens);
+                                    seg.bg(bg).text_color(pill_fg)
+                                }
+                                None => seg,
+                            };
+                            seg.when(!read_only, |d| {
+                                d.on_click(cx.listener(move |this, _, window, cx| {
+                                    this.run_property_edit(edit.clone(), None, window, cx);
+                                }))
+                            })
+                            .into_any()
+                        })
+                        .collect::<Vec<_>>();
+                    segments(tokens)
+                        .child(h_flex().flex_wrap().gap_1().children(chips))
+                        .into_any()
+                }
+                Value::Text { text, field, .. } => {
+                    let key = p.key.clone();
+                    let field = *field;
+                    let text = text.clone();
+                    let editing = self
+                        .text_draft
+                        .as_ref()
+                        .is_some_and(|(k, _, _, _)| *k == p.key);
+                    if editing {
+                        let input = self
+                            .text_draft
+                            .as_ref()
+                            .map(|(_, _, input, _)| input.clone())
+                            .unwrap();
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .child(div().flex_1().min_w_0().child(Input::new(&input).small()))
+                            .child(
+                                Button::new(SharedString::from(format!("prop-apply-{key}")))
+                                    .ghost()
+                                    .xsmall()
+                                    .label(self.catalog.tr("grid-apply"))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.apply_text_edit(cx)),
+                                    ),
+                            )
+                            .child(
+                                Button::new(SharedString::from(format!("prop-cancel-{key}")))
+                                    .ghost()
+                                    .xsmall()
+                                    .label(self.catalog.tr("app-settings-cancel"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.cancel_text_edit(cx);
+                                    })),
+                            )
+                            .into_any()
+                    } else {
+                        let shown = if text.is_empty() {
+                            self.catalog.tr("property-unset")
+                        } else {
+                            text.clone()
+                        };
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(fg)
+                                    .child(shown),
+                            )
+                            .when(!read_only, |d| {
+                                d.child(
+                                    Button::new(SharedString::from(format!("prop-edit-{key}")))
+                                        .ghost()
+                                        .xsmall()
+                                        .label(self.catalog.tr("inspector-edit"))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.begin_text_edit(&key, field, &text, window, cx);
+                                        })),
+                                )
+                            })
+                            .into_any()
+                    }
+                }
+                Value::List { items, add } => {
+                    let key = p.key.clone();
+                    let add_field = *add;
+                    let rows = items
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, (text, edit))| {
+                            let edit = edit.clone();
+                            h_flex()
+                                .gap_1()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(fg)
+                                        .child(text.clone()),
+                                )
+                                .child(
+                                    Button::new(SharedString::from(format!("prop-{key}-rm-{ix}")))
+                                        .ghost()
+                                        .xsmall()
+                                        .label(self.catalog.tr("property-remove"))
+                                        .disabled(read_only)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.run_property_edit(edit.clone(), None, window, cx);
+                                        })),
+                                )
+                        })
+                        .collect::<Vec<_>>();
+                    let add_key = format!("{key}-add");
+                    v_flex()
+                        .gap_1()
+                        .children(rows)
+                        .when(!read_only, |d| {
+                            d.child(
+                                Button::new(SharedString::from(format!("prop-add-{key}")))
+                                    .ghost()
+                                    .xsmall()
+                                    .label(self.catalog.tr("property-add-text"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.begin_text_edit(&add_key, add_field, "", window, cx);
+                                    })),
+                            )
+                        })
+                        .into_any()
+                }
+            };
+            h_flex()
+                .justify_between()
+                .items_start()
+                .gap_2()
+                .child(label)
+                .child(body)
+        });
+        v_flex()
+            .id("inspector-properties")
+            .debug_selector(|| String::from("inspector-properties"))
+            .gap_1p5()
+            .child(section_heading(
+                self.catalog.tr("inspector-properties"),
+                muted,
+            ))
+            .children(rows)
+    }
+
+    /// The whole-element commands of the selection (242), as buttons. Built at
+    /// render time because their edits carry fresh IDs.
+    fn render_commands(&self, read_only: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let sel = self.selection?;
+        let wb = self.workbench.upgrade()?;
+        let catalog = Rc::clone(&self.catalog);
+        let cmds = wb.read_with(cx, |w, _| {
+            properties::commands(w.workspace().project(), sel, &catalog)
+        });
+        if cmds.is_empty() {
+            return None;
+        }
+        let muted = cx.theme().muted_foreground;
+        let buttons = cmds
+            .iter()
+            .enumerate()
+            .map(|(ix, c)| {
+                let edit = c.edit.clone();
+                let then = c.then;
+                Button::new(SharedString::from(format!("inspector-cmd-{ix}-{}", c.key)))
+                    .ghost()
+                    .xsmall()
+                    .label(self.catalog.tr(c.key))
+                    .disabled(read_only)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.run_property_edit(edit.clone(), then, window, cx);
+                    }))
+            })
+            .collect::<Vec<_>>();
+        Some(
+            v_flex()
+                .gap_1p5()
+                .child(section_heading(self.catalog.tr("inspector-actions"), muted))
+                .child(h_flex().flex_wrap().gap_1().children(buttons)),
+        )
+    }
 }
 
 impl Render for InspectorPanel {
@@ -862,6 +1216,9 @@ impl Render for InspectorPanel {
                 .child(note.clone())
         });
         let fields = (!view.fields.is_empty()).then(|| self.render_fields(&view.fields, cx));
+        let props = (!view.properties.is_empty())
+            .then(|| self.render_properties(&view.properties, read_only, cx));
+        let cmds = self.render_commands(read_only, cx);
         let base = self
             .base
             .as_ref()
@@ -890,6 +1247,8 @@ impl Render for InspectorPanel {
         root.child(header)
             .children(shared_note)
             .children(fields)
+            .children(props)
+            .children(cmds)
             .children(base)
             .children(explain)
             .children(if_off)

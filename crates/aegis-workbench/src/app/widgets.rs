@@ -4,13 +4,70 @@
 //! All colours come from [`Tokens`] or the color-blind-safe risk palette,
 //! matching both light and dark themes.
 
+use std::time::Duration;
+
 use aegis_client::table::Tone;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{Div, Hsla, ParentElement as _, SharedString, Styled as _, div, px};
-use gpui_component::{StyledExt as _, Theme, h_flex};
+use gpui::{
+    Animation, AnimationElement, AnimationExt as _, App, Div, ElementId, Hsla, IntoElement,
+    ParentElement as _, SharedString, Styled, Window, div, px,
+};
+use gpui_component::notification::Notification;
+use gpui_component::{StyledExt as _, Theme, WindowExt as _, h_flex};
 
 use super::color;
 use crate::theme::Tokens;
+
+/// Fade-in entrance for popovers and inline panels: 160 ms ease-out.
+/// [`App::reduce_motion`](gpui::App::reduce_motion) renders the end state
+/// statically, so the animation never blocks anyone.
+#[must_use]
+pub fn fade_in<E>(id: impl Into<ElementId>, el: E) -> AnimationElement<E>
+where
+    E: IntoElement + Styled + 'static,
+{
+    el.with_animation(
+        id,
+        Animation::new(Duration::from_millis(160)).with_easing(gpui::ease_out_quint()),
+        |el, t| el.opacity(t),
+    )
+}
+
+/// Monospace font family for code blocks and raw Markdown source, per
+/// platform (`Menlo` exists only on macOS, so hard-coding it broke Windows
+/// and Linux with a fallback font).
+#[must_use]
+pub fn mono_font() -> SharedString {
+    if cfg!(target_os = "macos") {
+        "SF Mono".into()
+    } else if cfg!(target_os = "windows") {
+        "Consolas".into()
+    } else {
+        "DejaVu Sans Mono".into()
+    }
+}
+
+/// Duration of one eased canvas zoom step.
+pub const ZOOM_ANIM_MS: u128 = 180;
+
+/// Quintic ease-out, matching `gpui::ease_out_quint`.
+#[must_use]
+pub fn ease_out_quint(t: f32) -> f32 {
+    let u = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - u * u * u * u * u
+}
+
+/// Pushes a toast notification when the window carries the gpui-component
+/// root. The real app opens its window through gpui-kit, so it does; a bare
+/// test window does not, and there the status-bar note alone is shown.
+pub fn toast(window: &mut Window, note: Notification, cx: &mut App) {
+    if window
+        .root::<gpui_component::Root>()
+        .is_some_and(|root| root.is_some())
+    {
+        window.push_notification(note, cx);
+    }
+}
 
 /// Color-blind-safe `(background, foreground)` pair for a risk/impact [`Tone`].
 #[must_use]

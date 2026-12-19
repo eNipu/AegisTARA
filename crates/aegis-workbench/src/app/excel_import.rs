@@ -17,11 +17,12 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::dock::panel_handle;
+use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, columns, section_heading, styled_chip};
+use super::widgets::{breadcrumb_bar, columns, section_heading, styled_chip, toast};
 use super::workbench::{Workbench, now_ms, remove};
 use crate::local;
 use crate::theme::{Tokens, dark, light};
@@ -480,7 +481,8 @@ impl Workbench {
             "excel-import-done",
             &[("count", &count.to_string()), ("file", screen.file_name())],
         );
-        self.set_note(Some(note), cx);
+        self.set_note(Some(note.clone()), cx);
+        toast(window, Notification::success(note), cx);
         true
     }
 

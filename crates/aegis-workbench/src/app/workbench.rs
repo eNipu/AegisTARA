@@ -49,6 +49,7 @@ use gpui_component::dock::{
     InsertTarget, NodeId, PaneRef, PanelId, panel_handle,
 };
 use gpui_component::input::{InputEvent, InputState};
+use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _};
 
 use super::apply_appearance;
@@ -83,6 +84,7 @@ use super::tree_folder_tab::{TreeFolderTab, TreeFolderView};
 use super::tree_tab::TreeTab;
 use super::versions_tab::VersionsTab;
 use super::what_if_tab::{WhatIfTab, WhatIfView};
+use super::widgets;
 use crate::local;
 use crate::sample::{SAMPLE_KEY, SAMPLE_NAME, workbench_sample};
 use crate::theme::{Tokens, dark, light};
@@ -1929,6 +1931,7 @@ impl Workbench {
                 }
             }
             "import-excel" => self.prompt_excel_import(window, cx),
+            "import-document" => self.prompt_document_import(window, cx),
             "import-reqif" => self.prompt_reqif_import(window, cx),
             "export-reqif" => self.prompt_reqif_export(window, cx),
             "show-figures" => self.show_figures(window, cx),
@@ -2325,18 +2328,20 @@ impl Workbench {
         let entity = match &self.shortcuts {
             Some(e) => e.clone(),
             None => {
-                let mac = cfg!(target_os = "macos");
+                let os = if cfg!(target_os = "macos") {
+                    gpui::OperatingSystem::Mac
+                } else if cfg!(target_os = "windows") {
+                    gpui::OperatingSystem::Windows
+                } else {
+                    gpui::OperatingSystem::Linux
+                };
                 let mut groups: Vec<ShortcutGroup> = Vec::new();
                 for c in commands() {
                     let keys = super::commands::launch_keymap(cx)
                         .keys_for(c.id)
-                        .map(|k| shortcut_label(k, mac));
+                        .and_then(|k| gpui::Keystroke::parse_with_os(k, os).ok());
                     let label = self.catalog.tr(&c.label_id()).into();
-                    let row = (
-                        icon(c.icon).unwrap_or(IconName::File),
-                        label,
-                        keys.unwrap_or_default().into(),
-                    );
+                    let row = (icon(c.icon).unwrap_or(IconName::File), label, keys);
                     let name = SharedString::from(c.group.name());
                     match groups.iter_mut().find(|(n, _)| *n == name) {
                         Some((_, rows)) => rows.push(row),
@@ -2626,9 +2631,13 @@ impl Workbench {
                 return;
             };
             let note = task.await;
-            let _ = this.update_in(cx, |w, _, cx| {
+            let _ = this.update_in(cx, |w, window, cx| {
                 if w.workspace_generation == stamp.generation() {
-                    w.set_note(Some(note), cx);
+                    let success = note.starts_with("Exported");
+                    w.set_note(Some(note.clone()), cx);
+                    if success {
+                        widgets::toast(window, Notification::success(note), cx);
+                    }
                 }
             });
         })

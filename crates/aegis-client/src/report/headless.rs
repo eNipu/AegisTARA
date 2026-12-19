@@ -21,7 +21,7 @@ use crate::workspace::Workspace;
 
 /// The command line help.
 pub const USAGE: &str = "usage: aegis report --server <url> --project <name or id> \
---format <pdf|html|xlsx|csv> --out <file>
+--format <pdf|docx|html|xlsx|csv> --out <file>
     [--baseline <name or id>]  report a baseline instead of the current project
     [--profile <name>]         a report profile saved in the settings file
     [--settings <file>]        settings file with the profiles (default: the app's)
@@ -91,6 +91,7 @@ impl Request {
         let server = server.ok_or("--server is required")?;
         let kind = match format.ok_or("--format is required")? {
             "pdf" => ExportKind::ReportPdf,
+            "docx" => ExportKind::ReportDocx,
             "html" => ExportKind::Report,
             "xlsx" => ExportKind::ReportXlsx,
             "csv" => ExportKind::RiskRegister,

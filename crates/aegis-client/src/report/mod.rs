@@ -52,6 +52,8 @@ pub enum ExportKind {
     Report,
     /// The TARA report as a PDF file.
     ReportPdf,
+    /// The TARA report as a DOCX document.
+    ReportDocx,
     /// The TARA report as an XLSX workbook.
     ReportXlsx,
     /// The CSV risk register.
@@ -67,6 +69,7 @@ impl ExportKind {
         match self {
             ExportKind::Report => "html-report",
             ExportKind::ReportPdf => "pdf-report",
+            ExportKind::ReportDocx => "docx-report",
             ExportKind::ReportXlsx => "xlsx-report",
             ExportKind::RiskRegister => "csv-risk-register",
             ExportKind::TreeSvg => "svg-attack-tree",
@@ -79,6 +82,7 @@ impl ExportKind {
         match self {
             ExportKind::Report => "html",
             ExportKind::ReportPdf => "pdf",
+            ExportKind::ReportDocx => "docx",
             ExportKind::ReportXlsx => "xlsx",
             ExportKind::RiskRegister => "csv",
             ExportKind::TreeSvg => "svg",
@@ -181,6 +185,7 @@ pub fn export_evidence_bytes(
         ExportKind::ReportPdf => {
             pdf::render_pdf(&doc::evidence_doc(ws, ctx, opts, rows), ctx).map_err(|e| e.to_string())
         }
+        ExportKind::ReportDocx => Ok(docx::report_docx(&doc::evidence_doc(ws, ctx, opts, rows))?),
         ExportKind::ReportXlsx => Ok(xlsx::workbook_xlsx(
             ws,
             &opts.profile.figures,
@@ -232,6 +237,7 @@ pub(crate) fn export_bytes(
         ExportKind::ReportPdf => {
             Some(report_pdf_with_options(ws, ctx, opts).map_err(|e| e.to_string())?)
         }
+        ExportKind::ReportDocx => Some(report_docx(&doc::report_doc_with_options(ws, ctx, opts))?),
         ExportKind::ReportXlsx => Some(report_workbook_xlsx_in(
             ws,
             &opts.profile.figures,

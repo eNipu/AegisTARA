@@ -14,9 +14,10 @@ const BRAKE: &str = "Brake & Controls";
 const BRAKE_THREAT: &str = "Brake pressure spoofing";
 const ADAS_THREAT: &str = "ADAS camera blinding";
 const SEQ: u64 = 42;
-const KINDS: [ExportKind; 4] = [
+const KINDS: [ExportKind; 5] = [
     ExportKind::Report,
     ExportKind::ReportPdf,
+    ExportKind::ReportDocx,
     ExportKind::ReportXlsx,
     ExportKind::RiskRegister,
 ];
@@ -214,6 +215,15 @@ fn whole_project_exports_and_confirmed_sequence() {
         export_evidence_bytes(&ws, ExportKind::ReportPdf, &context(), &opts, rev).expect("PDF");
     assert!(pdf.starts_with(b"%PDF-"));
     assert!(pdf.ends_with(b"%%EOF\n") || pdf.ends_with(b"%%EOF"));
+
+    let docx =
+        export_evidence_bytes(&ws, ExportKind::ReportDocx, &context(), &opts, rev).expect("DOCX");
+    assert!(docx.starts_with(b"PK\x03\x04"), "DOCX is an OOXML ZIP");
+    let again =
+        export_evidence_bytes(&ws, ExportKind::ReportDocx, &context(), &opts, rev).expect("DOCX");
+    assert_eq!(docx, again, "export must be deterministic");
+    assert_eq!(ExportKind::ReportDocx.extension(), "docx");
+    assert_eq!(ExportKind::ReportDocx.audit_name(), "docx-report");
 }
 
 #[test]

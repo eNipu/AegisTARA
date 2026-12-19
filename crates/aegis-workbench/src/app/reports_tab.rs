@@ -41,9 +41,10 @@ const CLASSIFICATIONS: [(&str, Classification); 4] = [
     ("Secret", Classification::Secret),
 ];
 
-const EXPORTS: [(&str, ExportKind); 4] = [
+const EXPORTS: [(&str, ExportKind); 5] = [
     ("HTML", ExportKind::Report),
     ("PDF", ExportKind::ReportPdf),
+    ("DOCX", ExportKind::ReportDocx),
     ("XLSX", ExportKind::ReportXlsx),
     ("CSV", ExportKind::RiskRegister),
 ];

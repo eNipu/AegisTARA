@@ -354,22 +354,25 @@ impl Render for MultiLinkPickerView {
         let chips = self.render_chips(cx);
         let list = self.render_options(cx);
         let theme = cx.theme();
-        div()
-            .id("multi-link-picker")
-            .track_focus(&self.focus_handle)
-            .capture_key_down(cx.listener(Self::on_capture_key_down))
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_2()
-            .rounded_md()
-            .bg(theme.background)
-            .border_1()
-            .border_color(theme.border)
-            .text_sm()
-            .text_color(theme.foreground)
-            .children(chips)
-            .child(Input::new(&self.filter).small())
-            .child(list)
+        super::widgets::fade_in(
+            "multi-link-picker-in",
+            div()
+                .id("multi-link-picker")
+                .track_focus(&self.focus_handle)
+                .capture_key_down(cx.listener(Self::on_capture_key_down))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_2()
+                .rounded_md()
+                .bg(theme.background)
+                .border_1()
+                .border_color(theme.border)
+                .text_sm()
+                .text_color(theme.foreground)
+                .children(chips)
+                .child(Input::new(&self.filter).small())
+                .child(list),
+        )
     }
 }

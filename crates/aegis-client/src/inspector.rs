@@ -88,6 +88,10 @@ pub struct InspectorView {
     pub shared_note: Option<String>,
     /// Summary property and rating fields.
     pub fields: Vec<InspectorField>,
+    /// Editable values of the selection with the edit behind each choice (242).
+    /// Deterministic: whole-element commands are built at click time instead,
+    /// because their edits carry fresh IDs.
+    pub properties: Vec<crate::properties::Property>,
     /// Explain-why derivation trace and cause links, if applicable.
     pub explain: Option<InspectorExplain>,
     /// Primary cause target jumped to by the `"go-to-cause"` command.
@@ -631,7 +635,7 @@ pub fn primary_cause(ws: &Workspace, sel: Selection) -> Option<Selection> {
     exclusion_targets(ws.project(), sel).into_iter().next()
 }
 
-fn feasibility_tone(m: &Methodology, level: FeasibilityLevel) -> Tone {
+pub(crate) fn feasibility_tone(m: &Methodology, level: FeasibilityLevel) -> Tone {
     let index = m
         .feasibility_levels()
         .position(|(l, _, _)| l == level)
@@ -639,7 +643,7 @@ fn feasibility_tone(m: &Methodology, level: FeasibilityLevel) -> Tone {
     Tone::from_level(index, m.feasibility_levels().len())
 }
 
-fn feasibility_text(m: &Methodology, lang: &str, level: FeasibilityLevel) -> String {
+pub(crate) fn feasibility_text(m: &Methodology, lang: &str, level: FeasibilityLevel) -> String {
     m.feasibility_level_label_for_lang(level, lang)
         .or_else(|| m.feasibility_level_label(level))
         .unwrap_or("?")
@@ -1288,6 +1292,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
         description,
         shared_note,
         fields,
+        properties: crate::properties::properties(project, sel, catalog),
         explain: explain_selection(ws, sel, catalog),
         primary_cause: primary_cause(ws, sel),
         relations,

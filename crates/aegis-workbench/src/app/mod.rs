@@ -10,6 +10,7 @@ mod app_settings_project;
 mod app_settings_updates;
 mod bottom_dock;
 mod commands;
+mod doc_import;
 mod excel_import;
 mod external_refs_editor;
 mod figures_tab;
@@ -137,6 +138,7 @@ pub fn run(folder: Option<PathBuf>) {
                     None
                 }
             };
+            let (appearance, settings, folder) = (appearance, settings.clone(), folder.clone());
             let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -146,7 +148,7 @@ pub fn run(folder: Option<PathBuf>) {
                 }),
                 ..Default::default()
             };
-            let opened = cx.open_window(options, |window, cx| {
+            let opened = cx.open_window(options, move |window, cx| {
                 let config = StartConfig {
                     catalog,
                     appearance,
@@ -161,12 +163,18 @@ pub fn run(folder: Option<PathBuf>) {
                 }
                 cx.new(|cx| Root::new(shell, window, cx))
             });
-            if let Err(err) = opened {
-                eprintln!("could not open the window: {err:#}");
-                cx.quit();
-                return;
-            }
-            cx.activate(true);
+            // `open_window` returns a task in gpui-pre 0.3.16; await it in a
+            // spawned task, then activate or quit from there.
+            cx.spawn(async move |cx| match opened.await {
+                Ok(_) => {
+                    cx.update(|cx| cx.activate(true));
+                }
+                Err(err) => {
+                    eprintln!("could not open the window: {err:#}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
         });
 }
 

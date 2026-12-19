@@ -4847,6 +4847,54 @@
       ],
       "decision": "Integrated into local master at 0262d04.",
       "updated": "2026-12-05T23:01:21Z"
+    },
+    {
+      "id": "242-missing-screens",
+      "title": "Screens for finished work that has none: impact/feasibility rationale and threat scaling in the inspector, PDF/DOCX import, DOCX report export",
+      "branch": "factory/242-missing-screens",
+      "stage": "build",
+      "slice": null,
+      "base": "942fd9188d3699f92eca494929d369369b29a730",
+      "reviews": {},
+      "history": [],
+      "decision": null,
+      "updated": "2026-12-13T17:18:16Z"
+    },
+    {
+      "id": "252-sketch",
+      "title": "Built-in Mermaid-style sketch tool for item specs + attack-tree tooltips",
+      "branch": "factory/252-sketch",
+      "stage": "build",
+      "slice": null,
+      "base": "942fd9188d3699f92eca494929d369369b29a730",
+      "reviews": {},
+      "history": [],
+      "decision": null,
+      "updated": "2026-12-13T22:36:19Z"
+    },
+    {
+      "id": "25y-ui-motion-kbd",
+      "title": "Eased canvas zoom, Kbd chips in shortcuts tab, page fade-ins, tree toolbar hover states",
+      "branch": "factory/25y-ui-motion-kbd",
+      "stage": "build",
+      "slice": null,
+      "base": "942fd9188d3699f92eca494929d369369b29a730",
+      "reviews": {},
+      "history": [],
+      "decision": null,
+      "updated": "2026-12-14T16:48:35Z"
+    },
+    {
+      "id": "253-gpui-upgrade",
+      "title": "Upgrade gpui-pre to 0.3.16 and gpui-component/base/kit-assets to 0.13.0; adapt open_window Task API; deny.toml wrapper",
+      "branch": "factory/253-gpui-upgrade",
+      "stage": "build",
+      "slice": null,
+      "base": "942fd9188d3699f92eca494929d369369b29a730",
+      "reviews": {},
+      "history": [],
+      "decision": null,
+      "updated": "2026-12-14T17:24:57Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"

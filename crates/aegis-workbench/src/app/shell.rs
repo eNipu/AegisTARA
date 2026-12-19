@@ -1,7 +1,9 @@
 //! The window's root: the start screen until a project is opened, then the
 //! workbench, and the start screen again after Back to Start.
 
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -95,7 +97,7 @@ impl Shell {
         // handles the action itself and emits `OpenAppSettings`.
         let weak = cx.weak_entity();
         App::on_action(cx, move |_: &OpenAppSettings, cx| {
-            let _ = weak.update(cx, |s, cx| s.open_app_settings(cx));
+            let _ = weak.update(cx, |s, cx| s.open_app_settings(None, cx));
         });
         let weak = cx.weak_entity();
         App::on_action(cx, move |_: &CheckForUpdates, cx| {
@@ -130,10 +132,7 @@ impl Shell {
 
     /// Opens App settings on Updates and checks for updates.
     pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
-        self.open_app_settings(cx);
-        if let Some((_, view)) = &self.app_settings {
-            view.update(cx, |v, cx| v.select(Category::Updates, cx));
-        }
+        self.open_app_settings(Some(Category::Updates), cx);
         self.updates.update(cx, |u, cx| u.check(cx));
     }
 
@@ -150,7 +149,7 @@ impl Shell {
     }
 
     /// Brings the App settings window to the front, opening it when closed.
-    pub fn open_app_settings(&mut self, cx: &mut Context<Self>) {
+    pub fn open_app_settings(&mut self, select: Option<Category>, cx: &mut Context<Self>) {
         if let Some((handle, view)) = &self.app_settings
             && handle
                 .update(cx, |_, window, _| window.activate_window())
@@ -172,63 +171,96 @@ impl Shell {
             }),
             ..Default::default()
         };
-        let mut made = None;
-        let opened = cx.open_window(options, |window, cx| {
-            window.set_rem_size(self.font_size);
+        // `open_window` returns a task in gpui-pre 0.3.16, so the handle is
+        // only known once it resolves; the view entity is handed back through
+        // a cell because the build closure must be 'static.
+        let font_size = self.font_size;
+        let made: Rc<RefCell<Option<Entity<AppSettingsView>>>> = Rc::default();
+        let made_in = made.clone();
+        let opened = cx.open_window(options, move |window, cx| {
+            window.set_rem_size(font_size);
             let view = cx.new(|cx| {
                 AppSettingsView::new(catalog, source, updates, settings_path, window, cx)
             });
-            made = Some(view.clone());
+            *made_in.borrow_mut() = Some(view.clone());
             cx.new(|cx| Root::new(view, window, cx))
         });
-        let (handle, view) = match (opened, made) {
-            (Ok(handle), Some(view)) => (handle, view),
-            (Err(err), _) => return eprintln!("could not open the App settings window: {err:#}"),
-            (Ok(_), None) => return,
-        };
-        self._settings_subscription = Some(cx.subscribe(&view, |this, _, ev, cx| match ev {
-            AppSettingsEvent::AppearanceChanged(appearance) => {
-                this.config.appearance = *appearance;
-                let _ = this
-                    .main_window
-                    .update(cx, |_, window, cx| match &this.screen {
-                        Screen::Start(_) => apply_appearance(*appearance, window, cx),
-                        Screen::Workbench(wb) => {
-                            wb.update(cx, |w, cx| w.set_appearance(*appearance, window, cx));
+        let this = cx.entity().downgrade();
+        cx.spawn(async move |_this, cx| {
+            let (handle, view) = match (opened.await, made.borrow().clone()) {
+                (Ok(handle), Some(view)) => (handle, view),
+                (Err(err), _) => {
+                    eprintln!("could not open the App settings window: {err:#}");
+                    return;
+                }
+                (Ok(_), None) => return,
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Some(category) = select {
+                    let source = this.settings_source(cx);
+                    view.update(cx, |v, cx| {
+                        v.set_source(source, cx);
+                        if v.categories().contains(&category) {
+                            v.select(category, cx);
                         }
                     });
-            }
-            AppSettingsEvent::EditorChanged {
-                source_default,
-                autosave,
-                spell_check,
-            } => {
-                if let Screen::Workbench(wb) = &this.screen {
-                    wb.update(cx, |w, cx| {
-                        w.set_editor_preferences(*source_default, *autosave, *spell_check, cx)
-                    });
                 }
-            }
-            AppSettingsEvent::DeveloperSourceChanged(enabled) => {
-                if let Screen::Workbench(wb) = &this.screen {
-                    wb.update(cx, |w, cx| w.set_developer_source_view(*enabled, cx));
-                }
-            }
-            AppSettingsEvent::OpenProblems => {
-                if let Screen::Workbench(wb) = &this.screen {
-                    let _ = this.main_window.update(cx, |_, window, cx| {
-                        window.activate_window();
-                        wb.update(cx, |w, cx| w.open_bottom_problems(window, cx));
-                    });
-                }
-            }
-            AppSettingsEvent::SignOut => {
-                if let Some(pane) = &this.server {
-                    pane.update(cx, |p, cx| p.sign_out(cx));
-                }
-            }
-        }));
-        self.app_settings = Some((handle, view));
+                this._settings_subscription =
+                    Some(cx.subscribe(&view, |this, _, ev, cx| match ev {
+                        AppSettingsEvent::AppearanceChanged(appearance) => {
+                            this.config.appearance = *appearance;
+                            let _ =
+                                this.main_window
+                                    .update(cx, |_, window, cx| match &this.screen {
+                                        Screen::Start(_) => {
+                                            apply_appearance(*appearance, window, cx)
+                                        }
+                                        Screen::Workbench(wb) => {
+                                            wb.update(cx, |w, cx| {
+                                                w.set_appearance(*appearance, window, cx)
+                                            });
+                                        }
+                                    });
+                        }
+                        AppSettingsEvent::EditorChanged {
+                            source_default,
+                            autosave,
+                            spell_check,
+                        } => {
+                            if let Screen::Workbench(wb) = &this.screen {
+                                wb.update(cx, |w, cx| {
+                                    w.set_editor_preferences(
+                                        *source_default,
+                                        *autosave,
+                                        *spell_check,
+                                        cx,
+                                    )
+                                });
+                            }
+                        }
+                        AppSettingsEvent::DeveloperSourceChanged(enabled) => {
+                            if let Screen::Workbench(wb) = &this.screen {
+                                wb.update(cx, |w, cx| w.set_developer_source_view(*enabled, cx));
+                            }
+                        }
+                        AppSettingsEvent::OpenProblems => {
+                            if let Screen::Workbench(wb) = &this.screen {
+                                let _ = this.main_window.update(cx, |_, window, cx| {
+                                    window.activate_window();
+                                    wb.update(cx, |w, cx| w.open_bottom_problems(window, cx));
+                                });
+                            }
+                        }
+                        AppSettingsEvent::SignOut => {
+                            if let Some(pane) = &this.server {
+                                pane.update(cx, |p, cx| p.sign_out(cx));
+                            }
+                        }
+                    }));
+                this.app_settings = Some((handle, view));
+            });
+        })
+        .detach();
     }
 
     fn settings_source(&self, cx: &App) -> SettingsSource {
@@ -440,18 +472,9 @@ impl Shell {
                 window.set_window_title("AegisTARA");
                 cx.notify();
             }
-            WorkbenchEvent::OpenAppSettings => this.open_app_settings(cx),
+            WorkbenchEvent::OpenAppSettings => this.open_app_settings(None, cx),
             WorkbenchEvent::OpenProjectManagement => {
-                this.open_app_settings(cx);
-                let source = this.settings_source(cx);
-                if let Some((_, view)) = &this.app_settings {
-                    view.update(cx, |v, cx| {
-                        v.set_source(source, cx);
-                        if v.categories().contains(&Category::Project) {
-                            v.select(Category::Project, cx);
-                        }
-                    });
-                }
+                this.open_app_settings(Some(Category::Project), cx);
             }
             WorkbenchEvent::CheckForUpdates => this.check_for_updates(cx),
             WorkbenchEvent::AppearanceChanged(appearance) => {

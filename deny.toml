@@ -107,6 +107,7 @@ deny = [
         "gpui-component",
         "gpui-kit-assets",
         "gpui-pre-apple",
+        "gpui-pre-d3d11",
         "gpui-pre-ios",
         "gpui-pre-linux",
         "gpui-pre-macos",

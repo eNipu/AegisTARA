@@ -19,6 +19,8 @@ use aegis_client::view::{Selection, SuggestionRow, detailed_tree_scene_with_ghos
 use aegis_client::workspace::Workspace;
 use aegis_model::library::LibraryPack;
 use aegis_model::{GateKind, GhostTreeNode, NodeId, NodeIdx, SuggestionId, TreeId};
+use std::time::Instant;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
@@ -27,6 +29,7 @@ use gpui::{
     point, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -35,7 +38,9 @@ use std::rc::Rc;
 use super::color;
 use super::panels::dock_panel;
 use super::tree_edit::{NodeMenu, Rename};
-use super::widgets::{bar_sep, breadcrumb_bar, styled_chip, tone_pill_colors};
+use super::widgets::{
+    ZOOM_ANIM_MS, bar_sep, breadcrumb_bar, ease_out_quint, styled_chip, tone_pill_colors,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -78,12 +83,23 @@ pub struct TreeTab {
     pub(super) rename: Option<Rename>,
     pub(super) menu: Option<NodeMenu>,
     pub(super) drag: Option<gpui::Point<Pixels>>,
+    /// Eased zoom animation in flight: the painted viewport lerps from
+    /// `from` to the logical `viewport` values. `None` paints `viewport`.
+    zoom_anim: Option<ZoomAnim>,
     /// Where the minimap was last drawn, to read clicks on it.
     minimap_origin: Rc<Cell<gpui::Point<Pixels>>>,
     pub(super) catalog: Rc<Catalog>,
     pub(super) workbench: WeakEntity<Workbench>,
     light: Tokens,
     dark: Tokens,
+}
+
+/// An in-flight eased zoom: painted values lerp from `from` toward the
+/// logical viewport over [`ZOOM_ANIM_MS`](super::widgets::ZOOM_ANIM_MS).
+struct ZoomAnim {
+    from_zoom: f32,
+    from_origin: Point,
+    start: Instant,
 }
 
 impl TreeTab {
@@ -132,6 +148,7 @@ impl TreeTab {
             rename: None,
             menu: None,
             drag: None,
+            zoom_anim: None,
             minimap_origin: Rc::default(),
             catalog,
             workbench,
@@ -320,33 +337,92 @@ impl TreeTab {
         (self.viewport.zoom * 100.0).round().max(1.0) as u32
     }
 
-    /// Zooms in by 20% around the viewport centre.
+    /// Zooms in by 20% around the viewport centre, eased.
     pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
         let c = Point::new(self.viewport.size.w / 2.0, self.viewport.size.h / 2.0);
-        self.viewport.zoom_at(c, 1.2);
-        cx.notify();
+        self.zoom_at_animated(c, 1.2, cx);
     }
 
-    /// Zooms out by 20% around the viewport centre.
+    /// Zooms out by 20% around the viewport centre, eased.
     pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
         let c = Point::new(self.viewport.size.w / 2.0, self.viewport.size.h / 2.0);
-        self.viewport.zoom_at(c, 1.0 / 1.2);
-        cx.notify();
+        self.zoom_at_animated(c, 1.0 / 1.2, cx);
     }
 
-    /// Resets zoom to 100% and pans the tree origin cleanly into view.
+    /// Resets zoom to 100% and pans the tree origin cleanly into view, eased.
     pub fn zoom_reset(&mut self, cx: &mut Context<Self>) {
+        let (fz, fo) = self.painted_zoom_origin();
         self.viewport.zoom = 1.0;
         let b = self.scene.bounds();
         self.viewport.origin = Point::new(b.origin.x - 24.0, b.origin.y - 24.0);
+        self.begin_zoom_anim(fz, fo, cx);
         cx.notify();
     }
 
-    /// Zooms smoothly from a touchpad pinch gesture (`delta` from `PinchEvent`).
+    /// Zooms directly from a touchpad pinch gesture (`delta` from
+    /// `PinchEvent`); the gesture itself supplies the smoothing.
     pub fn zoom_by_pinch(&mut self, delta: f32, cx: &mut Context<Self>) {
         let factor = (1.0 + delta).clamp(0.5, 2.0);
         let c = Point::new(self.viewport.size.w / 2.0, self.viewport.size.h / 2.0);
+        self.zoom_anim = None;
         self.viewport.zoom_at(c, factor);
+        cx.notify();
+    }
+
+    /// Zooms by `factor` around `screen_point`; the logical viewport jumps
+    /// immediately while the painted viewport eases over [`ZOOM_ANIM_MS`].
+    fn zoom_at_animated(&mut self, screen_point: Point, factor: f32, cx: &mut Context<Self>) {
+        let (fz, fo) = self.painted_zoom_origin();
+        self.viewport.zoom_at(screen_point, factor);
+        self.begin_zoom_anim(fz, fo, cx);
+        cx.notify();
+    }
+
+    /// The zoom and origin currently painted.
+    fn painted_zoom_origin(&self) -> (f32, Point) {
+        let vp = self.painted_viewport();
+        (vp.zoom, vp.origin)
+    }
+
+    /// The viewport as painted: the logical one, or the eased one while a
+    /// zoom animation is in flight.
+    fn painted_viewport(&self) -> Viewport {
+        let mut vp = self.viewport;
+        if let Some(a) = &self.zoom_anim {
+            let t = a.start.elapsed().as_millis() as f32 / ZOOM_ANIM_MS as f32;
+            let e = ease_out_quint(t);
+            vp.zoom = a.from_zoom + (self.viewport.zoom - a.from_zoom) * e;
+            vp.origin = Point::new(
+                a.from_origin.x + (self.viewport.origin.x - a.from_origin.x) * e,
+                a.from_origin.y + (self.viewport.origin.y - a.from_origin.y) * e,
+            );
+        }
+        vp
+    }
+
+    /// Starts an eased zoom from the painted values to the logical ones;
+    /// skipped entirely under reduce-motion.
+    fn begin_zoom_anim(&mut self, from_zoom: f32, from_origin: Point, cx: &Context<Self>) {
+        if cx.reduce_motion() {
+            self.zoom_anim = None;
+        } else {
+            self.zoom_anim = Some(ZoomAnim {
+                from_zoom,
+                from_origin,
+                start: Instant::now(),
+            });
+        }
+    }
+
+    /// Advances the zoom animation one frame; called from `on_next_frame`.
+    fn tick_zoom_anim(&mut self, cx: &mut Context<Self>) {
+        if self
+            .zoom_anim
+            .as_ref()
+            .is_some_and(|a| a.start.elapsed().as_millis() >= ZOOM_ANIM_MS)
+        {
+            self.zoom_anim = None;
+        }
         cx.notify();
     }
 
@@ -396,6 +472,7 @@ impl TreeTab {
 
     /// Pans by a screen distance.
     pub fn pan(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        self.zoom_anim = None;
         self.viewport.pan_by_screen(dx, dy);
         cx.notify();
     }
@@ -494,11 +571,24 @@ impl TreeTab {
     }
 
     /// Produces the current toolkit-neutral display list from `aegis-canvas`.
+    /// This is the logical viewport; the canvas paints
+    /// [`Self::painted_display_list`], which eases toward it while a zoom
+    /// animation is in flight.
     #[must_use]
     pub fn display_list(&self) -> DisplayList {
+        self.render_with(&self.viewport)
+    }
+
+    /// The display list as painted: eased toward the logical one during a
+    /// zoom animation.
+    fn painted_display_list(&self) -> DisplayList {
+        self.render_with(&self.painted_viewport())
+    }
+
+    fn render_with(&self, viewport: &Viewport) -> DisplayList {
         render_detail(
             &self.scene,
-            &self.viewport,
+            viewport,
             &RenderOptions {
                 selected: self.focused_index(),
             },
@@ -778,7 +868,15 @@ impl Render for TreeTab {
         }
         let dark_mode = cx.theme().is_dark();
         let t = self.tokens(cx).clone();
-        let list = self.display_list();
+        if self.zoom_anim.is_some() {
+            let this = cx.entity().downgrade();
+            window.on_next_frame(move |_, cx| {
+                if let Some(this) = this.upgrade() {
+                    this.update(cx, |this, cx| this.tick_zoom_anim(cx));
+                }
+            });
+        }
+        let list = self.painted_display_list();
         let zoom_pct = self.zoom_percent();
         let zoom = self.viewport.zoom;
         let detail = self.detail_mode.resolve(zoom);
@@ -821,7 +919,9 @@ impl Render for TreeTab {
                 el = el
                     .bg(color(&t.surface))
                     .text_color(color(&t.ink))
-                    .cursor_pointer();
+                    .cursor_pointer()
+                    .hover(|style| style.bg(color(&t.accent_wash)))
+                    .active(|style| style.bg(color(&t.raised)));
             } else {
                 el = el.bg(color(&t.raised)).text_color(color(&t.ink_muted));
             }
@@ -1203,8 +1303,28 @@ impl Render for TreeTab {
                 }
             }
 
+            // Hover summary with the node's full detail (252): label, kind,
+            // score, and any ceiling/exclusion/shared-step annotation.
+            let tip_text = {
+                let mut s = format!("{label} · {kind:?}");
+                s.push_str(&format!("\n{score}"));
+                if let Some(c) = &capped {
+                    s.push_str(&format!("\n{c}"));
+                }
+                if let Some(e) = &excluded {
+                    s.push_str(&format!("\n{e}"));
+                }
+                if let Some(v) = &via {
+                    s.push_str(&format!("\n{v}"));
+                }
+                s
+            };
+
             let card = div()
                 .id(("tree-node", pos))
+                .tooltip(move |window, cx| {
+                    Tooltip::new(SharedString::from(tip_text.clone())).build(window, cx)
+                })
                 .debug_selector(move || {
                     if is_ghost {
                         format!("tree-ghost-{node_id}")
@@ -1527,8 +1647,7 @@ impl Render for TreeTab {
                                         this.viewport.size.h / 2.0,
                                     );
                                     let f = (1.0 + f32::from(d.y) * 0.008).clamp(0.85, 1.18);
-                                    this.viewport.zoom_at(c, f);
-                                    cx.notify();
+                                    this.zoom_at_animated(c, f, cx);
                                 } else {
                                     this.pan(f32::from(d.x), f32::from(d.y), cx);
                                 }
