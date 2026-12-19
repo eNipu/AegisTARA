@@ -494,11 +494,22 @@ fn read_figure(
     Ok(bytes)
 }
 
+/// Makes a rename or new entry in `path` durable. On Unix that needs an
+/// fsync of the directory itself. Windows cannot open a directory with
+/// `File::open` (it fails with "Access is denied"), and NTFS journals
+/// directory changes, so there it is a no-op, as in
+/// `aegis_client::folder::sync_dirs`.
+#[cfg(unix)]
 fn sync_dir(path: &Path) -> Result<(), StoreFault> {
     File::open(path)
         .map_err(backend)?
         .sync_all()
         .map_err(backend)
+}
+
+#[cfg(not(unix))]
+fn sync_dir(_path: &Path) -> Result<(), StoreFault> {
+    Ok(())
 }
 
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), StoreFault> {

@@ -225,11 +225,21 @@ impl Window<'_> {
             if ready(self) {
                 return;
             }
-            assert!(
-                Instant::now() < deadline,
-                "timed out waiting for: {what}; last view: {:?}",
-                self.view()
-            );
+            if Instant::now() >= deadline {
+                // The status note says why an export or edit did not land;
+                // the sign-in view alone hid it on the first macOS CI run.
+                let note = self.workbench().map(|wb| {
+                    let notices = self.session().view().notices.clone();
+                    let note = self
+                        .cx
+                        .update(|_, cx| wb.read(cx).note().map(str::to_owned));
+                    (note, notices)
+                });
+                panic!(
+                    "timed out waiting for: {what}; last view: {:?}; workbench note and session notices: {note:?}",
+                    self.view()
+                );
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
     }
