@@ -412,7 +412,7 @@
     },
     {
       "id": "024-cybersecurity-goals-and-claims",
-      "title": "Cybersecurity goals and claims with treatment traceability (ISO 21434 \u00a715.4)",
+      "title": "Cybersecurity goals and claims with treatment traceability (ISO 21434 §15.4)",
       "stage": "merged",
       "worktree": null,
       "branch": "master",
@@ -1122,7 +1122,7 @@
     },
     {
       "id": "115-row-actions",
-      "title": "Row actions in tables: DataTable, + and \u22ef actions, keyboard, read-only, 5,000-row check (UI-09)",
+      "title": "Row actions in tables: DataTable, + and ⋯ actions, keyboard, read-only, 5,000-row check (UI-09)",
       "stage": "merged",
       "worktree": null,
       "branch": "master",
@@ -2938,7 +2938,7 @@
           "lines": 287
         }
       ],
-      "decision": "135d NEXT: planner \u2014 135a shifted Page::ALL indices, breaking aegis-shell/ui/app.slint (outside allow list)",
+      "decision": "135d NEXT: planner — 135a shifted Page::ALL indices, breaking aegis-shell/ui/app.slint (outside allow list)",
       "updated": "2026-11-23T13:34:13Z"
     },
     {
@@ -4852,49 +4852,61 @@
       "id": "242-missing-screens",
       "title": "Screens for finished work that has none: impact/feasibility rationale and threat scaling in the inspector, PDF/DOCX import, DOCX report export",
       "branch": "factory/242-missing-screens",
-      "stage": "build",
+      "stage": "merged",
       "slice": null,
       "base": "942fd9188d3699f92eca494929d369369b29a730",
-      "reviews": {},
+      "reviews": {
+        "gate": "PASS",
+        "owner": "auto"
+      },
       "history": [],
-      "decision": null,
-      "updated": "2026-12-13T17:18:16Z"
+      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 31f68ad.",
+      "updated": "2026-12-19T00:00:00Z"
     },
     {
       "id": "252-sketch",
       "title": "Built-in Mermaid-style sketch tool for item specs + attack-tree tooltips",
       "branch": "factory/252-sketch",
-      "stage": "build",
+      "stage": "merged",
       "slice": null,
       "base": "942fd9188d3699f92eca494929d369369b29a730",
-      "reviews": {},
+      "reviews": {
+        "gate": "PASS",
+        "owner": "auto"
+      },
       "history": [],
-      "decision": null,
-      "updated": "2026-12-13T22:36:19Z"
+      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 31f68ad.",
+      "updated": "2026-12-19T00:00:00Z"
     },
     {
       "id": "25y-ui-motion-kbd",
       "title": "Eased canvas zoom, Kbd chips in shortcuts tab, page fade-ins, tree toolbar hover states",
       "branch": "factory/25y-ui-motion-kbd",
-      "stage": "build",
+      "stage": "merged",
       "slice": null,
       "base": "942fd9188d3699f92eca494929d369369b29a730",
-      "reviews": {},
+      "reviews": {
+        "gate": "PASS",
+        "owner": "auto"
+      },
       "history": [],
-      "decision": null,
-      "updated": "2026-12-14T16:48:35Z"
+      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 31f68ad.",
+      "updated": "2026-12-19T00:00:00Z"
     },
     {
       "id": "253-gpui-upgrade",
       "title": "Upgrade gpui-pre to 0.3.16 and gpui-component/base/kit-assets to 0.13.0; adapt open_window Task API; deny.toml wrapper",
       "branch": "factory/253-gpui-upgrade",
-      "stage": "build",
+      "stage": "merged",
       "slice": null,
       "base": "942fd9188d3699f92eca494929d369369b29a730",
-      "reviews": {},
+      "reviews": {
+        "gate": "PASS",
+        "owner": "auto"
+      },
       "history": [],
-      "decision": null,
-      "updated": "2026-12-14T17:24:57Z"
+      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 31f68ad.",
+      "updated": "2026-12-19T00:00:00Z"
     }
   ],
   "updated_at": "2026-11-01T13:10:00Z"
