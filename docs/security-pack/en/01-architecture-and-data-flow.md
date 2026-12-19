@@ -87,19 +87,24 @@ Besides company login, the only optional outbound flow is the update check
 (DF-05). A site without internet leaves the update address empty and
 `AEGIS_UPDATE_URL` unset, and installs each release by hand, for example from
 a signed offline bundle. Company login
-(DF-03, DF-04) talks to the customer's own identity provider. The server AI
-gateway (`crates/aegis-server/src/ai_gateway/mod.rs`) is opt-in and off by
-default; when enabled, API keys are stored encrypted, restricted projects block
-external egress, and every call is recorded in a bounded audit log. The MCP
-server (`crates/aegis-server/src/mcp.rs`) enforces caller permissions and never
-mutates projects directly.
+(DF-03, DF-04) talks to the customer's own identity provider.
+
+Not part of release 1.0: the server also answers administrator-only calls for
+Jira connectors, service tokens and an AI gateway. The desktop app has no
+screen for them and the 1.0 documents do not offer them. The AI gateway
+(`crates/aegis-server/src/ai_gateway/mod.rs`) is off by default; when an
+administrator enables it, API keys are stored encrypted, restricted projects
+block external egress, and every call is recorded in a bounded audit log. The
+MCP server (`crates/aegis-server/src/mcp.rs`) is a separate program that is
+not in the server image; it enforces caller permissions and never changes
+projects directly.
 
 ## 1.7 Where data is stored
 
 | Place | What it holds | Who controls it |
 |---|---|---|
 | PostgreSQL | Projects, operation history, baselines, figures, users, sessions, settings, event log | `Customer` |
-| Standalone project folder | The current project as JSON files (`aegis.json`, `shared/`, `systems/` and others), each element with its author and time; a lock file `.aegis.lock`. No operation history is kept. An older project folder that the app converts keeps its old files (`ops.jsonl`, `snapshots/`, `manifest.json`) beside the new ones. | The user |
+| Standalone project folder | The current project as JSON files (`aegis.json`, `shared/`, `systems/` and others), each element with its author and time; a lock file `.aegis.lock`. No operation history is kept. Saved versions are full copies of the project, each with its name, author and time, in the hidden folder `.aegis-history` inside the project folder. An older project folder that the app converts keeps its old files (`ops.jsonl`, `snapshots/`, `manifest.json`) beside the new ones. | The user |
 | Desktop settings file | Server address, transport, last user name, update address, standalone folder and license paths, report profiles, language, appearance, window layout. It never holds a password or token. | The user |
 | Operating system keychain, password login | The session token, only when the user ticks "keep me logged in" | The user, through the operating system |
 | Operating system keychain, company login | A device key and a refresh token, always. Kept in memory only if the machine has no keychain | The user, through the operating system |
@@ -130,6 +135,7 @@ mutates projects directly.
 - `crates/aegis-client/src/provider.rs`
 - `crates/aegis-client/src/signin/flow.rs`
 - `crates/aegis-client/src/folder.rs`
+- `crates/aegis-client/src/versions.rs`
 - `crates/aegis-server/src/access.rs`
 - `crates/aegis-server/src/store/folder.rs`
 - `crates/aegis-client/src/updates.rs`

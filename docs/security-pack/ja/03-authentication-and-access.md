@@ -74,6 +74,7 @@
 - ロールは組み込みで、編集できません。`methodology_owner` ロールは、現在は読み取りアクセスだけを与えます。
 - ロックの有効期間は、プロジェクトごとではなく、サーバーの設定です。
 - `お客様`が、ID プロバイダーとその多要素認証のルールを運用します。
+- サービストークン (スクリプト用のベアラートークンで、管理者がサーバーの API を通じて発行するもの) はサーバーにありますが、リリース 1.0 には含まれません。アプリにはその画面がありません。
 
 ## 3.9 出典
 
@@ -88,4 +89,5 @@
 - `crates/aegis-server/src/access.rs`
 - `crates/aegis-server/src/accounts/mod.rs`
 - `crates/aegis-server/src/accounts/password.rs`
+- `crates/aegis-server/src/service_accounts.rs`
 - `crates/aegis-client/src/folder.rs`

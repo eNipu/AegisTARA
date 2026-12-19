@@ -33,7 +33,7 @@ certification.
 | CR-15 | Figure digests | SHA-256 of each attached figure, stored with it. | The `sha2` crate | None. |
 | CR-16 | Operating system keychain | The platform's own protection: Windows Credential Manager, macOS Keychain, Linux Secret Service. | The operating system | The operating system, under the user's account. |
 | CR-17 | Hybrid post-quantum TLS and dual-signature certificates | TLS 1.3 hybrid key exchange (`X25519MLKEM768`, FIPS 203 ML-KEM-768 + X25519) controlled by `AEGIS_TLS_PQ_POLICY` (`hybrid_preferred` default, `hybrid_required` strict), plus Catalyst dual-signature X.509 certificate verification. | rustls + `crates/aegis-auth/src/pq/mod.rs` | No private key in the desktop app. Server proxy or peer certificates hold the private keys. |
-| CR-18 | Stored connector credentials and AI provider API keys | AES-256-GCM with domain-separated 256-bit subkeys derived via HKDF-SHA-256 from `AEGIS_SECRET_KEY`. | ring | Encrypted state files (`0600`) under `AEGIS_STATE_DIR`; master key supplied via `AEGIS_SECRET_KEY` (`Customer`). |
+| CR-18 | Stored connector credentials and AI provider API keys (not part of release 1.0, see 1.6) | AES-256-GCM with domain-separated 256-bit subkeys derived via HKDF-SHA-256 from `AEGIS_SECRET_KEY`. | ring | Encrypted state files (`0600`) under `AEGIS_STATE_DIR`; master key supplied via `AEGIS_SECRET_KEY` (`Customer`). |
 
 ## 2.3 Key management
 

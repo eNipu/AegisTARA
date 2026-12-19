@@ -36,8 +36,8 @@ not legal advice.
 | PD-10 | Desktop settings file: the server address, the last user name typed at the password login, and saved report profiles, which can hold approver names and revision entries that the user types | A file in the user's own settings folder, readable only by that user | Fill the login form again; fill the report title page | Until the user deletes the file or the app is removed | The user deletes the profile or the file |
 | PD-11 | Operating system keychain: with password login, the session token, when "keep me logged in" is ticked; the entry is named after the server and the user name. With company login, the device key and the refresh token from the identity provider. Never the password | The keychain of the user's computer | Keep the person logged in | Until logout (an expired password-login token stays until the next logout) | Logout, or the user clears the keychain |
 | PD-12 | Server process log: no user names (except a server built without an event log, tests only, see 4.2), no network addresses, no passwords or tokens. Project IDs and error text only (chapter 4, LG-03) | Standard output, collected by the customer's platform | Run and repair the server | `Customer` sets it | `Customer` |
-| PD-13 | Standalone project folder: the author of each element, which is the operating system user name (`USER` or `USERNAME`), or `local` when neither is set | Files in the project folder on the user's computer | Show who made a change in a local project | As long as the folder exists | The user deletes the folder |
-| PD-14 | AI audit log (opt-in; off by default in `crates/aegis-server/src/ai_gateway/audit.rs`): actor, feature, provider, model, context citations, and whether the suggestion was accepted or rejected | Bounded in-memory audit log (and `AEGIS_STATE_DIR` when configured) | Governance and accountability trail for AI-assisted TARA proposals | Bounded by configured retention age and row cap; oldest entries evicted first | Retention trim or server restart |
+| PD-13 | Standalone project folder: the author of each element and of each saved version, which is the operating system user name (`USER` or `USERNAME`), or `local` when neither is set | Files in the project folder on the user's computer | Show who made a change in a local project | As long as the folder exists | The user deletes the folder |
+| PD-14 | AI audit log (not part of release 1.0, see 1.6; opt-in; off by default in `crates/aegis-server/src/ai_gateway/audit.rs`): actor, feature, provider, model, context citations, and whether the suggestion was accepted or rejected | Bounded in-memory audit log (and `AEGIS_STATE_DIR` when configured) | Governance and accountability trail for AI-assisted TARA proposals | Bounded by configured retention age and row cap; oldest entries evicted first | Retention trim or server restart |
 
 ## 5.3 Retention and deletion
 
@@ -135,3 +135,4 @@ Described by duty, not by legal text.
 - `crates/aegis-client/src/report/profile.rs`
 - `crates/aegis-client/src/signin/flow.rs`
 - `crates/aegis-client/src/folder.rs`
+- `crates/aegis-client/src/versions.rs`

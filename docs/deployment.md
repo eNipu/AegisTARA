@@ -146,6 +146,9 @@ must read back the same projects, history, review notes and baselines.
 
 ## Persistent admin state (connectors, service accounts, AI gateway)
 
+Not part of release 1.0: connectors, service accounts and the AI gateway have
+no screen in 1.0. Leave these two settings unset unless the vendor asks.
+
 To preserve external connector credentials (Jira Cloud / Data Center), scoped
 service-account token digests, and server-side AI gateway providers/policies
 across server restarts, set both:
@@ -162,6 +165,8 @@ The server refuses to start if `AEGIS_STATE_DIR` is set without
 service-account bearer secrets to disk.
 
 ## Local AI assist model sidecar (optional, D12)
+
+Not part of release 1.0: no screen in 1.0 uses the assist model.
 
 To run an Apache-2.0 small model (e.g., Qwen3-1.7B or Qwen3-4B 4-bit GGUF)
 locally with zero cloud egress, layer `deploy/compose.assist.yaml` on top of
@@ -214,7 +219,8 @@ the job runs. A row is about 150 bytes, so the default cap is near 150 MB.
 
 ## Test server
 
-A shared test server runs on Railway: `docs/railway.md`. A local copy of it:
+No shared test server runs today. A test server on your own machine
+(password login, no vendor license, PostgreSQL):
 
 ```sh
 docker compose -f deploy/compose.test.yaml up --build
@@ -222,8 +228,10 @@ docker compose -f deploy/compose.test.yaml up --build
 
 ## Updates
 
-The desktop app makes no update check in this version (D44): hand the new
-installers to users, or ship them in the offline bundle (see "Offline install
-(air-gapped sites)"). The signed update manifest (`AEGIS-UPDATE-1...`, signed
-with a key that is different from the license key) and the client code that
-checks it (ADR 0048) remain for the screen that will use them.
+The desktop app checks for updates only when a user sets an update address
+in App settings, Updates, and asks (job 233, ADR 0048). It checks the signed
+update manifest (`AEGIS-UPDATE-1...`, signed with a key that is different from
+the license key), downloads the installer on request and never runs it. Without
+an address the app makes no network call for updates: hand the new installers
+to users, or ship them in the offline bundle (see "Offline install
+(air-gapped sites)").

@@ -1,8 +1,9 @@
 # AegisTARA Workbench manual (English)
 
-This manual walks through one local TARA workflow in the AegisTARA Workbench:
+This manual walks through one TARA workflow in the AegisTARA Workbench:
 opening a sample project, following a threat's relationships, reading the
-computed risk, editing, saving, and previewing a report.
+computed risk, editing, saving, and exporting a report. The last section shows
+the same work on a project on your company's server.
 
 - Japanese version: [日本語](ja.md)
 - Screenshot capture record and owner walkthrough: [capture.md](capture.md)
@@ -17,21 +18,34 @@ are included.
 
 ## 1. The start screen
 
-When the app starts, the start screen asks for a project folder and a license
-file:
+When the app starts, the start screen offers three ways in: a project folder
+on this computer, a look around without a license, and a company server:
 
 ![Start screen of the AegisTARA Workbench with the folder and license fields empty](screenshots/en/start.png)
 
-*Figure 1 — Start screen: the folder and license fields are empty; the buttons are Browse…, Open, New workspace…, and Try the sample.*
+*Figure 1 — Start screen: under On this computer the folder and license fields are empty, with Browse…, Open and New workspace…; under Look around first, Open the demo and Try the sample; and the Company server column.*
 
-- **License file** with **Browse…** picks the standalone license file.
+**On this computer**
+
+- **Project folder** and **License file**, each with **Browse…**, pick the
+  folder and the standalone license file.
 - **Open** opens the project folder with that license. The folder and license
   are remembered, so the next start screen is prefilled.
-- **New workspace…** creates a new empty workspace in a chosen folder.
-- **Try the sample** opens the built-in in-memory sample project without any
-  license. It is called "Sample project" and is fully editable; when you close
-  it with unsaved changes, the app offers **Save As…** to give the copy a
-  folder on disk.
+- **New workspace…** creates a new empty workspace in an empty folder you
+  choose, and asks *Which rules apply to the product?* (for example ISO/SAE
+  21434 with UN R155, or the EU Cyber Resilience Act).
+
+**Look around first. No license needed.**
+
+- **Open the demo** opens *Midnight at the Museum*, a complete EU Cyber
+  Resilience Act analysis of a connected display case, with a rated attack
+  tree for every threat.
+- **Try the sample** opens the *Vehicle gateway* sample, a small analysis under
+  ISO/SAE 21434 and UN R155. The project is called "Sample project" and is
+  fully editable; when you close it with unsaved changes, the app offers
+  **Save As…** to give the copy a folder on disk.
+
+**Company server** is described in section 8.
 
 ## 2. Three different languages
 
@@ -47,7 +61,7 @@ The Workbench has three independent language settings:
   `samples/en/` are English, the folders under `samples/ja/` are Japanese.
   Project settings → *Languages* shows the project's content languages.
 - **Report language:** chosen per report profile in **Reports** (*English*,
-  *Japanese*, or *English and Japanese*). It is independent of the UI language.
+  *Japanese*, or *Bilingual*). It is independent of the UI language.
 
 ## 3. Open a sample copy with a license
 
@@ -106,12 +120,42 @@ is computed for unrated steps or unlinked trees.
    folder and license are prefilled, so **Open** reopens the same copy with the
    saved content.
 
-## 7. Previewing a report
+## 7. Previewing and exporting a report
 
 Open **Reports**, choose the report language (*English*, *Japanese*, or
-*English and Japanese*), and read the preview summary of the project: risk
-counts, the risk register, and the attack tree summary. The preview is rebuilt
-from the project after every edit.
+*Bilingual*), and read the preview summary of the project: risk counts, the
+risk register, and the attack tree summary. The preview is rebuilt from the
+project after every edit. On the same tab you choose which sections to print,
+which systems the report covers, and a classification mark.
+
+The export buttons write the report as **HTML**, **PDF**, **DOCX** (Word) or
+**XLSX** (Excel), or the risk register as **CSV**. Each asks where to save the
+file. For a project on a company server, each export is recorded in the
+server's event log.
+
+## 8. Working on a company server
+
+If your company runs an AegisTARA server, its administrator gives you its
+address and tells you how to sign in.
+
+1. On the start screen, under **Company server**, enter the **Server address**
+   and click **Connect**. Leave **Connection** on `auto` unless the
+   administrator says otherwise.
+2. Sign in with **Log in with company account**, or with a **User name** and
+   **Password** if your company uses them. With a password, **Keep me logged
+   in** keeps the login in the operating system's keychain.
+3. **Projects** lists the projects you may open. **Open** opens one;
+   **Create project** makes a new one with the name you type.
+4. A project opens read-only, showing the version saved on the server. Choose
+   **Edit** to take the edit lock: one person edits a project at a time, and
+   the others see who is editing. Your changes go to the server as you work;
+   undo and redo work as in section 6.
+5. **Stop editing** saves what is still pending and gives the lock back.
+   **Reload** shows the newest saved version. **Sign out** ends the session.
+
+If the connection drops while you edit, the app keeps your pending changes and
+sends them when the server is back; if a change cannot be confirmed, the app
+says so before you close the project.
 
 ## Practice with the named sample folders
 
