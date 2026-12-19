@@ -4,13 +4,13 @@
 #
 # Usage: scripts/release-check.sh [--fast]
 #   --fast  skips the long runs (scripts/ci.sh, the server image, the
-#           offline-bundle test); use it while preparing, never for the
+#           upgrade and restore test, the offline-bundle test); use it while preparing, never for the
 #           release itself.
 #
 # Prints one `ok`, `FAIL` or `skip` line per check and exits 1 if any check
 # failed. A `skip` is not a pass: the release needs every line `ok`.
 #
-# Needs: cargo, cargo-deny, git; docker for the image check;
+# Needs: cargo, cargo-deny, git; docker for the image and upgrade checks;
 # AEGIS_TEST_DATABASE_URL for the PostgreSQL tests (scripts/ci.sh).
 set -eu
 
@@ -151,6 +151,14 @@ else
     check "deploy/verify-image.sh (customer image, non-root, no dev features)" deploy/verify-image.sh
 fi
 if [ "$fast" = true ]; then
+    skip "scripts/upgrade-restore-test.sh" "--fast"
+elif ! command -v docker >/dev/null 2>&1; then
+    fail "scripts/upgrade-restore-test.sh" "docker is not installed"
+else
+    check "scripts/upgrade-restore-test.sh (upgrade from the previous tag, VerifyAudit, backup and restore)" \
+        scripts/upgrade-restore-test.sh
+fi
+if [ "$fast" = true ]; then
     skip "scripts/offline-bundle-test.sh" "--fast"
 else
     check "scripts/offline-bundle-test.sh" scripts/offline-bundle-test.sh
@@ -170,7 +178,6 @@ For the owner (docs/release-checklist.md; tick each in the release notes):
   - \`aegis-license inspect\` reads a license made with the production key.
   - The update address is decided and given to customers (empty if air gapped).
   - The customer's login method is agreed (OIDC, or password for a trial).
-  - Migrations and VerifyAudit pass on the previous release's database.
   - \`cargo bench -p aegis-canvas\` shows no budget regression.
   - The draft release from the Release workflow has every file and SHA256SUMS;
     update.aegis is signed and a client on the previous release is offered it.

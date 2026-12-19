@@ -78,6 +78,60 @@ A new release comes as a new bundle. Check it the same way, then run
 `docker load -i images.tar.gz`, change `AEGIS_SERVER_IMAGE` in `deploy/.env`,
 and run `up -d --no-build`. Hand the new installers to users.
 
+## Back up and restore
+
+Everything users make (projects with their full change history, review
+notes, baselines, figures, user accounts, memberships and the event log)
+is in the PostgreSQL database `aegis`. Back it up with `pg_dump`; the server
+can keep running, the dump is a consistent snapshot. In the folder that
+holds `deploy/`:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file deploy/.env exec -T postgres \
+  pg_dump -U aegis -d aegis --format=custom > aegis-$(date +%Y%m%d).dump
+```
+
+Keep the dumps off the server host, for as long as your audit rules ask.
+Keep a copy of these next to them; they are not in the database:
+
+- `deploy/.env` and `deploy/license.aegis`.
+- `AEGIS_STATE_DIR` and `AEGIS_SECRET_KEY`, if set (connectors, service
+  accounts); the state files cannot be read without that key.
+- `AEGIS_PACKS_DIR`, if set (extra methodology packs).
+
+Restore into an **empty** database, for example on a new host after the
+files above are back in place. A fresh `aegis-db` volume gives one:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d postgres
+docker compose -f deploy/compose.yaml --env-file deploy/.env exec -T postgres \
+  pg_restore -U aegis -d aegis --no-owner --exit-on-error < aegis-20270101.dump
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d
+```
+
+To restore over a database that still exists, first stop everything with
+`docker compose ... down` and remove the `aegis-db` volume
+(`docker volume ls` shows its full name). That deletes the current data, so
+check that the dump restores elsewhere before you do it. The user accounts
+come back with the dump, so `AEGIS_ADMIN_PASSWORD` is not needed again.
+After a restore, an administrator opens each project and runs "Check the
+audit chain" in the project's settings; it must say the chain is intact.
+
+## Upgrade the server
+
+Back up first (above). Then load the new image (or `git pull` for a source
+build) and start it as in Steps, with `up -d --build` or, from an offline
+bundle, `up -d --no-build`. The server brings the database schema up to date
+when it starts; the log names each migration it applies. A server never
+starts on a database that a newer release has already migrated, so going
+back to an older release means restoring the backup taken before the
+upgrade.
+
+`scripts/upgrade-restore-test.sh` runs this whole path before each release:
+the previous release writes projects, this release upgrades the database,
+`VerifyAudit` must pass, and a `pg_dump` restored into an empty database
+must read back the same projects, history, review notes and baselines.
+
 ## Known limits of this build
 
 - **Password login has no e-mail reset and no MFA.** Use it for tests and

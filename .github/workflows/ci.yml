@@ -204,6 +204,25 @@ jobs:
       - name: deploy/verify-image.sh
         run: deploy/verify-image.sh
 
+  # Upgrade from the previous release, VerifyAudit, pg_dump and restore into
+  # an empty database (job 245, docs/deployment.md). Docker is preinstalled;
+  # the full history is fetched so the previous tag or pinned commit exists.
+  upgrade-restore:
+    name: upgrade, backup and restore
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: scripts/upgrade-restore-test.sh
+        run: scripts/upgrade-restore-test.sh
+
   # CycloneDX SBOM for each shipped binary (aegis-workbench, aegis-server,
   # aegis-license), for the EU Cyber Resilience Act (NFR-05, SECURITY.md).
   # `--target all` lists the dependencies of every platform, so one SBOM

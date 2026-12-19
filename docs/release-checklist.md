@@ -66,9 +66,10 @@ release tag; every line must print `ok`. The Release workflow
 ## Server
 
 - [ ] Migrations apply to an empty database and to the previous release's
-      database.
-- [ ] `VerifyAudit` returns a valid chain on a database used by the previous
-      release.
+      database, `VerifyAudit` returns a valid chain after the upgrade, and a
+      `pg_dump` restored into an empty database reads back the same
+      projects: `scripts/upgrade-restore-test.sh` (run by
+      `scripts/release-check.sh`, previous release = the newest `v*` tag).
 - [ ] The server starts only with TLS terminated in front of it, or on
       loopback (backlog 037 tracks TLS to PostgreSQL).
 - [ ] `docker build -f deploy/Dockerfile .` succeeds from a clean checkout,
