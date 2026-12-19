@@ -42,7 +42,7 @@ The Release 1.0 queue at the top of [`factory/backlog.md`](../factory/backlog.md
 
 1. **Gate 1, nothing known is broken:** GUI CI needs its first green run on GitHub (239); Japanese for the remaining English workbench labels (254).
 2. **Gate 2, one real TARA start to finish:** the end-to-end release test in CI, locally and against a server with two users (241).
-3. **Gate 3, a release we can repeat and recover:** a dry run of the release workflow on GitHub (244); the upgrade, backup and restore test and its deployment-guide section (245).
+3. **Gate 3, a release we can repeat and recover:** a dry run of the release workflow on GitHub (244); the upgrade, backup and restore test (245, `scripts/upgrade-restore-test.sh`) is built and needs its first green run in CI.
 4. **The owner's steps** (`scripts/release-check.sh` prints them): fill `vendor.keys` and `update.keys` with the production keys, provide the signing secrets, turn on private vulnerability reporting on GitHub, tag the release, and publish the draft release.
 
 ## 4. After 1.0
