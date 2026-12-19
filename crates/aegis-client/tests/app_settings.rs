@@ -16,8 +16,8 @@ use aegis_proto::LicenseInfo;
 use aegis_proto::license_info::State;
 
 use Category::{
-    Accounts, Administration, AiProviders, Appearance, Developer, Editor, Keymap,
-    Language as LanguageCategory, License, Project, Updates,
+    Accounts, Administration, Appearance, Developer, Editor, Keymap, Language as LanguageCategory,
+    License, Project, Updates,
 };
 
 fn en() -> Catalog {
@@ -36,7 +36,6 @@ fn categories_follow_admin_and_server_project() {
             LanguageCategory,
             Keymap,
             Editor,
-            AiProviders,
             Developer,
         ]
     );
@@ -50,7 +49,6 @@ fn categories_follow_admin_and_server_project() {
             LanguageCategory,
             Keymap,
             Editor,
-            AiProviders,
             Developer,
             Administration
         ]
@@ -65,7 +63,6 @@ fn categories_follow_admin_and_server_project() {
             LanguageCategory,
             Keymap,
             Editor,
-            AiProviders,
             Developer,
             Project
         ]
@@ -80,7 +77,6 @@ fn categories_follow_admin_and_server_project() {
             LanguageCategory,
             Keymap,
             Editor,
-            AiProviders,
             Developer,
             Administration,
             Project
@@ -123,21 +119,35 @@ fn preference_search_uses_localized_row_labels() {
 }
 
 #[test]
-fn developer_and_ai_provider_rows_are_searchable_in_each_locale() {
+fn developer_rows_are_searchable_in_each_locale() {
     let shown = categories(false, false);
-    for (language, source, phase) in [
-        (Language::En, "read-only JSON", "Phase 7"),
-        (Language::Ja, "読み取り専用の JSON", "フェーズ 7"),
-        (Language::Pseudo, "réâd-ônly JSON", "Phâsé 7"),
+    for (language, source) in [
+        (Language::En, "read-only JSON"),
+        (Language::Ja, "読み取り専用の JSON"),
+        (Language::Pseudo, "réâd-ônly JSON"),
     ] {
         let catalog = Catalog::load(language);
         assert_eq!(search(&shown, source, &catalog), vec![Developer]);
-        assert_eq!(search(&shown, phase, &catalog), vec![AiProviders]);
-        for category in [Developer, AiProviders] {
-            let label = catalog.tr(category.label_id());
-            assert!(!label.starts_with('['));
-            assert_eq!(search(&shown, &label, &catalog), vec![category]);
-        }
+        let label = catalog.tr(Developer.label_id());
+        assert!(!label.starts_with('['));
+        assert_eq!(search(&shown, &label, &catalog), vec![Developer]);
+    }
+}
+
+/// Release 1.0 ships no AI provider settings (job 243): no category, and no
+/// search finds one.
+#[test]
+fn no_ai_provider_category_in_1_0() {
+    let shown = categories(true, true);
+    for (language, query) in [
+        (Language::En, "AI provider"),
+        (Language::En, "Phase 7"),
+        (Language::Ja, "AI プロバイダー"),
+    ] {
+        assert_eq!(
+            search(&shown, query, &Catalog::load(language)),
+            Vec::<Category>::new()
+        );
     }
 }
 

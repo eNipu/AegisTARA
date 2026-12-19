@@ -22,7 +22,7 @@ case $profile in
     *) echo "usage: $0 [debug|release]" >&2; exit 2 ;;
 esac
 
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo_root/crates/aegis-workbench/Cargo.toml" | head -n 1)
+version=$("$repo_root/scripts/version.sh")
 app="$repo_root/target/$profile/AegisTARA.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

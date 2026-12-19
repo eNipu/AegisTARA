@@ -31,10 +31,6 @@ impl AppSettingsView {
         }
     }
 
-    pub(super) fn render_ai_providers(&self, cx: &mut Context<Self>) -> Div {
-        col().child(muted(cx, self.tr("app-settings-ai-providers-availability")))
-    }
-
     pub(super) fn render_developer(&self, cx: &mut Context<Self>) -> Div {
         let source = Checkbox::new("app-settings-developer-source")
             .label(self.tr("app-settings-developer-source"))

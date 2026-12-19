@@ -297,7 +297,6 @@ fn opens_once_from_the_start_screen_and_the_workbench(cx: &mut TestAppContext) {
             Category::Language,
             Category::Keymap,
             Category::Editor,
-            Category::AiProviders,
             Category::Developer,
         ]
     );
@@ -435,7 +434,6 @@ fn changes_the_password_and_signs_out(cx: &mut TestAppContext) {
             Category::Language,
             Category::Keymap,
             Category::Editor,
-            Category::AiProviders,
             Category::Developer,
             Category::Administration
         ]
@@ -694,7 +692,6 @@ fn a_user_without_admin_rights_sees_no_administration(cx: &mut TestAppContext) {
             Category::Language,
             Category::Keymap,
             Category::Editor,
-            Category::AiProviders,
             Category::Developer,
         ]
     );

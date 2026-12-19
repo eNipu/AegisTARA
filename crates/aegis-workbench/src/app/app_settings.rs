@@ -248,7 +248,6 @@ impl AppSettingsView {
             | Category::Language
             | Category::Keymap
             | Category::Editor
-            | Category::AiProviders
             | Category::Developer => {}
         }
     }
@@ -463,7 +462,6 @@ impl Render for AppSettingsView {
             Category::Language => self.render_language(cx),
             Category::Keymap => self.render_keymap(cx),
             Category::Editor => self.render_editor(cx),
-            Category::AiProviders => self.render_ai_providers(cx),
             Category::Developer => self.render_developer(cx),
             Category::Administration => self.render_admin(cx),
             Category::Project => self.render_project(cx),

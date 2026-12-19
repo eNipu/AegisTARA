@@ -26,7 +26,7 @@ Most TARA workflows live in brittle spreadsheets or slow, cloud-only web forms w
 - **Deterministic, Explainable Risk Engine** — Every attack feasibility score, impact rating, CAL, and risk value is computed deterministically from versioned methodology packs, with an interactive *explain-why* breakdown and a SHA-256 tamper-evident operation log.
 - **Native Desktop Performance (GPUI)** — Hardware-accelerated attack-tree and interactive item-definition architecture diagrams on macOS and Windows, backed by instant local workspace folders or real-time hosted collaboration with edit leases.
 - **Customer-Hosted & Air-Gap Ready** — Run on your own infrastructure (Docker Compose, PostgreSQL, Railway, or air-gapped offline bundles) with OIDC + PKCE + DPoP company SSO, signed offline licenses, and zero mandatory cloud telemetry.
-- **Enterprise Integrations & Guardrailed AI (Off by Default)** — Native Jira Cloud / Data Center connectors, a scoped service-account Plugin API, ReqIF requirements exchange, and an optional server-side AI Gateway with strict data-egress rules, golden-set gating, and deterministic engine-number verification.
+- **Standard Exchange Formats** — ReqIF requirements exchange, PDF/DOCX/Markdown document import, and HTML, PDF, DOCX and XLSX reports.
 
 ---
 
@@ -40,10 +40,9 @@ Most TARA workflows live in brittle spreadsheets or slow, cloud-only web forms w
 | **Reusable Libraries** | Built-in pattern library plus a governed **Company Library** (draft → approved → deprecated workflow with usage tracking). |
 | **Executive Reports** | Single document model exporting **HTML, PDF, and XLSX** with selectable sections, branding, filters, per-export audit records, and full **English & Japanese** localization. |
 | **Governance & Collaboration** | Role-based project access control, review threads with hash-chained review records, immutable versioned **Baselines**, and edit leases. |
-| **Connectors & Plugin API** | Encrypted **Jira Cloud (v3) & Jira Data Center (v2)** push/link/status-sync connectors; **Public Plugin API** with scoped `aegis_sa_` service-account tokens (`read`, `propose`, `write`) and an example GitHub Issues bridge. |
-| **Guardrailed AI Gateway** | **Off by default.** Admin-configured OpenAI-compatible & Anthropic providers with AES-256-GCM encrypted keys, classification-based egress policies, golden-set evaluation gate, Wave 1 drafting (damage, threats, rating rationale, engine-verified report summaries), and human-reviewed translation (`Provenance::ai`). |
 | **Hybrid Post-Quantum Security** | Default **TLS 1.3 `X25519MLKEM768` (`0x11EC`, NIST FIPS 203)** hybrid key exchange, **ITU-T X.509 Catalyst** dual-signature certificate verification, **Ed25519 + FIPS 205 `SLH-DSA-SHA2-128f`** hybrid offline licenses/manifests, and HKDF-SHA-256 domain-separated AES-256-GCM encryption ([ADR 0077](docs/adr/0077-hybrid-post-quantum-cryptography.md)). |
-| **Persistent Admin State** | Optional atomic `0600` encrypted state persistence (`AEGIS_STATE_DIR` + `AEGIS_SECRET_KEY`) for connectors, hashed service tokens, and AI gateway configuration across server restarts. |
+
+**Not in release 1.0.** AI providers and the AI gateway, Jira connectors, service-account tokens and the plugin API, and composite projects have server code but no screen in the desktop app. Release 1.0 does not offer, document or support them; they return in a later release.
 
 ---
 
@@ -69,19 +68,10 @@ flowchart LR
     subgraph Server["Customer-Hosted Server"]
         SV["aegis-server<br/>(Actors, Leases, RBAC, Audit)"]
         DB[("PostgreSQL /<br/>Folder Store")]
-        ST[("Encrypted Admin State<br/>(AES-256-GCM, 0600)")]
-        AI["AI Gateway<br/>(Off by Default)"]
-        JR["Jira Cloud / DC<br/>Connector"]
         SV --> DB
-        SV --> ST
-        SV --> AI
-        SV --> JR
     end
 
-    PL["External Plugins / CI<br/>(Scoped Service Tokens)"]
-
     CL <-->|"gRPC / gRPC-Web"| SV
-    PL <-->|"Bearer aegis_sa_..."| SV
     CL --> MD
     SV --> MD
 ```
@@ -92,10 +82,10 @@ flowchart LR
 |---|---|
 | [`aegis-model`](crates/aegis-model) | Deterministic domain model, risk & feasibility engine, explain-why analysis, CBOR op log, snapshots, company library, ReqIF & report models |
 | [`aegis-proto`](crates/aegis-proto) | Shared gRPC & gRPC-Web protocol definitions (`aegis.v1`) |
-| [`aegis-server`](crates/aegis-server) | Multi-project actor server, edit leases, PostgreSQL & folder stores, RBAC, hash-chained audit log, license gate, Jira connectors, service accounts, AI gateway |
+| [`aegis-server`](crates/aegis-server) | Multi-project actor server, edit leases, PostgreSQL & folder stores, RBAC, hash-chained audit log, license gate |
 | [`aegis-auth`](crates/aegis-auth) | OIDC with PKCE, DPoP proof verification, OS keychain integration, shared `rustls` TLS configuration |
 | [`aegis-canvas`](crates/aegis-canvas) | Attack tree & item-definition diagram layout, spatial hit testing (`rstar`), display list, SVG export |
-| [`aegis-client`](crates/aegis-client) | Toolkit-agnostic client core: optimistic editing, undo/redo, sync, view models, HTML/PDF/XLSX reports, EN/JA i18n, typed connector & AI RPCs |
+| [`aegis-client`](crates/aegis-client) | Toolkit-agnostic client core: optimistic editing, undo/redo, sync, view models, HTML/PDF/DOCX/XLSX reports, EN/JA i18n |
 | [`aegis-workbench`](crates/aegis-workbench) | Native GPUI desktop application for macOS and Windows (standalone workspace folders + hosted server editing) |
 | [`aegis-license`](crates/aegis-license) | Offline Ed25519-signed license files and update manifests |
 
@@ -195,7 +185,7 @@ tools/deny-fixtures/run.sh             # policy negative-test suite
 |---|---|
 | **Deployment & Operations** | [Deployment Guide](docs/deployment.md) · [Release Checklist](docs/release-checklist.md) · [Railway Test Server](docs/railway.md) |
 | **Architecture & Decisions** | [Current Architecture](docs/current-architecture.md) · [Detailed Architecture](docs/architecture.md) · [Decisions Log](docs/decisions.md) · [ADRs (0001–0077)](docs/adr) |
-| **Integrations & AI** | [Public Plugin API](docs/plugin-api.md) · [AI Backlog & Guardrails](docs/ai-backlog.md) · [Direction v1](docs/direction-v1.md) |
+| **Later releases (not in 1.0)** | [Public Plugin API](docs/plugin-api.md) · [AI Backlog & Guardrails](docs/ai-backlog.md) · [Direction v1](docs/direction-v1.md) |
 | **Compliance & Quality** | [Security Pack (EN/JA)](docs/security-pack/README.md) · [ISO/SAE 21434 Tool Qualification Kit](docs/tool-qualification.md) · [Engineering Standards](docs/engineering-standards.md) · [Status & Roadmap](docs/status-and-roadmap.md) |
 
 ---

@@ -29,8 +29,6 @@ pub enum Category {
     Keymap,
     /// Markdown editing and saving preferences.
     Editor,
-    /// When AI provider configuration will be available.
-    AiProviders,
     /// Opt-in source views and developer diagnostics.
     Developer,
     /// Server administration (administrators only).
@@ -51,7 +49,6 @@ impl Category {
             Self::Language => "app-settings-language",
             Self::Keymap => "app-settings-keymap",
             Self::Editor => "app-settings-editor",
-            Self::AiProviders => "app-settings-ai-providers",
             Self::Developer => "app-settings-developer",
             Self::Administration => "app-settings-administration",
             Self::Project => "app-settings-project",
@@ -93,7 +90,6 @@ impl Category {
                 "app-settings-editor-autosave",
                 "app-settings-editor-spell-check",
             ],
-            Self::AiProviders => &["app-settings-ai-providers-availability"],
             Self::Developer => &[
                 "app-settings-developer-source",
                 "app-settings-developer-logs",
@@ -122,7 +118,6 @@ pub fn categories(admin: bool, server_project: bool) -> Vec<Category> {
         Category::Language,
         Category::Keymap,
         Category::Editor,
-        Category::AiProviders,
         Category::Developer,
     ];
     if admin {

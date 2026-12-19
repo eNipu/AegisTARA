@@ -2,6 +2,13 @@
 
 Run this list for every release build. Tick each line in the release notes.
 
+`scripts/release-check.sh` runs every line a machine can check and prints the
+rest as a short list for the owner. Run it from a clean checkout of the
+release tag; every line must print `ok`. The Release workflow
+(`.github/workflows/release.yml`) builds the files and a draft release on a
+`v<version>` tag, where the version is the one in `[workspace.package]` of
+`Cargo.toml` (`scripts/version.sh`).
+
 ## Licenses
 
 - [ ] `scripts/deny.sh` passes (licenses, bans, advisories, sources).
@@ -42,7 +49,8 @@ Run this list for every release build. Tick each line in the release notes.
 ## Build
 
 - [ ] Built from a clean checkout of a tag, with the pinned toolchain
-      (`rust-toolchain.toml`) and `--locked`.
+      (`RUST_TOOLCHAIN` in `.github/workflows/ci.yml`; there is no
+      `rust-toolchain.toml`, ADR 0007) and `--locked`.
 - [ ] `cargo build --release --workspace --locked` uses the workspace release
       profile (LTO, one codegen unit, stripped).
 - [ ] `scripts/ci.sh` passes with `AEGIS_TEST_DATABASE_URL` set, so the

@@ -1,0 +1,313 @@
+# Release build (job 244): on a `v*` tag it builds every file a release
+# ships and attaches them to a DRAFT GitHub release, which a person reviews
+# and publishes. Nothing is published automatically.
+#
+#   AegisTARA-<version>-macos-aarch64.zip    the desktop app (.app bundle)
+#   AegisTARA-<version>-windows-x86_64.zip   the desktop app (.exe)
+#   aegistara-server-<version>-images.tar.gz server image + postgres:16 (docker load)
+#   aegistara-<version>-sbom.zip             CycloneDX SBOMs of the shipped binaries
+#   aegistara-<version>-offline.tar(.sha256) the air-gapped bundle (only with the update key)
+#   update.aegis                             the signed update manifest (only with the update key)
+#   SHA256SUMS                               sha256 of every file above
+#
+# Dry run: start the workflow by hand (Actions > Release > Run workflow) on
+# any branch. It builds the same files and keeps them as a workflow artifact
+# instead of making a release.
+#
+# Signing runs only when its secrets exist, so a fork or a dry run without
+# them still builds every file, unsigned:
+#   macOS:   APPLE_CERTIFICATE_P12 (base64), APPLE_CERTIFICATE_PASSWORD,
+#            APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+#   Windows: WINDOWS_CERTIFICATE_PFX (base64), WINDOWS_CERTIFICATE_PASSWORD
+#   Update:  AEGIS_UPDATE_KEY_PK8 (base64 of the private update key file),
+#            AEGIS_UPDATE_KEY_ID. Without them there is no update.aegis and
+#            no offline bundle; docs/release-checklist.md covers signing them
+#            by hand with the offline key instead.
+#
+# The version is the one workspace version (`version` in [workspace.package]
+# of Cargo.toml). A tag must equal `v<that version>`.
+#
+# Every action is pinned to a full commit SHA, as in ci.yml. Event data and
+# secrets reach run scripts only through env.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Same pinned toolchain as ci.yml (ADR 0007).
+  RUST_TOOLCHAIN: "1.99.1"
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: v
+        name: Read the workspace version and match it to the tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(scripts/version.sh)
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::tag $REF_NAME does not match the workspace version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: macOS app
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      HAS_SIGNING: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Build the app bundle
+        run: scripts/bundle-macos.sh release
+      - name: Sign and notarise
+        if: env.HAS_SIGNING == 'true'
+        env:
+          P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          kc_pass=$(openssl rand -hex 16)
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kc_pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$kc_pass" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_pass" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          app=target/release/AegisTARA.app
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" "$app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/notarise.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarise.zip" --apple-id "$APPLE_ID" \
+            --team-id "$TEAM_ID" --password "$APP_PASSWORD" --wait
+          xcrun stapler staple "$app"
+      - name: Zip
+        run: |
+          mkdir -p dist
+          ditto -c -k --keepParent target/release/AegisTARA.app "dist/AegisTARA-$VERSION-macos-aarch64.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows app
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      HAS_SIGNING: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Build the app
+        run: cargo build --release --locked -p aegis-workbench
+      - name: Sign
+        if: env.HAS_SIGNING == 'true'
+        env:
+          PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 target\release\aegis-workbench.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item $pfx
+      - name: Zip
+        run: |
+          $dir = "AegisTARA-$env:VERSION-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "stage\$dir", dist | Out-Null
+          Copy-Item target\release\aegis-workbench.exe "stage\$dir\AegisTARA.exe"
+          Copy-Item LICENSE, SECURITY.md "stage\$dir\"
+          Compress-Archive -Path "stage\$dir" -DestinationPath "dist\$dir.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  server-image:
+    name: server image
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The customer image: an empty CARGO_FEATURES, so neither dev-license
+      # nor dev-auth is built in (docs/release-checklist.md).
+      - name: Build and save the image
+        run: |
+          docker build -f deploy/Dockerfile --build-arg CARGO_FEATURES= -t "aegistara-server:$VERSION" .
+          docker pull postgres:16
+          mkdir -p dist
+          docker save "aegistara-server:$VERSION" postgres:16 | gzip -n > "dist/aegistara-server-$VERSION-images.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-image
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  sbom:
+    name: SBOM
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        with:
+          tool: cargo-cyclonedx@0.5.9
+          fallback: none
+      - name: cargo cyclonedx
+        run: |
+          cargo cyclonedx --format json --spec-version 1.5 --describe binaries --target all
+          mkdir -p dist
+          zip -j -X "dist/aegistara-$VERSION-sbom.zip" crates/*/*.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sbom
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: draft release
+    needs: [version, macos, windows, server-image, sbom]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      REF_TYPE: ${{ github.ref_type }}
+      REF_NAME: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      GH_TOKEN: ${{ github.token }}
+      HAS_UPDATE_KEY: ${{ secrets.AEGIS_UPDATE_KEY_PK8 != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect the files
+        run: |
+          gh run download "$RUN_ID" --repo "$REPO" --pattern 'release-*' --dir collected
+          mkdir -p dist
+          find collected -type f -exec mv {} dist/ \;
+          ls -l dist
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        if: env.HAS_UPDATE_KEY == 'true'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      # The signed update manifest names the two installers at their release
+      # download address; the offline bundle carries them with the image.
+      - name: Sign the update manifest and build the offline bundle
+        if: env.HAS_UPDATE_KEY == 'true'
+        env:
+          KEY_PK8: ${{ secrets.AEGIS_UPDATE_KEY_PK8 }}
+          KEY_ID: ${{ secrets.AEGIS_UPDATE_KEY_ID }}
+        run: |
+          cargo build --locked --release -p aegis-license --features issuer --bin aegis-license
+          bin=target/release/aegis-license
+          key="$RUNNER_TEMP/update.pk8"
+          printf '%s' "$KEY_PK8" | base64 --decode > "$key"
+          base="https://github.com/$REPO/releases/download/v$VERSION"
+          artifact() {
+            f=dist/$2
+            printf '{"platform":"%s","url":"%s/%s","sha256":"%s","bytes":%s}' \
+              "$1" "$base" "$2" "$(sha256sum "$f" | cut -d ' ' -f 1)" "$(wc -c < "$f" | tr -d ' ')"
+          }
+          mac=$(artifact macos-aarch64 "AegisTARA-$VERSION-macos-aarch64.zip")
+          win=$(artifact windows-x86_64 "AegisTARA-$VERSION-windows-x86_64.zip")
+          printf '{"release":"%s","published_at":%s,"artifacts":[%s,%s],"notes":"AegisTARA %s"}\n' \
+            "$VERSION" "$(date +%s)" "$mac" "$win" "$VERSION" > "$RUNNER_TEMP/manifest.json"
+          "$bin" sign-update --key "$key" --key-id "$KEY_ID" --in "$RUNNER_TEMP/manifest.json" > dist/update.aegis
+          mkdir offline
+          AEGIS_LICENSE_BIN=$bin scripts/offline-bundle.sh --manifest dist/update.aegis \
+            --installer "dist/AegisTARA-$VERSION-macos-aarch64.zip" \
+            --installer "dist/AegisTARA-$VERSION-windows-x86_64.zip" \
+            --images "dist/aegistara-server-$VERSION-images.tar.gz" \
+            --key "$key" --keys crates/aegis-license/keys/update.keys --out offline
+          rm -f "$key"
+          mv offline/*.tar offline/*.tar.sha256 dist/
+      - name: SHA-256 sums
+        run: |
+          cd dist
+          rm -f SHA256SUMS
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Draft the GitHub release
+        if: github.ref_type == 'tag'
+        run: |
+          gh release create "$REF_NAME" --repo "$REPO" --draft --verify-tag \
+            --title "AegisTARA $VERSION" \
+            --notes "Draft built by the Release workflow. Write the notes from docs/release-checklist.md before publishing." \
+            dist/*
+      - name: Keep the dry-run files
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dry-run-${{ needs.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
