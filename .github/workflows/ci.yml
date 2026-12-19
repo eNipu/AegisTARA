@@ -42,9 +42,9 @@ env:
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
   # Pinned stable toolchain for fmt, clippy, and test (ADR 0007). Bump it on
   # purpose, in its own commit, so new lints never turn CI red by surprise.
-  RUST_TOOLCHAIN: "1.99.1"
+  RUST_TOOLCHAIN: "1.100.1"
   # Minimum supported Rust version: rust-version in each crate's Cargo.toml.
-  RUST_MSRV: "1.99.1"
+  RUST_MSRV: "1.100.1"
 
 jobs:
   check:

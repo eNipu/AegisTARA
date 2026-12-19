@@ -5,7 +5,7 @@
 **Automotive & Embedded Threat Analysis and Risk Assessment (TARA) Platform — Built End to End in Rust**
 
 [![CI](https://github.com/eNipu/AegisTARA/actions/workflows/ci.yml/badge.svg)](https://github.com/eNipu/AegisTARA/actions/workflows/ci.yml)
-[![Rust](https://img.shields.io/badge/Rust-2024%20%7C%20MSRV%201.99.1-orange.svg)](Cargo.toml)
+[![Rust](https://img.shields.io/badge/Rust-2024%20%7C%20MSRV%201.100.1-orange.svg)](Cargo.toml)
 [![Standards](https://img.shields.io/badge/ISO%2FSAE%2021434%20%7C%20UN%20R155%20%7C%20EU%20CRA-blue.svg)](docs/tool-qualification.md)
 [![License](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-lightgrey.svg)](LICENSE)
 
@@ -94,7 +94,7 @@ flowchart LR
 ## Quick Start: Run the Beta
 
 ### Prerequisites
-- **Rust 1.99.1+** (`rustup` recommended; see `rust-version` in [Cargo.toml](Cargo.toml))
+- **Rust 1.100.1+** (`rustup` recommended; see `rust-version` in [Cargo.toml](Cargo.toml))
 - **macOS or Windows** for the native GPUI desktop GUI (`aegis-workbench`); Linux/macOS/Windows for `aegis-server` and headless crates
 
 ### 1. Clean Release Build

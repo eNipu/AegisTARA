@@ -11,7 +11,7 @@
 #
 # The toolchain version matches `rust-version` in the root Cargo.toml.
 
-FROM rust:1.99.1-slim-bookworm AS build
+FROM rust:1.100.1-slim-bookworm AS build
 # Extra cargo features. Empty for a customer image. A TEST server may set
 # `dev-license` (a server without a vendor license, see docs/railway.md);
 # `docs/release-checklist.md` forbids both `dev-license` and `dev-auth` in a

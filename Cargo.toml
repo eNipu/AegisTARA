@@ -13,7 +13,7 @@ exclude = ["spikes", "tools", "crates/aegis-model/fuzz"]
 # release tag (`v<version>`) use it. scripts/version.sh prints it.
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99.1"
+rust-version = "1.100.1"
 publish = false
 license = "PolyForm-Noncommercial-1.0.0"
 

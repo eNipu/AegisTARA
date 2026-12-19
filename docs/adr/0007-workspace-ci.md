@@ -91,6 +91,13 @@ newer compiler, and they never ship. The loop uses the same glob as
 hold the dependency back or to raise `rust-version` on purpose, never to drop
 the job.
 
+Raised 2026-12-19 to `1.100.1` for both `RUST_TOOLCHAIN` and `RUST_MSRV`
+(and the `rust-version`, the Dockerfile base image and the release workflow):
+`gpui-pre` 0.3.16 (job 253) uses `str::trim_prefix` and `drop_guard`, which
+are unstable in 1.99.1, so the macOS and Windows workbench builds failed in
+the first `workbench-gui` run. The Linux jobs never build the workbench, so
+they did not see it.
+
 ## Decision 3: four actions, each pinned to a commit SHA and allowed by D5
 
 | Action | Tag | Commit | License |

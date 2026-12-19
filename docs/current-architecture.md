@@ -9,7 +9,7 @@
 
 ## 1. Workspace topology (8 crates)
 
-Defined in the root [`Cargo.toml`](../Cargo.toml) (`members = ["crates/*"]`, Rust edition 2024, MSRV `1.99.1`, one `[workspace.package]` version printed by `scripts/version.sh`):
+Defined in the root [`Cargo.toml`](../Cargo.toml) (`members = ["crates/*"]`, Rust edition 2024, MSRV `1.100.1`, one `[workspace.package]` version printed by `scripts/version.sh`):
 
 | Crate | Role | Key entry points / tests |
 |---|---|---|

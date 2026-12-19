@@ -47,7 +47,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   # Same pinned toolchain as ci.yml (ADR 0007).
-  RUST_TOOLCHAIN: "1.99.1"
+  RUST_TOOLCHAIN: "1.100.1"
 
 jobs:
   version:
