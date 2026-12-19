@@ -1,31 +1,35 @@
-# Test server on Railway
+# A test server on Railway
 
-The shared test server runs on the owner's Railway account (decision D11).
-It is for testing and demos. It is not a customer deployment.
+No shared test server runs today. The one described by decision D11
+(project `aegistara-test`) no longer exists; its address does not answer.
+This page says how to set one up again on the owner's Railway account, for
+testing and demos. It is never a customer deployment.
 
-## What is there
+For a test server on your own machine, use
+`docker compose -f deploy/compose.test.yaml up --build` instead
+(`docs/deployment.md`, "Test server").
+
+## What to create
 
 | Item | Value |
 |---|---|
-| Railway project | `aegistara-test`, environment `production` |
-| Services | `aegis-server` (this repository), `Postgres` (Railway template) |
-| Source | GitHub `eNipu/AegisTARA`, branch `claude/inspiring-clarke-phmv4u`. Every push to the branch builds and deploys |
-| Build | `deploy/Dockerfile`, chosen by `railway.json` |
-| Address | `https://aegis-server-production-2bf0.up.railway.app` |
-| Health check | `GET /healthz` (Railway checks it after each deploy) |
+| Railway project | Any name, one environment |
+| Services | `aegis-server` from this repository, and `Postgres` (Railway template) |
+| Source | GitHub `eNipu/AegisTARA`, the branch to test. Every push builds and deploys |
+| Build | `deploy/Dockerfile`, chosen by `railway.json` in the repository root |
+| Health check | `GET /healthz` (set in `railway.json`) |
 | Login | User name and password (`AEGIS_AUTH=password`) |
 
 ## Service variables
 
-Names only. Values are in the Railway dashboard, service `aegis-server`,
-tab Variables.
+Set these on the `aegis-server` service. Keep the values in Railway only.
 
 | Variable | Meaning |
 |---|---|
 | `AEGIS_AUTH` | `password` |
 | `AEGIS_ADMIN_USERNAME` | The first administrator, created only when the user table is empty |
-| `AEGIS_ADMIN_PASSWORD` | Its first password. A random value, set only in Railway. Change it in the app after the first login |
-| `AEGIS_SERVER_NAME` | Shown on the login screen |
+| `AEGIS_ADMIN_PASSWORD` | Its first password, a random value. Change it in the app after the first login |
+| `AEGIS_SERVER_NAME` | Shown on the sign-in screen |
 | `AEGIS_DATABASE_URL` | Reference to the `Postgres` service's private URL |
 | `AEGIS_DB_TLS` | `off`: the database is on Railway's private network |
 | `AEGIS_DEV_LICENSE` | `1`: no license file. Works only because of the next line |
@@ -34,41 +38,41 @@ tab Variables.
 | `RAILWAY_DOCKERFILE_PATH` | `deploy/Dockerfile` |
 | `RUST_LOG` | Log filter |
 
+Then generate a public domain for the service.
+
 ## Connect the desktop app
 
-1. Start the app: `cargo run -p aegis-workbench --release`.
-2. Server address: `https://aegis-server-production-2bf0.up.railway.app`.
-   Leave the transport on **Automatic** (it picks gRPC-Web for `https://`).
-   Railway's edge forwards HTTP/1.1 only, so plain gRPC does not work here.
-3. Log in as the admin user with the password from the Railway variables.
-4. Open **Admin**, change your password, and create users for the testers.
-
-Or skip the server screen with
-`cargo run -p aegis-workbench --release`, then enter `https://aegis-server-production-2bf0.up.railway.app` as the server address.
+1. Start the app (`cargo run -p aegis-workbench --release`, or an installed build).
+2. On the start screen, under **Company server**, enter the `https://` address
+   of the domain. Leave **Connection** on `auto`: it picks gRPC-Web for
+   `https://`, which Railway needs because its edge forwards HTTP/1.1 only.
+3. Sign in as the admin user with the password from the variables.
+4. Open the App settings (`⌘,` or Ctrl+,), **Administration**, change your
+   password, and create users for the testers.
 
 ## Check it from a terminal
 
 ```sh
-AEGIS_URL=https://aegis-server-production-2bf0.up.railway.app \
+AEGIS_URL=https://<your domain> \
 AEGIS_USER=admin AEGIS_PASSWORD='the password' \
   cargo run -p aegis-client --example smoke
 ```
 
-It asks how to log in, logs in over gRPC-Web, asks who you are, lists the
-projects, logs out, and prints `ok`. The first failure prints its reason.
+It asks how to sign in, signs in over gRPC-Web, asks who you are, lists the
+projects, signs out, and prints `ok`. The first failure prints its reason.
 
 ## Operate
 
 - **Logs:** Railway dashboard, service `aegis-server`, Deployments, View logs.
   A good start shows `applied database migration`, `login: password` and
   `serving gRPC and gRPC-Web listen=0.0.0.0:50051`.
-- **Reset the admin password:** log in as another admin and set it in
-  **Admin**. If no admin can log in, empty the `aegis_user` table in the
-  `Postgres` service (this removes every user and logs everyone out) and
+- **Reset the admin password:** sign in as another admin and set it in
+  Administration. If no admin can sign in, empty the `aegis_user` table in the
+  `Postgres` service (this removes every user and signs everyone out) and
   redeploy; the server then creates the admin again from the variables.
 - **Wipe all data:** delete and recreate the `Postgres` service volume, then
   redeploy. Migrations run at start.
-- **Turn it off:** remove the domain, or set the service replicas to 0.
+- **Turn it off:** delete the project, or remove the domain.
 
 ## Limits
 

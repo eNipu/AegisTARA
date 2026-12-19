@@ -25,7 +25,7 @@ Most TARA workflows live in brittle spreadsheets or slow, cloud-only web forms w
 
 - **Deterministic, Explainable Risk Engine** — Every attack feasibility score, impact rating, CAL, and risk value is computed deterministically from versioned methodology packs, with an interactive *explain-why* breakdown and a SHA-256 tamper-evident operation log.
 - **Native Desktop Performance (GPUI)** — Hardware-accelerated attack-tree and interactive item-definition architecture diagrams on macOS and Windows, backed by instant local workspace folders or real-time hosted collaboration with edit leases.
-- **Customer-Hosted & Air-Gap Ready** — Run on your own infrastructure (Docker Compose, PostgreSQL, Railway, or air-gapped offline bundles) with OIDC + PKCE + DPoP company SSO, signed offline licenses, and zero mandatory cloud telemetry.
+- **Customer-Hosted & Air-Gap Ready** — Run on your own infrastructure (Docker Compose, PostgreSQL, or air-gapped offline bundles) with OIDC + PKCE + DPoP company SSO, signed offline licenses, and zero mandatory cloud telemetry.
 - **Standard Exchange Formats** — ReqIF requirements exchange, PDF/DOCX/Markdown document import, and HTML, PDF, DOCX and XLSX reports.
 
 ---
@@ -183,8 +183,8 @@ tools/deny-fixtures/run.sh             # policy negative-test suite
 
 | Category | Documents |
 |---|---|
-| **Deployment & Operations** | [Deployment Guide](docs/deployment.md) · [Release Checklist](docs/release-checklist.md) · [Railway Test Server](docs/railway.md) |
-| **Architecture & Decisions** | [Current Architecture](docs/current-architecture.md) · [Detailed Architecture](docs/architecture.md) · [Decisions Log](docs/decisions.md) · [ADRs (0001–0077)](docs/adr) |
+| **Deployment & Operations** | [Deployment Guide](docs/deployment.md) · [Release Checklist](docs/release-checklist.md) · [Test Server on Railway](docs/railway.md) |
+| **Architecture & Decisions** | [Current Architecture](docs/current-architecture.md) · [Detailed Architecture](docs/architecture.md) · [Decisions Log](docs/decisions.md) · [ADRs (0001–0078)](docs/adr) |
 | **Later releases (not in 1.0)** | [Public Plugin API](docs/plugin-api.md) · [AI Backlog & Guardrails](docs/ai-backlog.md) · [Direction v1](docs/direction-v1.md) |
 | **Compliance & Quality** | [Security Pack (EN/JA)](docs/security-pack/README.md) · [ISO/SAE 21434 Tool Qualification Kit](docs/tool-qualification.md) · [Engineering Standards](docs/engineering-standards.md) · [Status & Roadmap](docs/status-and-roadmap.md) |
 

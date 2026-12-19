@@ -12,7 +12,7 @@ Details live in [direction-v1.md](direction-v1.md) and [ai-backlog.md](ai-backlo
 - Proprietary product. Open source libraries are welcome, but only with permissive licenses.
 - AI features are in the backlog. The v1 architecture gets ready for them now.
 - Password login for testing. Company SSO (Entra ID, Google, other OIDC) when a customer orders it.
-- The test server runs on Railway.
+- Test servers run on Railway when needed; none runs today (D11).
 - AI: the customer's own model through one server gateway first; our own small model later (D12).
 - English and Japanese ship first (D13).
 - Library, item definition, traceability, report builder, ReqIF-first integrations and a built-in role table are decided (D14 to D19).
@@ -110,6 +110,7 @@ Details live in [direction-v1.md](direction-v1.md) and [ai-backlog.md](ai-backlo
 - **Date:** 2026-10-25
 - **Decision:** the shared test server runs on the owner's Railway account (`docs/railway.md`), built from the branch with `deploy/Dockerfile` and the `dev-license` feature, with Railway PostgreSQL. Railway's edge forwards HTTP/1.1, so the app reaches it with gRPC-Web.
 - **Not for customers:** the `dev-license` build skips the license check. Release builds never enable that feature (`docs/release-checklist.md`).
+- **2026-12-19:** that shared test server no longer exists. `railway.json` and `docs/railway.md` remain to set one up again.
 
 ## D12. AI: customer's own model first, our own small model later
 

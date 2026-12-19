@@ -118,6 +118,9 @@ a lock.
   currently grants read access only.
 - The lock lifetime is a server setting, not a per-project one.
 - `Customer` runs the identity provider and its MFA rules.
+- Service tokens (bearer tokens for scripts, issued by an administrator
+  through the server's API) exist in the server but are not part of release
+  1.0: the app has no screen for them.
 
 ## 3.9 Sources
 
@@ -132,4 +135,5 @@ a lock.
 - `crates/aegis-server/src/access.rs`
 - `crates/aegis-server/src/accounts/mod.rs`
 - `crates/aegis-server/src/accounts/password.rs`
+- `crates/aegis-server/src/service_accounts.rs`
 - `crates/aegis-client/src/folder.rs`
