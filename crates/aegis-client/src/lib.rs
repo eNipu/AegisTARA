@@ -15,6 +15,7 @@ pub mod demo;
 pub mod diagram;
 pub mod doc_import;
 pub mod error;
+pub mod examples;
 pub mod excel;
 pub mod excel_import;
 pub mod exclusion;

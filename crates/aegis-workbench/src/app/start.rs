@@ -1,4 +1,5 @@
-//! The start screen: two examples to look around in, a project folder and a
+//! The start screen: two examples to look around in, the industry examples
+//! ([`aegis_client::examples`]), a project folder and a
 //! license file on this computer, Open and New workspace. The license is checked with
 //! `read_license`; the folder is opened by the shell's workbench.
 
@@ -6,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use aegis_client::examples::EXAMPLES;
 use aegis_client::i18n::Catalog;
 use aegis_client::license_file::{LocalLicense, now_secs, read_license};
 use aegis_client::provider::Secrets;
@@ -97,6 +99,9 @@ pub enum StartEvent {
     Sample,
     /// Open the in-memory demo; no license needed.
     Demo,
+    /// Open the industry example with this key, in memory; no license
+    /// needed.
+    Example(&'static str),
 }
 
 /// The start screen view.
@@ -300,6 +305,12 @@ impl StartScreen {
         cx.emit(StartEvent::Demo);
     }
 
+    /// Asks to open the industry example `key` in memory.
+    pub fn open_example(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        self.error = None;
+        cx.emit(StartEvent::Example(key));
+    }
+
     /// Asks the OS for a folder or a license file and fills its field.
     fn browse(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
         let folder = matches!(pick, Pick::Folder);
@@ -448,6 +459,47 @@ impl Render for StartScreen {
                         sample,
                     )),
             );
+        let language = self.config.catalog.language();
+        let industry_cards = EXAMPLES.iter().filter_map(|e| {
+            let card = e.card(language).ok()?;
+            let key = e.key;
+            let open = Button::new(SharedString::from(format!("start-example-{key}")))
+                .label(tr("start-example-open"))
+                .on_click(cx.listener(move |s, _, _, cx| s.open_example(key, cx)));
+            Some(
+                div()
+                    .w(px(290.))
+                    .flex_grow_1()
+                    .flex()
+                    .flex_col()
+                    .justify_between()
+                    .gap_2()
+                    .p_3()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.sidebar)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_base().child(card.title))
+                            .child(hint(
+                                format!("{} · {}", card.industry, card.methodology).into(),
+                            ))
+                            .child(div().text_sm().child(card.about)),
+                    )
+                    .child(div().flex().child(open)),
+            )
+        });
+        let industries = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(heading(tr("start-industry-title")))
+            .child(hint(tr("start-industry-about")))
+            .child(div().flex().flex_wrap().gap_3().children(industry_cards));
         let local = div()
             .flex_1()
             .min_w_0()
@@ -508,6 +560,7 @@ impl Render for StartScreen {
                                 .child(hint(tr("start-tagline"))),
                         )
                         .child(examples)
+                        .child(industries)
                         .child(columns),
                 ),
             )

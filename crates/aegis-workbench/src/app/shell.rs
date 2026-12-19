@@ -398,6 +398,11 @@ impl Shell {
                 self.show_workbench(wb, false, window, cx);
                 Ok(())
             }
+            StartEvent::Example(key) => {
+                let wb = self.workbench_view(window, cx);
+                wb.update(cx, |w, cx| w.show_example(key, window, cx))
+                    .map(|()| self.show_workbench(wb, false, window, cx))
+            }
         };
         if res.is_ok()
             && let Some(pane) = &self.server

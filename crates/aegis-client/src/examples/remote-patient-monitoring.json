@@ -1,0 +1,275 @@
+{
+  "title": {"en": "Remote patient monitoring service", "ja": "遠隔患者モニタリングサービス"},
+  "industry": {"en": "Healthcare", "ja": "医療"},
+  "about": {
+    "en": "A cloud service that watches heart-failure patients at home and alerts clinicians: false or delayed readings, health data, clinician accounts, admin rights and the build pipeline.",
+    "ja": "在宅の心不全患者を見守り、臨床医に警報を送るクラウドサービス。偽装・遅延した測定値、健康データ、臨床医アカウント、管理者権限、ビルドパイプラインを扱います。"
+  },
+  "methodology": "stride-services-cloud",
+  "item": "A remote patient monitoring service for heart-failure patients after discharge. A wearable patch measures heart rate, rhythm and respiration and sends readings through the patient's phone app to the cloud. The service stores the readings, raises alerts when they cross the thresholds the care team set, and shows them on a clinician dashboard. A summary goes to the hospital's electronic health record. Clinicians sign in with the hospital's identity provider.",
+  "scope": "In scope: the patient app as a client, the ingestion API, alerting, the clinician dashboard, the clinical data store, the operations console and the build and release pipeline. Out of scope: the patch firmware (covered by the device's own risk file), the hospital EHR and identity provider (external, operated by the hospital), and the cloud provider's infrastructure (shared responsibility).",
+  "systems": [
+    {"key": "patient", "name": "Patient side"},
+    {"key": "platform", "name": "Monitoring platform"},
+    {"key": "ops", "name": "Engineering and operations"},
+    {"key": "hospital", "name": "Hospital", "external": true}
+  ],
+  "components": [
+    {"key": "patch", "system": "patient", "name": "Wearable sensor patch", "about": "Seven-day adhesive patch; pairs with the app over Bluetooth LE."},
+    {"key": "app", "system": "patient", "name": "Patient app", "about": "Forwards readings every five minutes and shows reminders; holds a device token."},
+    {"key": "ingest", "system": "platform", "name": "Ingestion and patient API", "about": "Receives readings, checks the device token and the patient enrolment, and serves the app."},
+    {"key": "alerting", "system": "platform", "name": "Alerting service", "about": "Evaluates readings against thresholds and pages the on-call clinician."},
+    {"key": "dashboard", "system": "platform", "name": "Clinician dashboard", "about": "Web application for the care team: patients, trends, alerts and thresholds."},
+    {"key": "records", "system": "platform", "name": "Clinical data store", "about": "Readings, alerts and patient profiles; encrypted at rest."},
+    {"key": "console", "system": "ops", "name": "Operations console", "about": "Cloud administration used by the vendor's site reliability engineers."},
+    {"key": "ci", "system": "ops", "name": "Build and release pipeline", "about": "Builds the app and the services and deploys them to production."},
+    {"key": "ehr", "system": "hospital", "name": "Hospital EHR", "about": "Receives daily summaries over FHIR."},
+    {"key": "idp", "system": "hospital", "name": "Hospital identity provider", "about": "Single sign-on for clinicians (SAML / OpenID Connect)."}
+  ],
+  "interfaces": [
+    {"key": "ingest-api", "component": "ingest", "kind": "public-api", "name": "Readings and patient API"},
+    {"key": "alert-queue", "component": "alerting", "kind": "message-queue", "name": "Readings queue"},
+    {"key": "dash-web", "component": "dashboard", "kind": "public-web", "name": "Dashboard web app"},
+    {"key": "records-db", "component": "records", "kind": "database", "name": "Data store connection"},
+    {"key": "admin", "component": "console", "kind": "admin-console", "name": "Cloud admin console"},
+    {"key": "ci-api", "component": "ci", "kind": "internal-api", "name": "Deployment API"},
+    {"key": "ehr-api", "component": "ehr", "kind": "internal-api", "name": "FHIR endpoint"},
+    {"key": "idp-web", "component": "idp", "kind": "public-web", "name": "Sign-in page"}
+  ],
+  "flows": [
+    {"name": "Readings from the patch", "from": "app", "to": "ingest", "via": "ingest-api"},
+    {"name": "Readings for evaluation", "from": "ingest", "to": "alerting", "via": "alert-queue"},
+    {"name": "Stored readings", "from": "ingest", "to": "records", "via": "records-db"},
+    {"name": "Alerts and trends", "from": "records", "to": "dashboard", "via": "dash-web"},
+    {"name": "Clinician sign-in", "from": "idp", "to": "dashboard", "via": "dash-web"},
+    {"name": "Daily summary (FHIR)", "from": "records", "to": "ehr", "via": "ehr-api"},
+    {"name": "Deployments", "from": "ci", "to": "ingest", "via": "ci-api"}
+  ],
+  "boundaries": [
+    {"name": "Production cloud account", "members": ["ingest", "alerting", "dashboard", "records"], "about": "Holds all patient data; HIPAA and GDPR controls apply."},
+    {"name": "Hospital network", "members": ["ehr", "idp"]}
+  ],
+  "functions": [
+    {"name": "Collect readings", "component": "ingest"},
+    {"name": "Raise and escalate alerts", "component": "alerting"},
+    {"name": "Review patients and set thresholds", "component": "dashboard"},
+    {"name": "Share summaries with the EHR", "component": "records"},
+    {"name": "Release software", "component": "ci"}
+  ],
+  "assets": [
+    {"key": "readings", "component": "ingest", "name": "Vital-sign readings", "properties": ["authenticity", "integrity", "availability"], "about": "Must belong to the right patient, be unchanged and arrive within minutes."},
+    {"key": "phi", "component": "records", "name": "Patient health records", "properties": ["confidentiality"]},
+    {"key": "clinician", "component": "dashboard", "name": "Clinician sessions", "properties": ["authenticity"]},
+    {"key": "thresholds", "component": "alerting", "name": "Alert thresholds and escalation", "properties": ["integrity"]},
+    {"key": "admin-rights", "component": "console", "name": "Production administrator rights", "properties": ["authorization"]},
+    {"key": "audit", "component": "records", "name": "Record access audit trail", "properties": ["non-repudiation"]},
+    {"key": "build", "component": "ci", "name": "Released software", "properties": ["integrity"]}
+  ],
+  "damages": [
+    {"key": "missed", "name": "Deterioration not noticed in time", "impacts": [["service-impact", "severe"]], "why": "A missing or late alert can mean a preventable emergency admission or death."},
+    {"key": "wrong", "name": "Clinician acts on false readings", "impacts": [["service-impact", "severe"]], "why": "Medication is changed for a patient who did not need it, or another patient's data is trusted."},
+    {"key": "phi-breach", "name": "Patients' health data exposed", "impacts": [["service-impact", "severe"]], "why": "Breach notification, regulator fines and loss of the hospitals' trust."},
+    {"key": "downtime", "name": "Monitoring unavailable", "impacts": [["service-impact", "major"]], "why": "Patients are called back for checks; hospitals invoke contractual penalties."},
+    {"key": "unaccounted", "name": "Access to records cannot be accounted for", "impacts": [["service-impact", "moderate"]], "why": "The hospital cannot answer a patient's access request or an audit."}
+  ],
+  "conditions": [
+    {"key": "ehr", "name": "EHR integration enabled", "about": "Some hospitals use the dashboard only and do not connect their EHR.", "present": true, "on": ["ehr-api"]}
+  ],
+  "threats": [
+    {
+      "key": "spoof",
+      "name": "Readings submitted for another patient",
+      "asset": "readings", "category": "spoofing", "damages": ["wrong"],
+      "catalog": ["CAPEC-593", "T1528"],
+      "story": "A device token copied from a patient's phone, or a guessed enrolment code, lets someone send readings that are filed under another patient.",
+      "decision": "reduce", "goals": ["provenance"],
+      "tree": [
+        "OR Send readings as another patient",
+        "  - Reuse a device token copied from a patient's phone | ingest-api | credential-theft | medium",
+        "  - Enrol a fake device with a guessed enrolment code | ingest-api | credential-theft | low"
+      ]
+    },
+    {
+      "key": "tamper",
+      "name": "Readings altered in the pipeline",
+      "asset": "readings", "category": "tampering", "damages": ["wrong", "missed"],
+      "catalog": ["CAPEC-384", "T1565.002"],
+      "story": "A compromised worker rewrites messages in the readings queue, or an injectable export endpoint changes stored readings.",
+      "decision": "reduce", "goals": ["provenance"],
+      "tree": [
+        "OR Change readings before a clinician sees them",
+        "  - Rewrite messages in the readings queue from a compromised worker | alert-queue | network-exposure | low",
+        "  - Modify stored readings through an injectable export endpoint | dash-web | injection | medium"
+      ]
+    },
+    {
+      "key": "flood",
+      "name": "Alerts delayed by flooding the pipeline",
+      "asset": "readings", "category": "denial-of-service", "damages": ["missed", "downtime"],
+      "catalog": ["CAPEC-125", "T1499"],
+      "story": "Fake readings flood the API, or a poisoned message stops the alert workers, so real alerts arrive too late.",
+      "decision": "reduce", "goals": ["alerts"],
+      "tree": [
+        "OR Delay the alerts",
+        "  - Flood the ingestion API with fake readings | ingest-api | network-exposure | high",
+        "  - Put a poisoned message in the readings queue | alert-queue | injection | low"
+      ]
+    },
+    {
+      "key": "breach",
+      "name": "Patient health data exposed",
+      "asset": "phi", "category": "information-disclosure", "damages": ["phi-breach"],
+      "catalog": ["CAPEC-1", "T1530"],
+      "story": "The patient API returns other patients' records when the ID is changed, or a storage bucket is left public after maintenance.",
+      "decision": "reduce", "goals": ["phi"],
+      "tree": [
+        "OR Read other patients' records",
+        "  - Change the patient ID in an API request | ingest-api | injection | medium",
+        "  - Find a storage bucket left public | records-db | misconfiguration | medium",
+        "  - Pull the summaries from the FHIR endpoint with a shared integration secret | ehr-api | credential-theft | low"
+      ]
+    },
+    {
+      "key": "clinician",
+      "name": "Clinician account taken over",
+      "asset": "clinician", "category": "spoofing", "damages": ["phi-breach", "wrong"],
+      "catalog": ["CAPEC-98", "T1621"],
+      "story": "A phished password and a push prompt approved by a tired clinician give an attacker the dashboard.",
+      "decision": "reduce", "goals": ["clinicians"],
+      "tree": [
+        "SEQ Sign in as a clinician",
+        "  - Phish the clinician's hospital password | idp-web | credential-theft | high",
+        "  - Get the clinician to approve an unexpected push prompt | dash-web | credential-theft | medium"
+      ]
+    },
+    {
+      "key": "thresholds",
+      "name": "Alert thresholds loosened",
+      "asset": "thresholds", "category": "tampering", "damages": ["missed"],
+      "catalog": ["CAPEC-271"],
+      "story": "Thresholds for a ward are raised or the escalation goes to an unused pager, by mistake or on purpose.",
+      "decision": "retain", "claim": "governance",
+      "tree": [
+        "OR Stop alerts from reaching the care team",
+        "  - Raise the thresholds for a ward | dash-web | credential-theft | medium",
+        "  - Change the escalation to an unused pager | dash-web | credential-theft | medium"
+      ]
+    },
+    {
+      "key": "admin",
+      "name": "Production administrator rights misused",
+      "asset": "admin-rights", "category": "elevation-of-privilege", "damages": ["phi-breach", "missed"],
+      "catalog": ["CAPEC-122", "T1078.004"],
+      "story": "A support engineer's standing admin access or a too-broad IAM policy gives full control of production.",
+      "decision": "reduce", "goals": ["admin"],
+      "tree": [
+        "OR Get administrator rights in production",
+        "  - Use an engineer's standing admin access | admin | credential-theft | medium",
+        "  - Escalate from a read-only role through a broad IAM policy | admin | misconfiguration | low"
+      ]
+    },
+    {
+      "key": "untraceable",
+      "name": "Record access cannot be attributed",
+      "asset": "audit", "category": "repudiation", "damages": ["unaccounted"],
+      "catalog": ["CAPEC-268", "T1562.008"],
+      "story": "Staff share a ward account, or audit logging is switched off.",
+      "decision": "share", "claim": "accounts",
+      "tree": [
+        "OR Read records without a personal trace",
+        "  - Use a shared ward account | dash-web | credential-theft | high",
+        "  - Turn off audit logging with an admin role | admin | misconfiguration | low"
+      ]
+    },
+    {
+      "key": "supply",
+      "name": "Malicious code shipped in a release",
+      "asset": "build", "category": "tampering", "damages": ["wrong", "phi-breach"],
+      "catalog": ["CAPEC-538", "T1195.002"],
+      "scales": [true, "One poisoned release reaches every hospital and patient."],
+      "story": "A typosquatted package or a stolen developer token puts attacker code into a release.",
+      "decision": "reduce", "goals": ["releases"],
+      "tree": [
+        "OR Get attacker code into a release",
+        "  - Publish a typosquatted package the build pulls | ci-api | supply-chain | low",
+        "  - Push a change with a stolen developer token | ci-api | credential-theft | medium"
+      ]
+    }
+  ],
+  "controls": [
+    {"key": "attest", "name": "Device-bound tokens with app attestation", "about": "Tokens are bound to a key in the phone's secure hardware and checked with platform attestation.", "status": "planned", "on": ["ingest-api"],
+     "mitigates": [["spoof", "Reuse a device token copied from a patient's phone", "very-low"]]},
+    {"key": "enrol", "name": "Single-use enrolment codes from the clinic", "about": "Codes are 12 characters, valid for 24 hours and bound to the patient's record.", "status": "implemented", "on": ["ingest"],
+     "mitigates": [["spoof", "Enrol a fake device with a guessed enrolment code", "very-low"]]},
+    {"key": "queue-seg", "name": "Queue writable only by the ingestion service", "about": "Private networking and per-service identities on the readings queue.", "status": "planned", "preset": "network-segmentation", "on": ["alert-queue"],
+     "mitigates": [["tamper", "Rewrite messages in the readings queue from a compromised worker", "very-low"]]},
+    {"key": "params", "name": "Parameterized queries in all endpoints", "about": "Static analysis blocks string-built queries.", "status": "planned", "preset": "input-validation", "on": ["dashboard"],
+     "mitigates": [["tamper", "Modify stored readings through an injectable export endpoint", "very-low"]]},
+    {"key": "waf", "name": "Rate limits and WAF on the ingestion API", "about": "Per-device rate limits; readings from unknown devices are dropped at the edge.", "status": "planned", "preset": "waf", "on": ["ingest-api"],
+     "mitigates": [["flood", "Flood the ingestion API with fake readings", "low"]]},
+    {"key": "dlq", "name": "Schema check and dead-letter queue", "about": "Malformed messages are moved aside instead of stopping the workers; alert latency is monitored.", "status": "implemented", "on": ["alert-queue"],
+     "mitigates": [["flood", "Put a poisoned message in the readings queue", "very-low"]]},
+    {"key": "bola", "name": "Object-level authorization in the patient API", "about": "Every request is checked against the caller's patient or care team.", "status": "planned", "on": ["ingest-api"],
+     "mitigates": [["breach", "Change the patient ID in an API request", "very-low"]]},
+    {"key": "baseline", "name": "Storage public access blocked account-wide", "about": "Organization policy denies public buckets; drift is alerted within minutes.", "status": "implemented", "preset": "hardened-baseline", "on": ["records"],
+     "mitigates": [["breach", "Find a storage bucket left public", "very-low"]]},
+    {"key": "fhir-auth", "name": "Per-hospital mutual TLS for FHIR", "about": "Each hospital connection has its own client certificate; no shared secrets.", "status": "planned", "on": ["ehr-api"],
+     "mitigates": [["breach", "Pull the summaries from the FHIR endpoint with a shared integration secret", "very-low"]]},
+    {"key": "number-match", "name": "Number matching or FIDO2 for clinicians", "about": "The dashboard requires phishing-resistant authentication from the hospital IdP.", "status": "planned", "preset": "mfa", "on": ["dashboard"],
+     "mitigates": [["clinician", "Get the clinician to approve an unexpected push prompt", "very-low"]]},
+    {"key": "jit", "name": "Just-in-time admin access with approval", "about": "No standing admin rights; access is granted for 4 hours after a second engineer approves.", "status": "planned", "preset": "mfa", "on": ["console"],
+     "mitigates": [["admin", "Use an engineer's standing admin access", "very-low"]]},
+    {"key": "iam-ci", "name": "IAM policy checks in the pipeline", "about": "Policies with wildcards or escalation paths fail the build.", "status": "planned", "on": ["admin"],
+     "mitigates": [["admin", "Escalate from a read-only role through a broad IAM policy", "very-low"]]},
+    {"key": "provenance", "name": "Signed builds from pinned dependencies", "about": "Dependencies come from a private mirror with lock files; releases carry signed provenance (SLSA level 3).", "status": "planned", "preset": "signed-artifacts", "on": ["ci"],
+     "mitigates": [["supply", "Publish a typosquatted package the build pulls", "very-low"]]},
+    {"key": "short-tokens", "name": "Short-lived, scoped developer tokens", "about": "Tokens last 8 hours, are bound to the device and cannot push to protected branches.", "status": "planned", "preset": "secrets-vault", "on": ["ci"],
+     "mitigates": [["supply", "Push a change with a stolen developer token", "low"]]}
+  ],
+  "parties": [
+    {"key": "vendor", "name": "Monitoring service vendor security team", "kind": "us"},
+    {"key": "hospital", "name": "Hospital (data controller)", "kind": "customer", "about": "Decides the care pathway, runs the EHR and the identity provider."},
+    {"key": "cloud", "name": "Cloud provider", "kind": "supplier"}
+  ],
+  "goals": [
+    {"key": "provenance", "name": "Every reading shown belongs to the right patient and is unchanged", "controls": ["attest", "enrol", "queue-seg", "params"], "parties": ["vendor"]},
+    {"key": "alerts", "name": "Alerts reach the care team within five minutes", "controls": ["waf", "dlq"], "parties": ["vendor", "cloud"]},
+    {"key": "phi", "name": "Patients' data is visible only to their care team", "controls": ["bola", "baseline", "fhir-auth"], "parties": ["vendor", "hospital"]},
+    {"key": "clinicians", "name": "Only the clinician can use their dashboard session", "controls": ["number-match"], "parties": ["hospital"]},
+    {"key": "admin", "name": "Nobody holds standing administrator rights in production", "controls": ["jit", "iam-ci"], "parties": ["vendor"]},
+    {"key": "releases", "name": "Only reviewed code built from known sources reaches production", "controls": ["provenance", "short-tokens"], "parties": ["vendor"]}
+  ],
+  "claims": [
+    {"key": "governance", "name": "Threshold changes are clinical decisions recorded with the clinician's name and reviewed by clinical governance", "party": "hospital"},
+    {"key": "accounts", "name": "The hospital gives every staff member a personal account and reviews access reports monthly", "party": "hospital"}
+  ],
+  "assumptions": [
+    {"key": "training", "name": "Clinicians are trained to question unexpected threshold changes", "claim": "governance"},
+    {"key": "leavers", "name": "The hospital's identity provider disables leavers within one day", "claim": "accounts"}
+  ],
+  "misuse_cases": [
+    {"name": "Ransom by data theft", "story": "A group steals health records and threatens to publish them unless the vendor pays.", "threats": ["breach", "admin", "supply"]},
+    {"name": "Silencing alerts for one patient", "story": "Someone with a grudge stops alerts for a relative.", "threats": ["thresholds", "clinician"]},
+    {"name": "Insurance fraud with fake readings", "story": "Readings are faked to qualify for a benefit.", "threats": ["spoof", "tamper"]}
+  ],
+  "requirements": [
+    {"name": "Readings shall be accepted only from tokens bound to an attested device", "goal": "provenance", "on": ["ingest"], "controls": ["attest"], "check": "Replay of a copied token from another phone", "method": "Penetration test", "result": "Open"},
+    {"name": "An alert shall reach the on-call clinician within five minutes at 10x normal load", "goal": "alerts", "on": ["alerting"], "controls": ["waf", "dlq"], "check": "Load test with injected poison messages", "method": "Test", "result": "Passed"},
+    {"name": "The patient API shall check the caller's relation to the patient on every request", "goal": "phi", "on": ["ingest"], "controls": ["bola"], "check": "Authorization test with changed patient IDs", "method": "Penetration test", "result": "Failed"},
+    {"name": "Production admin rights shall be granted only just in time with a second approver", "goal": "admin", "on": ["console"], "controls": ["jit"], "check": "Quarterly review of IAM grants", "method": "Review", "result": "Passed"}
+  ],
+  "glossary": [
+    {"term": "RPM", "meaning": "Remote patient monitoring."},
+    {"term": "PHI", "meaning": "Protected health information."},
+    {"term": "FHIR", "meaning": "HL7 standard for exchanging health records."},
+    {"term": "EHR", "meaning": "Electronic health record system of the hospital."},
+    {"term": "IdP", "meaning": "Identity provider: the hospital's single sign-on service."},
+    {"term": "SLSA", "meaning": "Supply-chain Levels for Software Artifacts: a framework for build integrity."}
+  ],
+  "documents": [
+    {"title": "HIPAA security risk analysis", "id": "RPM-HRA", "version": "2026.2"},
+    {"title": "IEC 81001-5-1 security activities plan", "id": "RPM-SAP", "version": "1.3"},
+    {"title": "Data processing agreement template", "id": "RPM-DPA", "version": "4.0"},
+    {"title": "Cloud shared responsibility matrix", "id": "RPM-SRM", "version": "1.1"}
+  ]
+}

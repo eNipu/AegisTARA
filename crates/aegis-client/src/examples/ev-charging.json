@@ -1,0 +1,295 @@
+{
+  "title": {"en": "EV charging system", "ja": "EV充電システム"},
+  "industry": {"en": "Automotive", "ja": "自動車"},
+  "about": {
+    "en": "The on-board charging system of a battery electric car: Plug & Charge with the public charger, battery limits, remote charging from the phone and over-the-air updates.",
+    "ja": "バッテリーEVの車載充電システム。公共充電器とのPlug & Charge、バッテリー制限、スマートフォンからの遠隔充電、無線アップデートを扱います。"
+  },
+  "methodology": "iso21434-r155",
+  "item": "The on-board charging system of a battery electric passenger car. The charging communication controller talks to the charging station over the charging cable (ISO 15118-2 Plug & Charge), authorizes the session with the contract certificate stored in the car, and sets the power the on-board charger draws. The battery management system sends the current and voltage limits the charger must respect. The owner starts and schedules charging from a phone app through the telematics unit; the charging software is updated over the air.",
+  "scope": "In scope: charging communication controller, on-board charger, battery management system, central gateway and telematics unit, and their interfaces in the vehicle. Out of scope: the charging station, the charge point operator's backend and the Plug & Charge PKI, which are treated as external systems with stated assumptions and claims. Lifecycle phases covered: operation, maintenance at a workshop and software update.",
+  "systems": [
+    {"key": "charging", "name": "Charging control"},
+    {"key": "network", "name": "Vehicle network"},
+    {"key": "connectivity", "name": "Connectivity"},
+    {"key": "station", "name": "Public charging station", "external": true},
+    {"key": "cloud", "name": "Charging backend and app", "external": true}
+  ],
+  "components": [
+    {"key": "ccc", "system": "charging", "name": "Charging communication controller", "about": "Runs the ISO 15118-2 stack, holds the contract certificate and its private key, negotiates the charging schedule and keeps the session records. Microcontroller with a hardware security module; AUTOSAR Classic."},
+    {"key": "obc", "system": "charging", "name": "On-board charger", "about": "Converts AC from the station to DC for the high-voltage battery, up to 11 kW. Follows the power set by the charging controller within the limits sent by the BMS."},
+    {"key": "bms", "system": "charging", "name": "Battery management system", "about": "Measures cell voltages and temperatures, computes the allowed charge current and voltage, and opens the main contactors when a limit is exceeded. Has an independent hardware overvoltage cut-off."},
+    {"key": "gateway", "system": "network", "name": "Central gateway", "about": "Routes between the Ethernet backbone and the CAN buses, filters messages between domains and terminates the OBD diagnostic connector."},
+    {"key": "tcu", "system": "connectivity", "name": "Telematics control unit", "about": "LTE modem and application processor. Receives remote charging commands and update packages from the backend and forwards them into the vehicle."},
+    {"key": "evse", "system": "station", "name": "Charging station (EVSE)", "about": "Public AC/DC charger operated by a charge point operator. Speaks ISO 15118-2 over power line communication on the charging cable."},
+    {"key": "backend", "system": "cloud", "name": "Charging backend", "about": "The OEM's cloud service behind the phone app: owner accounts, charging schedules, remote commands and update distribution."},
+    {"key": "phone", "system": "cloud", "name": "Owner's phone app", "about": "Shows the charging state and lets the owner start, stop and schedule charging."}
+  ],
+  "interfaces": [
+    {"key": "ccc-plc", "component": "ccc", "kind": "ethernet", "name": "Charging cable PLC (HomePlug Green PHY)", "about": "IPv6 over power line communication on the control pilot line; the only link to the station."},
+    {"key": "ccc-eth", "component": "ccc", "kind": "ethernet", "name": "Automotive Ethernet to the gateway"},
+    {"key": "ccc-debug", "component": "ccc", "kind": "debug", "name": "JTAG debug header", "about": "Unpopulated header on the controller board, used at the supplier's end-of-line test."},
+    {"key": "obc-can", "component": "obc", "kind": "can", "name": "Powertrain CAN (charger)"},
+    {"key": "bms-can", "component": "bms", "kind": "can", "name": "Powertrain CAN (BMS)"},
+    {"key": "gw-eth", "component": "gateway", "kind": "ethernet", "name": "Ethernet backbone"},
+    {"key": "gw-obd", "component": "gateway", "kind": "can", "name": "OBD diagnostic connector", "about": "SAE J1962 connector under the dashboard; UDS diagnostics over CAN."},
+    {"key": "tcu-cell", "component": "tcu", "kind": "cellular", "name": "LTE modem"},
+    {"key": "tcu-eth", "component": "tcu", "kind": "ethernet", "name": "Ethernet to the gateway"},
+    {"key": "evse-plc", "component": "evse", "kind": "ethernet", "name": "Charging cable PLC (station side)"},
+    {"key": "backend-net", "component": "backend", "kind": "cellular", "name": "Mobile network to vehicles"},
+    {"key": "phone-net", "component": "phone", "kind": "cellular", "name": "Mobile data"}
+  ],
+  "flows": [
+    {"name": "Contract authorization (ISO 15118-2)", "from": "evse", "to": "ccc", "via": "ccc-plc", "about": "Certificate exchange, TLS session, contract ID and authorization."},
+    {"name": "Charging schedule and target power", "from": "ccc", "to": "obc", "via": "obc-can"},
+    {"name": "Charge current and voltage limits", "from": "bms", "to": "obc", "via": "bms-can", "about": "Sent every 100 ms; the charger stops when they are missing for 500 ms."},
+    {"name": "Remote charging command", "from": "backend", "to": "tcu", "via": "tcu-cell"},
+    {"name": "Charge start, stop and schedule", "from": "tcu", "to": "ccc", "via": "ccc-eth"},
+    {"name": "Software update package", "from": "backend", "to": "tcu", "via": "tcu-cell"},
+    {"name": "Charging status for the app", "from": "tcu", "to": "phone", "via": "phone-net"},
+    {"name": "Diagnostic session", "from": "gateway", "to": "ccc", "via": "gw-obd"}
+  ],
+  "boundaries": [
+    {"name": "Vehicle perimeter", "members": ["ccc", "obc", "bms", "gateway", "tcu"], "about": "Everything the OEM builds and controls in the car."},
+    {"name": "High-voltage domain", "members": ["obc", "bms"], "about": "Components that switch or measure high voltage; safety-relevant (ASIL C)."}
+  ],
+  "functions": [
+    {"name": "Plug & Charge authorization", "component": "ccc"},
+    {"name": "Smart charging schedule", "component": "ccc"},
+    {"name": "AC/DC power conversion", "component": "obc"},
+    {"name": "Battery monitoring and charge limits", "component": "bms"},
+    {"name": "Remote charge start and schedule", "component": "tcu"},
+    {"name": "Over-the-air update of the charging software", "component": "tcu"}
+  ],
+  "assets": [
+    {"key": "contract", "component": "ccc", "name": "Contract certificate and private key", "properties": ["confidentiality", "authenticity"], "about": "Identifies the owner's charging contract; whoever holds the key can charge on the owner's bill."},
+    {"key": "limits", "component": "bms", "name": "Charge current and voltage limits", "properties": ["integrity", "availability"]},
+    {"key": "firmware", "component": "ccc", "name": "Charging controller firmware", "properties": ["integrity"]},
+    {"key": "command", "component": "tcu", "name": "Remote charging command", "properties": ["authenticity", "authorization"]},
+    {"key": "sessions", "component": "ccc", "name": "Charging session records", "properties": ["confidentiality", "non-repudiation"], "about": "Time, place, energy and contract ID of the last 500 sessions."}
+  ],
+  "damages": [
+    {"key": "fire", "name": "Battery overcharged and catches fire while parked", "impacts": [["safety", "severe"], ["financial", "severe"], ["operational", "major"]], "why": "Thermal runaway of a lithium-ion pack can injure people nearby and destroy the car and the building it is parked in."},
+    {"key": "fraud", "name": "Charging billed to another driver's contract", "impacts": [["financial", "major"], ["privacy", "moderate"]], "why": "A cloned contract lets a criminal charge for months before the owner notices the bill; the contract ID links to the owner."},
+    {"key": "no-charge", "name": "Car cannot charge before the next trip", "impacts": [["operational", "major"], ["financial", "moderate"]], "why": "The owner cannot use the car the next morning and may need a tow to a working charger."},
+    {"key": "tracking", "name": "Owner's charging places and habits exposed", "impacts": [["privacy", "major"]], "why": "Charging places reveal home, work and regular visits of an identifiable person."},
+    {"key": "fleet", "name": "Many cars stop charging at the same time", "impacts": [["operational", "severe"], ["financial", "major"]], "why": "A fleet-wide failure strands thousands of owners, triggers recalls and harms the brand."},
+    {"key": "dispute", "name": "A charging session cannot be proven or is disputed", "impacts": [["financial", "moderate"]], "why": "The operator or the OEM refunds sessions it cannot prove."}
+  ],
+  "shared_steps": [
+    {"key": "ota", "name": "Push a crafted update through the update channel", "via": "tcu-cell", "attack": "remote-network", "likelihood": "low", "attacker": "organised-crime"}
+  ],
+  "conditions": [
+    {"key": "v2g", "name": "Bidirectional charging (V2G) enabled", "about": "Some markets enable vehicle-to-grid under ISO 15118-20. The station may then ask the car to deliver power.", "present": false}
+  ],
+  "threats": [
+    {
+      "key": "clone",
+      "name": "Contract key extracted and cloned",
+      "asset": "contract", "category": "information-disclosure", "damages": ["fraud"],
+      "catalog": ["19.1", "28.2"],
+      "story": "A criminal buys a used charging controller, reads the contract private key from it and loads it into a charger emulator to charge other cars on the owner's bill.",
+      "decision": "reduce", "goals": ["key"],
+      "tree": [
+        "OR Obtain the contract private key",
+        "  SEQ Read the key over the debug port",
+        "    - Open the charging controller housing | ccc | physical-tampering | - | organised-crime | ap=le-1d,layman,public,unlimited,standard",
+        "    - Connect to the JTAG header | ccc-debug | debug-access | - | organised-crime | ap=le-1w,proficient,restricted,unlimited,specialized",
+        "    - Dump the key storage from flash | ccc | flash-read-out | medium | organised-crime",
+        "  - Recover the key by power analysis | ccc | side-channel | - | organised-crime | ap=le-6m,expert,confidential,easy,bespoke"
+      ]
+    },
+    {
+      "key": "rogue-station",
+      "name": "Rogue charger impersonates a charging station",
+      "asset": "contract", "category": "spoofing", "damages": ["fraud", "tracking"],
+      "catalog": ["4.1", "26.1"],
+      "story": "A modified charger in a car park presents a certificate from a compromised sub-CA, collects contract IDs and session data, and starts sessions that are billed to the cars that plug in.",
+      "decision": "reduce", "goals": ["stations"],
+      "tree": [
+        "SEQ Make the car trust a rogue charging station",
+        "  - Build a charger emulator with a PLC modem | ccc-plc | local-bus-injection | high | organised-crime",
+        "  - Present a certificate from a compromised sub-CA | ccc-plc | remote-network | low | organised-crime",
+        "  - Collect the contract ID and session data | ccc-plc | local-bus-injection | high | organised-crime"
+      ]
+    },
+    {
+      "key": "overcharge",
+      "name": "Charge limits manipulated to overcharge the battery",
+      "asset": "limits", "category": "tampering", "damages": ["fire"],
+      "catalog": ["5.2", "20.1"],
+      "story": "Forged limit frames or modified charging software let the charger push more current into the battery than the cells can take.",
+      "decision": "reduce", "goals": ["limits"],
+      "tree": [
+        "OR Make the charger exceed the battery limits",
+        "  SEQ Inject forged limits on the powertrain CAN",
+        "    - Reach the powertrain CAN behind the gateway | gw-obd | diagnostic-access | medium | vehicle-owner",
+        "    - Send forged BMS limit frames | bms-can | local-bus-injection | medium | vehicle-owner",
+        "  SEQ Change the limit check in the charging software",
+        "    - Push a crafted update through the update channel | @ota",
+        "    - Disable the limit check in the controller firmware | ccc | firmware-modification | low | organised-crime"
+      ]
+    },
+    {
+      "key": "abort",
+      "name": "Charging session repeatedly aborted",
+      "asset": "limits", "category": "denial-of-service", "damages": ["no-charge"],
+      "catalog": ["9.1"],
+      "story": "Someone at the charger, or a device on the vehicle bus, keeps stopping the session so the car never charges.",
+      "decision": "retain", "claim": "restart",
+      "tree": [
+        "OR Stop the car from charging",
+        "  - Send stop messages on the charging cable | ccc-plc | local-bus-injection | high | organised-crime",
+        "  - Flood the powertrain CAN with high-priority frames | obc-can | local-bus-injection | medium | vehicle-owner",
+        "  - Ask for reverse power flow to drain the battery | ccc-plc | local-bus-injection | medium | organised-crime | needs=v2g"
+      ]
+    },
+    {
+      "key": "remote",
+      "name": "Forged remote charging command",
+      "asset": "command", "category": "spoofing", "damages": ["no-charge", "fleet"],
+      "catalog": ["16.2", "7.2"],
+      "scales": [true, "A command sent through the backend reaches every car of the fleet at once."],
+      "story": "An attacker stops charging on many cars at once, either from a stolen backend operator account or by replaying commands on the cellular link.",
+      "decision": "reduce", "goals": ["commands"],
+      "tree": [
+        "OR Send a charging command the owner did not give",
+        "  AND Command the car through the backend",
+        "    - Phish a backend operator | backend | remote-network | medium | remote-hacker",
+        "    - Get past the operator's second factor | backend | remote-network | low | remote-hacker",
+        "  SEQ Inject the command on the cellular link",
+        "    - Set up a rogue base station near the car | tcu-cell | wireless-proximity | medium | organised-crime",
+        "    - Replay a recorded command | tcu-cell | remote-network | medium | organised-crime"
+      ]
+    },
+    {
+      "key": "former-owner",
+      "name": "Remote charging used without the owner's permission",
+      "asset": "command", "category": "elevation-of-privilege", "damages": ["no-charge", "tracking"],
+      "catalog": ["10.1"],
+      "story": "The seller of a used car keeps the app linked and still sees and controls charging of the car after the sale.",
+      "decision": "reduce", "goals": ["commands"],
+      "tree": [
+        "OR Control charging without the owner's rights",
+        "  - Keep using the app after the car is sold | tcu-cell | remote-network | high | vehicle-owner",
+        "  - Exploit a broken access check in the vehicle API | tcu-cell | remote-network | low | remote-hacker"
+      ]
+    },
+    {
+      "key": "ota",
+      "name": "Malicious charging software installed",
+      "asset": "firmware", "category": "tampering", "damages": ["fire", "fleet"],
+      "catalog": ["13.1", "18.2"],
+      "scales": [true, "One accepted update image is installed on the whole fleet."],
+      "story": "Modified charging software is installed through the update channel or at a workshop through the diagnostic connector.",
+      "decision": "reduce", "goals": ["software"],
+      "tree": [
+        "OR Run modified charging software",
+        "  - Push a crafted update through the update channel | @ota",
+        "  SEQ Reflash through the diagnostic connector",
+        "    - Connect a tool to the OBD connector | gw-obd | diagnostic-access | high | vehicle-owner",
+        "    - Pass the diagnostic security access | gw-obd | diagnostic-access | medium | vehicle-owner",
+        "    - Write the modified image | ccc | firmware-modification | medium | vehicle-owner"
+      ]
+    },
+    {
+      "key": "deny",
+      "name": "Charging session records altered or denied",
+      "asset": "sessions", "category": "repudiation", "damages": ["dispute"],
+      "catalog": ["31.1"],
+      "story": "A driver erases the session log and disputes a bill, or claims that somebody else started the session.",
+      "decision": "share", "claim": "metering",
+      "tree": [
+        "OR Deny or alter a charging session",
+        "  - Erase the session log through the diagnostic connector | gw-obd | diagnostic-access | medium | vehicle-owner",
+        "  - Claim the session was started by someone else | ccc-plc | local-bus-injection | high | vehicle-owner"
+      ]
+    },
+    {
+      "key": "history",
+      "name": "Charging history read from the car",
+      "asset": "sessions", "category": "information-disclosure", "damages": ["tracking"],
+      "catalog": ["8.1"],
+      "story": "A workshop employee or an attacker with the owner's app password reads where and when the car charged.",
+      "decision": "reduce", "goals": ["privacy"],
+      "tree": [
+        "OR Read the owner's charging history",
+        "  - Read the session log over the OBD connector | gw-obd | diagnostic-access | high | insider",
+        "  - Download it through the owner's app account | tcu-cell | remote-network | medium | remote-hacker"
+      ]
+    }
+  ],
+  "controls": [
+    {"key": "hsm", "name": "Contract key in the HSM", "about": "The private key is generated in and never leaves the hardware security module; signatures are made inside it.", "status": "planned", "preset": "hsm-key-storage", "on": ["ccc"],
+     "mitigates": [["clone", "Dump the key storage from flash", "very-low"], ["clone", "Recover the key by power analysis", "very-low"]]},
+    {"key": "fuse", "name": "JTAG fused at end of line", "about": "The supplier blows the debug fuse after the end-of-line test; the header is not populated.", "status": "implemented", "preset": "debug-port-fused", "on": ["ccc-debug"],
+     "mitigates": [["clone", "Connect to the JTAG header", "very-low"]]},
+    {"key": "tls", "name": "ISO 15118 TLS with chain and revocation check", "about": "The controller accepts only stations whose certificate chains to the V2G root and is not revoked (OCSP stapling).", "status": "planned", "on": ["ccc-plc"],
+     "mitigates": [["rogue-station", "Present a certificate from a compromised sub-CA", "very-low"], ["rogue-station", "Collect the contract ID and session data", "low"]]},
+    {"key": "secoc", "name": "SecOC on BMS limit frames", "about": "AUTOSAR SecOC with a 128-bit key and a 64-bit truncated MAC and freshness counter on every limit frame.", "status": "planned", "preset": "secoc", "on": ["bms-can"],
+     "mitigates": [["overcharge", "Send forged BMS limit frames", "very-low"]]},
+    {"key": "diag", "name": "Gateway blocks diagnostics without a session", "about": "The gateway forwards nothing from the OBD connector to the powertrain CAN until a diagnostic session is authenticated.", "status": "implemented", "preset": "secure-diagnostics", "on": ["gw-obd"],
+     "mitigates": [["overcharge", "Reach the powertrain CAN behind the gateway", "low"]]},
+    {"key": "cutoff", "name": "Independent hardware overvoltage cut-off", "about": "A comparator in the BMS opens the contactors above the cell limit, independent of any software.", "status": "implemented", "on": ["bms"],
+     "mitigates": [["overcharge", "Disable the limit check in the controller firmware", "very-low"]]},
+    {"key": "boot", "name": "Secure boot of the charging controller", "about": "The bootloader checks the ECDSA signature of every image against a key in one-time-programmable memory.", "status": "implemented", "preset": "secure-boot", "on": ["ccc"],
+     "mitigates": [["ota", "Write the modified image", "very-low"]]},
+    {"key": "diag-auth", "name": "Diagnostic access with HSM-backed authentication", "about": "Security access uses a certificate-based challenge from the OEM's diagnostic server instead of a static seed-key.", "status": "planned", "preset": "diagnostic-auth-hsm", "on": ["gw-obd"],
+     "mitigates": [["ota", "Pass the diagnostic security access", "low"]]},
+    {"key": "signed-updates", "name": "Signed update packages (UN R156)", "about": "Update packages are signed by the OEM's software update management system and checked by the telematics unit before distribution.", "status": "implemented", "on": ["tcu"]},
+    {"key": "signed-commands", "name": "Signed and time-stamped remote commands", "about": "The backend signs each command with a counter and time stamp; the TCU rejects replays and commands older than 30 seconds.", "status": "planned", "on": ["tcu-cell"],
+     "mitigates": [["remote", "Replay a recorded command", "very-low"]]},
+    {"key": "owner-change", "name": "Ownership change revokes remote access", "about": "Registering a new owner removes every app pairing and key of the previous owner.", "status": "planned", "on": ["tcu"],
+     "mitigates": [["former-owner", "Keep using the app after the car is sold", "very-low"]]},
+    {"key": "log-protect", "name": "Encrypted session records", "about": "Session records are encrypted at rest; reading them over diagnostics needs a workshop authorization, and the app shows only the last 30 days.", "status": "planned", "on": ["ccc"],
+     "mitigates": [["history", "Read the session log over the OBD connector", "low"], ["history", "Download it through the owner's app account", "low"]]}
+  ],
+  "parties": [
+    {"key": "oem", "name": "Vehicle OEM cybersecurity team", "kind": "us"},
+    {"key": "tier1", "name": "Charging controller supplier (Tier 1)", "kind": "supplier", "about": "Develops the charging communication controller under a cybersecurity interface agreement."},
+    {"key": "cpo", "name": "Charge point operator", "kind": "other", "about": "Operates the public stations and bills the sessions."}
+  ],
+  "goals": [
+    {"key": "key", "name": "The contract key cannot be read out of the car", "controls": ["hsm", "fuse"], "parties": ["tier1"]},
+    {"key": "stations", "name": "The car charges only at authenticated stations", "controls": ["tls"], "parties": ["tier1"]},
+    {"key": "limits", "name": "The battery is never charged beyond the BMS limits", "controls": ["secoc", "diag", "cutoff"], "parties": ["oem"]},
+    {"key": "software", "name": "Only software released by the OEM runs on the charging controller", "controls": ["boot", "diag-auth", "signed-updates"], "parties": ["oem", "tier1"]},
+    {"key": "commands", "name": "Only the current owner can start or schedule charging remotely", "controls": ["signed-commands", "owner-change"], "parties": ["oem"]},
+    {"key": "privacy", "name": "Charging history is readable only by the owner and authorized workshops", "controls": ["log-protect"], "parties": ["oem"]}
+  ],
+  "claims": [
+    {"key": "restart", "name": "An aborted session is restarted by the driver or the station without harm", "party": "oem", "about": "The charging stops safely; nothing is damaged and the owner is told in the app."},
+    {"key": "metering", "name": "The charge point operator keeps calibrated, signed meter records of every session", "party": "cpo"}
+  ],
+  "assumptions": [
+    {"key": "meters", "name": "Station meters are calibrated and sealed under the national metering law", "claim": "metering"},
+    {"key": "safe-stop", "name": "The station ends a session safely when communication is lost (IEC 61851-1)", "claim": "restart"}
+  ],
+  "misuse_cases": [
+    {"name": "Free charging at the owner's expense", "story": "A criminal sells charging cards that use contract keys read from scrapped controllers.", "threats": ["clone", "rogue-station"]},
+    {"name": "Ransom: the fleet cannot charge", "story": "An attacker stops charging on a whole model line and demands payment to stop.", "threats": ["remote", "ota"]},
+    {"name": "Following a former partner", "story": "The seller of the car keeps watching where it charges.", "threats": ["former-owner", "history"]}
+  ],
+  "requirements": [
+    {"name": "The contract private key shall be generated in the HSM and never leave it", "goal": "key", "on": ["ccc"], "controls": ["hsm"], "check": "Key extraction attempt on a production-equivalent sample", "method": "Penetration test", "result": "Open"},
+    {"name": "The controller shall reject stations whose certificate chain or revocation status cannot be verified", "goal": "stations", "on": ["ccc"], "controls": ["tls"], "check": "ISO 15118 conformance test with revoked and self-signed certificates", "method": "Test", "result": "Passed"},
+    {"name": "Every BMS limit frame shall be authenticated with SecOC and a freshness counter", "goal": "limits", "on": ["bms", "obc"], "controls": ["secoc"], "check": "Replay and fuzzing of limit frames on the HIL bench", "method": "Test", "result": "Open"},
+    {"name": "The bootloader shall verify the signature of every image before starting it", "goal": "software", "on": ["ccc"], "controls": ["boot"], "check": "Boot attempt with a modified and an unsigned image", "method": "Test", "result": "Passed"},
+    {"name": "The TCU shall reject remote commands older than 30 seconds or replayed", "goal": "commands", "on": ["tcu"], "controls": ["signed-commands"], "check": "Replay test against the vehicle API", "method": "Test", "result": "Open"}
+  ],
+  "glossary": [
+    {"term": "EVSE", "meaning": "Electric vehicle supply equipment: the charging station."},
+    {"term": "Plug & Charge", "meaning": "Automatic authorization of a charging session with a contract certificate stored in the car (ISO 15118-2)."},
+    {"term": "PLC", "meaning": "Power line communication: data sent over the charging cable's control pilot line."},
+    {"term": "BMS", "meaning": "Battery management system."},
+    {"term": "SecOC", "meaning": "AUTOSAR Secure Onboard Communication: message authentication on in-vehicle buses."},
+    {"term": "V2G", "meaning": "Vehicle-to-grid: the car can deliver power back to the grid."},
+    {"term": "CPO", "meaning": "Charge point operator."}
+  ],
+  "documents": [
+    {"title": "Item definition: on-board charging system", "id": "EVC-ID-001", "version": "1.2"},
+    {"title": "Cybersecurity interface agreement with the Tier 1", "id": "EVC-CIA-004", "version": "1.0"},
+    {"title": "ISO 15118 conformance test report", "id": "EVC-TR-017", "version": "0.9"},
+    {"title": "Software update management system description (UN R156)", "id": "OEM-SUMS-002", "version": "3.1"}
+  ]
+}

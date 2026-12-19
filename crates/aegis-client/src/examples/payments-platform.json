@@ -1,0 +1,257 @@
+{
+  "title": {"en": "Mobile payments platform", "ja": "モバイル決済プラットフォーム"},
+  "industry": {"en": "Finance", "ja": "金融"},
+  "about": {
+    "en": "A cloud payments platform behind a wallet app and web checkout: account takeover, payment tampering, card data, back-office rights, DDoS and the ledger.",
+    "ja": "ウォレットアプリとWebチェックアウトを支えるクラウド決済プラットフォーム。アカウント乗っ取り、決済の改ざん、カードデータ、バックオフィス権限、DDoS、台帳を扱います。"
+  },
+  "methodology": "stride-services-cloud",
+  "item": "A payments platform run in a public cloud by a licensed payment institution. Customers pay from a wallet app and merchants take payments through a hosted web checkout. The API gateway authenticates customers and merchants; the payment service checks each payment with the fraud scoring service, records it in the ledger and sends it to the acquiring bank. Card numbers are kept only in a tokenizing card vault. Support staff work in a back-office console.",
+  "scope": "In scope: the API gateway, web checkout, payment, fraud scoring and event services, the ledger, the card vault and the back-office console, in the production cloud account (PCI DSS cardholder data environment). The wallet app is in scope as a client. Out of scope: the acquiring bank and the card schemes (external), the cloud provider's data centres (shared responsibility).",
+  "systems": [
+    {"key": "channels", "name": "Customer channels"},
+    {"key": "platform", "name": "Payment platform"},
+    {"key": "data", "name": "Data services"},
+    {"key": "ops", "name": "Operations"},
+    {"key": "banks", "name": "Banks and card schemes", "external": true}
+  ],
+  "components": [
+    {"key": "app", "system": "channels", "name": "Wallet app", "about": "iOS and Android app; holds a device-bound key and a refresh token."},
+    {"key": "checkout", "system": "channels", "name": "Hosted web checkout", "about": "Payment page that merchants embed; collects card data into the vault."},
+    {"key": "gateway", "system": "platform", "name": "API gateway", "about": "OAuth 2.0 authorization server and API front door; rate limiting and request validation."},
+    {"key": "payments", "system": "platform", "name": "Payment service", "about": "Validates, scores and executes payments; idempotent by payment ID."},
+    {"key": "fraud", "system": "platform", "name": "Fraud scoring service", "about": "Scores each payment from device, history and amount; blocks or steps up above a threshold."},
+    {"key": "bus", "system": "platform", "name": "Event bus", "about": "Carries payment events between services."},
+    {"key": "ledger", "system": "data", "name": "Ledger database", "about": "Double-entry ledger of all customer and merchant balances."},
+    {"key": "vault", "system": "data", "name": "Card vault", "about": "Stores card numbers encrypted with keys in a cloud HSM; returns tokens."},
+    {"key": "backoffice", "system": "ops", "name": "Back-office console", "about": "Refunds, payouts, account locks and customer support."},
+    {"key": "acquirer", "system": "banks", "name": "Acquiring bank", "about": "Routes card payments to the card schemes and settles daily."}
+  ],
+  "interfaces": [
+    {"key": "gw-public", "component": "gateway", "kind": "public-api", "name": "Public payments API"},
+    {"key": "checkout-web", "component": "checkout", "kind": "public-web", "name": "Checkout page"},
+    {"key": "pay-api", "component": "payments", "kind": "internal-api", "name": "Payment service API"},
+    {"key": "fraud-api", "component": "fraud", "kind": "internal-api", "name": "Scoring API"},
+    {"key": "bus-q", "component": "bus", "kind": "message-queue", "name": "Payment event topics"},
+    {"key": "ledger-db", "component": "ledger", "kind": "database", "name": "Ledger SQL connection"},
+    {"key": "vault-api", "component": "vault", "kind": "internal-api", "name": "Tokenization API"},
+    {"key": "admin", "component": "backoffice", "kind": "admin-console", "name": "Back-office web console"},
+    {"key": "acq-api", "component": "acquirer", "kind": "public-api", "name": "Acquirer API (mutual TLS)"}
+  ],
+  "flows": [
+    {"name": "Payment request", "from": "app", "to": "gateway", "via": "gw-public"},
+    {"name": "Card entry", "from": "checkout", "to": "vault", "via": "vault-api", "about": "Card data goes straight to the vault; the merchant sees only a token."},
+    {"name": "Authorized payment", "from": "gateway", "to": "payments", "via": "pay-api"},
+    {"name": "Fraud score", "from": "payments", "to": "fraud", "via": "fraud-api"},
+    {"name": "Ledger entries", "from": "payments", "to": "ledger", "via": "ledger-db"},
+    {"name": "Payment events", "from": "payments", "to": "bus", "via": "bus-q"},
+    {"name": "Card authorization and settlement", "from": "payments", "to": "acquirer", "via": "acq-api"},
+    {"name": "Refunds and payouts", "from": "backoffice", "to": "payments", "via": "pay-api"}
+  ],
+  "boundaries": [
+    {"name": "Cardholder data environment (PCI DSS)", "members": ["gateway", "payments", "bus", "ledger", "vault"], "about": "Production cloud account; network-segmented from everything else."},
+    {"name": "Corporate network", "members": ["backoffice"], "about": "Support staff laptops and the console's front end."}
+  ],
+  "functions": [
+    {"name": "Customer and merchant authentication", "component": "gateway"},
+    {"name": "Payment execution", "component": "payments"},
+    {"name": "Fraud scoring", "component": "fraud"},
+    {"name": "Card tokenization", "component": "vault"},
+    {"name": "Balance keeping", "component": "ledger"},
+    {"name": "Refunds and payouts", "component": "backoffice"}
+  ],
+  "assets": [
+    {"key": "sessions", "component": "gateway", "name": "Customer credentials and sessions", "properties": ["authenticity"]},
+    {"key": "payment", "component": "payments", "name": "Payment instructions", "properties": ["integrity", "authenticity", "non-repudiation"], "about": "Amount, payee and the customer's authorization."},
+    {"key": "cards", "component": "vault", "name": "Card numbers", "properties": ["confidentiality"]},
+    {"key": "balances", "component": "ledger", "name": "Ledger balances", "properties": ["integrity"]},
+    {"key": "payout-rights", "component": "backoffice", "name": "Payout and refund rights", "properties": ["authorization"]},
+    {"key": "service", "component": "gateway", "name": "Payment service availability", "properties": ["availability"]}
+  ],
+  "damages": [
+    {"key": "theft", "name": "Money moved out of customer accounts", "impacts": [["service-impact", "severe"]], "why": "Direct loss that the institution must refund under PSD2, plus regulator attention."},
+    {"key": "breach", "name": "Card and personal data breached", "impacts": [["service-impact", "severe"]], "why": "PCI DSS penalties, card reissue costs, GDPR fines and lost merchants."},
+    {"key": "outage", "name": "Payments unavailable at peak time", "impacts": [["service-impact", "major"]], "why": "Merchants lose sales and move to a competitor; contractual service credits."},
+    {"key": "mismatch", "name": "Ledger no longer matches settlement", "impacts": [["service-impact", "major"]], "why": "Balances cannot be trusted until a manual reconciliation; safeguarding rules may be breached."},
+    {"key": "dispute", "name": "A disputed payment cannot be proven", "impacts": [["service-impact", "moderate"]], "why": "The institution loses chargebacks it cannot evidence."}
+  ],
+  "threats": [
+    {
+      "key": "ato",
+      "name": "Customer account taken over",
+      "asset": "sessions", "category": "spoofing", "damages": ["theft"],
+      "catalog": ["CAPEC-600", "T1110.004"],
+      "story": "Credential stuffing or a script injected into the checkout steals a session and empties the wallet.",
+      "decision": "reduce", "goals": ["accounts"],
+      "tree": [
+        "OR Sign in as a customer",
+        "  - Stuff passwords leaked from other sites | gw-public | credential-theft | high",
+        "  SEQ Hijack the session",
+        "    - Inject a script into the checkout page | checkout-web | injection | low",
+        "    - Steal the session token from the browser | checkout-web | credential-theft | medium"
+      ]
+    },
+    {
+      "key": "tamper",
+      "name": "Payment amount or payee changed",
+      "asset": "payment", "category": "tampering", "damages": ["theft", "mismatch"],
+      "catalog": ["CAPEC-39", "T1565"],
+      "story": "A field the client should not set is accepted by the API, or a forged event changes the payee after approval.",
+      "decision": "reduce", "goals": ["integrity"],
+      "tree": [
+        "OR Change a payment after the customer approved it",
+        "  - Set the payee through mass assignment in the API | gw-public | injection | medium",
+        "  - Publish a modified payment event on the bus | bus-q | network-exposure | low"
+      ]
+    },
+    {
+      "key": "forge",
+      "name": "Payment initiated without the customer",
+      "asset": "payment", "category": "spoofing", "damages": ["theft"],
+      "catalog": ["CAPEC-21", "T1552"],
+      "story": "A merchant's OAuth client secret leaks from a public repository and is used to start payments with forged consent.",
+      "decision": "reduce", "goals": ["integrity"],
+      "tree": [
+        "SEQ Initiate a payment as the customer",
+        "  - Find a merchant's client secret in a public repository | gw-public | credential-theft | medium",
+        "  - Call the payment API with forged customer consent | gw-public | injection | low"
+      ]
+    },
+    {
+      "key": "deny",
+      "name": "Customer denies an authorized payment",
+      "asset": "payment", "category": "repudiation", "damages": ["dispute"],
+      "catalog": ["CAPEC-268"],
+      "story": "A customer claims the phone was stolen; without strong evidence the chargeback is lost.",
+      "decision": "share", "claim": "scheme",
+      "tree": [
+        "OR Deny a payment that was made",
+        "  - Claim the phone was stolen at the time | gw-public | credential-theft | high",
+        "  - Point to missing authentication evidence in the logs | pay-api | misconfiguration | medium"
+      ]
+    },
+    {
+      "key": "cards",
+      "name": "Card numbers exfiltrated",
+      "asset": "cards", "category": "information-disclosure", "damages": ["breach"],
+      "catalog": ["CAPEC-538", "T1195.002"],
+      "story": "A malicious library version reads card data in memory, or a database backup is copied with stolen credentials.",
+      "decision": "reduce", "goals": ["cards"],
+      "tree": [
+        "OR Copy card numbers out of the platform",
+        "  SEQ Through a poisoned dependency",
+        "    - Publish a malicious version of a library the vault uses | vault-api | supply-chain | low",
+        "    - Read card numbers from the vault's memory | vault-api | injection | medium",
+        "  - Dump the vault database with stolen backup credentials | vault-api | credential-theft | low"
+      ]
+    },
+    {
+      "key": "payout",
+      "name": "Support user gains payout rights",
+      "asset": "payout-rights", "category": "elevation-of-privilege", "damages": ["theft"],
+      "catalog": ["CAPEC-122", "T1078"],
+      "story": "A phished support agent account or a missing role check lets someone approve payouts to their own account.",
+      "decision": "reduce", "goals": ["backoffice"],
+      "tree": [
+        "OR Get rights to approve payouts",
+        "  - Phish a support agent and use the console | admin | credential-theft | medium",
+        "  - Exploit a missing role check in the console | admin | misconfiguration | low"
+      ]
+    },
+    {
+      "key": "ddos",
+      "name": "Checkout overwhelmed at peak",
+      "asset": "service", "category": "denial-of-service", "damages": ["outage"],
+      "catalog": ["CAPEC-125", "T1498"],
+      "story": "A botnet floods the public API during a sales event, or slow queries exhaust the database.",
+      "decision": "share", "claim": "ddos",
+      "tree": [
+        "OR Make payments unavailable",
+        "  - Flood the public API from a botnet | gw-public | network-exposure | high",
+        "  - Exhaust ledger connections with slow queries | ledger-db | injection | low"
+      ]
+    },
+    {
+      "key": "ledger",
+      "name": "Ledger balances corrupted",
+      "asset": "balances", "category": "tampering", "damages": ["mismatch"],
+      "catalog": ["CAPEC-66", "T1565.001"],
+      "story": "An injectable reporting query or an administrator outside change control changes balances directly.",
+      "decision": "retain", "claim": "reconcile",
+      "tree": [
+        "OR Change balances in the ledger",
+        "  - Run an update through an injectable reporting query | ledger-db | injection | low",
+        "  - Use a database administrator account outside change control | ledger-db | credential-theft | medium"
+      ]
+    }
+  ],
+  "controls": [
+    {"key": "mfa", "name": "Strong customer authentication", "about": "Device-bound key plus biometrics or PIN for every login and payment (PSD2 SCA).", "status": "planned", "preset": "mfa", "on": ["gateway"],
+     "mitigates": [["ato", "Stuff passwords leaked from other sites", "very-low"], ["ato", "Steal the session token from the browser", "low"]]},
+    {"key": "csp", "name": "Content security policy and subresource integrity", "about": "The checkout loads scripts only from its own origin with integrity hashes (PCI DSS 4.0 6.4.3).", "status": "implemented", "on": ["checkout-web"],
+     "mitigates": [["ato", "Inject a script into the checkout page", "very-low"]]},
+    {"key": "validation", "name": "Strict request schemas", "about": "The gateway rejects fields that are not in the API schema; payee and amount come only from the signed payment intent.", "status": "planned", "preset": "input-validation", "on": ["payments"],
+     "mitigates": [["tamper", "Set the payee through mass assignment in the API", "very-low"], ["forge", "Call the payment API with forged customer consent", "very-low"]]},
+    {"key": "segmentation", "name": "Bus topics writable only by the payment service", "about": "Private network and per-service identities; only the payment service may publish payment events.", "status": "implemented", "preset": "network-segmentation", "on": ["bus-q"],
+     "mitigates": [["tamper", "Publish a modified payment event on the bus", "very-low"]]},
+    {"key": "secrets", "name": "Client secrets in a vault, rotated", "about": "Merchants use private-key JWT instead of shared secrets; secret scanning alerts on leaks.", "status": "planned", "preset": "secrets-vault", "on": ["gateway"],
+     "mitigates": [["forge", "Find a merchant's client secret in a public repository", "low"]]},
+    {"key": "signed", "name": "Pinned and signed dependencies", "about": "Builds use a private mirror, lock files and signature checks; new versions are reviewed.", "status": "planned", "preset": "signed-artifacts", "on": ["vault"],
+     "mitigates": [["cards", "Publish a malicious version of a library the vault uses", "very-low"]]},
+    {"key": "hsm", "name": "Card numbers decrypted only inside the HSM", "about": "The vault never holds clear card numbers in application memory.", "status": "planned", "on": ["vault"],
+     "mitigates": [["cards", "Read card numbers from the vault's memory", "very-low"]]},
+    {"key": "backup-keys", "name": "Backups encrypted with a separate key", "about": "Backup copies are encrypted with a key that only the restore role can use, with two-person approval.", "status": "implemented", "on": ["vault-api"],
+     "mitigates": [["cards", "Dump the vault database with stolen backup credentials", "very-low"]]},
+    {"key": "admin-mfa", "name": "Phishing-resistant MFA for staff", "about": "FIDO2 keys for the back-office console.", "status": "planned", "preset": "mfa", "on": ["backoffice"],
+     "mitigates": [["payout", "Phish a support agent and use the console", "very-low"]]},
+    {"key": "roles", "name": "Server-side role checks and four-eyes payouts", "about": "Every console action is authorized on the server; payouts over 1,000 EUR need a second approver.", "status": "planned", "on": ["admin"],
+     "mitigates": [["payout", "Exploit a missing role check in the console", "very-low"]]},
+    {"key": "query-limits", "name": "Query timeouts and connection pools per service", "about": "Each service has its own pool and a 2-second statement timeout.", "status": "implemented", "on": ["ledger-db"],
+     "mitigates": [["ddos", "Exhaust ledger connections with slow queries", "very-low"]]}
+  ],
+  "parties": [
+    {"key": "us", "name": "Payment institution security team", "kind": "us"},
+    {"key": "scheme", "name": "Acquiring bank and card schemes", "kind": "other"},
+    {"key": "cloud", "name": "Cloud and DDoS protection provider", "kind": "supplier"}
+  ],
+  "goals": [
+    {"key": "accounts", "name": "Only the customer can sign in and approve payments", "controls": ["mfa", "csp"], "parties": ["us"]},
+    {"key": "integrity", "name": "A payment executes exactly as the customer approved it", "controls": ["validation", "segmentation", "secrets"], "parties": ["us"]},
+    {"key": "cards", "name": "Card numbers never leave the vault in clear", "controls": ["signed", "hsm", "backup-keys"], "parties": ["us"]},
+    {"key": "backoffice", "name": "No single staff member can move money", "controls": ["admin-mfa", "roles"], "parties": ["us"]}
+  ],
+  "claims": [
+    {"key": "scheme", "name": "Disputes are settled under card scheme rules using 3-D Secure evidence", "party": "scheme"},
+    {"key": "ddos", "name": "The provider's DDoS protection absorbs volumetric attacks on the public API", "party": "cloud"},
+    {"key": "reconcile", "name": "Daily reconciliation with settlement files finds any ledger difference within 24 hours", "party": "us"}
+  ],
+  "assumptions": [
+    {"key": "3ds", "name": "3-D Secure authentication results are kept for 18 months", "claim": "scheme"},
+    {"key": "ddos-contract", "name": "The DDoS protection contract covers attacks up to 2 Tbit/s", "claim": "ddos"},
+    {"key": "settlement", "name": "The acquirer's settlement files are complete and arrive daily", "claim": "reconcile"}
+  ],
+  "misuse_cases": [
+    {"name": "Credential stuffing wave after a retail breach", "story": "Millions of leaked passwords are tried against the wallet in one night.", "threats": ["ato"]},
+    {"name": "Insider payout fraud", "story": "A support agent colludes with a fraudster to pay refunds to mule accounts.", "threats": ["payout", "ledger"]},
+    {"name": "Magecart-style skimming", "story": "A script on the checkout page sends card data to the attacker.", "threats": ["ato", "cards"]}
+  ],
+  "requirements": [
+    {"name": "Every login and payment shall use strong customer authentication", "goal": "accounts", "on": ["gateway"], "controls": ["mfa"], "check": "Review of the SCA flows against the RTS", "method": "Review", "result": "Passed"},
+    {"name": "The API shall accept payee and amount only from the signed payment intent", "goal": "integrity", "on": ["payments"], "controls": ["validation"], "check": "API fuzzing with extra and changed fields", "method": "Penetration test", "result": "Open"},
+    {"name": "Card numbers shall be decrypted only inside the HSM", "goal": "cards", "on": ["vault"], "controls": ["hsm"], "check": "Memory inspection of the vault service under load", "method": "Test", "result": "Open"},
+    {"name": "Payouts over 1,000 EUR shall need two different approvers", "goal": "backoffice", "on": ["backoffice"], "controls": ["roles"], "check": "Payout attempt with one approver", "method": "Test", "result": "Passed"}
+  ],
+  "glossary": [
+    {"term": "SCA", "meaning": "Strong customer authentication under PSD2: two independent factors."},
+    {"term": "Acquirer", "meaning": "The bank that processes card payments for merchants."},
+    {"term": "Tokenization", "meaning": "Replacing a card number with a token that is useless outside the vault."},
+    {"term": "CDE", "meaning": "Cardholder data environment: the systems that store, process or transmit card data."},
+    {"term": "Chargeback", "meaning": "A payment reversed by the card scheme after a customer dispute."}
+  ],
+  "documents": [
+    {"title": "PCI DSS 4.0 report on compliance", "id": "PAY-ROC-2026", "version": "2026"},
+    {"title": "PSD2 security risk assessment", "id": "PAY-PSD2-RA", "version": "3.0"},
+    {"title": "Cloud shared responsibility matrix", "id": "PAY-SRM", "version": "1.4"},
+    {"title": "Incident response plan", "id": "PAY-IRP", "version": "2.2"}
+  ]
+}

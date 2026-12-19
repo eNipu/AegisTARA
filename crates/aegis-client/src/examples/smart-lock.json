@@ -1,0 +1,247 @@
+{
+  "title": {"en": "Smart door lock", "ja": "スマートドアロック"},
+  "industry": {"en": "Smart home", "ja": "スマートホーム"},
+  "about": {
+    "en": "A retrofit smart lock with phone-as-key, PIN keypad and remote unlock through a Wi-Fi bridge: relay attacks, key extraction, cloud authorization and access history.",
+    "ja": "スマートフォンキー、暗証番号キーパッド、Wi-Fiブリッジ経由の遠隔解錠を備えた後付けスマートロック。リレー攻撃、鍵の抽出、クラウドの認可、入退室履歴を扱います。"
+  },
+  "methodology": "eu-cra",
+  "item": "A battery-powered smart lock fitted to the inside of an existing front door. The owner unlocks with a phone over Bluetooth LE, guests with a PIN or NFC card on an outdoor keypad. An optional Wi-Fi bridge connects the lock to the maker's cloud for remote unlock, guest invitations and the access history in the app. Under the CRA the lock is an important product of class I (smart home product with a security function).",
+  "scope": "In scope: the lock, the keypad, the bridge, their firmware and updates, the app and the cloud functions that unlock, invite or show history, for a support period of 8 years. Out of scope: the door, the mechanical cylinder and the home Wi-Fi. The alarm monitoring service is a third party.",
+  "systems": [
+    {"key": "door", "name": "At the door"},
+    {"key": "home", "name": "In the home"},
+    {"key": "cloud", "name": "Maker cloud and app", "external": true}
+  ],
+  "components": [
+    {"key": "lock", "system": "door", "name": "Lock unit", "about": "Motor, bolt sensor and a BLE microcontroller on the inside of the door; runs on four AA cells for about a year."},
+    {"key": "keypad", "system": "door", "name": "Outdoor keypad", "about": "Weatherproof PIN pad with an NFC reader, paired to the lock over BLE."},
+    {"key": "bridge", "system": "home", "name": "Wi-Fi bridge", "about": "Plug-in bridge that relays between the lock's BLE and the cloud."},
+    {"key": "cloud", "system": "cloud", "name": "Lock cloud", "about": "Accounts, lock ownership and roles, guest invitations, remote unlock and access history."},
+    {"key": "app", "system": "cloud", "name": "Phone app", "about": "Phone-as-key, settings, guest management and history."}
+  ],
+  "interfaces": [
+    {"key": "lock-ble", "component": "lock", "kind": "bluetooth", "name": "Bluetooth LE"},
+    {"key": "lock-usb", "component": "lock", "kind": "usb", "name": "USB-C emergency power and service"},
+    {"key": "lock-debug", "component": "lock", "kind": "debug", "name": "SWD test pads"},
+    {"key": "keypad-ui", "component": "keypad", "kind": "user-interface", "name": "PIN keypad"},
+    {"key": "keypad-nfc", "component": "keypad", "kind": "nfc", "name": "NFC card reader"},
+    {"key": "bridge-ble", "component": "bridge", "kind": "bluetooth", "name": "BLE to the lock"},
+    {"key": "bridge-wifi", "component": "bridge", "kind": "wifi", "name": "Home Wi-Fi"},
+    {"key": "cloud-api", "component": "cloud", "kind": "web-api", "name": "Lock API"},
+    {"key": "app-ui", "component": "app", "kind": "user-interface", "name": "App screens and login"}
+  ],
+  "flows": [
+    {"name": "Phone-as-key unlock", "from": "app", "to": "lock", "via": "lock-ble", "about": "Challenge-response with the owner's key, valid for one opening."},
+    {"name": "PIN or card unlock request", "from": "keypad", "to": "lock", "via": "lock-ble"},
+    {"name": "Remote unlock command", "from": "cloud", "to": "bridge", "via": "bridge-wifi"},
+    {"name": "Command relayed to the lock", "from": "bridge", "to": "lock", "via": "bridge-ble"},
+    {"name": "Lock events and battery state", "from": "lock", "to": "cloud", "via": "cloud-api"},
+    {"name": "Firmware update", "from": "bridge", "to": "lock", "via": "bridge-ble"}
+  ],
+  "boundaries": [
+    {"name": "Inside the home", "members": ["lock", "bridge"], "about": "Reachable only by people inside."},
+    {"name": "Outside the door", "members": ["keypad"], "about": "Reachable by anyone on the street."}
+  ],
+  "functions": [
+    {"name": "Lock and unlock the door", "component": "lock"},
+    {"name": "PIN and card entry", "component": "keypad"},
+    {"name": "Remote unlock", "component": "bridge"},
+    {"name": "Guest invitations and roles", "component": "cloud"},
+    {"name": "Access history", "component": "cloud"}
+  ],
+  "assets": [
+    {"key": "unlock", "component": "lock", "name": "Unlock command", "properties": ["authenticity", "authorization"]},
+    {"key": "keys", "component": "lock", "name": "Device and owner keys", "properties": ["confidentiality"], "about": "The lock's identity key and the public keys of every enrolled phone."},
+    {"key": "firmware", "component": "lock", "name": "Lock firmware", "properties": ["integrity"]},
+    {"key": "locking", "component": "lock", "name": "Locking function", "properties": ["availability"]},
+    {"key": "codes", "component": "keypad", "name": "PIN codes and card identifiers", "properties": ["confidentiality"]},
+    {"key": "history", "component": "cloud", "name": "Access history", "properties": ["confidentiality", "non-repudiation"]}
+  ],
+  "damages": [
+    {"key": "break-in", "name": "Door opened for an intruder", "impacts": [["safety-health", "major"], ["financial-material", "major"], ["data-privacy", "moderate"]], "why": "A burglar enters without force; insurers may refuse to pay and the family's safety at home is gone."},
+    {"key": "mass", "name": "Doors of many homes opened at once", "impacts": [["safety-health", "major"], ["financial-material", "severe"]], "why": "A cloud-wide flaw exposes every customer and ends the product."},
+    {"key": "locked-out", "name": "Family locked out of their home", "impacts": [["safety-health", "moderate"], ["availability-continuity", "major"]], "why": "Children or elderly people may wait outside in the cold; a locksmith is needed."},
+    {"key": "privacy", "name": "Who comes and goes is exposed", "impacts": [["data-privacy", "major"]], "why": "Entry times reveal routines, visitors and when the home is empty."},
+    {"key": "dispute", "name": "Owner cannot prove who opened the door", "impacts": [["financial-material", "moderate"]], "why": "After a theft the insurer asks for evidence of who entered."}
+  ],
+  "conditions": [
+    {"key": "bridge", "name": "Wi-Fi bridge installed", "about": "Remote unlock and live history need the bridge; about half of the customers buy it.", "present": true, "on": ["bridge"]}
+  ],
+  "threats": [
+    {
+      "key": "relay",
+      "name": "Phone-as-key relayed from a distance",
+      "asset": "unlock", "category": "spoofing", "damages": ["break-in"],
+      "catalog": ["CRA-1.2"],
+      "story": "One thief stands next to the owner in a café, another at the front door; the BLE exchange is relayed and the door opens.",
+      "decision": "reduce", "goals": ["proximity"],
+      "tree": [
+        "SEQ Open the door while the owner's phone is far away",
+        "  - Place a relay device next to the owner's phone | lock-ble | wireless-proximity | medium | organised-crime",
+        "  - Relay the BLE unlock exchange to the door | lock-ble | wireless-proximity | high | organised-crime"
+      ]
+    },
+    {
+      "key": "cloud-unlock",
+      "name": "Someone else's door unlocked through the cloud",
+      "asset": "unlock", "category": "elevation-of-privilege", "damages": ["break-in", "mass"],
+      "catalog": ["CRA-1.2"],
+      "scales": [true, "An authorization flaw in the API works against every lock."],
+      "story": "The API trusts the lock ID in the request, or the attacker logs in to the owner's account with a leaked password.",
+      "decision": "reduce", "goals": ["remote"],
+      "tree": [
+        "OR Unlock someone else's door through the cloud",
+        "  - Change the lock ID in an unlock request | cloud-api | remote-network | medium | remote-attacker | needs=bridge",
+        "  AND Take over the owner's account",
+        "    - Reuse a password leaked from another site | app-ui | remote-network | medium | remote-attacker",
+        "    - Get past the login confirmation | app-ui | remote-network | low | remote-attacker"
+      ]
+    },
+    {
+      "key": "keys",
+      "name": "Keys read out of a lock",
+      "asset": "keys", "category": "information-disclosure", "damages": ["break-in"],
+      "catalog": ["CRA-1.2"],
+      "story": "A visitor or a tradesperson unscrews the inside unit and reads the keys through the test pads to make a copy of the owner's key.",
+      "decision": "reduce", "goals": ["keys"],
+      "tree": [
+        "SEQ Read the keys from a lock",
+        "  - Unscrew the inside unit during a visit | lock | physical-tampering | medium | opportunist",
+        "  - Read the flash over the SWD pads | lock-debug | debug-access | high | organised-crime"
+      ]
+    },
+    {
+      "key": "firmware",
+      "name": "Lock firmware replaced",
+      "asset": "firmware", "category": "tampering", "damages": ["break-in", "mass"],
+      "catalog": ["CRA-1.2", "CRA-2.7"],
+      "story": "Modified firmware that opens on a secret command is pushed through a compromised bridge or flashed over USB-C.",
+      "decision": "reduce", "goals": ["firmware"],
+      "tree": [
+        "OR Run modified firmware on the lock",
+        "  - Push an update through a compromised bridge | bridge-ble | remote-network | low | remote-attacker | needs=bridge",
+        "  - Flash it over the USB-C port | lock-usb | firmware-modification | medium | opportunist"
+      ]
+    },
+    {
+      "key": "jam",
+      "name": "Lock made unusable",
+      "asset": "locking", "category": "denial-of-service", "damages": ["locked-out"],
+      "catalog": ["CRA-1.2"],
+      "story": "A prankster jams Bluetooth at the door or drains the batteries with endless connection attempts.",
+      "decision": "retain", "claim": "backup",
+      "tree": [
+        "OR Stop the lock from working",
+        "  - Jam Bluetooth at the door | lock-ble | wireless-proximity | high | opportunist",
+        "  - Drain the batteries with endless connection attempts | lock-ble | wireless-proximity | medium | opportunist"
+      ]
+    },
+    {
+      "key": "codes",
+      "name": "PIN or guest card copied",
+      "asset": "codes", "category": "information-disclosure", "damages": ["break-in"],
+      "catalog": ["CRA-1.2"],
+      "story": "Grease marks on the keypad give away the PIN, or a guest's card is copied in passing.",
+      "decision": "reduce", "goals": ["keypad"],
+      "tree": [
+        "OR Learn a valid PIN or card",
+        "  - Read the PIN from marks on the keypad | keypad-ui | physical-tampering | medium | opportunist",
+        "  - Clone a guest's NFC card | keypad-nfc | wireless-proximity | high | opportunist"
+      ]
+    },
+    {
+      "key": "history",
+      "name": "Access history exposed",
+      "asset": "history", "category": "information-disclosure", "damages": ["privacy"],
+      "catalog": ["CRA-1.2"],
+      "story": "A cleaner with a guest account sees everyone's comings and goings, or events are read from the bridge's traffic.",
+      "decision": "reduce", "goals": ["privacy"],
+      "tree": [
+        "OR Read who comes and goes",
+        "  - Read the history with a guest account | app-ui | remote-network | high | insider",
+        "  - Sniff lock events on the home network | bridge-wifi | remote-network | medium | remote-attacker | needs=bridge"
+      ]
+    },
+    {
+      "key": "deny",
+      "name": "Openings made untraceable",
+      "asset": "history", "category": "repudiation", "damages": ["dispute"],
+      "catalog": ["CRA-1.2"],
+      "story": "An admin deletes history entries, or the door is opened with the mechanical key, which the lock cannot record.",
+      "decision": "share", "claim": "alarm",
+      "tree": [
+        "OR Open the door without a record",
+        "  - Delete entries with an admin role | app-ui | remote-network | high | insider",
+        "  - Open the door with the mechanical key | lock | physical-tampering | high | insider"
+      ]
+    }
+  ],
+  "controls": [
+    {"key": "ranging", "name": "UWB distance check before unlocking", "about": "Phone-as-key unlocks only when ultra-wideband ranging places the phone within 2 m of the door.", "status": "planned", "on": ["lock-ble"],
+     "mitigates": [["relay", "Relay the BLE unlock exchange to the door", "very-low"]]},
+    {"key": "bola", "name": "Role check on every lock request", "about": "The API checks that the caller holds a role on the lock named in the request.", "status": "planned", "on": ["cloud-api"],
+     "mitigates": [["cloud-unlock", "Change the lock ID in an unlock request", "very-low"]]},
+    {"key": "passkeys", "name": "Passkeys for app login", "about": "Owners sign in with a passkey; passwords are optional and checked against breach lists.", "status": "planned", "on": ["app-ui"],
+     "mitigates": [["cloud-unlock", "Get past the login confirmation", "very-low"]]},
+    {"key": "readout", "name": "Flash readout protection", "about": "Readout protection level 2 is set in production; keys sit in the MCU's protected key store.", "status": "planned", "preset": "flash-read-protection", "on": ["lock"],
+     "mitigates": [["keys", "Read the flash over the SWD pads", "very-low"]]},
+    {"key": "boot", "name": "Signed firmware and secure boot", "about": "The bootloader checks the maker's signature before installing and at every start.", "status": "planned", "preset": "secure-boot", "on": ["lock"],
+     "mitigates": [["firmware", "Push an update through a compromised bridge", "very-low"], ["firmware", "Flash it over the USB-C port", "very-low"]]},
+    {"key": "rate", "name": "Connection rate limit", "about": "After five failed connections the lock sleeps its radio for a minute.", "status": "implemented", "on": ["lock-ble"],
+     "mitigates": [["jam", "Drain the batteries with endless connection attempts", "low"]]},
+    {"key": "scramble", "name": "Scrambled keypad layout", "about": "Digits appear in a new order for each entry.", "status": "planned", "on": ["keypad-ui"],
+     "mitigates": [["codes", "Read the PIN from marks on the keypad", "low"]]},
+    {"key": "cards", "name": "Cards with diversified AES keys", "about": "Only cards with mutual authentication and a per-card key are accepted; UID-only cards are refused.", "status": "planned", "on": ["keypad-nfc"],
+     "mitigates": [["codes", "Clone a guest's NFC card", "very-low"]]},
+    {"key": "guest-scope", "name": "Guests see only their own entries", "about": "History is filtered by role; only owners see all entries.", "status": "planned", "on": ["cloud"],
+     "mitigates": [["history", "Read the history with a guest account", "very-low"]]},
+    {"key": "e2e", "name": "Lock events encrypted end to end", "about": "Events are encrypted in the lock for the owner's devices; the bridge and the cloud see only ciphertext.", "status": "planned", "on": ["bridge-wifi"],
+     "mitigates": [["history", "Sniff lock events on the home network", "very-low"]]}
+  ],
+  "parties": [
+    {"key": "maker", "name": "Smart lock maker product security", "kind": "us"},
+    {"key": "ble", "name": "BLE module supplier", "kind": "supplier"},
+    {"key": "alarm", "name": "Alarm monitoring company", "kind": "other", "about": "Optional service that records door contacts independently of the lock."}
+  ],
+  "goals": [
+    {"key": "proximity", "name": "Phone-as-key opens the door only when the phone is at the door", "controls": ["ranging"], "parties": ["maker", "ble"]},
+    {"key": "remote", "name": "Only people with a role on the lock can unlock it remotely", "controls": ["bola", "passkeys"], "parties": ["maker"]},
+    {"key": "keys", "name": "Keys cannot be read out of a lock", "controls": ["readout"], "parties": ["maker"]},
+    {"key": "firmware", "name": "Only firmware signed by the maker runs on the lock", "controls": ["boot"], "parties": ["maker"]},
+    {"key": "keypad", "name": "PINs and cards cannot be copied at the door", "controls": ["scramble", "cards"], "parties": ["maker"]},
+    {"key": "privacy", "name": "Access history is visible only to the owners", "controls": ["guest-scope", "e2e"], "parties": ["maker"]}
+  ],
+  "claims": [
+    {"key": "backup", "name": "The mechanical key and the inside thumb-turn always work, even with flat batteries", "party": "maker"},
+    {"key": "alarm", "name": "Where an alarm is installed, the monitoring company records every door opening", "party": "alarm"}
+  ],
+  "assumptions": [
+    {"key": "spare-key", "name": "Owners keep a mechanical key outside the home or with a neighbour", "claim": "backup"},
+    {"key": "contact", "name": "The alarm's door contact reports to the monitoring centre", "claim": "alarm"}
+  ],
+  "misuse_cases": [
+    {"name": "Car-park relay burglary", "story": "A gang follows the owner to work and relays the phone to the front door at home.", "threats": ["relay"]},
+    {"name": "Mass unlock through the API", "story": "A researcher finds that changing the lock ID unlocks any door, and the bug is posted online.", "threats": ["cloud-unlock", "firmware"]},
+    {"name": "Former cleaner comes back", "story": "A cleaner keeps a copied card and watches the history to know when the family is away.", "threats": ["codes", "history"]}
+  ],
+  "requirements": [
+    {"name": "Phone-as-key shall unlock only when UWB ranging shows the phone within 2 m", "goal": "proximity", "on": ["lock"], "controls": ["ranging"], "check": "Relay attack test with the phone 30 m away", "method": "penetration-test", "result": "open"},
+    {"name": "The cloud shall check the caller's role on the named lock for every request", "goal": "remote", "on": ["cloud"], "controls": ["bola"], "check": "API authorization test with other users' lock IDs", "method": "penetration-test", "result": "failed"},
+    {"name": "The lock shall install and boot only firmware signed by the maker", "goal": "firmware", "on": ["lock"], "controls": ["boot"], "check": "Update with modified, unsigned and older images", "method": "test", "result": "passed"},
+    {"name": "Debug readout shall be disabled on every production unit", "goal": "keys", "on": ["lock"], "controls": ["readout"], "check": "Readout attempt on units from the production line", "method": "test", "result": "passed"}
+  ],
+  "glossary": [
+    {"term": "Phone-as-key", "meaning": "Using a smartphone as the key, here over Bluetooth LE."},
+    {"term": "Relay attack", "meaning": "Forwarding a short-range radio exchange over a longer distance so the lock believes the key is near."},
+    {"term": "UWB", "meaning": "Ultra-wideband: radio that measures distance precisely and resists relaying."},
+    {"term": "Thumb-turn", "meaning": "The knob on the inside of the door that works the bolt by hand."},
+    {"term": "Bridge", "meaning": "The small Wi-Fi device that connects the lock to the internet."}
+  ],
+  "documents": [
+    {"title": "CRA conformity assessment: smart lock (important product, class I)", "id": "SL-CRA-CA", "version": "1.0"},
+    {"title": "EN 18031-1 and -2 test report", "id": "SL-18031-TR", "version": "1.1"},
+    {"title": "Privacy notice: lock app", "id": "SL-PN", "version": "2026-09"},
+    {"title": "Software bill of materials: lock and bridge", "id": "SL-SBOM", "version": "3.0.4"}
+  ]
+}

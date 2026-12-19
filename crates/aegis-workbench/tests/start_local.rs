@@ -356,6 +356,31 @@ fn the_demo_opens_without_a_license_and_can_be_kept(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Every industry example opens from the start screen without a license,
+/// under its own name and methodology, in no folder.
+#[gpui::test]
+fn every_industry_example_opens_without_a_license(cx: &mut TestAppContext) {
+    use aegis_client::examples::EXAMPLES;
+    for e in EXAMPLES {
+        let (_, keys) = issuer();
+        let mut w = open(cx, e.key, keys);
+        let start = w.start();
+        start.update(w.cx, |s, cx| s.open_example(e.key, cx));
+        w.cx.run_until_parked();
+        assert_eq!(w.error_on_start(), None, "{}", e.key);
+        let wb = w.workbench().expect("workbench");
+        let (name, threats) = w.cx.update(|_, cx| {
+            let wb = wb.read(cx);
+            let threats = wb.workspace().project().threat_scenario_count();
+            (wb.project_name().to_owned(), threats)
+        });
+        let card = e.card(Language::En).expect("card");
+        assert_eq!(name, card.title, "{}", e.key);
+        assert!(threats >= 6, "{}: {threats} threats", e.key);
+        assert_eq!(w.folder(), None);
+    }
+}
+
 #[gpui::test]
 fn the_sample_needs_no_license(cx: &mut TestAppContext) {
     let (_, keys) = issuer();

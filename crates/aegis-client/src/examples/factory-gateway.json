@@ -1,0 +1,264 @@
+{
+  "title": {"en": "Packaging line with edge gateway", "ja": "エッジゲートウェイ付き包装ライン"},
+  "industry": {"en": "Manufacturing", "ja": "製造業"},
+  "about": {
+    "en": "An industrial packaging line sold with an edge gateway for remote maintenance and cloud analytics: OT/IT separation, PLC programs, recipes and the machine builder's service portal.",
+    "ja": "遠隔保守とクラウド分析用のエッジゲートウェイ付きで販売される産業用包装ライン。OT/IT分離、PLCプログラム、レシピ、機械メーカーのサービスポータルを扱います。"
+  },
+  "methodology": "eu-cra",
+  "item": "A food packaging line sold by a machine builder to food plants, with an industrial edge gateway as a product with digital elements. The gateway reads machine states from the line's PLC over OPC UA, receives production orders and recipes from the plant MES, sends telemetry to the machine builder's cloud and opens a remote maintenance tunnel for the builder's service technicians. Operators run the line from an HMI panel.",
+  "scope": "In scope: the edge gateway (hardware, firmware, containers, remote maintenance agent), the PLC and HMI as delivered, and the remote service portal as far as it opens sessions to the gateway. The plant MES and IT network belong to the customer and are external; responsibilities are split per the remote service agreement. Lifecycle: installation, operation, remote service, repair and decommissioning.",
+  "systems": [
+    {"key": "edge", "name": "Edge gateway"},
+    {"key": "line", "name": "Packaging line"},
+    {"key": "service", "name": "Machine builder cloud", "external": true},
+    {"key": "plant", "name": "Plant IT", "external": true}
+  ],
+  "components": [
+    {"key": "gateway", "system": "edge", "name": "Industrial edge gateway", "about": "DIN-rail computer with Linux and containers. Separate ports for the OT cell and the plant IT network, LTE backup, USB service port."},
+    {"key": "vpn", "system": "edge", "name": "Remote maintenance agent", "about": "Container that opens an outbound tunnel to the service portal on request and exposes only the line's devices to the technician."},
+    {"key": "plc", "system": "line", "name": "Line PLC", "about": "Controls sealing temperature, film feed and conveyor speed. OPC UA server and vendor engineering protocol."},
+    {"key": "hmi", "system": "line", "name": "Operator panel (HMI)", "about": "Touch panel at the line; operators start and stop the line, choose recipes and approve remote sessions."},
+    {"key": "cloud", "system": "service", "name": "Remote service portal", "about": "Technician accounts, session brokering, telemetry dashboards and the container registry for gateway updates."},
+    {"key": "mes", "system": "plant", "name": "Plant MES", "about": "The customer's manufacturing execution system: orders, recipes and batch records."}
+  ],
+  "interfaces": [
+    {"key": "gw-ot", "component": "gateway", "kind": "ethernet", "name": "OT port (OPC UA client)"},
+    {"key": "gw-it", "component": "gateway", "kind": "ethernet", "name": "IT port"},
+    {"key": "gw-cell", "component": "gateway", "kind": "cellular", "name": "LTE backup modem"},
+    {"key": "gw-usb", "component": "gateway", "kind": "usb", "name": "USB service port"},
+    {"key": "gw-web", "component": "gateway", "kind": "web-api", "name": "Local management web UI"},
+    {"key": "gw-debug", "component": "gateway", "kind": "debug", "name": "Serial console header"},
+    {"key": "vpn-tunnel", "component": "vpn", "kind": "web-api", "name": "Maintenance tunnel (outbound TLS 443)"},
+    {"key": "plc-eth", "component": "plc", "kind": "ethernet", "name": "PLC Ethernet (OPC UA, engineering protocol)"},
+    {"key": "hmi-eth", "component": "hmi", "kind": "ethernet", "name": "Line network switch port"},
+    {"key": "hmi-ui", "component": "hmi", "kind": "user-interface", "name": "Touch screen"},
+    {"key": "cloud-api", "component": "cloud", "kind": "web-api", "name": "Portal and MQTT broker"},
+    {"key": "mes-api", "component": "mes", "kind": "web-api", "name": "MES interface"}
+  ],
+  "flows": [
+    {"name": "Machine states and counters", "from": "plc", "to": "gateway", "via": "gw-ot"},
+    {"name": "Production orders and recipes", "from": "mes", "to": "gateway", "via": "gw-it"},
+    {"name": "Recipe download", "from": "gateway", "to": "plc", "via": "plc-eth"},
+    {"name": "Telemetry (MQTT)", "from": "gateway", "to": "cloud", "via": "cloud-api"},
+    {"name": "Remote maintenance session", "from": "cloud", "to": "vpn", "via": "vpn-tunnel", "about": "Started by a technician, approved on the HMI, ended after 4 hours at most."},
+    {"name": "Operator commands", "from": "hmi", "to": "plc", "via": "plc-eth"},
+    {"name": "Container and firmware updates", "from": "cloud", "to": "gateway", "via": "cloud-api"}
+  ],
+  "boundaries": [
+    {"name": "OT cell (IEC 62443 zone)", "members": ["plc", "hmi"], "about": "Security level target SL 2."},
+    {"name": "Edge conduit", "members": ["gateway", "vpn"], "about": "The only path between the OT cell, plant IT and the internet."}
+  ],
+  "functions": [
+    {"name": "Machine data collection", "component": "gateway"},
+    {"name": "Recipe distribution", "component": "gateway"},
+    {"name": "Remote maintenance", "component": "vpn"},
+    {"name": "Packaging control", "component": "plc"},
+    {"name": "Line operation and session approval", "component": "hmi"}
+  ],
+  "assets": [
+    {"key": "recipes", "component": "plc", "name": "Recipes and setpoints", "properties": ["integrity"], "about": "Sealing temperature and dwell time decide whether packs are airtight."},
+    {"key": "program", "component": "plc", "name": "PLC program", "properties": ["integrity", "availability"]},
+    {"key": "tunnel", "component": "vpn", "name": "Remote maintenance access", "properties": ["authenticity", "authorization"]},
+    {"key": "gw-software", "component": "gateway", "name": "Gateway firmware and containers", "properties": ["integrity"]},
+    {"key": "production-data", "component": "gateway", "name": "Production data", "properties": ["confidentiality"], "about": "Volumes, recipes and downtime: commercially sensitive for the plant."},
+    {"key": "audit", "component": "gateway", "name": "Remote session log", "properties": ["non-repudiation"]}
+  ],
+  "damages": [
+    {"key": "injury", "name": "Machine moves unexpectedly and injures an operator", "impacts": [["safety-health", "severe"]], "why": "Operators clear jams inside the guarding; an unexpected start can crush a hand."},
+    {"key": "line-stop", "name": "Packaging line stops for days", "impacts": [["availability-continuity", "severe"], ["financial-material", "major"]], "why": "Fresh food cannot be packed and is thrown away; delivery contracts carry penalties."},
+    {"key": "faulty", "name": "Badly sealed packs reach shops", "impacts": [["safety-health", "moderate"], ["financial-material", "major"]], "why": "Leaking packs spoil and lead to a product recall."},
+    {"key": "know-how", "name": "Recipes and volumes leak to a competitor", "impacts": [["financial-material", "major"], ["data-privacy", "moderate"]], "why": "Production volumes and recipes are trade secrets of the plant."},
+    {"key": "ransomware", "name": "Ransomware spreads from the gateway into plant IT", "impacts": [["availability-continuity", "severe"], ["financial-material", "severe"]], "why": "The whole plant stops and recovery takes weeks."},
+    {"key": "blame", "name": "Nobody can tell who changed the machine remotely", "impacts": [["financial-material", "moderate"]], "why": "Liability between the plant and the machine builder cannot be settled after an incident."}
+  ],
+  "threats": [
+    {
+      "key": "hijack",
+      "name": "Remote maintenance session opened by an attacker",
+      "asset": "tunnel", "category": "spoofing", "damages": ["injury", "line-stop"],
+      "catalog": ["CRA-1.2"],
+      "scales": [true, "One technician account reaches the lines of every customer."],
+      "story": "An attacker phishes a service technician or uses a forgotten shared account to open sessions into customers' lines.",
+      "decision": "reduce", "goals": ["remote"],
+      "tree": [
+        "OR Open a maintenance session without permission",
+        "  AND Log in to the portal as a technician",
+        "    - Phish a service technician | cloud | remote-network | medium | organised-crime",
+        "    - Get past the technician's second factor | cloud | remote-network | low | organised-crime",
+        "  - Use a shared portal account that was never disabled | cloud-api | remote-network | medium | insider"
+      ]
+    },
+    {
+      "key": "pivot",
+      "name": "Maintenance session used to reach plant IT",
+      "asset": "tunnel", "category": "elevation-of-privilege", "damages": ["ransomware"],
+      "catalog": ["CRA-1.2"],
+      "story": "From a maintenance session the attacker routes through the gateway into the plant's IT network and deploys ransomware.",
+      "decision": "reduce", "goals": ["zones"],
+      "tree": [
+        "SEQ Move from the maintenance session into plant IT",
+        "  - Open a session to the gateway | vpn-tunnel | remote-network | medium | remote-attacker",
+        "  - Route through the gateway to the IT network | gw-it | remote-network | high | remote-attacker",
+        "  - Deploy ransomware on plant servers | mes-api | remote-network | medium | organised-crime"
+      ]
+    },
+    {
+      "key": "recipe",
+      "name": "Recipes changed to produce faulty packs",
+      "asset": "recipes", "category": "tampering", "damages": ["faulty"],
+      "catalog": ["CRA-1.2"],
+      "story": "The sealing temperature is lowered a little, so packs look fine but leak days later.",
+      "decision": "reduce", "goals": ["recipes"],
+      "tree": [
+        "OR Change a recipe without the line noticing",
+        "  - Write a recipe through the MES with a stolen account | mes-api | remote-network | medium | insider",
+        "  - Change the setpoint in an unauthenticated OPC UA session | plc-eth | local-bus-injection | high | insider | unless=ot-access"
+      ]
+    },
+    {
+      "key": "program",
+      "name": "PLC program replaced",
+      "asset": "program", "category": "tampering", "damages": ["injury", "line-stop"],
+      "catalog": ["CRA-1.2"],
+      "story": "A modified program disables an interlock or makes the line fail after some hours.",
+      "decision": "reduce", "goals": ["plc"],
+      "tree": [
+        "OR Load a modified PLC program",
+        "  SEQ Through the gateway",
+        "    - Take over the gateway's management UI | gw-web | remote-network | medium | remote-attacker",
+        "    - Download a program with the engineering protocol | plc-eth | local-bus-injection | high | remote-attacker",
+        "  - Plug an engineering laptop into the line network | hmi-eth | physical-tampering | high | insider"
+      ]
+    },
+    {
+      "key": "plc-stop",
+      "name": "PLC stopped or overloaded",
+      "asset": "program", "category": "denial-of-service", "damages": ["line-stop"],
+      "catalog": ["CRA-1.2"],
+      "story": "Connection floods or a stop command halt the line.",
+      "decision": "retain", "claim": "restart",
+      "tree": [
+        "OR Stop the PLC",
+        "  - Flood the PLC with OPC UA connection requests | plc-eth | remote-network | medium | remote-attacker",
+        "  - Send a stop command with the engineering protocol | plc-eth | local-bus-injection | high | insider"
+      ]
+    },
+    {
+      "key": "gateway",
+      "name": "Malicious code runs on the gateway",
+      "asset": "gw-software", "category": "tampering", "damages": ["ransomware", "line-stop"],
+      "catalog": ["CRA-1.2", "CRA-2.7"],
+      "story": "A poisoned container image, a USB stick or the serial console gives an attacker control of the gateway that bridges OT and IT.",
+      "decision": "reduce", "goals": ["gateway"],
+      "tree": [
+        "OR Run malicious code on the gateway",
+        "  SEQ Through the USB service port",
+        "    - Plug a USB stick into the service port | gw-usb | physical-tampering | high | insider",
+        "    - Install an unsigned container image from it | gateway | firmware-modification | high | insider",
+        "  - Pull a poisoned container image from the registry | cloud-api | remote-network | low | organised-crime",
+        "  - Get a root shell on the serial console | gw-debug | debug-access | medium | insider"
+      ]
+    },
+    {
+      "key": "leak",
+      "name": "Production data read by another party",
+      "asset": "production-data", "category": "information-disclosure", "damages": ["know-how"],
+      "catalog": ["CRA-1.2"],
+      "story": "Another customer subscribes to the plant's MQTT topics, or data is read from a gateway sent back for repair.",
+      "decision": "reduce", "goals": ["data"],
+      "tree": [
+        "OR Read the plant's production data",
+        "  - Subscribe to the plant's topics with another customer's account | cloud-api | remote-network | medium | remote-attacker",
+        "  - Copy data from a gateway returned for repair | gateway | flash-read-out | high | insider"
+      ]
+    },
+    {
+      "key": "untraceable",
+      "name": "Remote changes cannot be attributed",
+      "asset": "audit", "category": "repudiation", "damages": ["blame"],
+      "catalog": ["CRA-1.2"],
+      "story": "Changes are made with a team account or the log on the gateway is deleted, so nobody can prove who did what.",
+      "decision": "share", "claim": "permit",
+      "tree": [
+        "OR Make a remote change nobody can attribute",
+        "  - Use a technician account shared by the whole team | cloud | remote-network | high | insider",
+        "  - Delete the session log on the gateway | gw-web | remote-network | medium | insider"
+      ]
+    }
+  ],
+  "controls": [
+    {"key": "fido", "name": "Phishing-resistant MFA for technicians", "about": "FIDO2 security keys for every portal login.", "status": "planned", "on": ["cloud"],
+     "mitigates": [["hijack", "Get past the technician's second factor", "very-low"]]},
+    {"key": "personal", "name": "Personal technician accounts, reviewed monthly", "about": "No shared accounts; leavers are removed the same day by HR feed.", "status": "planned", "on": ["cloud"],
+     "mitigates": [["hijack", "Use a shared portal account that was never disabled", "very-low"], ["untraceable", "Use a technician account shared by the whole team", "low"]]},
+    {"key": "zones", "name": "No routing between OT, IT and the tunnel", "about": "The gateway forwards nothing between its ports; the tunnel ends at a proxy that reaches only the line's devices.", "status": "planned", "preset": "network-firewall", "on": ["gw-it"],
+     "mitigates": [["pivot", "Route through the gateway to the IT network", "very-low"]]},
+    {"key": "approve", "name": "Plant staff approve each session on the HMI", "about": "A session starts only after an operator confirms it on the panel at the line.", "status": "planned", "on": ["hmi"],
+     "mitigates": [["pivot", "Open a session to the gateway", "low"]]},
+    {"key": "opcua", "name": "OPC UA user authentication and signed sessions", "about": "Security mode Sign&Encrypt with user tokens; anonymous access off.", "status": "planned", "on": ["plc-eth"],
+     "mitigates": [["recipe", "Change the setpoint in an unauthenticated OPC UA session", "very-low"]]},
+    {"key": "four-eyes", "name": "Second approval for recipe changes", "about": "The MES asks a second person to approve changed sealing parameters.", "status": "planned", "on": ["mes"],
+     "mitigates": [["recipe", "Write a recipe through the MES with a stolen account", "low"]]},
+    {"key": "eng-block", "name": "Engineering protocol blocked at the gateway", "about": "Only OPC UA passes the OT port; programming needs a laptop at the line.", "status": "planned", "preset": "network-firewall", "on": ["gw-ot"],
+     "mitigates": [["program", "Download a program with the engineering protocol", "very-low"]]},
+    {"key": "plc-protect", "name": "PLC program protection and RUN key", "about": "Downloads need the program password and the key switch in PROGRAM.", "status": "implemented", "on": ["plc"],
+     "mitigates": [["program", "Plug an engineering laptop into the line network", "low"]]},
+    {"key": "boot", "name": "Secure boot and signed containers", "about": "The gateway boots only signed firmware and starts only containers signed by the machine builder.", "status": "planned", "preset": "secure-boot", "on": ["gateway"],
+     "mitigates": [["gateway", "Install an unsigned container image from it", "very-low"]]},
+    {"key": "registry", "name": "Pinned registry with signed images", "about": "Images are pulled by digest from one registry and their signatures checked.", "status": "planned", "on": ["cloud-api"],
+     "mitigates": [["gateway", "Pull a poisoned container image from the registry", "very-low"]]},
+    {"key": "console", "name": "Serial console locked", "about": "The console asks for a per-device password and is disabled in production mode.", "status": "implemented", "preset": "debug-port-locked", "on": ["gw-debug"],
+     "mitigates": [["gateway", "Get a root shell on the serial console", "low"]]},
+    {"key": "tenant", "name": "Per-tenant topic authorization", "about": "The broker lets each gateway and user see only their own plant's topics.", "status": "planned", "on": ["cloud-api"],
+     "mitigates": [["leak", "Subscribe to the plant's topics with another customer's account", "very-low"]]},
+    {"key": "wipe", "name": "Encrypted data partition wiped before repair", "about": "Data is encrypted with a key in the TPM; the RMA process deletes the key.", "status": "planned", "on": ["gateway"],
+     "mitigates": [["leak", "Copy data from a gateway returned for repair", "low"]]}
+  ],
+  "parties": [
+    {"key": "builder", "name": "Machine builder product security", "kind": "us"},
+    {"key": "plant", "name": "Food plant operator", "kind": "customer", "about": "Runs the line and its own IT; signs the remote service agreement."},
+    {"key": "hw", "name": "Gateway hardware supplier", "kind": "supplier"}
+  ],
+  "goals": [
+    {"key": "remote", "name": "Only named, strongly authenticated technicians open maintenance sessions", "controls": ["fido", "personal"], "parties": ["builder"]},
+    {"key": "zones", "name": "A maintenance session never reaches beyond the line", "controls": ["zones", "approve"], "parties": ["builder", "plant"]},
+    {"key": "recipes", "name": "Recipe and setpoint changes are authenticated and approved", "controls": ["opcua", "four-eyes"], "parties": ["builder", "plant"]},
+    {"key": "plc", "name": "Only an authorized engineer at the line can change the PLC program", "controls": ["eng-block", "plc-protect"], "parties": ["builder"]},
+    {"key": "gateway", "name": "The gateway runs only software released by the machine builder", "controls": ["boot", "registry", "console"], "parties": ["builder", "hw"]},
+    {"key": "data", "name": "Production data is visible only to the plant that produced it", "controls": ["tenant", "wipe"], "parties": ["builder"]}
+  ],
+  "claims": [
+    {"key": "restart", "name": "A stopped line restarts from the HMI within an hour without damage", "party": "builder"},
+    {"key": "permit", "name": "The plant controls who reaches the OT network and approves each remote session", "party": "plant", "about": "Recorded in the plant's permit-to-work system under the remote service agreement."}
+  ],
+  "assumptions": [
+    {"key": "buffer", "name": "The plant keeps one day of packaging buffer", "claim": "restart"},
+    {"key": "ot-access", "name": "Only trained plant staff can reach the OT network", "claim": "permit"}
+  ],
+  "misuse_cases": [
+    {"name": "Ransomware through the machine builder's portal", "story": "A gang phishes a technician and uses maintenance sessions to reach many plants.", "threats": ["hijack", "pivot", "gateway"]},
+    {"name": "Disgruntled former technician", "story": "A former employee still knows the team account and changes recipes.", "threats": ["hijack", "recipe", "untraceable"]},
+    {"name": "Competitor buys a used gateway", "story": "A gateway returned for repair is resold with the plant's data on it.", "threats": ["leak"]}
+  ],
+  "requirements": [
+    {"name": "Remote sessions shall need FIDO2 login of a named technician", "goal": "remote", "on": ["vpn"], "controls": ["fido", "personal"], "check": "Review of the portal identity configuration", "method": "review", "result": "passed"},
+    {"name": "The gateway shall forward no traffic between IT, OT and the maintenance tunnel", "goal": "zones", "on": ["gateway"], "controls": ["zones"], "check": "Routing and firewall test from each port", "method": "test", "result": "passed"},
+    {"name": "The gateway shall start only signed container images from the pinned registry", "goal": "gateway", "on": ["gateway"], "controls": ["boot", "registry"], "check": "Start of unsigned and re-tagged images", "method": "penetration-test", "result": "open"},
+    {"name": "The PLC shall accept setpoints only in authenticated, signed OPC UA sessions", "goal": "recipes", "on": ["plc"], "controls": ["opcua"], "check": "OPC UA security mode test", "method": "test", "result": "open"}
+  ],
+  "glossary": [
+    {"term": "OT", "meaning": "Operational technology: the systems that control the physical process."},
+    {"term": "MES", "meaning": "Manufacturing execution system."},
+    {"term": "OPC UA", "meaning": "Industrial communication standard with optional signing and encryption."},
+    {"term": "Zone and conduit", "meaning": "IEC 62443 terms for a group of assets with one security level and the path between groups."},
+    {"term": "HMI", "meaning": "Human-machine interface: the operator panel."},
+    {"term": "RMA", "meaning": "Return merchandise authorization: the repair process."}
+  ],
+  "documents": [
+    {"title": "Zone and conduit drawing (IEC 62443-3-2)", "id": "PKL-ZC-007", "version": "1.1"},
+    {"title": "CRA technical documentation: edge gateway", "id": "EGW-CRA-TD", "version": "1.0"},
+    {"title": "Remote service agreement", "id": "RSA-2026-STD", "version": "2026"},
+    {"title": "Software bill of materials: edge gateway", "id": "EGW-SBOM", "version": "4.2.0"}
+  ]
+}

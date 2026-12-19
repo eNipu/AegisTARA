@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aegis_client::demo::{demo_name, demo_workspace};
+use aegis_client::examples::example_workspace;
 use aegis_client::explorer::ExplorerState;
 use aegis_client::folder::{FolderError, WorkspaceFolder};
 use aegis_client::license_file::LocalLicense;
@@ -324,6 +325,24 @@ impl Workbench {
         let language = self.catalog.language();
         let project = demo_workspace(language).project().clone();
         self.replace(project, demo_name(language).to_owned(), None, window, cx);
+    }
+
+    /// Shows the industry example `key`, in the app's language. Like the
+    /// demo it is in no folder; Save As keeps it.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such example or it does not build; every built-in
+    /// example is built by `aegis-client/tests/examples.rs`.
+    pub fn show_example(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let (ws, name) = example_workspace(key, self.catalog.language())?;
+        self.replace(ws.project().clone(), name, None, window, cx);
+        Ok(())
     }
 
     /// Shows `project` named `name` from `folder` (`None`: not a folder),

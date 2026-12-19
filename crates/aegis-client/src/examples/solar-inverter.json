@@ -1,0 +1,304 @@
+{
+  "title": {"en": "Hybrid solar inverter", "ja": "ハイブリッド太陽光インバーター"},
+  "industry": {"en": "Energy", "ja": "エネルギー"},
+  "about": {
+    "en": "A residential solar inverter with a home battery and a manufacturer cloud: grid protection, fleet-wide power commands, installer access and household energy data.",
+    "ja": "家庭用蓄電池とメーカークラウドを備えた住宅用太陽光インバーター。系統保護、フリート一斉の出力指令、施工者アクセス、家庭のエネルギーデータを扱います。"
+  },
+  "methodology": "eu-cra",
+  "item": "A 10 kW hybrid inverter for homes, sold in the EU as a product with digital elements. It converts power from the roof panels, charges and discharges a home battery, and feeds the grid within the limits of the national grid code. A communication module connects it to the manufacturer's monitoring cloud over the home Wi-Fi or LAN; the owner watches yield in an app, the installer commissions it over Bluetooth and a local web interface, and the grid operator can limit the power it feeds in.",
+  "scope": "In scope: the inverter (communication module and control unit), the home battery's BMS interface, the meter connection and the firmware and its updates, for the support period of 10 years. The manufacturer cloud and the apps are in scope where they send commands or updates to the inverter; their hosting is shared with the hosting provider. The roof panels, the grid and the home router are out of scope.",
+  "systems": [
+    {"key": "inverter", "name": "Inverter"},
+    {"key": "storage", "name": "Home battery"},
+    {"key": "metering", "name": "Grid connection"},
+    {"key": "cloud", "name": "Manufacturer cloud and apps", "external": true}
+  ],
+  "components": [
+    {"key": "comm", "system": "inverter", "name": "Communication module", "about": "Linux-based module with Wi-Fi, Ethernet and Bluetooth LE. Runs the local web interface, Modbus TCP and the MQTT connection to the cloud; installs firmware updates."},
+    {"key": "dsp", "system": "inverter", "name": "Inverter control unit", "about": "Real-time controller of the power stage. Holds the grid protection settings (voltage and frequency limits, anti-islanding) and follows the active power setpoint."},
+    {"key": "battery", "system": "storage", "name": "Battery management system", "about": "Manages a 10 kWh LFP battery; reports state of charge and enforces cell limits."},
+    {"key": "meter", "system": "metering", "name": "Grid connection meter", "about": "Measures import and export at the house connection; the inverter uses it to keep export within the agreed limit."},
+    {"key": "cloud", "system": "cloud", "name": "Monitoring cloud", "about": "Collects telemetry from all inverters, sends power commands from grid operators and distributes firmware updates."},
+    {"key": "app", "system": "cloud", "name": "Owner and installer app", "about": "Shows yield and battery state; installers use it for commissioning and service."}
+  ],
+  "interfaces": [
+    {"key": "comm-wifi", "component": "comm", "kind": "wifi", "name": "Wi-Fi client"},
+    {"key": "comm-eth", "component": "comm", "kind": "ethernet", "name": "LAN port (Modbus TCP)"},
+    {"key": "comm-bt", "component": "comm", "kind": "bluetooth", "name": "Bluetooth LE commissioning", "about": "Advertises for 30 minutes after power-on or after the service button is pressed."},
+    {"key": "comm-web", "component": "comm", "kind": "web-api", "name": "Local web interface"},
+    {"key": "comm-uart", "component": "comm", "kind": "serial", "name": "Internal UART to the control unit"},
+    {"key": "dsp-uart", "component": "dsp", "kind": "serial", "name": "Internal UART (control unit)"},
+    {"key": "dsp-debug", "component": "dsp", "kind": "debug", "name": "JTAG on the control board"},
+    {"key": "bat-can", "component": "battery", "kind": "serial", "name": "Battery CAN bus"},
+    {"key": "meter-rs485", "component": "meter", "kind": "serial", "name": "RS-485 Modbus RTU"},
+    {"key": "cloud-api", "component": "cloud", "kind": "web-api", "name": "Device API (MQTT over TLS)"},
+    {"key": "app-ui", "component": "app", "kind": "user-interface", "name": "App screens"}
+  ],
+  "flows": [
+    {"name": "Telemetry: power, energy, battery state", "from": "comm", "to": "cloud", "via": "cloud-api"},
+    {"name": "Active power limit from the grid operator", "from": "cloud", "to": "comm", "via": "cloud-api", "about": "Forwarded from the grid operator's control platform; applied within 60 seconds."},
+    {"name": "Firmware update package", "from": "cloud", "to": "comm", "via": "cloud-api"},
+    {"name": "Power setpoint and grid settings", "from": "comm", "to": "dsp", "via": "dsp-uart"},
+    {"name": "Import and export readings", "from": "meter", "to": "dsp", "via": "meter-rs485"},
+    {"name": "Battery limits and state of charge", "from": "battery", "to": "dsp", "via": "bat-can"},
+    {"name": "Commissioning settings", "from": "app", "to": "comm", "via": "comm-bt"}
+  ],
+  "boundaries": [
+    {"name": "Customer premises", "members": ["comm", "dsp", "battery", "meter"], "about": "Equipment in the house; physically reachable by the owner, installers and visitors."},
+    {"name": "Power electronics", "members": ["dsp", "battery"], "about": "Parts whose settings decide electrical safety."}
+  ],
+  "functions": [
+    {"name": "Grid feed-in within the grid code", "component": "dsp"},
+    {"name": "Anti-islanding protection", "component": "dsp"},
+    {"name": "Battery charge and discharge", "component": "battery"},
+    {"name": "Export limitation", "component": "meter"},
+    {"name": "Remote monitoring and power commands", "component": "comm"},
+    {"name": "Firmware update", "component": "comm"}
+  ],
+  "assets": [
+    {"key": "grid-settings", "component": "dsp", "name": "Grid protection settings", "properties": ["integrity"], "about": "Set at commissioning from the country's grid code; changing them can leave a line live during an outage."},
+    {"key": "power", "component": "dsp", "name": "Active power setpoint", "properties": ["authenticity", "availability"]},
+    {"key": "firmware", "component": "comm", "name": "Inverter firmware and update packages", "properties": ["integrity", "authenticity"]},
+    {"key": "creds", "component": "comm", "name": "Device cloud credentials", "properties": ["confidentiality"]},
+    {"key": "energy-data", "component": "comm", "name": "Household energy data", "properties": ["confidentiality"], "about": "Minute-by-minute consumption and production: shows when people are at home."},
+    {"key": "installer", "component": "comm", "name": "Installer service access", "properties": ["authorization"]},
+    {"key": "readings", "component": "meter", "name": "Meter readings", "properties": ["integrity"]},
+    {"key": "cell-limits", "component": "battery", "name": "Battery charge limits", "properties": ["integrity"]}
+  ],
+  "damages": [
+    {"key": "grid-event", "name": "Grid frequency event from thousands of inverters at once", "impacts": [["safety-health", "major"], ["availability-continuity", "severe"], ["financial-material", "major"]], "why": "Synchronized loss or injection of gigawatts of solar power can trip grid protection and cause regional outages that affect hospitals and homes."},
+    {"key": "islanding", "name": "Line worker shocked by a line the inverter keeps live", "impacts": [["safety-health", "severe"]], "why": "Without anti-islanding the inverter feeds a line that the grid operator believes is dead."},
+    {"key": "fire", "name": "Battery or inverter overheats and starts a fire", "impacts": [["safety-health", "severe"], ["financial-material", "severe"]], "why": "A fire in a home can kill and destroys the house."},
+    {"key": "yield", "name": "Household loses solar yield and monitoring", "impacts": [["availability-continuity", "moderate"], ["financial-material", "moderate"]], "why": "The owner loses income from feed-in and cannot see faults."},
+    {"key": "presence", "name": "Household presence and habits exposed", "impacts": [["data-privacy", "major"]], "why": "Consumption curves show when a home is empty and what devices run."},
+    {"key": "export", "name": "Agreed export limit of the house connection exceeded", "impacts": [["financial-material", "moderate"]], "why": "The grid operator can fine the owner or disconnect the system."}
+  ],
+  "conditions": [
+    {"key": "battery", "name": "Home battery installed", "about": "About 60 % of systems are sold with the battery.", "present": true, "on": ["battery"]}
+  ],
+  "threats": [
+    {
+      "key": "fleet",
+      "name": "Fleet-wide power command from a hijacked cloud",
+      "asset": "power", "category": "spoofing", "damages": ["grid-event", "yield"],
+      "catalog": ["CRA-1.2"],
+      "scales": [true, "One command from the cloud reaches every connected inverter."],
+      "story": "An attacker with a stolen administrator account, or posing as the cloud, tells all inverters to drop to zero and back at the same moment.",
+      "decision": "reduce", "goals": ["fleet"],
+      "tree": [
+        "OR Make thousands of inverters change power at once",
+        "  AND Use the manufacturer cloud",
+        "    - Steal a cloud administrator's credentials | cloud | remote-network | medium | organised-crime",
+        "    - Send a fleet-wide power limit command | cloud-api | remote-network | high | organised-crime",
+        "  SEQ Impersonate the cloud to each inverter",
+        "    - Redirect the inverter's DNS on the home router | comm-wifi | remote-network | medium | remote-attacker",
+        "    - Present a forged cloud certificate | cloud-api | remote-network | low | remote-attacker"
+      ]
+    },
+    {
+      "key": "grid",
+      "name": "Grid protection settings changed",
+      "asset": "grid-settings", "category": "tampering", "damages": ["islanding", "export"],
+      "catalog": ["CRA-1.2"],
+      "story": "Somebody switches off anti-islanding or widens the voltage limits to get more yield, using the default installer password or an open Modbus port.",
+      "decision": "reduce", "goals": ["grid"],
+      "tree": [
+        "OR Change the grid protection settings",
+        "  SEQ Use the installer menu with the default password",
+        "    - Find the default installer password in the manual | comm-web | remote-network | high | opportunist",
+        "    - Change the anti-islanding limits in the installer menu | comm-web | remote-network | high | opportunist",
+        "  - Write the settings over Modbus TCP without authentication | comm-eth | local-bus-injection | medium | remote-attacker"
+      ]
+    },
+    {
+      "key": "installer",
+      "name": "Installer rights gained by someone else",
+      "asset": "installer", "category": "elevation-of-privilege", "damages": ["islanding"],
+      "catalog": ["CRA-1.2"],
+      "story": "A neighbour pairs first during commissioning, or a former service company keeps its installer account.",
+      "decision": "reduce", "goals": ["installer"],
+      "tree": [
+        "OR Get installer rights on the inverter",
+        "  SEQ Pair during commissioning",
+        "    - Wait near the house while the installer commissions | comm-bt | wireless-proximity | medium | opportunist",
+        "    - Pair a phone before the installer does | comm-bt | wireless-proximity | medium | opportunist",
+        "  - Use the installer account of a former service company | app-ui | remote-network | medium | insider"
+      ]
+    },
+    {
+      "key": "firmware",
+      "name": "Modified firmware installed on the inverter",
+      "asset": "firmware", "category": "tampering", "damages": ["fire", "grid-event"],
+      "catalog": ["CRA-1.2"],
+      "story": "Firmware without the power limits is uploaded through the local web interface or written on the board.",
+      "decision": "reduce", "goals": ["firmware"],
+      "tree": [
+        "OR Run modified firmware on the inverter",
+        "  SEQ Install it through the local web interface",
+        "    - Log in to the local web interface | comm-web | remote-network | medium | remote-attacker",
+        "    - Upload an unsigned firmware image | comm-web | firmware-modification | high | remote-attacker",
+        "  SEQ Write it on the board",
+        "    - Open the inverter housing | dsp | physical-tampering | high | insider",
+        "    - Write the flash over JTAG | dsp-debug | debug-access | medium | insider"
+      ]
+    },
+    {
+      "key": "fake-update",
+      "name": "Forged update package distributed",
+      "asset": "firmware", "category": "spoofing", "damages": ["grid-event", "yield"],
+      "catalog": ["CRA-2.7"],
+      "scales": [true, "The update service delivers to the whole installed base."],
+      "story": "An attacker takes over the update download service and signs a package with a stolen signing key.",
+      "decision": "share", "claim": "hosting",
+      "tree": [
+        "SEQ Get a forged update accepted",
+        "  - Take over the update download service | cloud | remote-network | low | organised-crime",
+        "  - Sign the package with a leaked signing key | cloud | remote-network | very-low | insider"
+      ]
+    },
+    {
+      "key": "meter",
+      "name": "False meter readings fed to the inverter",
+      "asset": "readings", "category": "tampering", "damages": ["export"],
+      "catalog": ["CRA-1.2"],
+      "story": "The owner splices into the meter cable so the inverter believes nothing is exported and feeds more than allowed.",
+      "decision": "retain", "claim": "meter-cable",
+      "tree": [
+        "SEQ Feed false meter readings",
+        "  - Splice into the RS-485 meter cable | meter-rs485 | physical-tampering | medium | insider",
+        "  - Send fake readings to the inverter | meter-rs485 | local-bus-injection | medium | insider"
+      ]
+    },
+    {
+      "key": "offline",
+      "name": "Inverter cut off from monitoring and grid commands",
+      "asset": "power", "category": "denial-of-service", "damages": ["yield"],
+      "catalog": ["CRA-1.2"],
+      "story": "Jamming or flooding cuts the inverter off from the cloud so the owner sees nothing and grid commands do not arrive.",
+      "decision": "retain", "claim": "fallback",
+      "tree": [
+        "OR Cut the inverter off from the cloud",
+        "  - Jam the Wi-Fi near the house | comm-wifi | wireless-proximity | high | opportunist",
+        "  - Flood the inverter's LAN port | comm-eth | remote-network | medium | remote-attacker"
+      ]
+    },
+    {
+      "key": "data",
+      "name": "Household energy data exposed",
+      "asset": "energy-data", "category": "information-disclosure", "damages": ["presence"],
+      "catalog": ["CRA-1.2"],
+      "story": "Data of other households is read by counting through serial numbers in the cloud API, or from the open local Modbus port.",
+      "decision": "reduce", "goals": ["privacy"],
+      "tree": [
+        "OR Read a household's energy data",
+        "  - Count through serial numbers in the cloud API | cloud-api | remote-network | medium | remote-attacker",
+        "  - Read the data from the open local Modbus TCP port | comm-eth | remote-network | high | remote-attacker"
+      ]
+    },
+    {
+      "key": "creds",
+      "name": "Device cloud credentials extracted",
+      "asset": "creds", "category": "information-disclosure", "damages": ["presence", "grid-event"],
+      "catalog": ["CRA-1.2"],
+      "scales": [true, "The first firmware used one MQTT password for a whole model line."],
+      "story": "A bought inverter is taken apart and its cloud password is read from flash or from an update file, then used to impersonate inverters.",
+      "decision": "reduce", "goals": ["creds"],
+      "tree": [
+        "OR Get the device cloud credentials",
+        "  - Read them from the flash of a bought inverter | comm | flash-read-out | high | organised-crime",
+        "  - Read them from a firmware update file | cloud-api | remote-network | medium | remote-attacker"
+      ]
+    },
+    {
+      "key": "battery",
+      "name": "Battery charge limits overridden",
+      "asset": "cell-limits", "category": "tampering", "damages": ["fire"],
+      "catalog": ["CRA-1.2"],
+      "story": "Forged limit frames or a changed installer setting push the battery past its safe charge limits.",
+      "decision": "reduce", "goals": ["battery"],
+      "tree": [
+        "OR Push the home battery past its limits",
+        "  - Send forged limit frames on the battery CAN | bat-can | local-bus-injection | low | insider | needs=battery",
+        "  - Raise the charge limit through the installer menu | comm-web | remote-network | medium | opportunist | needs=battery"
+      ]
+    }
+  ],
+  "controls": [
+    {"key": "mtls", "name": "Mutual TLS with a pinned cloud CA", "about": "Each inverter checks the cloud against a CA key built into the firmware and authenticates with its own certificate.", "status": "implemented", "on": ["cloud-api"],
+     "mitigates": [["fleet", "Present a forged cloud certificate", "very-low"]]},
+    {"key": "fleet-guard", "name": "Two-person approval and ramp limits for fleet commands", "about": "Commands to more than 1,000 inverters need a second approver and are ramped over 10 minutes.", "status": "planned", "on": ["cloud"],
+     "mitigates": [["fleet", "Send a fleet-wide power limit command", "low"]]},
+    {"key": "unique-pw", "name": "Unique installer password per device", "about": "Printed on a label inside the cover; no default password exists (EN 18031-1).", "status": "planned", "on": ["comm-web"],
+     "mitigates": [["grid", "Find the default installer password in the manual", "very-low"], ["battery", "Raise the charge limit through the installer menu", "very-low"]]},
+    {"key": "lock", "name": "Grid settings locked after commissioning", "about": "Changing grid protection settings after commissioning needs an installer certificate and is logged.", "status": "planned", "on": ["dsp"],
+     "mitigates": [["grid", "Write the settings over Modbus TCP without authentication", "very-low"]]},
+    {"key": "pairing", "name": "Bluetooth pairing confirmed on the device", "about": "Pairing needs a press on the service button within 60 seconds.", "status": "planned", "preset": "wireless-pairing-auth", "on": ["comm-bt"],
+     "mitigates": [["installer", "Pair a phone before the installer does", "very-low"]]},
+    {"key": "offboard", "name": "Installer access expires with the service contract", "about": "Installer roles are granted per site and expire after 12 months unless renewed by the owner.", "status": "planned", "on": ["app"],
+     "mitigates": [["installer", "Use the installer account of a former service company", "low"]]},
+    {"key": "boot", "name": "Signed firmware and secure boot", "about": "The module accepts and boots only images signed with the manufacturer's release key.", "status": "planned", "preset": "secure-boot", "on": ["comm"],
+     "mitigates": [["firmware", "Upload an unsigned firmware image", "very-low"]]},
+    {"key": "jtag", "name": "JTAG locked in production", "about": "Debug access is disabled with a permanent lock at end of line.", "status": "implemented", "preset": "debug-port-locked", "on": ["dsp-debug"],
+     "mitigates": [["firmware", "Write the flash over JTAG", "low"]]},
+    {"key": "bola", "name": "Object-level authorization in the cloud API", "about": "Every request is checked against the sites the caller owns; serial numbers alone grant nothing.", "status": "planned", "on": ["cloud-api"],
+     "mitigates": [["data", "Count through serial numbers in the cloud API", "very-low"]]},
+    {"key": "firewall", "name": "Modbus TCP closed by default", "about": "The local Modbus port is off until the owner enables it, and then read-only.", "status": "planned", "preset": "network-firewall", "on": ["comm-eth"],
+     "mitigates": [["data", "Read the data from the open local Modbus TCP port", "low"]]},
+    {"key": "secure-element", "name": "Per-device key in a secure element", "about": "The cloud identity is a private key generated in a secure element and never exported.", "status": "planned", "preset": "hsm-key-storage", "on": ["comm"],
+     "mitigates": [["creds", "Read them from the flash of a bought inverter", "very-low"], ["creds", "Read them from a firmware update file", "very-low"]]},
+    {"key": "cell-hw", "name": "Cell limits enforced by the BMS hardware", "about": "The BMS opens its relay above the cell voltage and temperature limits, whatever it is told.", "status": "implemented", "on": ["battery"],
+     "mitigates": [["battery", "Send forged limit frames on the battery CAN", "very-low"]]}
+  ],
+  "parties": [
+    {"key": "maker", "name": "Inverter manufacturer product security", "kind": "us"},
+    {"key": "hosting", "name": "Cloud hosting provider", "kind": "supplier", "about": "Runs the infrastructure of the monitoring cloud and the update service."},
+    {"key": "installers", "name": "Certified installer network", "kind": "other"},
+    {"key": "dso", "name": "Grid operator (DSO)", "kind": "other"}
+  ],
+  "goals": [
+    {"key": "fleet", "name": "No single account or forged server can command the fleet", "controls": ["mtls", "fleet-guard"], "parties": ["maker"]},
+    {"key": "grid", "name": "Grid protection settings change only through a certified installer", "controls": ["unique-pw", "lock"], "parties": ["maker", "installers"]},
+    {"key": "installer", "name": "Installer rights go only to the installer the owner chose", "controls": ["pairing", "offboard"], "parties": ["maker"]},
+    {"key": "firmware", "name": "Only firmware released by the manufacturer runs on the inverter", "controls": ["boot", "jtag"], "parties": ["maker"]},
+    {"key": "privacy", "name": "Energy data is visible only to the owner and whom they allow", "controls": ["bola", "firewall"], "parties": ["maker"]},
+    {"key": "creds", "name": "Every inverter has its own identity that cannot be copied", "controls": ["secure-element"], "parties": ["maker"]},
+    {"key": "battery", "name": "The battery stays within its safe limits whatever it is told", "controls": ["cell-hw", "unique-pw"], "parties": ["maker"]}
+  ],
+  "claims": [
+    {"key": "hosting", "name": "The hosting provider isolates the update service and keeps the signing key in an HSM", "party": "hosting"},
+    {"key": "meter-cable", "name": "False meter readings only break the owner's own export limit, which the grid operator also measures", "party": "maker"},
+    {"key": "fallback", "name": "Without the cloud the inverter keeps feeding the grid safely on its local settings", "party": "maker"}
+  ],
+  "assumptions": [
+    {"key": "iso27001", "name": "The update service runs in an ISO/IEC 27001 certified environment", "claim": "hosting"},
+    {"key": "dso-meter", "name": "The grid operator's own meter measures the export at the connection point", "claim": "meter-cable"},
+    {"key": "local-settings", "name": "The grid-code settings are kept in the control unit and survive a loss of connection", "claim": "fallback"}
+  ],
+  "misuse_cases": [
+    {"name": "Botnet of inverters shakes the grid", "story": "A group takes over the cloud or copies inverter identities and switches thousands of inverters in step.", "threats": ["fleet", "creds", "fake-update"]},
+    {"name": "Owner tunes the system for more feed-in", "story": "An owner widens the voltage limits and fakes the meter to sell more power.", "threats": ["grid", "meter"]},
+    {"name": "Burglar checks whether anyone is home", "story": "Energy data shows the household is away on holiday.", "threats": ["data"]}
+  ],
+  "requirements": [
+    {"name": "The inverter shall have no default password; each unit gets a unique installer credential", "goal": "grid", "on": ["comm"], "controls": ["unique-pw"], "check": "Review of the production provisioning process", "method": "review", "result": "passed"},
+    {"name": "Grid protection settings shall change only with a valid installer certificate after commissioning", "goal": "grid", "on": ["dsp"], "controls": ["lock"], "check": "Modbus write attempts with and without a certificate", "method": "test", "result": "open"},
+    {"name": "Firmware images shall be signed and verified before installation and at every boot", "goal": "firmware", "on": ["comm"], "controls": ["boot"], "check": "Upload of modified, unsigned and downgraded images", "method": "penetration-test", "result": "open"},
+    {"name": "Fleet commands above 1,000 devices shall need two approvers and be ramped", "goal": "fleet", "on": ["cloud"], "controls": ["fleet-guard"], "check": "Analysis of the command service design", "method": "analysis", "result": "passed"},
+    {"name": "The cloud API shall authorize every request against the caller's sites", "goal": "privacy", "on": ["cloud"], "controls": ["bola"], "check": "API test with other users' serial numbers", "method": "penetration-test", "result": "failed"}
+  ],
+  "glossary": [
+    {"term": "Anti-islanding", "meaning": "Protection that stops the inverter from feeding a grid section that has been switched off."},
+    {"term": "Grid code", "meaning": "The national rules an inverter must follow when connected to the grid."},
+    {"term": "DSO", "meaning": "Distribution system operator: the local grid operator."},
+    {"term": "Modbus", "meaning": "A simple industrial protocol without built-in authentication."},
+    {"term": "Secure element", "meaning": "A tamper-resistant chip that keeps keys and makes signatures."},
+    {"term": "Export limitation", "meaning": "Keeping the power fed into the grid below the limit agreed for the connection."}
+  ],
+  "documents": [
+    {"title": "CRA technical documentation: hybrid inverter", "id": "HI-CRA-TD-01", "version": "2.0"},
+    {"title": "Software bill of materials", "id": "HI-SBOM-2026-11", "version": "2026.11"},
+    {"title": "Coordinated vulnerability disclosure policy", "id": "PSIRT-CVD-01", "version": "1.3"},
+    {"title": "EN 18031-1 assessment report", "id": "HI-RED-18031", "version": "1.0"}
+  ]
+}
