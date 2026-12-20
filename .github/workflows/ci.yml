@@ -163,7 +163,7 @@ jobs:
       - name: Build the workbench
         run: cargo build --locked -p aegis-workbench
       - name: Workbench GUI tests
-        run: cargo test --locked -p aegis-workbench
+        run: cargo test --locked --no-fail-fast -p aegis-workbench
 
   deny:
     name: cargo-deny

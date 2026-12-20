@@ -425,9 +425,12 @@ impl Workbench {
         skip: Option<EntityId>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let Some(link) = &self.hosted else {
+        let Some(link) = self.hosted.as_mut() else {
             return Ok(());
         };
+        // A notice already there answered something else (an earlier
+        // command, a reconnect), so it is not this command's answer.
+        link.seen_notice = link.seen_notice.max(newest_notice_id(&link.session.view()));
         let rev = link.rev;
         let vm = link
             .session

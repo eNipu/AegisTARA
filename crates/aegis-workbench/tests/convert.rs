@@ -169,7 +169,9 @@ fn append_rename(dir: &Path, m: &Arc<Methodology>, project: &Project) -> Project
 
 type Tree = Vec<(PathBuf, bool, Vec<u8>)>;
 
-/// Every entry under `dir`, relative, with folder flag and file bytes.
+/// Every entry under `dir`, relative, with folder flag and file bytes. A
+/// lock file is listed without its bytes: Windows refuses to read a file
+/// another handle has locked.
 fn tree(dir: &Path) -> Tree {
     fn walk(root: &Path, rel: &Path, out: &mut Tree) {
         for entry in fs::read_dir(root.join(rel)).expect("dir") {
@@ -178,6 +180,8 @@ fn tree(dir: &Path) -> Tree {
             if fs::symlink_metadata(entry.path()).expect("meta").is_dir() {
                 out.push((rel.clone(), true, Vec::new()));
                 walk(root, &rel, out);
+            } else if entry.file_name() == ".aegis.lock" {
+                out.push((rel, false, Vec::new()));
             } else {
                 out.push((rel, false, fs::read(entry.path()).expect("read")));
             }

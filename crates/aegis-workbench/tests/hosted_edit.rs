@@ -756,6 +756,54 @@ fn read_only_edits_are_refused_without_sending(cx: &mut TestAppContext) {
     let _ = stop.send(());
 }
 
+/// A warning the session showed before a command, which the window has
+/// not picked up yet, is not that command's answer.
+#[gpui::test]
+fn an_earlier_warning_is_not_the_next_commands_answer(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "earlier-warning");
+    w.admin(&url);
+    let project_id = w.create("Gateway");
+    w.begin_edit();
+    let session = w.session();
+    let seq = session
+        .view()
+        .project
+        .as_ref()
+        .expect("project")
+        .confirmed_seq;
+    let dir = scratch("earlier-warning-out");
+    let after = session
+        .send_and_wait(
+            Command::ExportEvidence {
+                kind: ExportKind::RiskRegister,
+                path: dir.join("stale.csv"),
+                profile: Box::default(),
+                project_id,
+                confirmed_seq: seq + 1,
+            },
+            Duration::from_secs(5),
+        )
+        .expect("stale export handled");
+    assert!(
+        after
+            .notices
+            .iter()
+            .any(|n| n.text.contains("revision changed"))
+    );
+
+    assert!(w.apply(&add_asset("After the warning")), "{:?}", w.note());
+    assert!(w.shows("After the warning"));
+    assert_eq!(
+        w.note(),
+        None,
+        "the earlier warning is not the edit's answer"
+    );
+    let _ = fs::remove_dir_all(&dir);
+    let _ = stop.send(());
+}
+
 #[gpui::test]
 fn exporting_a_server_project_is_recorded_on_the_server(cx: &mut TestAppContext) {
     let rt = runtime();
