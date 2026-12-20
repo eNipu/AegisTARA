@@ -560,21 +560,29 @@ pub fn control_status(p: &Project, control: ControlId) -> ControlStatus {
         .expect("control")
 }
 
-/// The text of a PDF as `pdftotext` reads it, with all whitespace removed;
-/// `None` when poppler is not installed and `required` is false.
+/// The text of a PDF as poppler's `pdftotext` reads it, with all whitespace
+/// removed; `None` when poppler is not installed and `required` is false.
+/// Another `pdftotext` (xpdf's, which Git for Windows ships) is skipped the
+/// same way: it cannot read standard input and the checks expect poppler.
 pub fn pdf_text(pdf: &[u8], required: bool) -> Option<String> {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
-    let child = Command::new("pdftotext")
+    let poppler = Command::new("pdftotext").arg("-v").output().is_ok_and(|o| {
+        let banner = [o.stdout, o.stderr].concat();
+        String::from_utf8_lossy(&banner).contains("Poppler")
+    });
+    if !poppler {
+        assert!(!required, "poppler's pdftotext is missing (poppler-utils)");
+        eprintln!("poppler's pdftotext is not installed: skipping the PDF text checks");
+        return None;
+    }
+    let mut child = Command::new("pdftotext")
         .args(["-enc", "UTF-8", "-", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .spawn();
-    let Ok(mut child) = child else {
-        assert!(!required, "pdftotext is missing (poppler-utils)");
-        eprintln!("pdftotext is not installed: skipping the PDF text checks");
-        return None;
-    };
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("pdftotext");
     child
         .stdin
         .take()
@@ -582,7 +590,11 @@ pub fn pdf_text(pdf: &[u8], required: bool) -> Option<String> {
         .write_all(pdf)
         .expect("write");
     let out = child.wait_with_output().expect("pdftotext");
-    assert!(out.status.success(), "pdftotext refused the PDF");
+    assert!(
+        out.status.success(),
+        "pdftotext refused the PDF: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let text = String::from_utf8(out.stdout).expect("UTF-8");
     Some(squeeze(&text))
 }
