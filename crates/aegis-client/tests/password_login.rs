@@ -384,6 +384,51 @@ async fn an_admin_reads_the_event_log_and_a_user_is_refused() {
     server.stop().await;
 }
 
+/// The Administration page asks once, maybe before the session knows who
+/// signed in; the session answers once it does.
+#[tokio::test]
+async fn admin_lists_asked_for_before_the_session_knows_the_user_still_load() {
+    use aegis_client::commands::Command;
+    use aegis_client::session::{Session, SessionConfig};
+    let server = TestServer::start().await;
+    let public = Public::connect(&server.url, TransportKind::Grpc)
+        .await
+        .expect("public");
+    let s = public
+        .log_in("admin", ADMIN_PASSWORD, "test")
+        .await
+        .expect("login");
+    let login = Arc::new(PasswordLogin::new());
+    login.set(&server.url, Some(s.token)).expect("bind login");
+    let (session, _task) = Session::start(&server.url, login, SessionConfig::new("admin"));
+    for c in [
+        Command::LoadUsers,
+        Command::LoadSessions,
+        Command::LoadEvents,
+    ] {
+        session.send(c).expect("sent");
+    }
+    let mut view = session.subscribe();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            {
+                let vm = view.borrow_and_update();
+                if !vm.users.is_empty()
+                    && vm.settings.is_some()
+                    && !vm.sessions.is_empty()
+                    && !vm.events.is_empty()
+                {
+                    return;
+                }
+            }
+            view.changed().await.expect("session alive");
+        }
+    })
+    .await
+    .expect("users, settings, sessions and events loaded");
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn the_session_shows_events_and_the_license_to_an_admin() {
     use aegis_client::audit::EventGroup;

@@ -257,6 +257,7 @@ impl Session {
             renew: None,
             check: None,
             me: None,
+            admin_wanted: false,
             users: Vec::new(),
             admin_text: None,
             settings: None,
@@ -644,6 +645,9 @@ struct Actor<P: CredentialProvider> {
     /// Asks a read-only client's server for a newer version.
     check: Option<tokio::time::Interval>,
     me: Option<Me>,
+    /// An administration list was asked for before the server said who
+    /// the user is; it loads once the server does.
+    admin_wanted: bool,
     users: Vec<UserRow>,
     admin_text: Option<String>,
     settings: Option<ServerSettingsView>,
@@ -967,9 +971,15 @@ impl<P: CredentialProvider> Actor<P> {
                     admin: me.admin,
                     method: me.method,
                 });
+                if std::mem::take(&mut self.admin_wanted) {
+                    self.load_users();
+                    self.load_settings();
+                    self.load_sessions();
+                    self.load_events();
+                }
             }
             // An older server without WhoAmI: keep the configured name.
-            Internal::Me(Err(_)) => {}
+            Internal::Me(Err(_)) => self.admin_wanted = false,
             Internal::Baselines { epoch, result } => match result {
                 Ok(list) if current(&self.open, epoch) => {
                     if let Some(open) = self.open.as_mut() {
@@ -1371,6 +1381,7 @@ impl<P: CredentialProvider> Actor<P> {
                 self.close_project(false);
                 self.conn = None;
                 self.me = None;
+                self.admin_wanted = false;
                 self.users.clear();
                 self.settings = None;
                 self.audit_rows.clear();
@@ -2998,6 +3009,11 @@ impl<P: CredentialProvider> Actor<P> {
             } => self.export(kind, path, *profile, Some((&project_id, confirmed_seq))),
             Command::CheckForUpdates => self.check_for_updates(),
             Command::DownloadUpdate => self.download_update(),
+            Command::LoadEvents | Command::LoadSessions | Command::LoadUsers
+                if self.me.is_none() =>
+            {
+                self.admin_wanted = true;
+            }
             Command::LoadEvents => self.load_events(),
             Command::LoadSessions => self.load_sessions(),
             Command::LoadMemberships => self.load_memberships(),
