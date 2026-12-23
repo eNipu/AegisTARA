@@ -1228,11 +1228,7 @@ impl<P: CredentialProvider> Actor<P> {
                     self.memberships = list
                         .into_iter()
                         .map(|m| MembershipRow {
-                            name: m
-                                .member
-                                .split_once(':')
-                                .map_or(m.member.as_str(), |(_, n)| n)
-                                .to_owned(),
+                            name: member_name(&m.member).to_owned(),
                             member: m.member,
                             role: m.role,
                         })
@@ -4456,6 +4452,16 @@ fn kind_words(kind: &str) -> String {
         }
     }
     out
+}
+
+/// The name shown for a stored member key: the user or group name, or the
+/// company user ID without the issuer in front of it.
+fn member_name(key: &str) -> &str {
+    match key.split_once(':') {
+        Some(("oidc", rest)) => rest.rsplit_once(':').map_or(rest, |(_, id)| id),
+        Some((_, name)) => name,
+        None => key,
+    }
 }
 
 fn entry_of(summary: pb::ProjectSummary) -> ProjectEntry {

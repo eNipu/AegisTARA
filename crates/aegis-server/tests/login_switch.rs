@@ -81,7 +81,10 @@ async fn start(company_login: bool) -> Env {
         Arc::new(Methodologies::builtin().expect("builtin")),
         Arc::new(fast_config()),
     ));
-    let service = AegisService::new(Arc::clone(&registry)).with_accounts(Arc::clone(&accounts));
+    let mut service = AegisService::new(Arc::clone(&registry)).with_accounts(Arc::clone(&accounts));
+    if company_login {
+        service = service.with_oidc_issuer(idp.issuer());
+    }
     let options = LoginOptions {
         method: Method::Oidc,
         oidc_issuer: idp.issuer().to_owned(),
@@ -321,5 +324,85 @@ async fn without_a_company_login_the_switch_cannot_lock_everyone_out() {
         .expect("still logged in")
         .into_inner();
     assert!(settings.password_login_enabled && !settings.company_login_available);
+    env.stop().await;
+}
+
+/// The app sends a typed name as `user:<name>`; the server stores the key
+/// that person's login is checked against (backlog 241a).
+#[tokio::test]
+async fn a_member_added_by_name_gets_access_with_either_login() {
+    let env = start(true).await;
+    env.accounts
+        .create_user("admin", "bob", "Bob", "bobs long password", false)
+        .await
+        .expect("bob's account");
+    let mut admin = env.with_token(env.password_token().await).await;
+    let project = admin
+        .create_project(pb::CreateProjectRequest {
+            name: "Gateway".into(),
+            methodology_key: "iso21434-r155".into(),
+        })
+        .await
+        .expect("project")
+        .into_inner()
+        .project
+        .expect("summary")
+        .project_id;
+    let grant = |member: &str| pb::SetMembershipRequest {
+        project_id: project.clone(),
+        member: member.into(),
+        role: "analyst".into(),
+    };
+    let read = || pb::ListMembershipsRequest {
+        project_id: project.clone(),
+    };
+
+    // Company user `erin`: no access, then access by the typed user ID.
+    let mut erin = env.company("erin", &[]).await;
+    let err = erin.list_memberships(read()).await.expect_err("no access");
+    assert_eq!(err.code(), Code::PermissionDenied);
+    let stored = admin.set_membership(grant("user:erin")).await.expect("added");
+    assert_eq!(
+        stored.into_inner().member,
+        format!("oidc:{}:erin", env.idp.issuer())
+    );
+    erin.list_memberships(read()).await.expect("erin reads");
+
+    // `Bob ` is the password account, however it is typed; a company user
+    // with the same user ID gets nothing from it.
+    let stored = admin.set_membership(grant("user:Bob ")).await.expect("added");
+    assert_eq!(stored.into_inner().member, "local:bob");
+    let mut company_bob = env.company("bob", &[]).await;
+    let err = company_bob
+        .list_memberships(read())
+        .await
+        .expect_err("another person");
+    assert_eq!(err.code(), Code::PermissionDenied);
+    env.stop().await;
+
+    // With password accounts only, a name nobody has is refused at once
+    // instead of being stored as a member who can never open the project.
+    let env = start(false).await;
+    let mut admin = env.with_token(env.password_token().await).await;
+    let project = admin
+        .create_project(pb::CreateProjectRequest {
+            name: "Gateway".into(),
+            methodology_key: "iso21434-r155".into(),
+        })
+        .await
+        .expect("project")
+        .into_inner()
+        .project
+        .expect("summary")
+        .project_id;
+    let err = admin
+        .set_membership(pb::SetMembershipRequest {
+            project_id: project,
+            member: "user:nobody".into(),
+            role: "analyst".into(),
+        })
+        .await
+        .expect_err("nobody");
+    assert_eq!(err.code(), Code::InvalidArgument);
     env.stop().await;
 }

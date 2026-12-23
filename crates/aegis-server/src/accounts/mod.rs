@@ -962,6 +962,13 @@ impl Accounts {
         lock(&self.state).users.len()
     }
 
+    /// The stored user name for a typed one, if that account exists.
+    #[must_use]
+    pub fn username(&self, typed: &str) -> Option<String> {
+        let name = normalize_username(typed).ok()?;
+        lock(&self.state).users.contains_key(&name).then_some(name)
+    }
+
     /// Creates the first admin if there is no user at all. Does nothing
     /// otherwise, so a restart with the same settings never resets a
     /// password that was changed in the app.

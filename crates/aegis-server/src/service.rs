@@ -71,6 +71,9 @@ pub struct AegisService<S> {
     registry: Arc<Registry<S>>,
     /// Password accounts, when the server runs with `AEGIS_AUTH=password`.
     accounts: Option<Arc<Accounts>>,
+    /// The company identity provider's issuer, when the server accepts
+    /// company login.
+    oidc_issuer: Option<Arc<str>>,
     /// The event log. Present with password accounts and, for company login
     /// or development servers, through [`with_event_log`](Self::with_event_log).
     events: Option<EventLog>,
@@ -93,6 +96,7 @@ impl<S: ProjectStore> AegisService<S> {
         AegisService {
             registry,
             accounts: None,
+            oidc_issuer: None,
             events: None,
             access: Access::new(),
             connectors: None,
@@ -137,6 +141,37 @@ impl<S: ProjectStore> AegisService<S> {
         self.events = Some(accounts.event_log());
         self.accounts = Some(accounts);
         self
+    }
+
+    /// Says that company logins come from `issuer`, so a user added to a
+    /// project by user ID gets the key that login is checked against.
+    #[must_use]
+    pub fn with_oidc_issuer(mut self, issuer: &str) -> Self {
+        self.oidc_issuer = Some(Arc::from(issuer));
+        self
+    }
+
+    /// The key a member is stored and checked under. The app sends a typed
+    /// user name as `user:<name>`, but access is checked by qualified key
+    /// ([`Principal::qualified_member_key`]): the password account of that
+    /// name if there is one, else the company user ID (`sub`) of the one
+    /// configured issuer. Only a development server matches `user:` keys.
+    /// Never links the two by name: a password account wins, and the stored
+    /// key says which it is.
+    fn qualified_member(&self, member: Member) -> Result<Member, ServerError> {
+        let Some(name) = member.as_str().strip_prefix("user:") else {
+            return Ok(member);
+        };
+        let key = if let Some(user) = self.accounts.as_ref().and_then(|a| a.username(name)) {
+            format!("local:{user}")
+        } else if let Some(issuer) = &self.oidc_issuer {
+            format!("oidc:{issuer}:{}", name.trim())
+        } else if self.accounts.is_some() {
+            return Err(ServerError::InvalidRequest("no user has this name"));
+        } else {
+            return Ok(member);
+        };
+        Member::parse(&key).ok_or(ServerError::InvalidRequest("member"))
     }
 
     /// Gives a server without password accounts (company login only, or
@@ -1478,6 +1513,7 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             return Err(ServerError::NotAuthorized.into());
         }
         let member = Member::parse(&req.member).ok_or(ServerError::InvalidRequest("member"))?;
+        let member = self.qualified_member(member)?;
         if !check_role(&req.role) {
             return Err(ServerError::InvalidRequest("role").into());
         }

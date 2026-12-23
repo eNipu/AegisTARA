@@ -343,12 +343,10 @@ fn one_tara_on_a_server_with_two_users_a_lost_connection_and_a_reopen() {
     let built = mira.current();
     release_tara::check(&built, &tara);
 
-    // Mira makes Bob an analyst of the project. The project screen's form
-    // writes `user:bob` (`app_settings::member_key`), which a password
-    // account never matches, so the test writes the key the server checks:
-    // workaround, backlog 241a-member-keys.
+    // Mira makes Bob an analyst of the project, with the key the project
+    // screen's form sends.
     mira.send(Command::SetMembership {
-        member: format!("local:{}", BOB.0),
+        member: aegis_client::app_settings::member_key(BOB.0, false).expect("a user name"),
         role: "analyst".into(),
     });
     mira.wait("Bob's membership", |vm| {

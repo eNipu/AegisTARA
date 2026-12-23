@@ -492,7 +492,9 @@ async fn start<S: ProjectStore>(
         AuthKind::Oidc => {
             let (mode, url, options) = oidc_mode().await?;
             // No password accounts, but the event log still works (job 052).
-            service = service.with_event_log(EventLog::standalone(account_backend));
+            service = service
+                .with_event_log(EventLog::standalone(account_backend))
+                .with_oidc_issuer(&options.oidc_issuer);
             (mode, url, options, None)
         }
         AuthKind::Both => {
@@ -500,7 +502,9 @@ async fn start<S: ProjectStore>(
                 return Err("internal: oidc_mode returned another mode".to_owned());
             };
             let accounts = password_accounts(account_backend, true).await?;
-            service = service.with_accounts(Arc::clone(&accounts));
+            service = service
+                .with_accounts(Arc::clone(&accounts))
+                .with_oidc_issuer(&options.oidc_issuer);
             tracing::info!("login: company login and password login");
             (
                 Mode::Both(HybridAuthn {
