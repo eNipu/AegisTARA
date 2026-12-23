@@ -26,7 +26,9 @@ use aegis_client::transport::TransportKind;
 use aegis_client::view::Selection;
 use aegis_client::workspace::Workspace;
 use aegis_license::TrustedKeys;
-use aegis_model::{AssetId, ElementRef, GhostPreview, NodeId, Project, ReviewTarget, TreeId};
+use aegis_model::{
+    AssetId, ElementKind, ElementRef, GhostPreview, NodeId, Project, ReviewTarget, TreeId,
+};
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
 use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
 use aegis_server::auth_layer::{AuthLayer, PasswordAuthn};
@@ -1047,6 +1049,41 @@ fn glossary_documents_follows_lease_and_reaches_second_session(cx: &mut TestAppC
     assert!(!tab.update_in(w.cx, |t, window, cx| t.begin_add(window, cx)));
     assert_eq!(w.note(), Some(locked_reason));
     assert_eq!(session.view().handled, after_release);
+
+    let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn a_findings_import_reaches_the_server_as_one_undo_step(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let report = b"ID,Title,Status\nF-1,Old command works,Open\nF-2,Debug port open,Fixed\n";
+    let records = |p: &Project| p.elements(ElementKind::Verification).count();
+    let mut w = open(cx, &rt, "findings-import");
+    w.admin(&url);
+    let id = w.create("Findings");
+
+    w.begin_edit();
+    let wb = w.workbench().expect("workbench");
+    let applied = wb.update_in(w.cx, |w, window, cx| {
+        w.open_findings("report.csv", report, window, cx) && w.apply_findings(window, cx)
+    });
+    w.cx.run_until_parked();
+    assert!(applied);
+    w.until("import saved", |w| {
+        w.status().saved() && w.wb(|w, _| records(w.workspace().project())) == 2
+    });
+
+    let bob = bob_session(&rt, &url);
+    let bvm = open_in(&bob, &id);
+    let bp = bvm.project.as_ref().expect("bob's project");
+    assert_eq!(records(&bp.current.project), 2);
+
+    w.run("undo");
+    w.until("undo saved", |w| {
+        w.status().saved() && w.wb(|w, _| records(w.workspace().project())) == 0
+    });
 
     let _ = bob.send(Command::Shutdown);
     let _ = stop.send(());

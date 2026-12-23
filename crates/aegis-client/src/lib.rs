@@ -22,6 +22,7 @@ pub mod exclusion;
 pub mod explorer;
 pub mod figures;
 pub mod find;
+pub mod findings;
 pub mod folder;
 #[doc(hidden)]
 pub mod fragments;

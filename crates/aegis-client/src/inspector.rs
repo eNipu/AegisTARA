@@ -1197,6 +1197,21 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             )
         }
     };
+    let tested = match sel {
+        Selection::Threat(id) => Some(aegis_model::LinkTarget::Threat(id)),
+        Selection::Control(id) => Some(aegis_model::LinkTarget::Control(id)),
+        _ => None,
+    };
+    if let Some(target) = tested {
+        let tests = crate::findings::tests_of(project, target, catalog);
+        fields.extend(tests.into_iter().map(|test| {
+            field(
+                catalog.tr_with("security-test", &[("name", &test.label)]),
+                test.result,
+                test.status.map(crate::findings::FindingStatus::tone),
+            )
+        }));
+    }
 
     let systems = if project.element_count(aegis_model::ElementKind::System) > 0 {
         let usage = project.system_use();

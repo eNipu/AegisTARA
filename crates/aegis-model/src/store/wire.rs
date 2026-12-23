@@ -2131,6 +2131,7 @@ pub(super) enum SystemWire {
     Jama,
     ReqIf,
     Url,
+    Finding,
 }
 
 /// One external reference as read.
@@ -2170,6 +2171,7 @@ impl<'a> ExternalRefView<'a> {
                 S::Jama => SystemWire::Jama,
                 S::ReqIf => SystemWire::ReqIf,
                 S::Url => SystemWire::Url,
+                S::Finding => SystemWire::Finding,
             },
             key: &r.key,
             title: &r.title,
@@ -2193,6 +2195,7 @@ pub(super) fn external_refs(
                 SystemWire::Jama => S::Jama,
                 SystemWire::ReqIf => S::ReqIf,
                 SystemWire::Url => S::Url,
+                SystemWire::Finding => S::Finding,
             },
             key: r.key.0,
             title: r.title.map_or_else(|| "".into(), |t| t.0),

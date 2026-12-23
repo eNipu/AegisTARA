@@ -32,6 +32,8 @@ tower = { workspace = true, features = ["timeout", "util"] }
 regex = "1"
 # ReqIF import (INT-01): a read-only XML tree, MIT or Apache-2.0 (D5).
 roxmltree = "0.21"
+# The checksum of an imported test report (ADR 0080).
+sha2.workspace = true
 
 tracing.workspace = true
 fluent-bundle.workspace = true

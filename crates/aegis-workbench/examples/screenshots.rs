@@ -132,6 +132,19 @@ mod mac {
             count: 0,
         };
         camera.shot("start");
+        // The two figures of the manual that show the small sample.
+        camera.shell(|s, _, cx| {
+            let start = s.start_screen().expect("the start screen").clone();
+            start.update(cx, |s, cx| s.open_sample(cx));
+        });
+        camera.shot("sample-overview");
+        let tree = camera.workbench(|w, _, _| {
+            let p = w.workspace().project();
+            p.attack_trees().next().expect("a tree").1
+        });
+        camera.workbench(|w, window, cx| w.open_target(Selection::Tree(tree), window, cx));
+        camera.shot("sample-tree");
+        camera.workbench(|w, window, cx| w.run("back-to-start", window, cx));
         camera.shell(|s, _, cx| {
             let start = s.start_screen().expect("the start screen").clone();
             start.update(cx, |s, cx| s.open_demo(cx));
@@ -179,6 +192,22 @@ mod mac {
             t.toggle(Pick::Assumption(guards, false), cx);
         });
         camera.shot("what-if");
+        // The museum has the box tested, and later tested again.
+        for name in ["report", "retest"] {
+            let file = format!("{name}-{language}.csv");
+            let folder = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../docs/manual/samples/findings"
+            );
+            let bytes = std::fs::read(format!("{folder}/{file}")).expect("the sample file");
+            let tab = camera.workbench(|w, window, cx| {
+                assert!(w.open_findings(&file, &bytes, window, cx));
+                w.findings_tab().expect("the tab").clone()
+            });
+            tab.update(&mut camera.cx, |t, cx| t.toggle(0, cx));
+            camera.shot(&format!("findings-{name}"));
+            camera.workbench(|w, window, cx| assert!(w.apply_findings(window, cx)));
+        }
         for command in [
             "show-summary",
             "show-traceability",

@@ -137,6 +137,9 @@ pub enum Edit {
         /// Whether to add the link.
         linked: bool,
     },
+    /// Writes the findings of a security test as verification records: new
+    /// ones, and the new results of those the project has (ADR 0080).
+    RecordFindings(Vec<crate::findings::FindingRecord>),
     // ---- descriptions and notes ----
     /// Sets the description of an element, or the notes of the project
     /// ([`ElementRef::Project`]). Empty text clears it.
@@ -3641,6 +3644,9 @@ impl Edit {
                 tree: *tree,
                 provenance: p,
             }],
+            Edit::RecordFindings(records) => {
+                crate::findings::record_ops(project, records, actor, now_ms)
+            }
             Edit::AddRequirementRecord { kind, id, name: n } => {
                 if !is_requirement_record(*kind) {
                     return Err(EditError::UnknownChoice);
@@ -5368,6 +5374,9 @@ impl Edit {
     #[must_use]
     pub fn bulk_label(&self) -> Option<crate::undo_label::Label> {
         use crate::undo_label::Label;
+        if let Edit::RecordFindings(records) = self {
+            return Some(Label::bulk("import", "test findings", records.len()));
+        }
         let Edit::Batch(items) = self else {
             return None;
         };

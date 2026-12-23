@@ -1718,6 +1718,23 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         }
     }
 
+    // ---- security tests (ADR 0080) ----
+    if sections.goals_claims {
+        let rows = crate::traceability::security_test_rows(
+            ws,
+            !scope.is_on(),
+            &|s| scope.shows(|u| crate::systems::selection_systems(project, u, s)),
+            &catalog,
+        );
+        if !rows.is_empty() {
+            b.push(Heading(2, catalog.tr("security-tests")));
+            b.push(table(
+                &crate::traceability::security_test_headers(&catalog),
+                rows,
+            ));
+        }
+    }
+
     // ---- traceability (TRC-04) ----
     if sections.goals_claims && project.threat_scenario_count() > 0 {
         let trace = crate::traceability::traceability(ws, &|s| {

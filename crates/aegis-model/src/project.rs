@@ -7087,6 +7087,14 @@ impl Project {
                     verification: id,
                 }));
             }
+            if verification.attribute("result").is_some_and(|value| {
+                let (V::Text(v) | V::Choice(v) | V::Level(v)) = value;
+                v.eq_ignore_ascii_case(crate::element::RESULT_FAILED)
+            }) {
+                findings.push(LintFinding::new(LintCode::VerificationFailed {
+                    verification: id,
+                }));
+            }
         }
         for (id, r) in self.elements(ElementKind::Requirement) {
             let to_item = matches!(

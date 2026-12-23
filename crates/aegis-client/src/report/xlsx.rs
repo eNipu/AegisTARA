@@ -1241,6 +1241,21 @@ pub(super) fn workbook_xlsx(
         }
     }
 
+    let tests = crate::traceability::security_test_rows(
+        ws,
+        !sys.scope.is_on(),
+        &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
+        words,
+    );
+    if !tests.is_empty() {
+        let mut rows = vec![crate::traceability::security_test_headers(words)];
+        rows.extend(tests);
+        sheets.push(Sheet {
+            name: sheet_name(&words.tr("security-tests")),
+            rows,
+        });
+    }
+
     {
         let body = crate::traceability::trace_link_rows(
             ws,

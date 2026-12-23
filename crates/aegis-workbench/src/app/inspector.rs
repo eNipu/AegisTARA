@@ -1002,8 +1002,11 @@ impl InspectorPanel {
                             .into_any()
                         })
                         .collect::<Vec<_>>();
+                    // Long labels wrap in a narrow inspector.
                     segments(tokens)
-                        .child(h_flex().flex_wrap().gap_1().children(chips))
+                        .flex_shrink(1.)
+                        .min_w_0()
+                        .child(h_flex().min_w_0().flex_wrap().gap_1().children(chips))
                         .into_any()
                 }
                 Value::Text { text, field, .. } => {

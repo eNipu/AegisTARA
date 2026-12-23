@@ -58,6 +58,7 @@ use super::commands::{dispatch_id, on_every_command};
 use super::excel_import::ExcelImportTab;
 use super::figures_tab::FiguresTab;
 use super::files::Leave;
+use super::findings_tab::FindingsTab;
 use super::glossary_documents_tab::GlossaryDocumentsTab;
 use super::hosted::HostedLink;
 use super::icons::icon;
@@ -198,6 +199,8 @@ pub struct Workbench {
     pub(super) reviews: Option<Entity<ReviewsTab>>,
     pub(super) workspace_generation: u64,
     pub(super) excel_import: Option<Entity<ExcelImportTab>>,
+    /// The open import of security test findings.
+    pub(super) findings: Option<Entity<FindingsTab>>,
     pub(super) figures: Option<Entity<FiguresTab>>,
     pub(super) versions: Option<Entity<VersionsTab>>,
     trace: Option<Entity<TraceTab>>,
@@ -460,6 +463,13 @@ impl Workbench {
                     this.excel_import = None;
                 }
                 if this
+                    .findings
+                    .as_ref()
+                    .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
+                {
+                    this.findings = None;
+                }
+                if this
                     .figures
                     .as_ref()
                     .is_some_and(|e| !is_open(panel_handle(e.clone()).panel_id(cx)))
@@ -553,6 +563,7 @@ impl Workbench {
             reviews: None,
             workspace_generation: 0,
             excel_import: None,
+            findings: None,
             figures: None,
             versions: None,
             trace: None,
@@ -1612,6 +1623,7 @@ impl Workbench {
             tab.update(cx, |t, cx| t.set_preview(name, preview, systems, cx));
         }
         self.refresh_excel_import(cx);
+        self.refresh_findings(cx);
         if let Some(tab) = self.trace.clone() {
             let matrix = self.trace_matrix();
             let graph = self.trace_graph_view(tab.read(cx).system_view());
@@ -2000,6 +2012,7 @@ impl Workbench {
                 }
             }
             "import-excel" => self.prompt_excel_import(window, cx),
+            "import-findings" => self.prompt_findings(window, cx),
             "import-document" => self.prompt_document_import(window, cx),
             "import-reqif" => self.prompt_reqif_import(window, cx),
             "export-reqif" => self.prompt_reqif_export(window, cx),
@@ -2230,6 +2243,12 @@ impl Workbench {
             && panel_handle(e.clone()).panel_id(cx) == id
         {
             self.excel_import = None;
+            return remove(&self.area, &e, window, cx);
+        }
+        if let Some(e) = self.findings.clone()
+            && panel_handle(e.clone()).panel_id(cx) == id
+        {
+            self.findings = None;
             return remove(&self.area, &e, window, cx);
         }
         if let Some(e) = self.figures.clone()

@@ -24,7 +24,7 @@ use std::fmt;
 /// Increment whenever a change to evaluation, mitigation, applicability, or
 /// lint semantics could change any computed output for the same pinned
 /// methodology pack and project state.
-pub const ENGINE_SEMANTICS_VERSION: u32 = 2;
+pub const ENGINE_SEMANTICS_VERSION: u32 = 3;
 
 /// Current wire and operation protocol version spoken by this build.
 pub const PROTOCOL_VERSION: u32 = 3;
@@ -303,7 +303,7 @@ mod tests {
     fn mismatched_semantics_makes_client_read_only() {
         let server = EngineContract {
             engine_version: "0.2.0".to_owned(),
-            engine_semantics: 2,
+            engine_semantics: ENGINE_SEMANTICS_VERSION,
             protocol_version: 1,
             min_protocol_version: 1,
         };
@@ -317,7 +317,7 @@ mod tests {
             err,
             CompatibilityError::EngineSemanticsMismatch {
                 client: 1,
-                server: 2
+                server: ENGINE_SEMANTICS_VERSION
             }
         );
         assert!(err.actionable_reason().contains("update AegisTARA"));

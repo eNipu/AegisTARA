@@ -2984,6 +2984,20 @@ pub fn problem_in(project: &Project, code: LintCode, words: &Catalog) -> Problem
             let id = "problem-verification-value";
             return element_problem(project, error, verification, id, words);
         }
+        L::VerificationFailed { verification } => {
+            let id = "problem-verification-failed";
+            let links = project.element(verification).map_or(&[][..], |e| e.links());
+            // Threats sort first: the risk to rate again.
+            let target = links.iter().find_map(|link| match *link {
+                aegis_model::LinkTarget::Threat(id) => Some(S::Threat(id)),
+                aegis_model::LinkTarget::Control(id) => Some(S::Control(id)),
+                _ => None,
+            });
+            return ProblemRow {
+                target,
+                ..element_problem(project, error, verification, id, words)
+            };
+        }
         L::RequirementNotAllocated { requirement } => {
             let id = "problem-requirement-unallocated";
             return element_problem(project, error, requirement, id, words);

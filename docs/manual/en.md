@@ -131,6 +131,33 @@ click its role to set it. The parties can then be chosen as responsible for a
 cybersecurity goal or claim. Removing a party also takes it off the goals and
 claims that name it, as one undo step.
 
+### Findings of a security test
+
+When a penetration tester has looked at the product, **File** → **Import test
+findings…** reads the result: a CSV file, an Excel workbook, or the SARIF or
+JSON file of a scanner. Only a **Title** column is required; **ID**, **Status**,
+**Severity**, **Description**, **Recommendation**, **Evidence** and **TARA ID**
+are used when they are there.
+
+1. The tab lists each finding with what the import does. Click a finding to
+   read the tester's words and to choose what it is **About**: the threats,
+   controls and requirements it concerns. IDs in the **TARA ID** column, for
+   example `T02 SC08`, are chosen already.
+2. Clear the check mark of a finding you do not want, and choose **Import**.
+   Each finding becomes a verification record; the import is one undo step.
+3. A finding that is **Still there** is a warning in the problems list, at the
+   threat it is about. The import does not change the risk: rate it with the
+   finding in mind.
+4. After the fix, import the tester's second file. Findings with the same ID
+   update their records, and each record keeps its history with the date and
+   the fingerprint (SHA-256) of every file.
+
+Two testers can use the same numbers. The tab then says that the record has
+another title: clear that finding, or give it another ID in the file. The
+reports list all records under **Security tests**. To try it, open the demo and
+import [report-en.csv](samples/findings/report-en.csv), then
+[retest-en.csv](samples/findings/retest-en.csv).
+
 ## 7. Previewing and exporting a report
 
 Open **Reports**, choose the report language (*English*, *Japanese*, or

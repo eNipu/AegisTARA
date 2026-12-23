@@ -322,6 +322,12 @@ pub enum LintCode {
         /// The verification.
         verification: ElementId,
     },
+    /// The result of a verification is `failed`: a test got through what it
+    /// is linked to.
+    VerificationFailed {
+        /// The verification.
+        verification: ElementId,
+    },
     /// A trace link's relation is not in the pack's list (TRC-02).
     UndeclaredTraceRelation {
         /// The source of the link.
@@ -402,6 +408,7 @@ impl LintCode {
             | Self::FunctionWithoutComponents { .. }
             | Self::RequirementNotAllocated { .. }
             | Self::UndeclaredVerificationValue { .. }
+            | Self::VerificationFailed { .. }
             | Self::UndeclaredTraceRelation { .. }
             | Self::SuspectTraceLink { .. }
             | Self::SystemBoundaryFlowWithoutThreat { .. }
@@ -563,6 +570,9 @@ impl fmt::Display for LintCode {
                 f,
                 "verification {verification} has a method or result the methodology does not declare"
             ),
+            Self::VerificationFailed { verification } => {
+                write!(f, "verification {verification} failed")
+            }
             Self::UndeclaredTraceRelation { from, to } => write!(
                 f,
                 "the trace link from {from:?} to {to:?} has a relation the methodology does not declare"

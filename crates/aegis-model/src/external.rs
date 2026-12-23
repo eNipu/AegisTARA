@@ -40,6 +40,8 @@ pub enum ExternalSystem {
     ReqIf,
     /// Any web address.
     Url,
+    /// A finding in the report of a security test, by its identifier there.
+    Finding,
 }
 
 impl ExternalSystem {
@@ -50,6 +52,7 @@ impl ExternalSystem {
         Self::Jama,
         Self::ReqIf,
         Self::Url,
+        Self::Finding,
     ];
 
     /// The saved name.
@@ -61,6 +64,7 @@ impl ExternalSystem {
             Self::Jama => "jama",
             Self::ReqIf => "reqif",
             Self::Url => "url",
+            Self::Finding => "finding",
         }
     }
 

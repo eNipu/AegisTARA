@@ -1,0 +1,6 @@
+ID,Title,Severity,Status,Location,CWE,Description,Recommendation,Evidence,TARA ID
+MM-01,Old unlock command opens the case,High,Open,Case controller,CWE-294,"A command recorded in the morning opened the case in the evening.
+Three of three tries worked.",Refuse a command that was used before.,replay-01.pcap,T00 SC08
+MM-02,Signed image from last year installs,Medium,Open,Update service,CWE-1328,The controller accepts any image with a valid signature.,Keep the newest version number in the security chip.,update-02.log,T02 RQ02
+MM-03,Login page shows the software version,Low,Open,Fleet web app,CWE-200,The version number is in the page footer.,Remove the version number.,,
+MM-04,Alarm sensor reported as unlocked,Low,False positive,Sensor housing,,The test unit had a broken seal.,,,SC01

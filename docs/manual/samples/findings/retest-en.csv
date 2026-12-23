@@ -1,0 +1,3 @@
+ID,Title,Severity,Retest result,Location,Evidence,TARA ID
+MM-01,Old unlock command opens the case,High,Fixed,Case controller,replay-05.pcap,T00 SC08
+MM-02,Signed image from last year installs,Medium,Still reproducible,Update service,update-06.log,T02 RQ02
