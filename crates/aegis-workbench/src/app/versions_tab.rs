@@ -12,13 +12,15 @@ use std::sync::Arc;
 
 use aegis_client::commands::Command as SessionCommand;
 use aegis_client::i18n::Catalog;
-use aegis_client::pages::{Comparison, comparison};
+use aegis_client::pages::{Comparison, comparison_words};
+use aegis_client::phrase::Explain as _;
+use aegis_client::systems::SystemView;
 use aegis_client::time::format_ms_lang;
 use aegis_client::timeline::{TimelineRow, change_rows, local_rows, pending_note, server_rows};
 use aegis_client::versions::{HISTORY_DIR, VersionError, VersionIdentity, VersionStore};
 use aegis_client::view::Page;
 use aegis_client::workspace::Workspace;
-use aegis_model::Project;
+use aegis_model::{ModelError, Project};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -597,7 +599,7 @@ impl Workbench {
             Some(root) => match VersionStore::open(root).and_then(|s| s.list()) {
                 Ok(list) => local_rows(&list, &self.methodology, &self.catalog),
                 Err(e) => {
-                    banner = Some(e.to_string());
+                    banner = Some(e.text_in(&self.catalog));
                     Vec::new()
                 }
             },
@@ -647,7 +649,7 @@ impl Workbench {
                 true,
             ),
             Ok(None) => (self.catalog.tr("versions-nothing-new"), false),
-            Err(e) => (e.to_string(), false),
+            Err(e) => (e.text_in(&self.catalog), false),
         };
         self.refresh_versions(cx);
         self.set_note(Some(note), cx);
@@ -702,7 +704,7 @@ impl Workbench {
                     .tr_with("versions-baseline-saved", &[("name", name)]),
                 true,
             ),
-            Err(e) => (e.to_string(), false),
+            Err(e) => (e.text_in(&self.catalog), false),
         };
         self.refresh_versions(cx);
         self.set_note(Some(note), cx);
@@ -724,12 +726,14 @@ impl Workbench {
             let name = version_name(&store, id)?;
             Ok((name, store.project(id, Arc::clone(&self.methodology))?))
         });
-        let compared = read.map_err(|e| e.to_string()).and_then(|(name, base)| {
-            let base = self.relabelled(base);
-            comparison(&base, &name, self.workspace().project())
-                .map(|c| (name, base, c))
-                .map_err(|e| e.to_string())
-        });
+        let compared = read
+            .map_err(|e| e.text_in(&self.catalog))
+            .and_then(|(name, base)| {
+                let base = self.relabelled(base);
+                self.compared(&base, &name)
+                    .map(|c| (name, base, c))
+                    .map_err(|e| e.text_in(&self.catalog))
+            });
         let (name, base, c) = match compared {
             Ok(x) => x,
             Err(e) => {
@@ -756,7 +760,7 @@ impl Workbench {
         let why_not = match row {
             Some(r) if r.can_compare => None,
             Some(r) => r.why_not,
-            None => Some(VersionError::UnknownVersion { id: id.to_owned() }.to_string()),
+            None => Some(VersionError::UnknownVersion { id: id.to_owned() }.text_in(&self.catalog)),
         };
         if why_not.is_some() {
             self.set_note(why_not, cx);
@@ -781,6 +785,12 @@ impl Workbench {
         }
     }
 
+    /// What changed since `base`, the version `name`. O(project + change).
+    fn compared(&self, base: &Project, name: &str) -> Result<Comparison, ModelError> {
+        let current = self.workspace().project();
+        comparison_words(base, name, current, &SystemView::all(), &self.catalog)
+    }
+
     /// Recomputes the open comparison after an edit, from the version's
     /// project kept in the tab; the history is not read. O(change).
     pub(super) fn refresh_comparison(&mut self, cx: &mut Context<Self>) {
@@ -793,7 +803,7 @@ impl Workbench {
         let Some((_, name, base)) = tab.read(cx).base() else {
             return;
         };
-        let c = comparison(&base, &name, self.workspace().project()).ok();
+        let c = self.compared(&base, &name).ok();
         if tab.update(cx, |t, cx| t.update_comparison(c, cx)) {
             self.refresh_trace_comparison(cx);
         }
@@ -822,7 +832,7 @@ impl Workbench {
         }
         let Some(root) = self.history_root() else {
             let unknown = VersionError::UnknownVersion { id: id.to_owned() };
-            self.set_note(Some(unknown.to_string()), cx);
+            self.set_note(Some(unknown.text_in(&self.catalog)), cx);
             return false;
         };
         let read = VersionStore::open(&root).and_then(|store| {
@@ -833,7 +843,7 @@ impl Workbench {
         let (store, name, old) = match read {
             Ok(x) => x,
             Err(e) => {
-                self.set_note(Some(e.to_string()), cx);
+                self.set_note(Some(e.text_in(&self.catalog)), cx);
                 return false;
             }
         };
@@ -852,11 +862,11 @@ impl Workbench {
             .map_err(VersionError::from)
             .and_then(|files| store.save(&files, &before, &self.actor, now, &identity));
         if let Err(e) = kept {
-            self.set_note(Some(e.to_string()), cx);
+            self.set_note(Some(e.text_in(&self.catalog)), cx);
             return false;
         }
         let written = match self.folder.as_mut() {
-            Some(folder) => folder.save(&old).map_err(|e| e.to_string()),
+            Some(folder) => folder.save(&old).map_err(|e| e.text_in(&self.catalog)),
             None => Err(self.catalog.tr("versions-need-folder")),
         };
         if let Err(e) = written {
@@ -875,7 +885,7 @@ impl Workbench {
         self.replace_workspace(Workspace::new(old, 0), project_name, folder, window, cx);
         let (note, ok) = match recorded {
             Ok(_) => (self.catalog.tr_with("versions-restored", &args), true),
-            Err(e) => (e.to_string(), false),
+            Err(e) => (e.text_in(&self.catalog), false),
         };
         self.set_note(Some(note), cx);
         self.show_versions(window, cx);

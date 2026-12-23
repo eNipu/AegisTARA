@@ -24,7 +24,7 @@ use crate::pages::{self, RiskRow, control_status_label, treatment_label};
 use crate::relations::{self, RelationKey};
 use crate::systems::Scope;
 use crate::time::format_ms_lang;
-use crate::view::{Selection, tree_scene};
+use crate::view::{Selection, tree_scene_in};
 use crate::workspace::Workspace;
 
 use super::ReportContext;
@@ -108,24 +108,30 @@ pub struct ReportDoc {
     pub blocks: Vec<Block>,
 }
 
+impl ReportDoc {
+    /// The words a renderer adds around the content, in the language of the
+    /// report.
+    pub(super) fn words(&self) -> std::rc::Rc<Catalog> {
+        crate::i18n::shared(Language::from_code(&self.language))
+    }
+}
+
 // ---- content helpers ------------------------------------------------------
 
 /// The panels for one attack tree (the inherent view, as the HTML report
 /// shows it). `None` if the tree is gone or has no nodes.
 fn tree_figure(ws: &Workspace, tree: TreeId, catalog: &Catalog) -> Option<Figure> {
-    let mut scene = tree_scene(ws, tree, false)?;
+    let scene = tree_scene_in(ws, tree, false, catalog)?;
     if scene.is_empty() {
         return None;
     }
-    scene.relabel_excluded(|label| {
-        catalog.tr(match label {
-            None => "excluded-mark",
-            Some(_) => "excluded-control-off",
-        })
-    });
     let area = CanvasSize::new(super::pdf::CONTENT_W, FIGURE_H);
     let plan = plan_tiles(&scene, area, &TileLimits::default());
-    let options = RenderOptions::default();
+    let words = crate::canvas_words::CanvasWords::new(catalog);
+    let options = RenderOptions {
+        selected: None,
+        words: words.node_words(),
+    };
     let panel = |caption: String, view: &aegis_canvas::Viewport| Panel {
         caption,
         size: (view.size.w, view.size.h),
@@ -1775,9 +1781,12 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
 
     // ---- external references (TRC-01) ----
     if sections.goals_claims {
-        let rows = crate::traceability::external_ref_rows(ws, !scope.is_on(), &|s| {
-            scope.shows(|u| crate::systems::selection_systems(project, u, s))
-        });
+        let rows = crate::traceability::external_ref_rows(
+            ws,
+            !scope.is_on(),
+            &|s| scope.shows(|u| crate::systems::selection_systems(project, u, s)),
+            &catalog,
+        );
         if !rows.is_empty() {
             b.push(Heading(2, catalog.tr("section-external-refs")));
             b.push(table(

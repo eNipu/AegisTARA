@@ -1080,8 +1080,10 @@ fn editor_preferences_apply_to_existing_tabs_and_save_only_accepted_commits(
     assert_eq!(disk_text().as_deref(), Some("**Autosaved Markdown**"));
     assert!(w.cx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
     assert!(w.cx.read_entity(&wb, |w, _| {
-        w.note()
-            .is_some_and(|note| note.contains(&format!("asset {missing} is not in the project")))
+        w.note().is_some_and(|note| {
+            note.contains("the asset is not in the project any more")
+                && !note.contains(&missing.to_string())
+        })
     }));
     w.with_settings(|v, _, cx| {
         v.set_editor_source_default(Some(true), cx);

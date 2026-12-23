@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use aegis_license::{License, LicenseState, TrustedKeys};
 
 use crate::i18n::Catalog;
+use crate::phrase::{Explain, Phrase};
 
 /// A checked license, as the start screen and the workbench need it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +70,7 @@ pub fn check_license(
     catalog: &Catalog,
 ) -> Result<LocalLicense, String> {
     let license = License::verify(text, keys)
-        .map_err(|e| catalog.tr_with("license-invalid", &[("error", &cut(&e.to_string()))]))?;
+        .map_err(|e| catalog.tr_with("license-invalid", &[("error", &cut(&e.text_in(catalog)))]))?;
     let (editing, grace, days_left) = match license.state(now_secs) {
         LicenseState::NotYetValid => return Err(catalog.tr("license-not-yet-valid")),
         LicenseState::Active { expires_in } => (true, false, Some(expires_in / DAY)),
@@ -103,7 +104,7 @@ pub fn read_license(
             "license-unreadable",
             &[
                 ("path", &path.display().to_string()),
-                ("error", &cut(&e.to_string())),
+                ("error", &cut(&e.text_in(catalog))),
             ],
         )
     };
@@ -112,11 +113,13 @@ pub fn read_license(
     file.take(MAX_LICENSE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(unreadable)?;
-    let invalid = |error: &str| catalog.tr_with("license-invalid", &[("error", error)]);
+    let invalid =
+        |error: Phrase| catalog.tr_with("license-invalid", &[("error", &error.text_in(catalog))]);
     if bytes.len() as u64 > MAX_LICENSE_BYTES {
-        return Err(invalid("the file is too large"));
+        return Err(invalid(Phrase::Fixed("the file is too large")));
     }
-    let text = String::from_utf8(bytes).map_err(|_| invalid("the file is not text"))?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| invalid(Phrase::Fixed("the file is not text")))?;
     check_license(&text, keys, now_secs, catalog)
 }
 

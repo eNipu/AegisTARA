@@ -1211,9 +1211,12 @@ pub(super) fn workbook_xlsx(
         }
     }
 
-    let external = crate::traceability::external_ref_rows(ws, !sys.scope.is_on(), &|s| {
-        sys.shows(|u| crate::systems::selection_systems(p, u, s))
-    });
+    let external = crate::traceability::external_ref_rows(
+        ws,
+        !sys.scope.is_on(),
+        &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
+        words,
+    );
     if !external.is_empty() {
         let mut rows = vec![crate::traceability::external_ref_headers(words)];
         rows.extend(external);

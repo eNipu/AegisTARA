@@ -2,6 +2,8 @@
 //! confirmed locally right after it is applied, so nothing stays pending.
 
 use aegis_client::commands::Edit;
+use aegis_client::i18n::Catalog;
+use aegis_client::phrase::{Explain as _, Phrase};
 use aegis_client::suggest::{TreeSuggestionAction, review_tree};
 use aegis_client::workspace::{Origin, Workspace, WorkspaceError};
 use aegis_model::{Op, TreeId};
@@ -18,16 +20,16 @@ pub fn actor() -> String {
 }
 
 /// Confirms every pending edit, as a server would.
-fn confirm(ws: &mut Workspace) -> Result<(), String> {
+fn confirm(ws: &mut Workspace) -> Result<(), Phrase> {
     while let Some(s) = ws.next_submission() {
         let last = s.base_seq + s.ops.len() as u64;
-        ws.on_accepted(last).map_err(|e| e.to_string())?;
+        ws.on_accepted(last).map_err(|e| e.phrase())?;
     }
     Ok(())
 }
 
-fn done(ws: &mut Workspace, res: Result<(), WorkspaceError>) -> Result<(), String> {
-    res.map_err(|e| e.to_string())?;
+fn done(ws: &mut Workspace, res: Result<(), WorkspaceError>) -> Result<(), Phrase> {
+    res.map_err(|e| e.phrase())?;
     confirm(ws)
 }
 
@@ -42,8 +44,9 @@ pub fn review_tree_suggestions(
     action: TreeSuggestionAction,
     actor: &str,
     now_ms: u64,
-) -> Result<bool, String> {
-    let edited = review_tree(ws, tree, action, actor, now_ms)?;
+    words: &Catalog,
+) -> Result<bool, Phrase> {
+    let edited = review_tree(ws, tree, action, actor, now_ms, words)?;
     if edited {
         confirm(ws)?;
     }
@@ -55,10 +58,10 @@ pub fn review_tree_suggestions(
 /// # Errors
 ///
 /// The text of the refused edit or op; the project is left as it was.
-pub fn apply_edit(ws: &mut Workspace, edit: &Edit, actor: &str, now_ms: u64) -> Result<(), String> {
+pub fn apply_edit(ws: &mut Workspace, edit: &Edit, actor: &str, now_ms: u64) -> Result<(), Phrase> {
     let ops = edit
         .to_ops(ws.project(), actor, now_ms)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.phrase())?;
     if ops.is_empty() {
         return Ok(());
     }
@@ -72,7 +75,7 @@ pub fn apply_edit(ws: &mut Workspace, edit: &Edit, actor: &str, now_ms: u64) -> 
 /// # Errors
 ///
 /// The text of the refused op; the project is left as it was.
-pub fn apply_ops(ws: &mut Workspace, ops: Vec<Op>) -> Result<(), String> {
+pub fn apply_ops(ws: &mut Workspace, ops: Vec<Op>) -> Result<(), Phrase> {
     if ops.is_empty() {
         return Ok(());
     }
@@ -85,7 +88,7 @@ pub fn apply_ops(ws: &mut Workspace, ops: Vec<Op>) -> Result<(), String> {
 /// # Errors
 ///
 /// "Nothing to undo" or the text of the refused op.
-pub fn undo(ws: &mut Workspace) -> Result<(), String> {
+pub fn undo(ws: &mut Workspace) -> Result<(), Phrase> {
     let res = ws.undo();
     done(ws, res)
 }
@@ -95,7 +98,7 @@ pub fn undo(ws: &mut Workspace) -> Result<(), String> {
 /// # Errors
 ///
 /// "Nothing to redo" or the text of the refused op.
-pub fn redo(ws: &mut Workspace) -> Result<(), String> {
+pub fn redo(ws: &mut Workspace) -> Result<(), Phrase> {
     let res = ws.redo();
     done(ws, res)
 }

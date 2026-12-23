@@ -4,7 +4,7 @@
 use aegis_model::{ElementRef, ReviewTarget};
 use aegis_proto as pb;
 
-use crate::{table::selection_element_ref, view::Selection};
+use crate::{phrase::Phrase, table::selection_element_ref, view::Selection};
 
 /// Maps an inspector selection to its stable review identity.
 #[must_use]
@@ -60,7 +60,7 @@ impl ReviewSnapshot {
     ///
     /// # Errors
     /// Returns an error when the record failed its integrity check.
-    pub fn checked(answer: pb::ListReviewEntriesResponse) -> Result<Self, String> {
+    pub fn checked(answer: pb::ListReviewEntriesResponse) -> Result<Self, Phrase> {
         Ok(Self {
             threads: checked_threads(&answer)?,
             change_through_seq: answer.change_through_seq,
@@ -141,11 +141,11 @@ pub struct ReviewThread {
 /// must not be passed on as written.
 pub fn checked_threads(
     answer: &pb::ListReviewEntriesResponse,
-) -> Result<Vec<ReviewThread>, String> {
+) -> Result<Vec<ReviewThread>, Phrase> {
     if answer.intact {
         Ok(threads(&answer.entries))
     } else {
-        Err("the review notes failed their integrity check; ask an administrator to verify the audit trail".to_owned())
+        Err("the review notes failed their integrity check; ask an administrator to verify the audit trail".into())
     }
 }
 

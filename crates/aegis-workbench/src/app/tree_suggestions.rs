@@ -30,7 +30,7 @@ impl TreeTab {
             self.library = None;
         }
         self.suggestion_branch = current;
-        self.suggestion_rows = suggestion_rows(ws)
+        self.suggestion_rows = suggestion_rows(ws, &self.catalog)
             .into_iter()
             .filter(|row| ids.contains(&row.id))
             .collect();

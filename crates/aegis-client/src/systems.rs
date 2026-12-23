@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aegis_model::{AttrValue, ElementId, ElementKind, Project};
 
+use crate::i18n::Catalog;
 use crate::pages::{Choice, changed_text};
 use crate::state::PageData;
 use crate::view::{Page, Selection, ThreatRow};
@@ -35,6 +36,12 @@ pub struct SystemRow {
 /// the components: time O(components x depth + systems).
 #[must_use]
 pub fn system_rows(ws: &Workspace) -> Vec<SystemRow> {
+    system_rows_in(ws, &crate::i18n::english())
+}
+
+/// [`system_rows`] in the language of `words`.
+#[must_use]
+pub fn system_rows_in(ws: &Workspace, words: &Catalog) -> Vec<SystemRow> {
     let project = ws.project();
     let mut rows: Vec<SystemRow> = project
         .elements(ElementKind::System)
@@ -84,7 +91,7 @@ pub fn system_rows(ws: &Workspace) -> Vec<SystemRow> {
             .iter()
             .filter_map(|s| system_name(project, *s))
             .collect();
-        row.boundary_text = crate::combined::boundary_text(&names, row.boundary_flows);
+        row.boundary_text = crate::combined::boundary_text(&names, row.boundary_flows, words);
     }
     rows
 }
@@ -318,7 +325,7 @@ pub struct ViewMenu {
 /// The view menu, or `None` when the project has no systems. The view is
 /// normalized first. Time O(components x depth + systems).
 #[must_use]
-pub fn view_menu(project: &Project, view: &SystemView) -> Option<ViewMenu> {
+pub fn view_menu(project: &Project, view: &SystemView, words: &Catalog) -> Option<ViewMenu> {
     let view = view.normalized(project);
     let mut choices: Vec<ViewChoice> = project
         .elements(ElementKind::System)
@@ -353,7 +360,10 @@ pub fn view_menu(project: &Project, view: &SystemView) -> Option<ViewMenu> {
         .map(|c| c.name.as_str())
         .collect();
     let (chip, chip_short) = match checked.as_slice() {
-        [] => ("All systems".to_owned(), "All systems".to_owned()),
+        [] => (
+            words.tr("report-all-systems"),
+            words.tr("report-all-systems"),
+        ),
         [one] => ((*one).to_owned(), (*one).to_owned()),
         [a, b] => (format!("{a} + {b}"), format!("{a} +1")),
         [a, rest @ ..] => {
@@ -384,7 +394,7 @@ pub struct ViewCommand {
 /// all) each system not yet in the view added to it. Empty when the project
 /// has no systems.
 #[must_use]
-pub fn view_commands(project: &Project, view: &SystemView) -> Vec<ViewCommand> {
+pub fn view_commands(project: &Project, view: &SystemView, words: &Catalog) -> Vec<ViewCommand> {
     let view = view.normalized(project);
     let systems: Vec<(ElementId, &str)> = project
         .elements(ElementKind::System)
@@ -394,12 +404,12 @@ pub fn view_commands(project: &Project, view: &SystemView) -> Vec<ViewCommand> {
         return Vec::new();
     }
     let mut out = vec![ViewCommand {
-        label: "View: All systems".to_owned(),
+        label: words.tr("view-command-all"),
         view: SystemView::all(),
     }];
     for (id, name) in &systems {
         out.push(ViewCommand {
-            label: format!("View: {name}"),
+            label: words.tr_with("view-command", &[("name", name)]),
             view: SystemView::only(*id),
         });
     }
@@ -407,7 +417,7 @@ pub fn view_commands(project: &Project, view: &SystemView) -> Vec<ViewCommand> {
         for (id, name) in &systems {
             if !view.contains(*id) {
                 out.push(ViewCommand {
-                    label: format!("View: add {name}"),
+                    label: words.tr_with("view-command-add", &[("name", name)]),
                     view: view.toggled(*id),
                 });
             }

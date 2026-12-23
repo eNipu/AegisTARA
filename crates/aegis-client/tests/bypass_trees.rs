@@ -5,8 +5,9 @@
 
 use std::sync::Arc;
 
-use aegis_canvas::access::{describe, sentence};
+use aegis_canvas::access::describe;
 use aegis_canvas::{Item, Paint, RenderOptions, Size, Viewport, render};
+use aegis_client::canvas_words::node_sentence;
 use aegis_client::commands::{Edit, EditError};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::inspector::{explain_selection, inspector_view, reverse_relation_label};
@@ -21,6 +22,10 @@ use aegis_model::{
     AssetId, AttackTree, ConditionId, ControlId, ControlStatus, DamageId, GateKind, Methodology,
     Node, NodeId, Op, Provenance, ThreatId, TreeId, TreeRole,
 };
+
+fn english() -> Catalog {
+    Catalog::load(Language::En)
+}
 
 fn prov() -> Provenance {
     Provenance::human("tester", 1_792_956_600_000)
@@ -329,9 +334,9 @@ fn bypass_ceiling_surfaces_everywhere_as_bypass_level() {
     let acc = describe(&scene, step_pos).expect("describe");
     assert_eq!(acc.capped.as_deref(), Some("Secure boot (bypass Medium)"));
     assert!(
-        sentence(&acc, false).contains("Capped by Secure boot (bypass Medium)."),
+        node_sentence(&acc, false, &english()).contains("Capped by Secure boot (bypass Medium)."),
         "{}",
-        sentence(&acc, false)
+        node_sentence(&acc, false, &english())
     );
 
     // 8. Slint view::inspector ceilings.
@@ -628,7 +633,7 @@ fn tree_scene_hatches_control_off_bypass_trees_unless_active_or_fragment_used() 
         for i in 0..scene.len() {
             let v = u32::try_from(i).expect("u32");
             let acc = describe(&scene, v).expect("describe");
-            let spoken = sentence(&acc, false);
+            let spoken = node_sentence(&acc, false, &english());
             if expected_hatched {
                 assert_eq!(acc.excluded.as_deref(), Some("control off"));
                 assert!(spoken.contains("Excluded: control off."), "{spoken}");

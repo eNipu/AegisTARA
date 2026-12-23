@@ -37,9 +37,33 @@ const DETAIL_ZOOM: f32 = 0.2;
 
 /// What to draw besides the tree itself.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct RenderOptions {
+pub struct RenderOptions<'a> {
     /// The selected node.
     pub selected: Option<NodeIdx>,
+    /// The words drawn on the nodes.
+    pub words: NodeWords<'a>,
+}
+
+/// The words the canvas writes itself, in the language of the reader. The
+/// default is English.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NodeWords<'a> {
+    /// The kind of a step, at the bottom right of its card.
+    pub step: &'a str,
+    /// What marks a proposed node.
+    pub ghost: &'a str,
+    /// What an excluded node shows in place of its score.
+    pub excluded: &'a str,
+}
+
+impl Default for NodeWords<'_> {
+    fn default() -> Self {
+        Self {
+            step: "step",
+            ghost: "ghost",
+            excluded: "excluded",
+        }
+    }
 }
 
 /// Draws the visible part of the scene.
@@ -48,7 +72,7 @@ pub struct RenderOptions {
 /// first, highlighted on top), then nodes in index order, then the
 /// selection marks. The same inputs always give the same list (P4).
 #[must_use]
-pub fn render(scene: &Scene, view: &Viewport, options: &RenderOptions) -> DisplayList {
+pub fn render(scene: &Scene, view: &Viewport, options: &RenderOptions<'_>) -> DisplayList {
     render_visible(scene, view, options, DetailLevel::Compact, false)
 }
 
@@ -57,7 +81,7 @@ pub fn render(scene: &Scene, view: &Viewport, options: &RenderOptions) -> Displa
 pub fn render_detail(
     scene: &Scene,
     view: &Viewport,
-    options: &RenderOptions,
+    options: &RenderOptions<'_>,
     mode: DetailMode,
 ) -> DisplayList {
     render_visible(
@@ -72,7 +96,7 @@ pub fn render_detail(
 fn render_visible(
     scene: &Scene,
     view: &Viewport,
-    options: &RenderOptions,
+    options: &RenderOptions<'_>,
     level: DetailLevel,
     pinned: bool,
 ) -> DisplayList {
@@ -114,7 +138,16 @@ fn render_visible(
 
     for v in scene.nodes_in(&visible) {
         let selected = options.selected.is_some_and(|s| s.index() == v as usize);
-        push_node(&mut items, scene, view, v, selected, level, pinned);
+        push_node(
+            &mut items,
+            scene,
+            view,
+            v,
+            selected,
+            level,
+            pinned,
+            &options.words,
+        );
     }
     items_selection(&mut items, scene, view, options, pinned);
     DisplayList { items }
@@ -124,6 +157,7 @@ fn tone_of(scene: &Scene, v: u32) -> Tone {
     scene.style(v).map_or(Tone::Unrated, |s| s.tone)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_node(
     items: &mut Vec<Item>,
     scene: &Scene,
@@ -132,6 +166,7 @@ fn push_node(
     selected: bool,
     level: DetailLevel,
     pinned: bool,
+    words: &NodeWords<'_>,
 ) {
     let z = view.zoom;
     let Some(idx) = scene.node_idx(v) else { return };
@@ -242,7 +277,7 @@ fn push_node(
     let capped = style.and_then(|s| s.capped.as_deref()).is_some() && !ghost;
     let hatch_text = style
         .and_then(|s| s.excluded_label.as_deref())
-        .unwrap_or("excluded");
+        .unwrap_or(words.excluded);
     if excluded {
         items.push(Item::Text {
             at: Point::new(text_left, base),
@@ -305,9 +340,9 @@ fn push_node(
         text: if let Some(chip) = chip {
             chip
         } else if ghost {
-            format!("ghost · {}", kind_label(scene.kind(v)))
+            format!("{} · {}", words.ghost, kind_label(scene.kind(v), words))
         } else {
-            kind_label(scene.kind(v)).to_owned()
+            kind_label(scene.kind(v), words).to_owned()
         },
         size: FONT_SMALL * z,
         bold: ghost,
@@ -373,9 +408,10 @@ fn push_detail_rows(
     }
 }
 
-fn kind_label(kind: NodeKind) -> &'static str {
+/// The gates keep their logic symbols in every language.
+fn kind_label<'a>(kind: NodeKind, words: &NodeWords<'a>) -> &'a str {
     match kind {
-        NodeKind::Step => "step",
+        NodeKind::Step => words.step,
         NodeKind::Gate(GateKind::And) => "AND",
         NodeKind::Gate(GateKind::Or) => "OR",
         NodeKind::Gate(GateKind::SeqAnd) => "SEQ",
@@ -388,7 +424,7 @@ fn items_selection(
     items: &mut Vec<Item>,
     scene: &Scene,
     view: &Viewport,
-    options: &RenderOptions,
+    options: &RenderOptions<'_>,
     pinned: bool,
 ) {
     let Some(sel) = options.selected else { return };

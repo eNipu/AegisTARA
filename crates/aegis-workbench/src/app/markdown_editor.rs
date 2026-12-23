@@ -13,6 +13,7 @@ use aegis_client::item_text::{
     indent_line_change, join_markdown_blocks, lint_markdown_text, mention_query, parse_mention,
     smart_enter_change, split_markdown_blocks, suggest_completions, suggestion_query,
 };
+use aegis_client::phrase::Explain as _;
 use aegis_client::spell_check::{MAX_DRAFT_BYTES, SpellError, WordList};
 use aegis_client::view::Selection;
 use gpui::prelude::FluentBuilder as _;
@@ -442,7 +443,7 @@ impl MarkdownEditor {
                     }
                 }
             }
-            let items = suggest_completions(trigger, query, &other_headings);
+            let items = suggest_completions(trigger, query, &other_headings, &self.catalog);
             self.suggestions = (!items.is_empty()).then_some(SuggestionPopup {
                 trigger,
                 range,
@@ -758,7 +759,7 @@ impl MarkdownEditor {
                 cx.notify();
             }
             Err(err) => {
-                self.error = Some(SharedString::from(err));
+                self.error = Some(SharedString::from(err.text_in(&self.catalog)));
                 cx.notify();
             }
         }
@@ -1659,7 +1660,7 @@ impl MarkdownEditor {
                 .md_lints
                 .iter()
                 .take(3)
-                .map(|d| format!("{}: {}", d.code, d.message))
+                .map(|d| format!("{}: {}", d.code, d.text_in(&self.catalog)))
                 .collect::<Vec<_>>()
                 .join(" · ");
             col = col.child(div().text_xs().text_color(color(&t.warning)).child(summary));

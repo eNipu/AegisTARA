@@ -922,6 +922,16 @@ pub fn add_setting_list(
 /// The selected component's details.
 #[must_use]
 pub fn component_detail(ws: &Workspace, id: ComponentId) -> Option<ComponentDetail> {
+    component_detail_in(ws, id, &crate::i18n::english())
+}
+
+/// [`component_detail`] in the language of `words`.
+#[must_use]
+pub fn component_detail_in(
+    ws: &Workspace,
+    id: ComponentId,
+    words: &Catalog,
+) -> Option<ComponentDetail> {
     let project = ws.project();
     let m = project.methodology();
     let idx = project.component_idx(&id)?;
@@ -951,8 +961,11 @@ pub fn component_detail(ws: &Workspace, id: ComponentId) -> Option<ComponentDeta
             }
             let named = sys.and_then(|s| crate::systems::system_name(project, s));
             match named {
-                Some(n) => format!("In {n}, with its parent {}", top.name()),
-                None => format!("In no system, with its parent {}", top.name()),
+                Some(n) => words.tr_with(
+                    "component-with-parent",
+                    &[("system", &n), ("parent", top.name())],
+                ),
+                None => words.tr_with("component-with-parent-none", &[("parent", top.name())]),
             }
         }
     };
@@ -998,7 +1011,7 @@ pub fn component_detail(ws: &Workspace, id: ComponentId) -> Option<ComponentDeta
             .collect(),
         settings,
         available_controls: available_controls_for(project, target),
-        changed: changed_text(c.provenance()),
+        changed: changed_text_in(c.provenance(), words),
         system: sys,
         systems: crate::systems::system_choices(project),
         system_from_parent,
@@ -3353,7 +3366,7 @@ pub fn overview_words(
             ),
         ));
     }
-    let tp = crate::top_paths::top_paths(ws, &view);
+    let tp = crate::top_paths::top_paths_in(ws, &view, words);
     Overview {
         counts,
         inherent: distribution(ws, false, shown, words),
@@ -3361,7 +3374,7 @@ pub fn overview_words(
         errors,
         warnings: rows.len() - errors,
         top,
-        systems: crate::combined::systems_overview(ws, &view),
+        systems: crate::combined::systems_overview_in(ws, &view, words),
         top_paths: tp.paths,
         choke_points: tp.choke_points,
     }
@@ -3710,10 +3723,25 @@ pub fn palette_elements(ws: &Workspace) -> Vec<PaletteElement> {
 // Versions: comparison with a baseline.
 // ---------------------------------------------------------------------------
 
+/// What a line of a comparison says about its entity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffKind {
+    /// Only the current state has it.
+    Added,
+    /// Only the baseline has it.
+    Removed,
+    /// Both have it, with other content.
+    Changed,
+    /// Its risk is different.
+    Risk,
+}
+
 /// One line of a comparison.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffLine {
-    /// `Added`, `Removed`, `Changed` or `Risk`.
+    /// The change, for code that acts on it.
+    pub change: DiffKind,
+    /// The change in words: `Added`, `Removed`, `Changed` or `Risk`.
     pub kind: String,
     /// What, in words.
     pub text: String,
@@ -3827,12 +3855,19 @@ pub fn comparison_words(
     };
     let mut lines = Vec::new();
     let mut hidden = 0usize;
-    let [added, removed, changed, risk] =
-        ["diff-added", "diff-removed", "diff-changed", "diff-risk"].map(|id| words.tr(id));
-    let mut push = |kind: &str, text: String, target: Option<Selection>, show: bool| {
+    type Kind = (DiffKind, String);
+    let [added, removed, changed, risk]: [Kind; 4] = [
+        (DiffKind::Added, "diff-added"),
+        (DiffKind::Removed, "diff-removed"),
+        (DiffKind::Changed, "diff-changed"),
+        (DiffKind::Risk, "diff-risk"),
+    ]
+    .map(|(change, id)| (change, words.tr(id)));
+    let mut push = |(change, kind): &Kind, text: String, target: Option<Selection>, show: bool| {
         if show {
             lines.push(DiffLine {
-                kind: kind.to_owned(),
+                change: *change,
+                kind: kind.clone(),
                 text,
                 target,
             });
@@ -4060,17 +4095,23 @@ pub fn comparison_words(
     if diff.attack_filter_changed() {
         push(&changed, words.tr("diff-profile"), None, true);
     }
-    let count = |k: &str| lines.iter().filter(|l| l.kind == k).count().to_string();
+    let count = |change| {
+        lines
+            .iter()
+            .filter(|l| l.change == change)
+            .count()
+            .to_string()
+    };
     let mut summary = match (lines.is_empty(), hidden) {
         (true, 0) => words.tr("diff-none"),
         (true, _) => words.tr("diff-none-in-view"),
         _ => words.tr_with(
             "diff-summary",
             &[
-                ("added", &count(&added)),
-                ("removed", &count(&removed)),
-                ("changed", &count(&changed)),
-                ("risks", &count(&risk)),
+                ("added", &count(DiffKind::Added)),
+                ("removed", &count(DiffKind::Removed)),
+                ("changed", &count(DiffKind::Changed)),
+                ("risks", &count(DiffKind::Risk)),
             ],
         ),
     };
@@ -4081,7 +4122,7 @@ pub fn comparison_words(
     let scope = if all {
         None
     } else {
-        crate::systems::view_menu(current, view).map(|v| v.chip)
+        crate::systems::view_menu(current, view, words).map(|v| v.chip)
     };
     Ok(Comparison {
         baseline: baseline.to_owned(),

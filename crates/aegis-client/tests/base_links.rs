@@ -52,6 +52,7 @@ fn derive(ws: &mut Workspace) -> ElementId {
             pack,
             id,
             name: "Gateway".into(),
+            language: aegis_client::i18n::Language::En,
         },
     );
     id
@@ -203,6 +204,7 @@ fn derive_into(system: ElementId) -> Edit {
         item: item(&pack, "ecu-template"),
         pack,
         system,
+        language: aegis_client::i18n::Language::En,
     }
 }
 
@@ -438,6 +440,7 @@ fn links_round_trip() {
         "Gateway",
         "mira",
         1,
+        aegis_client::i18n::Language::En,
     )
     .expect("builds");
     let mut derived = Project::new(m.clone());

@@ -11,7 +11,9 @@ use std::ops::Range;
 use aegis_model::{ElementId, ElementKind, ElementRef, LinkTarget, Project};
 
 use crate::explorer::Owner;
+use crate::i18n::Catalog;
 use crate::pages::{palette_elements, selection_visual_id};
+use crate::phrase::{Explain, Phrase};
 use crate::table::selection_label;
 use crate::view::Selection;
 use crate::workspace::Workspace;
@@ -770,8 +772,24 @@ pub fn item_functions(project: &Project, owner: Owner) -> Vec<ItemEntry> {
 pub struct MarkdownDiagnostic {
     /// Stable Weavon lint code (e.g. `"W001"`, `"W003"`).
     pub code: String,
-    /// Human-readable description of the finding.
+    /// Weavon's English description of the finding.
     pub message: String,
+}
+
+impl Explain for MarkdownDiagnostic {
+    fn phrase(&self) -> Phrase {
+        Phrase::new(match self.code.as_str() {
+            "W001" => "md-lint-heading",
+            "W002" => "md-lint-image",
+            "W003" => "md-lint-link",
+            "W004" => "md-lint-duplicate",
+            "W005" => "md-lint-fragment",
+            "W007" => "md-lint-table",
+            "W008" => "md-lint-reference",
+            _ => "md-lint-other",
+        })
+        .with("message", &self.message)
+    }
 }
 
 /// Formats `text` into canonical Pandoc/GFM Markdown using Weavon's AST-verified
@@ -779,15 +797,14 @@ pub struct MarkdownDiagnostic {
 ///
 /// # Errors
 ///
-/// Returns an error string if parsing fails or AST equivalence verification rejects
-/// the formatted output.
-pub fn format_markdown_text(text: &str) -> Result<String, String> {
+/// Parsing failed, or the AST equivalence check rejected the formatted output.
+pub fn format_markdown_text(text: &str) -> Result<String, Phrase> {
     if text.trim().is_empty() {
         return Ok(String::new());
     }
     let mut ctx = weavon::Context::pure();
     let res = weavon::fmt::format_markdown(text, &weavon::fmt::FmtOptions::default(), &mut ctx)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Phrase::new("md-format-failed").with("detail", e))?;
     Ok(res.formatted)
 }
 
@@ -1094,34 +1111,38 @@ pub fn suggestion_query(
     ))
 }
 
+/// The catalog ids of the section titles a TARA item text usually has.
 const TARA_HEADER_TEMPLATES: [&str; 8] = [
-    "Item Overview",
-    "Scope & Boundaries",
-    "Functional Description",
-    "Architecture & Interfaces",
-    "Security Assumptions",
-    "Assets & Properties",
-    "Attack Surface",
-    "Residual Risk Rationale",
+    "md-title-overview",
+    "md-title-scope",
+    "md-title-functions",
+    "md-title-architecture",
+    "md-title-assumptions",
+    "md-title-assets",
+    "md-title-surface",
+    "md-title-residual",
 ];
 
 /// Returns ranked live suggestions for `trigger` and `query`, incorporating
-/// existing `doc_headings` from the current document.
+/// existing `doc_headings` from the current document. Labels, hints and the
+/// inserted section titles are in the language of `words`.
 #[must_use]
 pub fn suggest_completions(
     trigger: SuggestionTrigger,
     query: &str,
     doc_headings: &[(u8, String)],
+    words: &Catalog,
 ) -> Vec<EditorSuggestion> {
     match trigger {
-        SuggestionTrigger::Heading => suggest_heading_completions(query, doc_headings),
-        SuggestionTrigger::Slash => suggest_slash_completions(query),
+        SuggestionTrigger::Heading => suggest_heading_completions(query, doc_headings, words),
+        SuggestionTrigger::Slash => suggest_slash_completions(query, words),
     }
 }
 
 fn suggest_heading_completions(
     query: &str,
     doc_headings: &[(u8, String)],
+    words: &Catalog,
 ) -> Vec<EditorSuggestion> {
     let hashes = query.bytes().take_while(|&b| b == b'#').count().clamp(1, 4);
     let tail = query.get(hashes..).unwrap_or_default().trim();
@@ -1140,13 +1161,14 @@ fn suggest_heading_completions(
         };
 
     // 1. Heading level quick picks.
-    let levels: [(usize, &str, &str, &str); 4] = [
-        (1, "Heading 1", "H1 · Title", "heading-1"),
-        (2, "Heading 2", "H2 · Section", "heading-2"),
-        (3, "Heading 3", "H3 · Subsection", "heading-3"),
-        (4, "Heading 4", "H4 · Detail", "hash"),
+    let levels = [
+        (1, "md-heading-1-hint"),
+        (2, "md-heading-2-hint"),
+        (3, "md-heading-3-hint"),
+        (4, "md-heading-4-hint"),
     ];
-    for (lvl, label, detail, icon) in levels {
+    for (lvl, detail) in levels {
+        let label = heading_label(lvl, words);
         let matches_level = if tail_lower.is_empty() {
             lvl >= hashes || (hashes == 4 && lvl == 4)
         } else {
@@ -1157,11 +1179,11 @@ fn suggest_heading_completions(
                 &mut out,
                 &mut seen_inserts,
                 EditorSuggestion {
-                    label: label.to_owned(),
-                    detail: detail.to_owned(),
+                    label,
+                    detail: words.tr(detail),
                     insert: format!("{} ", "#".repeat(lvl)),
                     cursor_offset: None,
-                    icon,
+                    icon: heading_icon(lvl),
                     action: SuggestionAction::InsertText,
                 },
             );
@@ -1182,7 +1204,7 @@ fn suggest_heading_completions(
             &mut seen_inserts,
             EditorSuggestion {
                 label: title.clone(),
-                detail: format!("H{lvl} · In this document"),
+                detail: words.tr_with("md-heading-in-document", &[("n", &lvl.to_string())]),
                 insert: format!("{use_hashes} {title}"),
                 cursor_offset: None,
                 icon: heading_icon(*lvl as usize),
@@ -1198,7 +1220,9 @@ fn suggest_heading_completions(
         &prefix
     };
     let template_level = template_prefix.len();
+    let tara_hint = words.tr_with("md-heading-tara", &[("n", &template_level.to_string())]);
     for title in TARA_HEADER_TEMPLATES {
+        let title = words.tr(title);
         let title_lower = title.to_lowercase();
         if !tail_lower.is_empty()
             && (!title_lower.contains(&tail_lower) || title_lower == tail_lower)
@@ -1209,9 +1233,9 @@ fn suggest_heading_completions(
             &mut out,
             &mut seen_inserts,
             EditorSuggestion {
-                label: title.to_owned(),
-                detail: format!("H{template_level} · TARA section"),
                 insert: format!("{template_prefix} {title}"),
+                label: title,
+                detail: tara_hint.clone(),
                 cursor_offset: None,
                 icon: heading_icon(template_level),
                 action: SuggestionAction::InsertText,
@@ -1221,6 +1245,10 @@ fn suggest_heading_completions(
 
     out.truncate(8);
     out
+}
+
+fn heading_label(level: usize, words: &Catalog) -> String {
+    words.tr_with("md-heading-level", &[("n", &level.to_string())])
 }
 
 fn heading_icon(level: usize) -> &'static str {
@@ -1233,144 +1261,151 @@ fn heading_icon(level: usize) -> &'static str {
 }
 
 struct SlashEntry {
-    label: &'static str,
+    label: String,
+    /// English search words; they work in every language of the window.
     aliases: &'static str,
-    insert: &'static str,
+    insert: String,
+    /// The catalog id of the hint.
     detail: &'static str,
     cursor_offset: Option<usize>,
     icon: &'static str,
     action: SuggestionAction,
 }
 
-fn suggest_slash_completions(query: &str) -> Vec<EditorSuggestion> {
+fn suggest_slash_completions(query: &str, words: &Catalog) -> Vec<EditorSuggestion> {
     let q = query.trim().to_lowercase();
-    const CATALOG: [SlashEntry; 12] = [
+    let column = words.tr("md-table-column");
+    let entries = [
         SlashEntry {
-            label: "Heading 1",
+            label: heading_label(1, words),
             aliases: "h1 title #",
-            insert: "# ",
-            detail: "Large section title",
+            insert: "# ".to_owned(),
+            detail: "md-slash-heading-1-hint",
             cursor_offset: None,
             icon: "heading-1",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Heading 2",
+            label: heading_label(2, words),
             aliases: "h2 section ##",
-            insert: "## ",
-            detail: "Section header",
+            insert: "## ".to_owned(),
+            detail: "md-slash-heading-2-hint",
             cursor_offset: None,
             icon: "heading-2",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Heading 3",
+            label: heading_label(3, words),
             aliases: "h3 subsection ###",
-            insert: "### ",
-            detail: "Subsection header",
+            insert: "### ".to_owned(),
+            detail: "md-slash-heading-3-hint",
             cursor_offset: None,
             icon: "heading-3",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Bullet list",
+            label: words.tr("md-slash-bullets"),
             aliases: "bullet ul list -",
-            insert: "- ",
-            detail: "Unordered list item",
+            insert: "- ".to_owned(),
+            detail: "md-slash-bullets-hint",
             cursor_offset: None,
             icon: "list",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Numbered list",
+            label: words.tr("md-numbers"),
             aliases: "number ol ordered 1.",
-            insert: "1. ",
-            detail: "Ordered list item",
+            insert: "1. ".to_owned(),
+            detail: "md-slash-numbers-hint",
             cursor_offset: None,
             icon: "list-ordered",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Checklist",
+            label: words.tr("md-checklist"),
             aliases: "todo task checkbox",
-            insert: "- [ ] ",
-            detail: "Trackable task item",
+            insert: "- [ ] ".to_owned(),
+            detail: "md-slash-checklist-hint",
             cursor_offset: None,
             icon: "list-todo",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Quote",
+            label: words.tr("md-slash-quote"),
             aliases: "quote callout note >",
-            insert: "> ",
-            detail: "Callout or quotation",
+            insert: "> ".to_owned(),
+            detail: "md-slash-quote-hint",
             cursor_offset: None,
             icon: "quote",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Code block",
+            label: words.tr("md-slash-code"),
             aliases: "code fence snippet ```",
-            insert: "```\n\n```",
-            detail: "Fenced code snippet",
+            insert: "```\n\n```".to_owned(),
+            detail: "md-slash-code-hint",
             cursor_offset: Some(4),
             icon: "code",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Table",
+            label: words.tr("md-table"),
             aliases: "table grid columns",
-            insert: "| Column | Column |\n| --- | --- |\n|  |  |",
-            detail: "Two-column Markdown table",
+            insert: format!("| {column} | {column} |\n| --- | --- |\n|  |  |"),
+            detail: "md-slash-table-hint",
             cursor_offset: Some(2),
             icon: "table",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Divider",
+            label: words.tr("md-slash-divider"),
             aliases: "divider hr rule ---",
-            insert: "---",
-            detail: "Horizontal separator",
+            insert: "---".to_owned(),
+            detail: "md-slash-divider-hint",
             cursor_offset: None,
             icon: "minus",
             action: SuggestionAction::InsertText,
         },
         SlashEntry {
-            label: "Mention element",
+            label: words.tr("md-slash-mention"),
             aliases: "mention link @ element",
-            insert: "@",
-            detail: "Reference a TARA element",
+            insert: "@".to_owned(),
+            detail: "md-slash-mention-hint",
             cursor_offset: None,
             icon: "at-sign",
             action: SuggestionAction::OpenMention,
         },
         SlashEntry {
-            label: "Format Markdown",
+            label: words.tr("md-format"),
             aliases: "format weavon tidy clean",
-            insert: "",
-            detail: "Canonicalize with Weavon",
+            insert: String::new(),
+            detail: "md-slash-format-hint",
             cursor_offset: None,
             icon: "sparkles",
             action: SuggestionAction::FormatDocument,
         },
     ];
 
-    CATALOG
+    entries
         .into_iter()
-        .filter(|e| {
+        .map(|e| {
+            let item = EditorSuggestion {
+                label: e.label,
+                detail: words.tr(e.detail),
+                insert: e.insert,
+                cursor_offset: e.cursor_offset,
+                icon: e.icon,
+                action: e.action,
+            };
+            (e.aliases, item)
+        })
+        .filter(|(aliases, item)| {
             q.is_empty()
-                || e.label.to_lowercase().contains(&q)
-                || e.aliases.contains(&q)
-                || e.detail.to_lowercase().contains(&q)
+                || item.label.to_lowercase().contains(&q)
+                || aliases.contains(&q)
+                || item.detail.to_lowercase().contains(&q)
         })
-        .map(|e| EditorSuggestion {
-            label: e.label.to_owned(),
-            detail: e.detail.to_owned(),
-            insert: e.insert.to_owned(),
-            cursor_offset: e.cursor_offset,
-            icon: e.icon,
-            action: e.action,
-        })
+        .map(|(_, item)| item)
         .take(8)
         .collect()
 }
@@ -1378,6 +1413,7 @@ fn suggest_slash_completions(query: &str) -> Vec<EditorSuggestion> {
 #[cfg(test)]
 mod block_and_suggestion_tests {
     use super::*;
+    use crate::i18n::Language;
 
     #[test]
     fn split_and_join_blocks_preserves_fenced_code_with_blank_lines() {
@@ -1432,13 +1468,16 @@ mod block_and_suggestion_tests {
 
     #[test]
     fn suggest_completions_offers_doc_headings_tara_headers_and_slash_commands() {
+        let words = Catalog::load(Language::En);
         let doc_headings = vec![(2, "Gateway Architecture".to_owned())];
-        let heading_items = suggest_completions(SuggestionTrigger::Heading, "## ov", &doc_headings);
+        let heading_items =
+            suggest_completions(SuggestionTrigger::Heading, "## ov", &doc_headings, &words);
         assert!(
             heading_items.iter().any(|s| s.insert == "## Item Overview"),
             "expected TARA Item Overview suggestion, got {heading_items:?}"
         );
-        let doc_match = suggest_completions(SuggestionTrigger::Heading, "## gate", &doc_headings);
+        let doc_match =
+            suggest_completions(SuggestionTrigger::Heading, "## gate", &doc_headings, &words);
         assert!(
             doc_match
                 .iter()
@@ -1446,8 +1485,23 @@ mod block_and_suggestion_tests {
             "expected existing document heading match, got {doc_match:?}"
         );
 
-        let slash_items = suggest_completions(SuggestionTrigger::Slash, "todo", &doc_headings);
+        let slash_items =
+            suggest_completions(SuggestionTrigger::Slash, "todo", &doc_headings, &words);
         assert_eq!(slash_items.len(), 1);
         assert_eq!(slash_items[0].insert, "- [ ] ");
+    }
+
+    #[test]
+    fn a_japanese_window_suggests_japanese_titles_and_blocks() {
+        let words = Catalog::load(Language::Ja);
+        let titles = suggest_completions(SuggestionTrigger::Heading, "## 概要", &[], &words);
+        assert_eq!(titles.len(), 1);
+        assert_eq!(titles[0].insert, "## アイテムの概要");
+        // Both the Japanese label and the English search word find the block.
+        for query in ["チェック", "todo"] {
+            let blocks = suggest_completions(SuggestionTrigger::Slash, query, &[], &words);
+            assert_eq!(blocks.len(), 1, "{query}");
+            assert_eq!(blocks[0].insert, "- [ ] ");
+        }
     }
 }

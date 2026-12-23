@@ -11,6 +11,7 @@ use aegis_client::findings::{
     Change, FindingStatus, FindingsScreen, MAX_FINDINGS_BYTES, choices, read_findings, target_label,
 };
 use aegis_client::i18n::Catalog;
+use aegis_client::phrase::Explain as _;
 use aegis_model::{LinkTarget, Project};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -559,7 +560,7 @@ impl Workbench {
                     Ok(bytes) => {
                         w.open_findings(&name, &bytes, window, cx);
                     }
-                    Err(error) => w.findings_not_read(&name, &error.to_string(), cx),
+                    Err(error) => w.findings_not_read(&name, &error.text_in(&w.catalog), cx),
                 }
             });
         })

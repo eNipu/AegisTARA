@@ -4,6 +4,7 @@ use aegis_client::commands::Edit;
 use aegis_client::explorer::{ExplorerKey, Folder};
 use aegis_client::grid::{self, CellEditorKind, CellInput, GridError, GridSelection};
 use aegis_client::pages::vocabulary_for_lang;
+use aegis_client::phrase::Explain as _;
 use aegis_client::picker::MultiLinkPicker;
 use aegis_client::table::TableRow;
 use aegis_client::view::{Selection, TableId};
@@ -376,7 +377,7 @@ impl TableTab {
         let edit = match res {
             Ok(edit) => edit,
             Err(err) => {
-                wb.update(cx, |w, cx| w.set_note(Some(err.to_string()), cx));
+                wb.update(cx, |w, cx| w.set_note(Some(err.text_in(&w.catalog)), cx));
                 return false;
             }
         };
@@ -400,7 +401,7 @@ impl TableTab {
         let (edit, added) = match res {
             Ok(pair) => pair,
             Err(err) => {
-                wb.update(cx, |w, cx| w.set_note(Some(err.to_string()), cx));
+                wb.update(cx, |w, cx| w.set_note(Some(err.text_in(&w.catalog)), cx));
                 return false;
             }
         };
@@ -613,7 +614,7 @@ impl TableTab {
         let edit = match res {
             Ok(edit) => edit,
             Err(err) => {
-                wb.update(cx, |w, cx| w.set_note(Some(err.to_string()), cx));
+                wb.update(cx, |w, cx| w.set_note(Some(err.text_in(&w.catalog)), cx));
                 return false;
             }
         };

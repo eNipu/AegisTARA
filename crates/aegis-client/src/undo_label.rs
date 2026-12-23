@@ -3,9 +3,17 @@
 //! UI-10.10). Built here, in the client core, from the ops and the project
 //! as it was before them. Element names appear only in these user-facing
 //! strings, never in logs.
+//!
+//! A label keeps its verb and noun as English words. The messages
+//! `undo-do-<verb>`, `undo-did-<verb>` and `undo-noun-<noun>` of the catalog
+//! put them in a sentence of the user's language; `tests/japanese_words.rs`
+//! fails when one of them is missing.
 
 use aegis_model::{ElementRef, Op, Project, StepTarget};
 
+use crate::exclusion::plural_s;
+use crate::i18n::{Catalog, english, first};
+use crate::phrase::word_id;
 use crate::view::Selection;
 
 /// Longest element name shown in a sentence, in chars.
@@ -102,72 +110,67 @@ impl Label {
         self
     }
 
-    /// "remove asset 'Brake ECU'", for "Undo …" / "Redo …".
+    /// "remove asset 'Brake ECU'", for "Undo …" / "Redo …", in English.
     #[must_use]
     pub fn imperative(&self) -> String {
-        format!("{}{}", self.what(), self.extra())
+        self.imperative_in(&english())
     }
 
-    /// "Asset 'Brake ECU' removed", for the toast after a removal.
+    /// [`imperative`](Self::imperative) in the language of `words`.
+    #[must_use]
+    pub fn imperative_in(&self, words: &Catalog) -> String {
+        let id = word_id("undo-do", self.verb);
+        let text = words.tr_with(&id, &[("what", &self.what(words))]);
+        self.with_extra(text, words)
+    }
+
+    /// "Asset 'Brake ECU' removed", for the toast after a removal, in English.
     #[must_use]
     pub fn past(&self) -> String {
-        let past = match self.verb {
-            "add" => "added",
-            "apply" => "applied",
-            "remove" => "removed",
-            "rename" => "renamed",
-            "move" => "moved",
-            "unapply" => "unapplied",
-            "unlink" => "unlinked",
-            "rate" => "rated",
-            "reset" => "reset",
-            "share" => "shared",
-            "unshare" => "unshared",
-            _ => "changed",
-        };
+        self.past_in(&english())
+    }
+
+    /// [`past`](Self::past) in the language of `words`.
+    #[must_use]
+    pub fn past_in(&self, words: &Catalog) -> String {
+        let id = word_id("undo-did", self.verb);
+        let what = first(&self.what(words), str::to_uppercase);
+        let text = words.tr_with(&id, &[("what", &what)]);
+        self.with_extra(text, words)
+    }
+
+    /// "asset 'Brake ECU'", or "3 assets" for a bulk edit.
+    fn what(&self, words: &Catalog) -> String {
+        let noun = word_id("undo-noun", self.noun);
         if self.count > 0 {
-            return format!("{} {} {past}", self.count, self.noun);
+            let n = self.count.to_string();
+            return words.tr_with("undo-count", &[("n", &n), ("noun", &words.tr(&noun))]);
         }
-        let noun = match self.noun.split_at_checked(1) {
-            Some((first, rest)) => format!("{}{rest}", first.to_uppercase()),
-            None => self.noun.to_owned(),
+        let name = match &self.name {
+            Some(n) => words.tr_with("undo-name", &[("name", &shorten(n))]),
+            // "description of the project": only the project has no name.
+            None if self.noun.ends_with(" of") => words.tr("undo-project"),
+            None => String::new(),
         };
-        match &self.name {
-            Some(n) => format!("{noun} '{}' {past}{}", shorten(n), self.extra()),
-            None => format!("{noun} {past}{}", self.extra()),
-        }
+        words.tr_with(&noun, &[("name", &name)])
     }
 
-    fn what(&self) -> String {
-        if self.count > 0 {
-            return format!("{} {} {}", self.verb, self.count, self.noun);
-        }
-        match &self.name {
-            Some(n) => format!("{} {} '{}'", self.verb, self.noun, shorten(n)),
-            None => format!("{} {}", self.verb, self.noun),
-        }
+    /// UI-10.10: `text` and one line saying what else the edit changed.
+    fn with_extra(&self, text: String, words: &Catalog) -> String {
+        let (id, n) = if self.no_system > 0 {
+            ("undo-and-no-system", self.no_system)
+        } else if self.lost_via > 0 {
+            ("undo-and-lost-via", self.lost_via)
+        } else if self.unlinked > 0 {
+            ("undo-and-unlinked", self.unlinked)
+        } else if self.others > 0 {
+            ("undo-and-more", self.others)
+        } else {
+            return text;
+        };
+        let n = n.to_string();
+        words.tr_with(id, &[("text", &text), ("n", &n), ("s", plural_s(&n))])
     }
-
-    /// UI-10.10: one line saying what else the edit changed.
-    fn extra(&self) -> String {
-        if self.no_system > 0 {
-            let n = self.no_system;
-            return format!(" and {n} component{} now in no system", plural(n));
-        }
-        if self.lost_via > 0 {
-            let n = self.lost_via;
-            return format!(" and {n} step{} lost their 'through'", plural(n));
-        }
-        match (self.unlinked, self.others) {
-            (0, 0) => String::new(),
-            (0, n) => format!(" and {n} other change{}", plural(n)),
-            (n, _) => format!(" and unlinked from {n} threat scenario{}", plural(n)),
-        }
-    }
-}
-
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
 }
 
 fn shorten(name: &str) -> String {

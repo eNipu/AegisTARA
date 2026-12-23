@@ -22,8 +22,10 @@ use aegis_model::{
     TreeRole, TrustBoundaryId, Vocabulary,
 };
 
+use crate::i18n::Language;
 use crate::outline::{Block, OutlineError, ResolvedNote, parse_outline_annotated, resolve_notes};
 use crate::pages::ProjectListKind;
+use crate::phrase::Phrase;
 use crate::view::Selection;
 
 /// The treatment decisions, in the order the view offers them.
@@ -1052,6 +1054,8 @@ pub enum Edit {
         id: ElementId,
         /// Name of the system.
         name: String,
+        /// The language of the notes on the conditions it makes.
+        language: Language,
     },
     /// Materializes a template in an existing system without a base.
     DeriveIntoSystem {
@@ -1061,6 +1065,8 @@ pub enum Edit {
         item: usize,
         /// Existing system ID.
         system: ElementId,
+        /// The language of the notes on the conditions it makes.
+        language: Language,
     },
     /// Ends inheritance while keeping the system's materialized records.
     DetachBase {
@@ -1080,6 +1086,8 @@ pub enum Edit {
         pack: std::sync::Arc<aegis_model::library::LibraryPack>,
         /// The missing target's base link.
         link: ElementId,
+        /// The language of the note on a tree it makes again.
+        language: Language,
     },
     /// Removes an added leaf step from an inherited tree.
     ResetOwnTreeStep {
@@ -1097,6 +1105,8 @@ pub enum Edit {
         system: ElementId,
         /// Per row: take the new base value of a conflict.
         take_base: Vec<bool>,
+        /// The language of the notes on the conditions it makes.
+        language: Language,
     },
     /// Says a person has checked a rating that came from the library.
     MarkReviewed {
@@ -1535,10 +1545,10 @@ pub enum EditError {
     BadCatalogRef,
     /// A library item cannot go there.
     #[error("{0}")]
-    Library(String),
+    Library(Phrase),
     /// The pack preset is not meant for this kind of element.
     #[error("{0}")]
-    PresetDoesNotFit(String),
+    PresetDoesNotFit(Phrase),
     /// Copying or materializing a fragment subtree exceeded a model bound.
     #[error("copied subtree exceeds {resource} limit ({max})")]
     FragmentCopyLimit {
@@ -1559,13 +1569,28 @@ fn preset_fit_error(
     target: ItemRef,
 ) -> EditError {
     let m = project.methodology();
-    let label = m.control_kind_label(kind).unwrap_or_default();
-    let kinds = m
-        .control_kind_interface_kinds(kind)
-        .iter()
-        .filter_map(|k| m.interface_kind_label(*k))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let ja = Language::Ja.code();
+    let label = Phrase::Label {
+        en: m.control_kind_label(kind).unwrap_or_default().to_owned(),
+        ja: m
+            .control_kind_label_for_lang(kind, ja)
+            .unwrap_or_default()
+            .to_owned(),
+    };
+    let interfaces = |kinds: &[aegis_model::InterfaceKind]| {
+        let list = |lang: &str| {
+            kinds
+                .iter()
+                .filter_map(|k| m.interface_kind_label_for_lang(*k, lang))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        Phrase::Label {
+            en: list(Language::En.code()),
+            ja: list(ja),
+        }
+    };
+    let kinds = m.control_kind_interface_kinds(kind);
     let iface = match target {
         ItemRef::Component(id) => {
             if project.component_idx(&id).is_none() {
@@ -1581,19 +1606,14 @@ fn preset_fit_error(
             None => return EditError::Missing,
         },
     };
-    let text = match iface {
-        Some(_) if kinds.is_empty() => {
-            format!("\"{label}\" is a setting for components; it cannot be applied to an interface")
-        }
-        Some(k) => format!(
-            "\"{label}\" is a setting for {kinds} interfaces; it cannot be applied to a {} interface",
-            m.interface_kind_label(k).unwrap_or_default()
-        ),
-        None => format!(
-            "\"{label}\" is a setting for {kinds} interfaces; it cannot be applied to a component"
-        ),
+    let phrase = match iface {
+        Some(_) if kinds.is_empty() => Phrase::new("preset-for-components"),
+        Some(k) => Phrase::new("preset-for-other-interfaces")
+            .with_phrase("kinds", interfaces(kinds))
+            .with_phrase("kind", interfaces(&[k])),
+        None => Phrase::new("preset-for-interfaces").with_phrase("kinds", interfaces(kinds)),
     };
-    EditError::PresetDoesNotFit(text)
+    EditError::PresetDoesNotFit(phrase.with_phrase("preset", label))
 }
 
 /// The shared step linked to a tree node, if any.
@@ -4190,17 +4210,27 @@ impl Edit {
                 item,
                 id,
                 name,
-            } => crate::templates::derive_ops(project, pack, *item, *id, name, actor, now_ms)?,
-            Edit::DeriveIntoSystem { pack, item, system } => {
-                crate::templates::derive_into_ops(project, pack, *item, *system, actor, now_ms)?
-            }
+                language,
+            } => crate::templates::derive_ops(
+                project, pack, *item, *id, name, actor, now_ms, *language,
+            )?,
+            Edit::DeriveIntoSystem {
+                pack,
+                item,
+                system,
+                language,
+            } => crate::templates::derive_into_ops(
+                project, pack, *item, *system, actor, now_ms, *language,
+            )?,
             Edit::DetachBase { system } => crate::templates::detach_ops(project, *system, &p)?,
             Edit::ResetToBase { link, field } => {
                 crate::base::reset_ops(project, *link, *field, &p)?
             }
-            Edit::ReaddBasePart { pack, link } => {
-                crate::base::readd_part_ops(project, pack, *link, &p)?
-            }
+            Edit::ReaddBasePart {
+                pack,
+                link,
+                language,
+            } => crate::base::readd_part_ops(project, pack, *link, &p, *language)?,
             Edit::ResetOwnTreeStep { tree, node } => {
                 crate::base::reset_own_step_ops(project, *tree, *node, &p)?
             }
@@ -4208,7 +4238,8 @@ impl Edit {
                 pack,
                 system,
                 take_base,
-            } => crate::base::review_ops(project, pack, *system, take_base, &p)?,
+                language,
+            } => crate::base::review_ops(project, pack, *system, take_base, &p, *language)?,
             Edit::MarkReviewed { tree, node } => vec![Op::SetReviewMark {
                 tree: *tree,
                 node: *node,

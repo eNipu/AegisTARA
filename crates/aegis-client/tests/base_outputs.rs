@@ -30,6 +30,7 @@ fn derive(ws: &mut Workspace, name: &str) -> (ElementId, AssetId) {
             pack,
             id,
             name: name.into(),
+            language: aegis_client::i18n::Language::En,
         },
     );
     let firmware = ws

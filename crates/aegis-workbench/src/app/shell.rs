@@ -10,6 +10,7 @@ use std::time::Duration;
 use aegis_client::app_settings::Category;
 use aegis_client::folder::WorkspaceFolder;
 use aegis_client::license_file::LocalLicense;
+use aegis_client::phrase::{Explain as _, Phrase};
 use aegis_client::settings::{Appearance, Settings};
 use aegis_client::update_panel::UpdatePanel;
 use aegis_model::{Methodology, Project};
@@ -389,7 +390,9 @@ impl Shell {
                 folder,
                 license,
                 rules,
-            } => create(folder, rules).and_then(|()| self.open(folder, license, window, cx)),
+            } => create(folder, rules)
+                .map_err(|e| e.text_in(&self.config.catalog))
+                .and_then(|()| self.open(folder, license, window, cx)),
             StartEvent::Sample | StartEvent::Demo => {
                 let wb = self.workbench_view(window, cx);
                 if matches!(ev, StartEvent::Demo) {
@@ -522,12 +525,12 @@ fn start(
 
 /// Creates an empty workspace in `folder` that uses the built-in methodology
 /// `rules`, and releases its lock.
-fn create(folder: &Path, rules: &str) -> Result<(), String> {
+fn create(folder: &Path, rules: &str) -> Result<(), Phrase> {
     let methodology = Methodology::builtins()
         .find(|m| m.key() == rules)
-        .ok_or_else(|| format!("no methodology {rules}"))?;
+        .ok_or(Phrase::Fixed("this app does not have the methodology"))?;
     let project = Project::new(Arc::new(methodology));
-    drop(WorkspaceFolder::create(folder, &project).map_err(|e| e.to_string())?);
+    drop(WorkspaceFolder::create(folder, &project).map_err(|e| e.phrase())?);
     Ok(())
 }
 

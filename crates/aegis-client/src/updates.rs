@@ -26,6 +26,8 @@ use aegis_auth::http::{HttpClient, HttpDownload, HttpRequest, is_loopback_url};
 use aegis_license::MAX_MANIFEST_BYTES;
 use aegis_license::{Artifact, Manifest, ManifestError, Offer, TrustedKeys, Version};
 
+use crate::phrase::{Explain as _, Phrase};
+
 /// Why an update check failed.
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
@@ -35,7 +37,7 @@ pub enum UpdateError {
     NotHttps,
     /// The request failed: no network, bad certificate, time out.
     #[error("the update server could not be reached: {0}")]
-    Fetch(String),
+    Fetch(Phrase),
     /// The server answered with a status other than 200.
     #[error("the update server answered {0}")]
     Status(u16),
@@ -51,10 +53,10 @@ pub enum UpdateError {
     DownloadMismatch,
     /// The installer could not be fetched.
     #[error("the installer could not be downloaded: {0}")]
-    Download(String),
+    Download(Phrase),
     /// The installer could not be written to disk.
     #[error("the installer could not be saved: {0}")]
-    Disk(String),
+    Disk(Phrase),
 }
 
 /// Fetches the manifest text from `url`. The text is not trusted yet: pass it
@@ -77,7 +79,7 @@ pub async fn fetch_manifest<H: HttpClient>(http: &H, url: &str) -> Result<String
     let response = http
         .send(request)
         .await
-        .map_err(|e| UpdateError::Fetch(e.to_string()))?;
+        .map_err(|e| UpdateError::Fetch(e.phrase()))?;
     if response.status != 200 {
         return Err(UpdateError::Status(response.status));
     }
@@ -149,7 +151,7 @@ impl UpdateOffer {
         }
         let (dir, fresh) = target
             .prepare()
-            .map_err(|e| UpdateError::Disk(e.to_string()))?;
+            .map_err(|e| UpdateError::Disk(e.phrase()))?;
         let name = installer_file_name(&self.release, &self.artifact.platform, url);
         let final_path = dir.join(&name);
         let (mut file, part_path) = match create_part(&dir, &name, &mut unique_names("")) {
@@ -158,20 +160,25 @@ impl UpdateOffer {
                 if fresh {
                     let _ = std::fs::remove_dir(&dir);
                 }
-                return Err(UpdateError::Disk(e.to_string()));
+                return Err(UpdateError::Disk(e.phrase()));
             }
         };
 
         let mut check = self.artifact.start_check();
         let mut mismatch = false;
+        // The download reports its errors as `AuthError`, so a disk error is
+        // kept here on its way through.
+        let mut disk = None;
         let result = http
             .download(url, self.artifact.bytes, |piece| {
                 if check.update(piece).is_err() {
                     mismatch = true;
                     return Err(AuthError::TooLarge);
                 }
-                file.write_all(piece)
-                    .map_err(|e| AuthError::Http(format!("disk: {e}")))?;
+                file.write_all(piece).map_err(|e| {
+                    disk = Some(e.phrase());
+                    AuthError::Protocol
+                })?;
                 progress(check.seen());
                 Ok(())
             })
@@ -181,17 +188,14 @@ impl UpdateOffer {
             Ok(_) => check
                 .finish()
                 .map_err(|_| UpdateError::DownloadMismatch)
-                .and_then(|()| {
-                    file.sync_all()
-                        .map_err(|e| UpdateError::Disk(e.to_string()))
-                }),
+                .and_then(|()| file.sync_all().map_err(|e| UpdateError::Disk(e.phrase()))),
             Err(_) if mismatch => Err(UpdateError::DownloadMismatch),
             // The signed size is the cap, so an oversized answer is a mismatch too.
             Err(AuthError::TooLarge) => Err(UpdateError::DownloadMismatch),
-            Err(AuthError::Http(m)) if m.starts_with("disk: ") => {
-                Err(UpdateError::Disk(m.trim_start_matches("disk: ").to_owned()))
-            }
-            Err(e) => Err(UpdateError::Download(e.to_string())),
+            Err(e) => Err(match disk {
+                Some(disk) => UpdateError::Disk(disk),
+                None => UpdateError::Download(e.phrase()),
+            }),
         };
         drop(file);
         let failed = |e: UpdateError| {
@@ -205,7 +209,7 @@ impl UpdateOffer {
         match outcome {
             Ok(()) => match std::fs::rename(&part_path, &final_path) {
                 Ok(()) => Ok(final_path),
-                Err(e) => failed(UpdateError::Disk(e.to_string())),
+                Err(e) => failed(UpdateError::Disk(e.phrase())),
             },
             Err(e) => failed(e),
         }
@@ -352,7 +356,7 @@ fn create_private_dir(
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::AlreadyExists,
-        "no free name for a private folder",
+        Phrase::Fixed("no free name for a private folder"),
     ))
 }
 
@@ -378,7 +382,7 @@ fn create_part(
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::AlreadyExists,
-        "no free name for the download",
+        Phrase::Fixed("no free name for the download"),
     ))
 }
 

@@ -42,6 +42,7 @@ fn derive(ws: &mut Workspace) -> ElementId {
             pack,
             id,
             name: "Gateway".into(),
+            language: aegis_client::i18n::Language::En,
         },
     );
     id

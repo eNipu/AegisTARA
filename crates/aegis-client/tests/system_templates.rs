@@ -52,6 +52,7 @@ fn derive(ws: &mut Workspace) -> ElementId {
             pack,
             id,
             name: "Gateway".into(),
+            language: aegis_client::i18n::Language::En,
         },
     );
     id
@@ -368,6 +369,7 @@ fn round_trips_through_every_store() {
         "Gateway",
         "mira",
         1,
+        aegis_client::i18n::Language::En,
     )
     .expect("builds");
     let mut derived = Project::new(m.clone());
@@ -497,6 +499,7 @@ fn refuses_what_does_not_fit() {
             item: item(&pack, item_id),
             id: ElementId::new_v7(),
             name,
+            language: aegis_client::i18n::Language::En,
         }
         .to_ops(ws.project(), "mira", 1)
     };

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use aegis_client::commands::{Command, Edit};
 use aegis_client::hosted::HostedStatus;
+use aegis_client::phrase::{Explain as _, Phrase};
 use aegis_client::report::{ExportKind, ReportOptions};
 use aegis_client::session::Session;
 use aegis_client::state::{LeaveView, ProjectView, Severity, ViewModel};
@@ -59,13 +60,13 @@ fn new_problem(vm: &ViewModel, seen: u64) -> Option<String> {
         .map(|n| n.text.clone())
 }
 
-fn mirror_suggestions(ws: &mut Workspace, p: &ProjectView) -> Result<bool, String> {
+fn mirror_suggestions(ws: &mut Workspace, p: &ProjectView) -> Result<bool, Phrase> {
     if ws.suggestions() == p.suggestion_branch.as_ref() {
         return Ok(false);
     }
     if let Err(error) = ws.set_suggestions(p.suggestion_branch.clone()) {
         ws.clear_suggestions();
-        return Err(error.to_string());
+        return Err(error.phrase());
     }
     Ok(true)
 }
@@ -91,7 +92,7 @@ impl Workbench {
         let mirror_error = mirror_suggestions(&mut ws, p).err();
         self.replace_workspace(ws, name.to_owned(), None, window, cx);
         if let Some(error) = mirror_error {
-            self.note = Some(error);
+            self.note = Some(error.text_in(&self.catalog));
         }
         let status = HostedStatus::of(p);
         self.read_only = status.read_only_reason(&server, &self.catalog);
@@ -332,6 +333,7 @@ impl Workbench {
         let branch_changed = match mirror_suggestions(&mut self.workspace, p) {
             Ok(changed) => changed,
             Err(error) => {
+                let error = error.text_in(&self.catalog);
                 notice = Some(match notice {
                     Some(text) => format!("{text}\n{error}"),
                     None => error,
@@ -398,7 +400,7 @@ impl Workbench {
     ) -> Result<(), String> {
         let ops = edit
             .to_ops(self.workspace.project(), &self.actor, now_ms())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.text_in(&self.catalog))?;
         if ops.is_empty() {
             return Ok(());
         }

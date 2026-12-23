@@ -308,7 +308,11 @@ pub fn to_svg(list: &DisplayList, size: Size, options: &SvgOptions) -> String {
 ///
 /// Time O(n) in the number of nodes.
 #[must_use]
-pub fn scene_to_svg(scene: &Scene, options: &SvgOptions, render_options: &RenderOptions) -> String {
+pub fn scene_to_svg(
+    scene: &Scene,
+    options: &SvgOptions,
+    render_options: &RenderOptions<'_>,
+) -> String {
     const MARGIN: f32 = 16.0;
     let bounds = scene.bounds();
     let mut full = Viewport::new(Size::new(

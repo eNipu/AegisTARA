@@ -4,13 +4,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use aegis_client::i18n::{Catalog, Language};
+use aegis_client::phrase::fixed_id;
+
 /// Literals that are the same in every language: product, format and font
 /// names, and names the code matches on.
 const SAME_IN_EVERY_LANGUAGE: &[&str] = &[
     "AegisTARA",
     "BottomDock",
     "Consolas",
-    "Copied from library ",
     "DejaVu Sans Mono",
     "Explorer",
     "Grid",
@@ -31,12 +33,6 @@ const SAME_IN_EVERY_LANGUAGE: &[&str] = &[
     "Japanese",
     "None",
     "Secret",
-    // Technical causes put inside a translated message (266-ja-errors).
-    "no methodology {rules}",
-    "settings exceed the size limit",
-    "the file is larger than 16 MiB",
-    "the file is not UTF-8 text",
-    "{error}; could not clean up the copy: {}",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -94,6 +90,13 @@ fn the_window_has_no_english_of_its_own() {
         &mut files,
     );
     assert!(files.len() > 40, "the window's sources are here");
+    // A fixed sentence that the catalog translates, such as the reason why a
+    // file could not be read (`Phrase::Fixed`).
+    let (en, ja) = (Catalog::load(Language::En), Catalog::load(Language::Ja));
+    let translated = |text: &str| {
+        let id = fixed_id(text);
+        en.tr(&id) == text && ja.tr(&id) != format!("[{id}]")
+    };
     let mut found = Vec::new();
     for path in files {
         let text = fs::read_to_string(&path).expect("source");
@@ -114,7 +117,8 @@ fn the_window_has_no_english_of_its_own() {
                 continue;
             }
             for text in literals(line) {
-                if is_wording(text) && !SAME_IN_EVERY_LANGUAGE.contains(&text) {
+                if is_wording(text) && !SAME_IN_EVERY_LANGUAGE.contains(&text) && !translated(text)
+                {
                     let file = path.file_name().unwrap_or_default().to_string_lossy();
                     found.push(format!("{file}:{}: {text:?}", n + 1));
                 }

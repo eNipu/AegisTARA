@@ -4,6 +4,7 @@
 use crate::connection::{LoginMethod, LoginOptions};
 use crate::error::{ClientError, ServerCode};
 use crate::i18n::Catalog;
+use crate::phrase::Explain as _;
 use crate::state::{ConnectionView, ProjectEntry};
 use crate::transport::TransportKind;
 
@@ -143,10 +144,11 @@ pub fn login_error(e: &ClientError, catalog: &Catalog) -> String {
         }
         Some(ServerCode::PasswordLoginOff) => catalog.tr("signin-error-password-off"),
         _ => match e {
-            ClientError::Transport(t) => {
-                catalog.tr_with("signin-error-unreachable", &[("error", t)])
-            }
-            other => other.to_string(),
+            ClientError::Transport(reason) => catalog.tr_with(
+                "signin-error-unreachable",
+                &[("error", &reason.text_in(catalog))],
+            ),
+            other => other.text_in(catalog),
         },
     }
 }

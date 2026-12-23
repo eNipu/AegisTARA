@@ -10,6 +10,7 @@ use aegis_client::examples::example_workspace;
 use aegis_client::explorer::ExplorerState;
 use aegis_client::folder::{FolderError, WorkspaceFolder};
 use aegis_client::license_file::LocalLicense;
+use aegis_client::phrase::Explain as _;
 use aegis_client::review_folder::FolderReviews;
 use aegis_client::settings::default_export_dir;
 use aegis_client::workspace::Workspace;
@@ -155,7 +156,7 @@ impl Workbench {
                 &input,
             )
             .map_err(|err| {
-                let msg = err.to_string();
+                let msg = err.text_in(&self.catalog);
                 self.note = Some(msg.clone());
                 cx.notify();
                 msg
@@ -241,12 +242,12 @@ impl Workbench {
                 now_ms: now_ms(),
                 version_name: &name,
             };
-            let c = convert_legacy(path, methodology, &by).map_err(|e| e.to_string())?;
+            let c = convert_legacy(path, methodology, &by).map_err(|e| e.text_in(&self.catalog))?;
             let note = self.converted_note(&c);
             (c.folder, c.project, Some(note))
         } else {
             let (folder, project) =
-                WorkspaceFolder::open(path, methodology).map_err(|e| e.to_string())?;
+                WorkspaceFolder::open(path, methodology).map_err(|e| e.text_in(&self.catalog))?;
             (folder, project, None)
         };
         let name = folder.name();
@@ -471,7 +472,7 @@ impl Workbench {
         };
         folder
             .save(self.workspace.project())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.text_in(&self.catalog))?;
         self.saved_seq = self.workspace.confirmed_seq();
         self.update_local_review_cache();
         self.refresh_bottom(cx);
@@ -517,15 +518,20 @@ impl Workbench {
             .as_ref()
             .map(WorkspaceFolder::load_reviews)
             .transpose()
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.text_in(&self.catalog))
             .and_then(|reviews| {
                 let project = self.workspace.project();
                 let Some(reviews) = reviews else {
-                    return WorkspaceFolder::create(path, project).map_err(|e| e.to_string());
+                    return WorkspaceFolder::create(path, project)
+                        .map_err(|e| e.text_in(&self.catalog));
                 };
-                let files = project.to_workspace_files().map_err(|e| e.to_string())?;
-                let folder = WorkspaceFolder::create(path, project).map_err(|e| e.to_string())?;
+                let files = project
+                    .to_workspace_files()
+                    .map_err(|e| e.text_in(&self.catalog))?;
+                let folder =
+                    WorkspaceFolder::create(path, project).map_err(|e| e.text_in(&self.catalog))?;
                 if let Err(error) = copy_reviews(&folder, &reviews) {
+                    let error = error.text_in(&self.catalog);
                     // The lock is still held. Withdraw the manifest first, then
                     // remove only the model files this copy created.
                     let mut failures = Vec::new();
@@ -540,7 +546,7 @@ impl Workbench {
                         if let Err(e) = fs::remove_file(&file)
                             && e.kind() != std::io::ErrorKind::NotFound
                         {
-                            failures.push(format!("{relative}: {e}"));
+                            failures.push(format!("{relative}: {}", e.text_in(&self.catalog)));
                         }
                         for dir in file.ancestors().skip(1).take_while(|dir| *dir != path) {
                             let _ = fs::remove_dir(dir);
@@ -550,11 +556,11 @@ impl Workbench {
                     // failure. Preserve anything else present in the folder.
                     let _ = fs::remove_dir(path.join("reviews"));
                     return if failures.is_empty() {
-                        Err(error.to_string())
+                        Err(error)
                     } else {
-                        Err(format!(
-                            "{error}; could not clean up the copy: {}",
-                            failures.join(", ")
+                        Err(self.catalog.tr_with(
+                            "workbench-copy-not-cleaned",
+                            &[("error", &error), ("files", &failures.join(", "))],
                         ))
                     };
                 }

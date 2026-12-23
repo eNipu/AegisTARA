@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use aegis_client::commands::Edit;
 use aegis_client::pages;
+use aegis_client::phrase::Explain as _;
 use aegis_client::report::{
     Block, ReportContext, ReportDoc, ReportFilters, ReportLanguage, ReportOptions, ReportProfile,
     report_doc_with_options, report_html_with_options,
@@ -1151,7 +1152,7 @@ fn a_child_component_in_another_system_is_refused_with_the_models_reason() {
     assert_eq!(refused.unmapped_rows.len(), 1);
     assert_eq!(
         refused.unmapped_rows[0].reason,
-        ModelError::ChildComponentSystem { component: port }.to_string()
+        ModelError::ChildComponentSystem { component: port }.phrase()
     );
 
     let same = preview(
@@ -1189,7 +1190,7 @@ fn a_refused_row_creates_no_system_and_a_later_row_creates_it_once() {
     assert_eq!(p.unmapped_rows[0].row_number, 2);
     assert_eq!(
         p.unmapped_rows[0].reason,
-        ModelError::ChildComponentSystem { component: port }.to_string()
+        ModelError::ChildComponentSystem { component: port }.phrase()
     );
     assert_eq!(system_adds(&p), vec!["Spare".to_owned()]);
     assert_eq!(p.systems_to_add, 1);
@@ -1229,7 +1230,7 @@ fn a_65th_system_is_refused_with_the_models_reason() {
         ModelError::ProjectCapacityExceeded {
             kind: EntityKind::Element
         }
-        .to_string()
+        .phrase()
     );
     assert_eq!(system_adds(&p), Vec::<String>::new());
     assert_eq!(p.systems_to_add, 0);

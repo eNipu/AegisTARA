@@ -462,7 +462,7 @@ fn edit_rating_cell(
             if flags.len() != expected {
                 return Err(unknown_rating(
                     col_key,
-                    &format!("{} flags (expected {expected})", flags.len()),
+                    &format!("{} / {expected}", flags.len()),
                 ));
             }
             let properties: Vec<usize> = flags
@@ -498,7 +498,7 @@ fn edit_rating_cell(
                     if levels.len() != expected {
                         return Err(unknown_rating(
                             col_key,
-                            &format!("{} categories (expected {expected})", levels.len()),
+                            &format!("{} / {expected}", levels.len()),
                         ));
                     }
                     let mut edits = Vec::with_capacity(levels.len());

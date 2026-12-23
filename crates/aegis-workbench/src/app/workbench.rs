@@ -17,8 +17,9 @@ use aegis_client::folder::WorkspaceFolder;
 use aegis_client::grid::GridSelection;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::license_file::LocalLicense;
-use aegis_client::pages::{ProjectListKind, problems, selection_visual_id};
+use aegis_client::pages::{ProjectListKind, problems_in, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
+use aegis_client::phrase::{Explain as _, Phrase};
 use aegis_client::report::preview::ReportPreview;
 use aegis_client::report::{
     EvidenceRevision, ExportKind, ReportContext, ReportLanguage, ReportOptions, ReportProfile,
@@ -173,10 +174,10 @@ fn write_local_evidence(
     context: &ReportContext,
     options: &ReportOptions,
     path: &Path,
-) -> Result<usize, String> {
+) -> Result<usize, Phrase> {
     let rev = EvidenceRevision::LocalSaved;
     let bytes = export_evidence_bytes(workspace, kind, context, options, rev)?;
-    write_private_file(path, &bytes).map_err(|e| e.to_string())?;
+    write_private_file(path, &bytes).map_err(|e| e.phrase())?;
     Ok(bytes.len())
 }
 
@@ -743,7 +744,7 @@ impl Workbench {
                 let sys_name = row
                     .as_ref()
                     .map(|r| SharedString::from(r.label.clone()))
-                    .unwrap_or_else(|| SharedString::from(self.catalog.tr("system")));
+                    .unwrap_or_else(|| SharedString::from(self.catalog.tr("diff-system")));
                 let slot = row.and_then(|r| r.system_slot);
                 (vec![project, sys_name, title.clone()], slot)
             }
@@ -893,7 +894,7 @@ impl Workbench {
                 disk.save(path)
             });
             if let Err(err) = result {
-                self.set_note(Some(err.to_string()), cx);
+                self.set_note(Some(err.text_in(&self.catalog)), cx);
             }
         }
         for (&key, tab) in &self.tabs {
@@ -1498,7 +1499,7 @@ impl Workbench {
         let project = self.workspace().project();
         let empty = || vec![SharedString::from(self.catalog.tr("workbench-list-empty"))];
         if key == PROBLEMS {
-            let lines: Vec<_> = problems(self.workspace())
+            let lines: Vec<_> = problems_in(self.workspace(), &self.catalog)
                 .into_iter()
                 .map(|p| format!("{} {}", p.visual_id, p.text).into())
                 .collect();
@@ -1687,6 +1688,7 @@ impl Workbench {
             action,
             &self.actor,
             now_ms(),
+            &self.catalog,
         ) {
             Ok(true) => self.changed(Ok(()), cx),
             Ok(false) => {
@@ -1694,7 +1696,7 @@ impl Workbench {
                 self.refresh_trees(None, cx);
                 self.set_note(None, cx);
             }
-            Err(error) => self.set_note(Some(error), cx),
+            Err(error) => self.set_note(Some(error.text_in(&self.catalog)), cx),
         }
     }
 
@@ -1734,7 +1736,8 @@ impl Workbench {
             return ok;
         }
         self.capture_prev_risks();
-        let res = local::apply_edit(&mut self.workspace, edit, &self.actor, now_ms());
+        let res = local::apply_edit(&mut self.workspace, edit, &self.actor, now_ms())
+            .map_err(|e| e.text_in(&self.catalog));
         let ok = res.is_ok();
         self.changed_skipping(res, skip, cx);
         ok
@@ -1818,7 +1821,8 @@ impl Workbench {
             return;
         }
         self.capture_prev_risks();
-        let res = local::apply_edit(&mut self.workspace, &edit, &self.actor, now_ms());
+        let res = local::apply_edit(&mut self.workspace, &edit, &self.actor, now_ms())
+            .map_err(|e| e.text_in(&self.catalog));
         if res.is_ok() {
             self.picked = None;
         }
@@ -1887,7 +1891,7 @@ impl Workbench {
                 } else {
                     local::redo
                 };
-                let res = step(&mut self.workspace);
+                let res = step(&mut self.workspace).map_err(|e| e.text_in(&self.catalog));
                 self.changed(res, cx);
             }
             "toggle-explorer" => self.toggle_dock(DockPlacement::Left, window, cx),
@@ -2154,7 +2158,7 @@ impl Workbench {
                             tab.update(cx, |t, cx| t.focus_added_row_with(added, p, window, cx));
                         }
                     }
-                    Err(e) => self.set_note(Some(e.to_string()), cx),
+                    Err(e) => self.set_note(Some(e.text_in(&self.catalog)), cx),
                 }
             }
             "grid-delete-rows" => {
@@ -2173,7 +2177,7 @@ impl Workbench {
                     Ok(edit) => {
                         self.apply_edit(&edit, cx);
                     }
-                    Err(e) => self.set_note(Some(e.to_string()), cx),
+                    Err(e) => self.set_note(Some(e.text_in(&self.catalog)), cx),
                 }
             }
             "grid-paste" => {
@@ -2190,7 +2194,7 @@ impl Workbench {
                     Ok(edit) => {
                         self.apply_edit(&edit, cx);
                     }
-                    Err(e) => self.set_note(Some(e.to_string()), cx),
+                    Err(e) => self.set_note(Some(e.text_in(&self.catalog)), cx),
                 }
             }
             _ => {}
@@ -2505,7 +2509,9 @@ impl Workbench {
             let Some(folder) = &self.folder else {
                 return Err(self.catalog.tr("workbench-report-save"));
             };
-            let reviews = folder.load_reviews().map_err(|e| e.to_string())?;
+            let reviews = folder
+                .load_reviews()
+                .map_err(|e| e.text_in(&self.catalog))?;
             effective.profile.review = reviews.threads();
         }
         Ok(effective)
@@ -2589,6 +2595,7 @@ impl Workbench {
             &effective,
             path,
         )
+        .map_err(|e| e.text_in(&self.catalog))
     }
 
     pub(super) fn export_trace_svg(
@@ -2633,7 +2640,7 @@ impl Workbench {
                         Ok(()) => w.catalog.tr("workbench-trace-export-saved"),
                         Err(error) => w.catalog.tr_with(
                             "workbench-trace-export-error",
-                            &[("error", &error.to_string())],
+                            &[("error", &error.text_in(&w.catalog))],
                         ),
                     };
                     w.set_note(Some(note), cx);
@@ -2719,7 +2726,7 @@ impl Workbench {
             let _ = this.update_in(cx, |w, window, cx| {
                 if w.workspace_generation == stamp.generation() {
                     let success = result.is_ok();
-                    let (Ok(note) | Err(note)) = result;
+                    let note = result.unwrap_or_else(|e| e.text_in(&w.catalog));
                     w.set_note(Some(note.clone()), cx);
                     if success {
                         widgets::toast(window, Notification::success(note), cx);
@@ -2789,6 +2796,7 @@ impl Workbench {
             item,
             id,
             name,
+            language: self.catalog.language(),
         };
         if !self.apply_edit(&edit, cx) {
             return None;
@@ -2819,6 +2827,7 @@ impl Workbench {
                     pack: Arc::clone(&self.library),
                     item,
                     system,
+                    language: self.catalog.language(),
                 },
                 cx,
             )
@@ -2845,6 +2854,7 @@ impl Workbench {
                 &aegis_client::commands::Edit::ReaddBasePart {
                     pack: Arc::clone(&self.library),
                     link,
+                    language: self.catalog.language(),
                 },
                 cx,
             )
@@ -3322,7 +3332,7 @@ impl Workbench {
         } else {
             preview(self.workspace(), &edits, &self.actor, now_ms())
                 .map(|w| w.changes)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.text_in(&self.catalog))
         };
         WhatIfView {
             choices,

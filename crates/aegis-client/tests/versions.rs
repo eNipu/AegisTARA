@@ -294,7 +294,9 @@ fn history_limits_hold() -> TestResult {
         .commit_as(sig, sig, "HEAD", "fan", tree, vec![head])?
         .to_string();
     match store.files(&id) {
-        Err(VersionError::TooLarge { what, .. }) => assert!(what.contains("entries"), "{what}"),
+        Err(VersionError::TooLarge { what, .. }) => {
+            assert!(what.to_string().contains("files and folders"), "{what}")
+        }
         other => panic!("expected TooLarge, got {other:?}"),
     }
     assert_eq!(store.list()?.len(), 5);

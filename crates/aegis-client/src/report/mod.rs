@@ -41,6 +41,7 @@ pub use xlsx::{
     risk_register_xlsx,
 };
 
+use crate::phrase::{Explain, Phrase};
 use crate::time::format_ms;
 use crate::versions::VersionIdentity;
 use crate::workspace::Workspace;
@@ -110,19 +111,19 @@ pub fn export_evidence_bytes(
     ctx: &ReportContext,
     opts: &ReportOptions,
     revision: EvidenceRevision,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Phrase> {
     use crate::systems::{missing_system_names, view_names, view_of_names};
 
     if ctx.unsaved {
-        return Err("Evidence requires a saved or confirmed revision".to_owned());
+        return Err("Evidence requires a saved or confirmed revision".into());
     }
     if kind == ExportKind::TreeSvg {
-        return Err("Tree SVG does not support evidence exports".to_owned());
+        return Err("Tree SVG does not support evidence exports".into());
     }
     if let EvidenceRevision::ServerConfirmed(seq) = revision
         && (seq != ws.confirmed_seq() || seq != ctx.seq || ws.pending_batches() != 0)
     {
-        return Err("Evidence requires the workspace's confirmed server sequence".to_owned());
+        return Err("Evidence requires the workspace's confirmed server sequence".into());
     }
 
     let project = ws.project();
@@ -130,13 +131,8 @@ pub fn export_evidence_bytes(
     let view = view_of_names(project, requested);
     let missing = missing_system_names(project, requested);
     if !requested.is_empty() && (view.is_all() || !missing.is_empty()) {
-        let names = if missing.is_empty() {
-            requested
-        } else {
-            &missing
-        };
-        let shown: String = format!("{names:?}").chars().take(240).collect();
-        return Err(format!("Unknown evidence systems: {shown}"));
+        // The names themselves stay out of the error (rule R6).
+        return Err("The project has no system with a name the evidence asks for".into());
     }
 
     // The register is a data file and stays English.
@@ -148,7 +144,7 @@ pub fn export_evidence_bytes(
     let (label, value) = match revision {
         EvidenceRevision::LocalSaved => (
             "evidence-saved",
-            project.snapshot_digest().map_err(|e| e.to_string())?,
+            project.snapshot_digest().map_err(|e| e.phrase())?,
         ),
         EvidenceRevision::ServerConfirmed(seq) => ("evidence-confirmed", seq.to_string()),
     };
@@ -198,14 +194,14 @@ pub fn export_evidence_bytes(
         }
         ExportKind::ReportPdf => {
             pdf::render_pdf(&doc::evidence_doc(ws, ctx, opts, rows, &words), ctx)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.phrase())
         }
         ExportKind::ReportDocx => Ok(docx::report_docx(&doc::evidence_doc(
             ws, ctx, opts, rows, &words,
         ))?),
         ExportKind::ReportXlsx => Ok(workbook(ws, ctx, opts, &view, Some(rows))),
         ExportKind::RiskRegister => Ok(csv::evidence_csv(ws, ctx, &view, &rows).into_bytes()),
-        ExportKind::TreeSvg => Err("Tree SVG does not support evidence exports".to_owned()),
+        ExportKind::TreeSvg => Err("Tree SVG does not support evidence exports".into()),
     }
 }
 
@@ -247,7 +243,7 @@ pub fn export_report_bytes(
     opts: &ReportOptions,
     tree: Option<aegis_model::TreeId>,
     residual: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Phrase> {
     export_bytes(ws, kind, ctx, opts, tree, residual)
 }
 
@@ -266,11 +262,11 @@ pub(crate) fn export_bytes(
     opts: &ReportOptions,
     tree: Option<aegis_model::TreeId>,
     residual: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Phrase> {
     match kind {
         ExportKind::Report => Some(report_html_with_options(ws, ctx, opts).into_bytes()),
         ExportKind::ReportPdf => {
-            Some(report_pdf_with_options(ws, ctx, opts).map_err(|e| e.to_string())?)
+            Some(report_pdf_with_options(ws, ctx, opts).map_err(|e| e.phrase())?)
         }
         ExportKind::ReportDocx => Some(report_docx(&doc::report_doc_with_options(ws, ctx, opts))?),
         ExportKind::ReportXlsx => {
@@ -283,7 +279,7 @@ pub(crate) fn export_bytes(
             .and_then(|t| tree_svg(ws, t, residual))
             .map(String::into_bytes),
     }
-    .ok_or_else(|| "there is nothing to export".to_owned())
+    .ok_or(Phrase::Fixed("there is nothing to export"))
 }
 
 /// Who exports what, for the watermark and the title page.

@@ -23,6 +23,8 @@ use aegis_model::{
 };
 
 use crate::commands::EditError;
+use crate::i18n::Language;
+use crate::phrase::Phrase;
 use crate::view::Selection;
 
 /// Attribute key of the system a base link belongs to.
@@ -153,11 +155,13 @@ pub struct BasePart {
 }
 
 /// The error for a key this methodology does not have, the key cut short (L33).
-fn lacks(what: &str, key: &str) -> EditError {
+pub(crate) fn lacks(what: &'static str, key: &str) -> EditError {
     let key: String = key.chars().take(MAX_KEY_SHOWN).collect();
-    EditError::Library(format!(
-        "the template needs the {what} {key}, which this methodology does not have"
-    ))
+    EditError::Library(
+        Phrase::new("library-methodology-lacks")
+            .with_phrase("what", Phrase::new(what))
+            .with("key", key),
+    )
 }
 
 impl BasePart {
@@ -261,7 +265,7 @@ fn template_parts(
         out.push(part(PartKind::Component, &c.name, None, &[(Name, &c.name)]));
         for i in &c.interfaces {
             m.interface_kind(&i.kind)
-                .ok_or_else(|| lacks("interface kind", &i.kind))?;
+                .ok_or_else(|| lacks("vocab-interface-kind", &i.kind))?;
             let values = [(Name, i.name.as_str()), (Kind, &i.kind)];
             out.push(part(PartKind::Interface, &i.name, Some(&c.name), &values));
         }
@@ -270,7 +274,7 @@ fn template_parts(
         let set = a
             .properties
             .iter()
-            .map(|k| m.property(k).ok_or_else(|| lacks("security property", k)))
+            .map(|k| m.property(k).ok_or_else(|| lacks("vocab-property", k)))
             .collect::<Result<PropertySet, EditError>>()?;
         let keys: Vec<&str> = set.iter().filter_map(|p| m.property_key(p)).collect();
         let values = [(Name, a.name.as_str()), (Properties, &keys.join(","))];
@@ -278,7 +282,7 @@ fn template_parts(
     }
     for t in &template.threats {
         m.threat_category(&t.category)
-            .ok_or_else(|| lacks("threat category", &t.category))?;
+            .ok_or_else(|| lacks("vocab-threat-category", &t.category))?;
         let values = [(Name, t.name.as_str()), (Category, &t.category)];
         out.push(part(PartKind::Threat, &t.name, None, &values));
     }
@@ -1308,6 +1312,7 @@ pub(crate) fn readd_part_ops(
     pack: &LibraryPack,
     link: ElementId,
     p: &Provenance,
+    language: Language,
 ) -> Result<Vec<Op>, EditError> {
     let links = base_links(project);
     let link = links
@@ -1340,6 +1345,7 @@ pub(crate) fn readd_part_ops(
         project,
         pack,
         prov: Provenance::catalog(p.actor(), p.timestamp_ms()),
+        language,
     }
     .part_ops(i, &mut Made::default())
 }
@@ -1511,6 +1517,7 @@ pub(crate) fn review_ops(
     system: ElementId,
     take_base: &[bool],
     provenance: &Provenance,
+    language: Language,
 ) -> Result<Vec<Op>, EditError> {
     let mut r = review_parts(project, pack, system)?
         .ok_or_else(|| EditError::Library("there is nothing to review".into()))?;
@@ -1569,7 +1576,7 @@ pub(crate) fn review_ops(
     }
     let prov = Provenance::catalog(provenance.actor(), provenance.timestamp_ms());
     let name = project.element(system).ok_or(EditError::Missing)?.name();
-    let description = crate::templates::answer_description(pack, &review.template);
+    let description = crate::templates::answer_description(pack, &review.template, language);
     for switch in &r.switches {
         let (id, answer) =
             crate::templates::switch_answer_ops(system, name, &description, switch, &prov)?;
@@ -1587,6 +1594,7 @@ pub(crate) fn review_ops(
         project,
         pack,
         prov,
+        language,
     };
     let mut made = Made::default();
     for &(row, i) in &r.added {
@@ -1626,6 +1634,8 @@ struct Adding<'a> {
     project: &'a Project,
     pack: &'a LibraryPack,
     prov: Provenance,
+    /// The language of the notes on new trees.
+    language: Language,
 }
 
 impl Adding<'_> {
@@ -1791,6 +1801,7 @@ impl Adding<'_> {
                 self.map,
                 self.prov.actor(),
                 self.prov.timestamp_ms(),
+                self.language,
             )?;
             ops.extend(tree_ops);
             self.link_nodes(&mut ops, tree, Some(p.part.clone()), nodes)?;

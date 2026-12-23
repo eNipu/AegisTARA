@@ -972,7 +972,8 @@ mod tests {
             selected_tree: Some(tree),
             ..crate::view::UiState::default()
         };
-        let original = crate::suggest::suggest_tree_nodes(&ws, &ui).expect("suggestions");
+        let original = crate::suggest::suggest_tree_nodes(&ws, &ui, &crate::i18n::english())
+            .expect("suggestions");
         ws.set_suggestions(Some(original.clone())).expect("stage");
         let before = ws.project().snapshot_digest().expect("snapshot");
         let undo = ws.edits().count();

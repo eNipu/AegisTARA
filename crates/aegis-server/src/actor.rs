@@ -1053,15 +1053,17 @@ impl<S: ProjectStore> Actor<S> {
     }
 }
 
+/// The company library item named by the origin note on the last line of
+/// `text`. The sentence is in the language of the window that wrote it; only
+/// the reference `(company-library 1, item <id>)` is the same in all of them.
 fn attributed_company_item(text: &str) -> Option<Uuid> {
     let line = text.rsplit('\n').next()?;
-    let rest = line.strip_prefix("Copied from library ")?;
-    let (title, after_marker) = rest.split_once(" (company-library 1, item ")?;
+    let (title, after_marker) = line.split_once(" (company-library 1, item ")?;
     if title.trim().is_empty() {
         return None;
     }
     let (raw_id, after_id) = after_marker.split_once(')')?;
-    if !(after_id.is_empty() || after_id.starts_with(", ") || after_id.starts_with('.')) {
+    if !(after_id.is_empty() || after_id.starts_with(", ") || after_id.starts_with(['.', '。'])) {
         return None;
     }
     let id = Uuid::parse_str(raw_id).ok()?;

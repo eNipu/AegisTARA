@@ -7,7 +7,9 @@
 use aegis_model::ElementRef;
 
 use crate::commands::Edit;
+use crate::explain::too_many_bytes;
 use crate::item_text::{format_markdown_text, lint_markdown_text};
+use crate::phrase::Phrase;
 
 /// Hard size cap on imported document bytes (16 MiB, standard R3).
 pub const MAX_DOC_IMPORT_BYTES: usize = 16 * 1024 * 1024;
@@ -36,19 +38,31 @@ pub struct ImportedDocument {
     pub scanned_pages: usize,
 }
 
-fn write_markdown(doc: &weavon::ast::Pandoc, ctx: &mut weavon::Context) -> Result<String, String> {
+/// This build has no converter for the format; a packaging mistake.
+const NO_CONVERTER: Phrase = Phrase::Fixed("this build cannot convert this kind of document");
+
+/// The converter refused the document; `error` is its own reason.
+fn invalid(format: &'static str, error: &dyn std::fmt::Display) -> Phrase {
+    Phrase::new("doc-import-invalid")
+        .with("format", format)
+        .with("detail", error)
+}
+
+fn write_markdown(doc: &weavon::ast::Pandoc, ctx: &mut weavon::Context) -> Result<String, Phrase> {
     let writer = weavon::formats::writer("gfm")
         .or_else(|| weavon::formats::writer("markdown"))
-        .ok_or_else(|| "weavon markdown writer unavailable".to_owned())?;
+        .ok_or(NO_CONVERTER)?;
     let opts = weavon::WriterOptions::default();
     let out = match writer {
         weavon::Writer::Text(w) => w
             .write(doc, &opts, ctx)
             .map(|s| s.to_string())
-            .map_err(|e| e.to_string())?,
+            .map_err(|e| invalid("Markdown", &e))?,
         weavon::Writer::Binary(w) => {
-            let bytes = w.write(doc, &opts, ctx).map_err(|e| e.to_string())?;
-            String::from_utf8(bytes).map_err(|e| format!("invalid UTF-8 output: {e}"))?
+            let bytes = w
+                .write(doc, &opts, ctx)
+                .map_err(|e| invalid("Markdown", &e))?;
+            String::from_utf8(bytes).map_err(|e| invalid("Markdown", &e))?
         }
     };
     Ok(out)
@@ -73,16 +87,12 @@ fn extract_chunks(doc: &weavon::ast::Pandoc, ctx: &mut weavon::Context) -> Vec<S
 pub fn import_document_bytes(
     format: ImportFormat,
     bytes: &[u8],
-) -> Result<ImportedDocument, String> {
+) -> Result<ImportedDocument, Phrase> {
     if bytes.is_empty() {
-        return Err("imported document is empty".to_owned());
+        return Err("the document is empty".into());
     }
     if bytes.len() > MAX_DOC_IMPORT_BYTES {
-        return Err(format!(
-            "imported document ({} bytes) exceeds {} byte limit",
-            bytes.len(),
-            MAX_DOC_IMPORT_BYTES
-        ));
+        return Err(too_many_bytes("size-document", MAX_DOC_IMPORT_BYTES));
     }
 
     let mut ctx = weavon::Context::pure();
@@ -90,17 +100,15 @@ pub fn import_document_bytes(
 
     let (doc, markdown, mut diagnostics, scanned_pages) = match format {
         ImportFormat::Docx => {
-            let reader = weavon::formats::reader("docx")
-                .ok_or_else(|| "weavon docx reader unavailable".to_owned())?;
+            let reader = weavon::formats::reader("docx").ok_or(NO_CONVERTER)?;
             let doc = match reader {
                 weavon::Reader::Binary(r) => r
                     .read(bytes, &reader_opts, &mut ctx)
-                    .map_err(|e| format!("invalid DOCX: {e}"))?,
+                    .map_err(|e| invalid("DOCX", &e))?,
                 weavon::Reader::Text(r) => {
-                    let s = std::str::from_utf8(bytes)
-                        .map_err(|e| format!("invalid UTF-8 DOCX: {e}"))?;
+                    let s = std::str::from_utf8(bytes).map_err(|e| invalid("DOCX", &e))?;
                     r.read(&weavon::Sources::from_text(s), &reader_opts, &mut ctx)
-                        .map_err(|e| format!("invalid DOCX: {e}"))?
+                        .map_err(|e| invalid("DOCX", &e))?
                 }
             };
             let md = write_markdown(&doc, &mut ctx)?;
@@ -112,8 +120,8 @@ pub fn import_document_bytes(
             (doc, md, diags, 0usize)
         }
         ImportFormat::Pdf => {
-            let doc = weavon::read_pdf(bytes, &reader_opts, &mut ctx)
-                .map_err(|e| format!("invalid PDF: {e}"))?;
+            let doc =
+                weavon::read_pdf(bytes, &reader_opts, &mut ctx).map_err(|e| invalid("PDF", &e))?;
             let mut scanned = 0usize;
             let mut diags = Vec::new();
             for d in ctx.diagnostics() {
@@ -126,18 +134,16 @@ pub fn import_document_bytes(
             (doc, md, diags, scanned)
         }
         ImportFormat::Markdown => {
-            let text =
-                std::str::from_utf8(bytes).map_err(|e| format!("invalid UTF-8 Markdown: {e}"))?;
-            let formatted = format_markdown_text(text)?;
-            let reader = weavon::formats::text_reader("markdown")
-                .ok_or_else(|| "weavon markdown reader unavailable".to_owned())?;
+            let text = std::str::from_utf8(bytes).map_err(|e| invalid("Markdown", &e))?;
+            let formatted = format_markdown_text(text).map_err(|e| invalid("Markdown", &e))?;
+            let reader = weavon::formats::text_reader("markdown").ok_or(NO_CONVERTER)?;
             let doc = reader
                 .read(
                     &weavon::Sources::from_text(&formatted),
                     &reader_opts,
                     &mut ctx,
                 )
-                .map_err(|e| format!("invalid Markdown: {e}"))?;
+                .map_err(|e| invalid("Markdown", &e))?;
             let diags = lint_markdown_text(&formatted)
                 .into_iter()
                 .map(|d| format!("{}: {}", d.code, d.message))

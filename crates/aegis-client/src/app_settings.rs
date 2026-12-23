@@ -445,7 +445,7 @@ pub fn license_lines(
 ) -> Vec<String> {
     if let Some(ConnectionView::Online { license, .. }) = connection {
         return match license {
-            Some(l) => l.lines(),
+            Some(l) => l.lines(catalog),
             None => vec![catalog.tr("app-settings-no-server-license")],
         };
     }

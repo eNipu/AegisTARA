@@ -3,7 +3,9 @@
 
 use aegis_proto as pb;
 
-use crate::time::format_ms;
+use crate::i18n::Catalog;
+use crate::phrase::Phrase;
+use crate::time::format_ms_lang;
 
 /// What an administrator filters the event log by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +23,7 @@ pub enum EventGroup {
 /// One line of the event log, in words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventRow {
-    /// When, in UTC.
+    /// When, in the time zone and style of the language.
     pub when: String,
     /// Who did it.
     pub who: String,
@@ -42,89 +44,76 @@ pub struct SessionRow {
     pub user: String,
     /// The device name the app gave at login.
     pub device: String,
-    /// When it began, in UTC, without the "UTC".
+    /// When it began, without the "UTC".
     pub started: String,
-    /// When it ends by itself, in UTC, without the "UTC".
+    /// When it ends by itself, without the "UTC".
     pub expires: String,
 }
 
-/// One session in words. O(1).
+/// One session in the words of `catalog`. O(1).
 #[must_use]
-pub fn session_row(s: &pb::SessionInfo) -> SessionRow {
+pub fn session_row(s: &pb::SessionInfo, catalog: &Catalog) -> SessionRow {
+    let time = |ms| {
+        format_ms_lang(ms, catalog.language())
+            .trim_end_matches(" UTC")
+            .to_owned()
+    };
     SessionRow {
         id: s.id.clone(),
         user: s.username.clone(),
         device: if s.client_name.is_empty() {
-            "unknown device".to_owned()
+            Phrase::Fixed("unknown device").text_in(catalog)
         } else {
             s.client_name.clone()
         },
         // The table titles say UTC, which saves room in narrow columns.
-        started: format_ms(s.created_ms).trim_end_matches(" UTC").to_owned(),
-        expires: format_ms(s.expires_ms).trim_end_matches(" UTC").to_owned(),
+        started: time(s.created_ms),
+        expires: time(s.expires_ms),
     }
 }
 
-/// Puts one event in words. O(1).
+/// Puts one event in the words of `catalog`. O(1).
 #[must_use]
-pub fn event_row(e: &pb::EventInfo) -> EventRow {
+pub fn event_row(e: &pb::EventInfo, catalog: &Catalog) -> EventRow {
+    use EventGroup::{AdminActions, Exports, Logins, Other};
     let d = e.detail.as_str();
-    let (group, what) = match e.kind.as_str() {
-        "login_ok" => (EventGroup::Logins, "Logged in".to_owned()),
-        "login_failed" => (
-            EventGroup::Logins,
-            match d {
-                "throttled" => "Login refused: too many failed tries".to_owned(),
-                "password_login_off" => "Password login refused: it is turned off".to_owned(),
-                _ => "Login failed".to_owned(),
-            },
+    // What happened, and whether the detail is worth showing after it.
+    let known = match e.kind.as_str() {
+        "login_ok" => Some((Logins, "event-login-ok", false)),
+        "login_failed" => Some(match d {
+            "throttled" => (Logins, "event-login-throttled", false),
+            "password_login_off" => (Logins, "event-login-password-off", false),
+            _ => (Logins, "event-login-failed", false),
+        }),
+        "logout" => Some((Logins, "event-logout", false)),
+        "password_changed" => Some((Logins, "event-password-changed", false)),
+        "export" => Some((Exports, "event-export", true)),
+        "user_created" => Some((AdminActions, "event-user-created", false)),
+        "user_updated" => Some((AdminActions, "event-user-updated", true)),
+        "user_deleted" => Some((AdminActions, "event-user-deleted", false)),
+        "project_deleted" => Some((AdminActions, "event-project-deleted", false)),
+        "baseline_created" => Some((AdminActions, "event-baseline-created", false)),
+        "password_login_changed" if d == "off" => {
+            Some((AdminActions, "event-password-login-off", false))
+        }
+        "password_login_changed" => Some((AdminActions, "event-password-login-on", false)),
+        "session_revoked" => Some((AdminActions, "event-session-revoked", true)),
+        "events_trimmed" => Some((AdminActions, "event-trimmed", true)),
+        _ => None,
+    };
+    let (group, what) = match known {
+        Some((group, id, true)) if !d.is_empty() => (
+            group,
+            catalog.tr_with(
+                "event-with-detail",
+                &[("what", &catalog.tr(id)), ("detail", d)],
+            ),
         ),
-        "logout" => (EventGroup::Logins, "Logged out".to_owned()),
-        "password_changed" => (EventGroup::Logins, "Changed their own password".to_owned()),
-        "export" => (
-            EventGroup::Exports,
-            if d.is_empty() {
-                "Exported a report or table".to_owned()
-            } else {
-                format!("Exported a report or table ({d})")
-            },
-        ),
-        "user_created" => (EventGroup::AdminActions, "Created a user".to_owned()),
-        "user_updated" => (
-            EventGroup::AdminActions,
-            if d.is_empty() {
-                "Changed a user".to_owned()
-            } else {
-                format!("Changed a user ({d})")
-            },
-        ),
-        "user_deleted" => (EventGroup::AdminActions, "Deleted a user".to_owned()),
-        "project_deleted" => (EventGroup::AdminActions, "Deleted a project".to_owned()),
-        "baseline_created" => (EventGroup::AdminActions, "Saved a baseline".to_owned()),
-        "password_login_changed" => (
-            EventGroup::AdminActions,
-            format!("Turned password login {d}"),
-        ),
-        "session_revoked" => (
-            EventGroup::AdminActions,
-            if d.is_empty() {
-                "Ended a session".to_owned()
-            } else {
-                format!("Ended a session ({d})")
-            },
-        ),
-        "events_trimmed" => (
-            EventGroup::AdminActions,
-            if d.is_empty() {
-                "Trimmed old audit events".to_owned()
-            } else {
-                format!("Trimmed old audit events ({d})")
-            },
-        ),
-        other => (EventGroup::Other, other.to_owned()),
+        Some((group, id, _)) => (group, catalog.tr(id)),
+        None => (Other, e.kind.clone()),
     };
     EventRow {
-        when: format_ms(e.at_ms),
+        when: format_ms_lang(e.at_ms, catalog.language()),
         who: e.actor.clone(),
         what,
         about: e.target.clone(),
@@ -144,6 +133,7 @@ pub fn filter(rows: &[EventRow], group: Option<EventGroup>) -> Vec<EventRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::english;
 
     fn event(kind: &str, actor: &str, target: &str, detail: &str) -> pb::EventInfo {
         pb::EventInfo {
@@ -157,13 +147,16 @@ mod tests {
 
     #[test]
     fn a_session_is_shown_with_a_device_or_a_placeholder() {
-        let row = session_row(&pb::SessionInfo {
-            id: "00ff00ff00ff00ff".into(),
-            username: "bob".into(),
-            client_name: String::new(),
-            created_ms: 1_800_000_000_000,
-            expires_ms: 1_800_043_200_000,
-        });
+        let row = session_row(
+            &pb::SessionInfo {
+                id: "00ff00ff00ff00ff".into(),
+                username: "bob".into(),
+                client_name: String::new(),
+                created_ms: 1_800_000_000_000,
+                expires_ms: 1_800_043_200_000,
+            },
+            &english(),
+        );
         assert_eq!(row.device, "unknown device");
         assert_eq!(row.id, "00ff00ff00ff00ff");
         assert!(row.started.contains("2027"), "{}", row.started);
@@ -189,7 +182,7 @@ mod tests {
             ("events_trimmed", EventGroup::AdminActions),
         ];
         for (kind, group) in cases {
-            let row = event_row(&event(kind, "alice", "x", ""));
+            let row = event_row(&event(kind, "alice", "x", ""), &english());
             assert_eq!(row.group, group, "{kind}");
             assert!(
                 !row.what.is_empty() && row.what != kind,
@@ -201,32 +194,47 @@ mod tests {
 
     #[test]
     fn a_kind_from_a_newer_server_is_shown_as_it_is() {
-        let row = event_row(&event("quantum_audit", "alice", "", ""));
+        let row = event_row(&event("quantum_audit", "alice", "", ""), &english());
         assert_eq!(row.group, EventGroup::Other);
         assert_eq!(row.what, "quantum_audit");
     }
 
     #[test]
     fn details_are_put_in_words() {
-        let off = event_row(&event("password_login_changed", "carol", "", "off"));
+        let off = event_row(
+            &event("password_login_changed", "carol", "", "off"),
+            &english(),
+        );
         assert!(off.what.contains("off"), "{}", off.what);
-        let on = event_row(&event("password_login_changed", "carol", "", "on"));
+        let on = event_row(
+            &event("password_login_changed", "carol", "", "on"),
+            &english(),
+        );
         assert!(on.what.contains(" on"), "{}", on.what);
-        let throttled = event_row(&event("login_failed", "bob", "bob", "throttled"));
+        let throttled = event_row(
+            &event("login_failed", "bob", "bob", "throttled"),
+            &english(),
+        );
         assert!(throttled.what.contains("too many"), "{}", throttled.what);
-        let refused = event_row(&event("login_failed", "bob", "bob", "password_login_off"));
+        let refused = event_row(
+            &event("login_failed", "bob", "bob", "password_login_off"),
+            &english(),
+        );
         assert!(refused.what.contains("turned off"), "{}", refused.what);
-        let plain = event_row(&event("login_failed", "bob", "bob", ""));
+        let plain = event_row(&event("login_failed", "bob", "bob", ""), &english());
         assert!(plain.what.contains("failed"), "{}", plain.what);
-        let export = event_row(&event("export", "alice", "p1", "csv"));
+        let export = event_row(&event("export", "alice", "p1", "csv"), &english());
         assert!(export.what.contains("csv"), "{}", export.what);
-        let update = event_row(&event("user_updated", "root", "bob", "admin,disabled"));
+        let update = event_row(
+            &event("user_updated", "root", "bob", "admin,disabled"),
+            &english(),
+        );
         assert!(update.what.contains("admin"), "{}", update.what);
     }
 
     #[test]
     fn the_row_carries_time_actor_and_target() {
-        let row = event_row(&event("user_created", "root", "bob", ""));
+        let row = event_row(&event("user_created", "root", "bob", ""), &english());
         assert_eq!(row.when, "15 Jan 2027 08:00 UTC");
         assert_eq!(row.who, "root");
         assert_eq!(row.about, "bob");
@@ -241,7 +249,7 @@ mod tests {
             event("export", "b", "p", "html"),
         ]
         .iter()
-        .map(event_row)
+        .map(|e| event_row(e, &english()))
         .collect();
         assert_eq!(filter(&rows, None).len(), 4);
         let exports = filter(&rows, Some(EventGroup::Exports));

@@ -697,7 +697,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
 
     let (kind, changed) = match sel {
         Selection::Component(id) => {
-            let d = pages::component_detail(ws, id)?;
+            let d = pages::component_detail_in(ws, id, catalog)?;
             let sys = if !d.system_from_parent.is_empty() {
                 d.system_from_parent
             } else {

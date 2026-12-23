@@ -45,6 +45,7 @@ use aegis_canvas::{Align, DisplayList, Item as CanvasItem, Paint, SvgTheme};
 use super::ReportContext;
 use super::doc::{Block, Figure, ReportDoc, Style};
 use super::profile::ReportOptions;
+use crate::i18n::Catalog;
 use crate::workspace::Workspace;
 
 const REGULAR: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.otf");
@@ -415,14 +416,20 @@ fn table_header(p: &mut Pages, fonts: &mut Fonts, headers: &[String], widths: &[
     p.y += height;
 }
 
-fn table_block(p: &mut Pages, fonts: &mut Fonts, headers: &[String], rows: &[Vec<String>]) {
+fn table_block(
+    p: &mut Pages,
+    fonts: &mut Fonts,
+    headers: &[String],
+    rows: &[Vec<String>],
+    words: &Catalog,
+) {
     if rows.is_empty() {
         let look = Look {
             size: BODY,
             bold: false,
             ink: Ink::Grey,
         };
-        text_block(p, fonts, "None.", look, MARGIN, CONTENT_W);
+        text_block(p, fonts, &words.tr("none"), look, MARGIN, CONTENT_W);
         return;
     }
     let widths = column_widths(fonts, headers, rows);
@@ -506,7 +513,7 @@ fn preformatted(p: &mut Pages, fonts: &mut Fonts, text: &str) {
 
 /// Places the panels of a figure: a caption, then the frame. A panel never
 /// splits across pages; it moves to the next page when it does not fit.
-fn figure_block(p: &mut Pages, fonts: &mut Fonts, figure: &Figure) {
+fn figure_block(p: &mut Pages, fonts: &mut Fonts, figure: &Figure, words: &Catalog) {
     let caption = Look {
         size: TABLE + 1.0,
         bold: false,
@@ -531,10 +538,8 @@ fn figure_block(p: &mut Pages, fonts: &mut Fonts, figure: &Figure) {
         p.y += h + 8.0;
     }
     if figure.omitted > 0 {
-        let note = format!(
-            "{} more detail panels are not drawn. The outline below lists every node.",
-            figure.omitted
-        );
+        let omitted = figure.omitted.to_string();
+        let note = words.tr_with("report-figure-omitted", &[("n", &omitted)]);
         text_block(p, fonts, &note, caption, MARGIN, CONTENT_W);
         p.y += 4.0;
     }
@@ -792,7 +797,16 @@ fn rasterize_static_svg(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
 /// its caption below. If `bytes` is not a valid image, falls back to the
 /// caption line alone.
 #[allow(clippy::cast_precision_loss)]
-fn image_block(p: &mut Pages, fonts: &mut Fonts, media_type: &str, alt: &str, bytes: &[u8]) {
+fn image_block(
+    p: &mut Pages,
+    fonts: &mut Fonts,
+    media_type: &str,
+    alt: &str,
+    bytes: &[u8],
+    words: &Catalog,
+) {
+    let size = bytes.len().to_string();
+    let caption = |id: &str| words.tr_with(id, &[("alt", alt), ("n", &size)]);
     let look = Look {
         size: BODY,
         bold: false,
@@ -821,7 +835,7 @@ fn image_block(p: &mut Pages, fonts: &mut Fonts, media_type: &str, alt: &str, by
         text_block(
             p,
             fonts,
-            &format!("Figure: {alt} ({} bytes)", bytes.len()),
+            &caption("report-image-figure"),
             look,
             MARGIN,
             CONTENT_W,
@@ -831,7 +845,7 @@ fn image_block(p: &mut Pages, fonts: &mut Fonts, media_type: &str, alt: &str, by
         text_block(
             p,
             fonts,
-            &format!("Logo: {alt} ({} bytes)", bytes.len()),
+            &caption("report-image-logo"),
             look,
             MARGIN,
             CONTENT_W,
@@ -841,6 +855,7 @@ fn image_block(p: &mut Pages, fonts: &mut Fonts, media_type: &str, alt: &str, by
 }
 
 fn layout(doc: &ReportDoc, fonts: &mut Fonts) -> Pages {
+    let words = doc.words();
     let mut p = Pages::new();
     for block in &doc.blocks {
         if p.truncated {
@@ -862,14 +877,14 @@ fn layout(doc: &ReportDoc, fonts: &mut Fonts) -> Pages {
                 text_block(&mut p, fonts, text, look, MARGIN, CONTENT_W);
                 p.y += 4.0;
             }
-            Block::Table { headers, rows } => table_block(&mut p, fonts, headers, rows),
+            Block::Table { headers, rows } => table_block(&mut p, fonts, headers, rows, &words),
             Block::Preformatted(text) => preformatted(&mut p, fonts, text),
-            Block::Figure(figure) => figure_block(&mut p, fonts, figure),
+            Block::Figure(figure) => figure_block(&mut p, fonts, figure, &words),
             Block::Image {
                 media_type,
                 alt,
                 bytes,
-            } => image_block(&mut p, fonts, media_type, alt, bytes),
+            } => image_block(&mut p, fonts, media_type, alt, bytes, &words),
         }
     }
     if p.truncated {
@@ -881,7 +896,7 @@ fn layout(doc: &ReportDoc, fonts: &mut Fonts) -> Pages {
                 size: BODY,
                 bold: true,
                 ink: Ink::Red,
-                text: "The report was cut off here: it is too long for one PDF.".to_owned(),
+                text: words.tr("report-cut-off"),
             });
         }
     }
@@ -1181,6 +1196,7 @@ fn render(
     let mut document = Document::new();
     document.set_metadata(metadata(doc, ctx));
     let total = pages.pages.len();
+    let words = doc.words();
     for (n, items) in pages.pages.iter().enumerate() {
         let size = Size::from_wh(PAGE_W, PAGE_H).ok_or(PdfError::Font)?;
         let mut page = document.start_page_with(PageSettings::new(size));
@@ -1242,7 +1258,10 @@ fn render(
             ink(Ink::Grey),
             &doc.watermark,
         );
-        let label = format!("Page {} of {total}", n + 1);
+        let label = words.tr_with(
+            "report-page-of",
+            &[("n", &(n + 1).to_string()), ("total", &total.to_string())],
+        );
         let w = fonts.width(false, &label, 7.5);
         draw_text(
             &mut surface,

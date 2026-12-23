@@ -6,6 +6,7 @@ use std::{
 };
 
 use aegis_client::commands::Command;
+use aegis_client::phrase::Explain as _;
 use aegis_client::review::{ReviewAction, ReviewChange, ReviewSnapshot, ReviewThread};
 use aegis_client::{review_folder::FolderReviews, state::ProjectView};
 use aegis_model::ReviewTarget;
@@ -114,7 +115,7 @@ impl Workbench {
         let rec = self
             .folder
             .as_ref()
-            .map(|f| f.load_reviews().map_err(|e| e.to_string()));
+            .map(|f| f.load_reviews().map_err(|e| e.text_in(&self.catalog)));
         self.local_reviews.record = rec;
         self.update_local_review_cache();
     }
@@ -243,7 +244,7 @@ impl Workbench {
             };
             let proj = self.workspace.project();
             f.append_review(proj, r, action, &self.actor, now_ms(), self.saved_seq)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.text_in(&self.catalog))?;
             self.local_reviews.write = Some((id, Ok(())));
             self.update_local_review_cache();
             self.refresh_summary(cx);

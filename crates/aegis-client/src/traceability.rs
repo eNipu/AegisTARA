@@ -333,6 +333,7 @@ pub(crate) fn element_label(
     target: aegis_model::ElementRef,
     all: bool,
     shows: &dyn Fn(Selection) -> bool,
+    words: &crate::i18n::Catalog,
 ) -> Option<String> {
     use aegis_model::{ElementRef, LinkTarget, Reason};
     Some(
@@ -362,9 +363,9 @@ pub(crate) fn element_label(
                         e.name()
                     )
                 }
-                ElementRef::ItemDescription => "Item description".to_owned(),
-                ElementRef::ItemScope => "Item scope".to_owned(),
-                _ => "Project".to_owned(),
+                ElementRef::ItemDescription => words.tr("item-description"),
+                ElementRef::ItemScope => words.tr("item-scope"),
+                _ => words.tr("review-target-project"),
             },
         },
     )
@@ -504,7 +505,7 @@ pub fn open_note_rows(
                         if gone {
                             all.then(|| catalog.tr("review-gone"))
                         } else {
-                            element_label(project, elem, all, shows)
+                            element_label(project, elem, all, shows, catalog)
                         }
                     }
                     _ => all.then(|| catalog.tr("review-gone")),
@@ -536,11 +537,12 @@ pub fn external_ref_rows(
     ws: &Workspace,
     all: bool,
     shows: &dyn Fn(Selection) -> bool,
+    catalog: &crate::i18n::Catalog,
 ) -> Vec<Vec<String>> {
     let project = ws.project();
     let mut out = Vec::new();
     for (target, refs, _) in project.all_external_refs() {
-        let Some(element) = element_label(project, target, all, shows) else {
+        let Some(element) = element_label(project, target, all, shows, catalog) else {
             continue;
         };
         out.extend(refs.iter().map(|r| {
@@ -573,7 +575,7 @@ pub fn trace_link_rows(
         .trace_links()
         .filter_map(|(from, to, link, _)| {
             Some(vec![
-                element_label(project, from, all, shows)?,
+                element_label(project, from, all, shows, catalog)?,
                 project
                     .methodology()
                     .vocabulary_label(
@@ -583,7 +585,7 @@ pub fn trace_link_rows(
                     )
                     .unwrap_or(&link.kind)
                     .to_owned(),
-                element_label(project, to, all, shows)?,
+                element_label(project, to, all, shows, catalog)?,
                 catalog.tr(if project.is_suspect(from, to) {
                     "trace-suspect"
                 } else {

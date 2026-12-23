@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use aegis_client::commands::Edit;
+use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::{MAX_REMEMBERED_VIEWS, Settings};
 use aegis_client::systems::{SystemView, reveal, view_commands, view_menu};
 use aegis_client::view::Selection;
@@ -11,6 +12,10 @@ use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::{
     ComponentId, ControlId, ElementId, ElementKind, ItemRef, Methodology, Op, Provenance,
 };
+
+fn english() -> Catalog {
+    Catalog::load(Language::En)
+}
 
 fn workspace() -> Workspace {
     Workspace::empty(Arc::new(Methodology::iso21434_r155().expect("builtin")))
@@ -111,10 +116,10 @@ fn toggled_and_normalized() {
 
 #[test]
 fn menu_counts_and_chip_text() {
-    assert!(view_menu(workspace().project(), &SystemView::all()).is_none());
+    assert!(view_menu(workspace().project(), &SystemView::all(), &english()).is_none());
     let (ws, [brake, adas, gateway]) = fixture();
     let p = ws.project();
-    let m = view_menu(p, &SystemView::all()).expect("menu");
+    let m = view_menu(p, &SystemView::all(), &english()).expect("menu");
     assert_eq!(m.total, 6);
     assert_eq!(m.unassigned, 1);
     assert!(m.all);
@@ -131,27 +136,27 @@ fn menu_counts_and_chip_text() {
     assert!(m.choices.iter().all(|c| !c.checked));
 
     // Names in ID order: Brake, ADAS, Gateway were created in that order.
-    let one = view_menu(p, &SystemView::only(brake)).expect("menu");
+    let one = view_menu(p, &SystemView::only(brake), &english()).expect("menu");
     assert_eq!(
         (one.chip.as_str(), one.chip_short.as_str()),
         ("Brake", "Brake")
     );
     assert!(!one.all);
     assert!(one.choices.iter().any(|c| c.id == brake && c.checked));
-    let two = view_menu(p, &SystemView::of([brake, adas])).expect("menu");
+    let two = view_menu(p, &SystemView::of([brake, adas]), &english()).expect("menu");
     assert_eq!(two.chip, "Brake + ADAS");
     assert_eq!(two.chip_short, "Brake +1");
-    let three = view_menu(p, &SystemView::of([brake, adas, gateway])).expect("menu");
+    let three = view_menu(p, &SystemView::of([brake, adas, gateway]), &english()).expect("menu");
     assert_eq!(three.chip, "Brake +2");
     assert_eq!(three.chip_short, "Brake +2");
 }
 
 #[test]
 fn palette_entries() {
-    assert!(view_commands(workspace().project(), &SystemView::all()).is_empty());
+    assert!(view_commands(workspace().project(), &SystemView::all(), &english()).is_empty());
     let (ws, [brake, adas, gateway]) = fixture();
     let p = ws.project();
-    let cmds = view_commands(p, &SystemView::all());
+    let cmds = view_commands(p, &SystemView::all(), &english());
     let labels: Vec<&str> = cmds.iter().map(|c| c.label.as_str()).collect();
     assert_eq!(
         labels,
@@ -165,7 +170,7 @@ fn palette_entries() {
     assert!(cmds[0].view.is_all());
     assert_eq!(cmds[1].view, SystemView::only(brake));
 
-    let cmds = view_commands(p, &SystemView::only(adas));
+    let cmds = view_commands(p, &SystemView::only(adas), &english());
     let labels: Vec<&str> = cmds.iter().map(|c| c.label.as_str()).collect();
     assert_eq!(
         labels,

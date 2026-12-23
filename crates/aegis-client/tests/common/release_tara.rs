@@ -10,6 +10,7 @@
 
 use aegis_client::commands::{Edit, TREATMENTS};
 use aegis_client::diagram::{item_diagram_source, set_item_diagram_edits};
+use aegis_client::i18n::{Catalog, Language};
 use aegis_model::{
     AssetId, AssumptionId, ClaimId, ComponentId, ControlId, ControlStatus, DamageId, DataFlowId,
     ElementId, ElementKind, ElementRef, GateKind, GoalId, InterfaceId, ItemRef, NodeId, Project,
@@ -146,7 +147,7 @@ pub fn build(d: &mut impl Driver) -> Tara {
             text: ja.into(),
         });
     }
-    for edit in set_item_diagram_edits(&d.project(), SKETCH) {
+    for edit in set_item_diagram_edits(&d.project(), SKETCH, &Catalog::load(Language::En)) {
         d.edit(edit);
     }
     let system = ElementId::new_v7();

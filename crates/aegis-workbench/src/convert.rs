@@ -41,6 +41,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aegis_client::folder::{WorkspaceFolder, is_workspace};
+use aegis_client::phrase::{Explain, Phrase};
 use aegis_client::versions::{MAX_NAME_CHARS, VersionIdentity, VersionStore};
 use aegis_model::{Methodology, MethodologyPin, Project};
 use aegis_server::actor::Loaded;
@@ -141,7 +142,7 @@ pub struct Conversion {
 #[derive(Debug)]
 pub enum ConvertError {
     /// The old folder cannot be read.
-    Read(String),
+    Read(Phrase),
     /// It holds no project.
     NoProject,
     /// It was made with another methodology or version (key and version
@@ -162,29 +163,39 @@ pub enum ConvertError {
     /// The staging folder named `path` exists and is not one of ours.
     StagingInUse { path: String },
     /// The new folder cannot be written.
-    Write(String),
+    Write(Phrase),
     /// Stopped by [`ConvertStop`].
     Stopped,
 }
 
+impl Explain for ConvertError {
+    fn phrase(&self) -> Phrase {
+        let failed = |id, error: &Phrase| Phrase::new(id).with_phrase("error", error.clone());
+        match self {
+            Self::Read(e) => failed("convert-error-read", e),
+            Self::NoProject => Phrase::new("convert-error-no-project"),
+            Self::OtherMethodology { found, expected } => Phrase::new("convert-error-methodology")
+                .with("found", found)
+                .with("expected", expected),
+            Self::Locked => Phrase::new("convert-error-locked"),
+            Self::Symlink { path } => Phrase::new("convert-error-symlink").with("path", path),
+            Self::TooManyFiles { max } => Phrase::new("convert-error-too-many").with("max", max),
+            Self::FileTooLarge { path, max } => Phrase::new("convert-error-file-too-large")
+                .with("path", path)
+                .with("max", max),
+            Self::TooLarge { max } => Phrase::new("convert-error-too-large").with("max", max),
+            Self::NoFreeName => Phrase::new("convert-error-no-name"),
+            Self::StagingInUse { path } => Phrase::new("convert-error-in-way").with("path", path),
+            Self::Write(e) => failed("convert-error-write", e),
+            Self::Stopped => Phrase::new("convert-error-stopped"),
+        }
+    }
+}
+
+/// The English text, for logs.
 impl fmt::Display for ConvertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Read(e) => write!(f, "cannot read the old project folder: {e}"),
-            Self::NoProject => write!(f, "the folder holds no project"),
-            Self::OtherMethodology { found, expected } => {
-                write!(f, "the folder uses {found}, but this app opens {expected}")
-            }
-            Self::Locked => write!(f, "the old project folder is open in another app"),
-            Self::Symlink { path } => write!(f, "the old folder holds a symbolic link: {path}"),
-            Self::TooManyFiles { max } => write!(f, "the old folder holds more than {max} files"),
-            Self::FileTooLarge { path, max } => write!(f, "the file {path} is over {max} bytes"),
-            Self::TooLarge { max } => write!(f, "the old folder holds more than {max} bytes"),
-            Self::NoFreeName => write!(f, "no free name for the converted folder"),
-            Self::StagingInUse { path } => write!(f, "{path} is in the way; move or remove it"),
-            Self::Write(e) => write!(f, "cannot write the converted folder: {e}"),
-            Self::Stopped => write!(f, "the conversion was stopped"),
-        }
+        self.phrase().fmt(f)
     }
 }
 
@@ -228,7 +239,7 @@ pub fn convert_with(
     let source = fs::canonicalize(source).map_err(read)?;
     let (name, parent) = match (source.file_name(), source.parent()) {
         (Some(n), Some(p)) => (n.to_os_string(), p.to_path_buf()),
-        _ => return Err(ConvertError::Read("the folder has no name".into())),
+        _ => return Err(ConvertError::Read(Phrase::Fixed("the folder has no name"))),
     };
     let lock = lock_shared(&source)?;
     let manifest = read_capped(&source.join(MANIFEST)).map_err(read)?;
@@ -558,22 +569,30 @@ impl OldStore {
             .map_err(read)?;
         let (store, project_id, loaded, methodology, baselines, figures, reviews, memberships) =
             runtime.block_on(async {
-                let store = FolderStore::open_existing(archive).map_err(read)?;
-                let metas = store.list(1).await.map_err(read)?;
+                let store = FolderStore::open_existing(archive).map_err(read_archive)?;
+                let metas = store.list(1).await.map_err(read_archive)?;
                 let meta = metas.into_iter().next().ok_or(ConvertError::NoProject)?;
                 let methodology = methodology_of(&meta, methodology)?;
                 let loaded = store
                     .load(meta.id)
                     .await
-                    .map_err(read)?
+                    .map_err(read_archive)?
                     .ok_or(ConvertError::NoProject)?;
-                let baselines = store.list_baselines(meta.id).await.map_err(read)?;
-                let figures = store.list_figures(meta.id).await.map_err(read)?.len();
-                let reviews = store.review_entries(meta.id).await.map_err(read)?.len();
+                let baselines = store.list_baselines(meta.id).await.map_err(read_archive)?;
+                let figures = store
+                    .list_figures(meta.id)
+                    .await
+                    .map_err(read_archive)?
+                    .len();
+                let reviews = store
+                    .review_entries(meta.id)
+                    .await
+                    .map_err(read_archive)?
+                    .len();
                 let memberships = store
                     .project_memberships(meta.id)
                     .await
-                    .map_err(read)?
+                    .map_err(read_archive)?
                     .len();
                 Ok((
                     store,
@@ -588,7 +607,7 @@ impl OldStore {
             })?;
         let changes = loaded.ops.last().map_or(loaded.snapshot.seq, |op| op.seq);
         let project = Loaded::rebuild(loaded, methodology)
-            .map_err(read)?
+            .map_err(read_archive)?
             .project()
             .clone();
         Ok(Self {
@@ -611,9 +630,9 @@ impl OldStore {
     fn load_baseline(&self, meta: &BaselineMeta) -> Result<Vec<u8>, ConvertError> {
         self.runtime
             .block_on(self.store.load_baseline(self.project_id, meta.id))
-            .map_err(read)?
+            .map_err(read_archive)?
             .map(|(_, bytes)| bytes)
-            .ok_or_else(|| read("the baseline is gone"))
+            .ok_or(ConvertError::Read(Phrase::Fixed("the baseline is gone")))
     }
 
     /// Writes every old baseline as a version in `staging`'s history, oldest
@@ -734,12 +753,18 @@ fn is_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
-fn read(e: impl fmt::Display) -> ConvertError {
-    ConvertError::Read(shown(&e.to_string()))
+fn read(e: impl Explain) -> ConvertError {
+    ConvertError::Read(e.phrase())
 }
 
-fn write(e: impl fmt::Display) -> ConvertError {
-    ConvertError::Write(e.to_string())
+/// An error of the archive's store, which has its text in English only.
+fn read_archive(e: impl fmt::Display) -> ConvertError {
+    let detail = shown(&e.to_string());
+    ConvertError::Read(Phrase::new("convert-error-archive").with("detail", detail))
+}
+
+fn write(e: impl Explain) -> ConvertError {
+    ConvertError::Write(e.phrase())
 }
 
 /// At most `SHOWN_CHARS` characters of a value read from the old folder,

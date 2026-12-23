@@ -257,7 +257,7 @@ fn an_oversized_journal_is_refused() {
         .expect("set len");
     let result = WorkspaceFolder::open(&dir, m);
     assert!(
-        matches!(&result, Err(FolderError::Journal { problem }) if problem.contains("larger")),
+        matches!(&result, Err(FolderError::Journal { problem }) if problem.to_string().contains("larger")),
         "{result:?}"
     );
     let _ = fs::remove_dir_all(&dir);

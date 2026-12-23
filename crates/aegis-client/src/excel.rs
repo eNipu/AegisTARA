@@ -15,6 +15,8 @@ use aegis_model::{
     RiskTreatment, ThreatId,
 };
 
+use crate::phrase::{Explain as _, Phrase};
+
 /// Maximum `.xlsx` archive size in bytes (16 MiB).
 pub const MAX_XLSX_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum number of ZIP entries in a `.xlsx` archive.
@@ -257,7 +259,7 @@ pub struct UnmappedRow {
     /// 1-based row number in the worksheet.
     pub row_number: usize,
     /// Human-readable reason why the row was skipped or partially unmapped.
-    pub reason: String,
+    pub reason: Phrase,
     /// Raw cell values of the row.
     pub values: Vec<String>,
 }
@@ -301,23 +303,27 @@ pub struct ExcelPreview {
 }
 
 impl ExcelPreview {
-    /// Summary sentence for the UI and notices.
+    /// Summary sentence for the UI and notices, in English.
     #[must_use]
     pub fn summary(&self) -> String {
-        format!(
-            "{} row(s) mapped ({} component(s), {} system(s), {} asset(s), {} damage(s), {} threat(s), {} control(s), {} goal(s), {} claim(s), {} link/update operation(s)); {} unmapped row(s).",
-            self.mapped_rows,
-            self.components_to_add,
-            self.systems_to_add,
-            self.assets_to_add,
-            self.damages_to_add,
-            self.threats_to_add,
-            self.controls_to_add,
-            self.goals_to_add,
-            self.claims_to_add,
-            self.updates_and_links,
-            self.unmapped_rows.len()
-        )
+        self.summary_phrase().to_string()
+    }
+
+    /// Summary sentence for the UI and notices.
+    #[must_use]
+    pub fn summary_phrase(&self) -> Phrase {
+        Phrase::new("excel-summary")
+            .with("rows", self.mapped_rows)
+            .with("components", self.components_to_add)
+            .with("systems", self.systems_to_add)
+            .with("assets", self.assets_to_add)
+            .with("damages", self.damages_to_add)
+            .with("threats", self.threats_to_add)
+            .with("controls", self.controls_to_add)
+            .with("goals", self.goals_to_add)
+            .with("claims", self.claims_to_add)
+            .with("links", self.updates_and_links)
+            .with("unmapped", self.unmapped_rows.len())
     }
 }
 
@@ -1136,7 +1142,7 @@ pub fn preview_import(
             preview.unmapped_rows.push(UnmappedRow {
                 sheet: sheet.name.clone(),
                 row_number: *row_num,
-                reason: "no mapped element columns have values in this row".to_owned(),
+                reason: "no mapped element columns have values in this row".into(),
                 values: row.clone(),
             });
             continue;
@@ -1146,9 +1152,7 @@ pub fn preview_import(
             preview.unmapped_rows.push(UnmappedRow {
                 sheet: sheet.name.clone(),
                 row_number: *row_num,
-                reason: format!(
-                    "threat \"{threat_name}\" requires an asset name in the mapped asset column"
-                ),
+                reason: "a threat scenario needs an asset name in the mapped asset column".into(),
                 values: row.clone(),
             });
             continue;
@@ -1263,7 +1267,7 @@ pub fn preview_import(
             preview.unmapped_rows.push(UnmappedRow {
                 sheet: sheet.name.clone(),
                 row_number: *row_num,
-                reason: reason.to_owned(),
+                reason: reason.into(),
                 values: row.clone(),
             });
             continue;
@@ -1514,7 +1518,7 @@ pub fn preview_import(
                 preview.unmapped_rows.push(UnmappedRow {
                     sheet: sheet.name.clone(),
                     row_number: *row_num,
-                    reason: "methodology has no threat categories".to_owned(),
+                    reason: "methodology has no threat categories".into(),
                     values: row.clone(),
                 });
                 continue;
@@ -1587,7 +1591,7 @@ pub fn preview_import(
             match sim.apply(op.clone()) {
                 Ok(inverse) => inverses.push(inverse),
                 Err(error) => {
-                    failed = Some(error.to_string());
+                    failed = Some(error.phrase());
                     break;
                 }
             }
@@ -1791,7 +1795,12 @@ mod tests {
         );
         assert_eq!(preview.unmapped_rows.len(), 1);
         assert_eq!(preview.unmapped_rows[0].row_number, 5);
-        assert!(preview.unmapped_rows[0].reason.contains("scaling"));
+        assert!(
+            preview.unmapped_rows[0]
+                .reason
+                .to_string()
+                .contains("scaling")
+        );
     }
 
     /// Two rows naming the same goal, claim and party, then the same

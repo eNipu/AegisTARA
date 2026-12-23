@@ -23,8 +23,9 @@ use aegis_model::{
     Op, Project, PropertySet, Provenance, ThreatId, TreeId,
 };
 
-use crate::base::{self, PartKind};
+use crate::base::{self, PartKind, lacks};
 use crate::commands::{EditError, live_system};
+use crate::i18n::{Language, shared};
 use crate::view::Selection;
 
 /// Attribute key of the template a system was made from.
@@ -36,8 +37,6 @@ pub const TEMPLATE_VERSION_KEY: &str = "template-version";
 const ANSWER_PREFIX: &str = "ip-";
 /// Most characters of a condition name or description made here.
 const MAX_CONDITION_TEXT: usize = 256;
-/// Most characters of a pack key shown in an error.
-const MAX_KEY_SHOWN: usize = 64;
 
 /// The attribute key of a switch: `ip-` and the switch key with `:` as `_`.
 ///
@@ -51,13 +50,8 @@ pub fn switch_attribute_key(switch: &str) -> String {
     format!("{ANSWER_PREFIX}{}", switch.replace(':', "_"))
 }
 
-fn err(text: &str) -> EditError {
-    EditError::Library(text.to_owned())
-}
-
-/// A pack key cut short enough for a message (lesson L33).
-fn shown(key: &str) -> String {
-    key.chars().take(MAX_KEY_SHOWN).collect()
+fn err(text: &'static str) -> EditError {
+    EditError::Library(text.into())
 }
 
 fn system_template(
@@ -71,12 +65,19 @@ fn system_template(
     }
 }
 
-pub(crate) fn answer_description(pack: &LibraryPack, template_name: &str) -> String {
-    format!(
-        "Integration property from template {} ({} {}).",
-        template_name,
-        pack.id(),
-        pack.pack_version()
+/// The description of a condition that a template made, in `language`.
+pub(crate) fn answer_description(
+    pack: &LibraryPack,
+    template_name: &str,
+    language: Language,
+) -> String {
+    shared(language).tr_with(
+        "template-answer-note",
+        &[
+            ("template", template_name),
+            ("pack", pack.id()),
+            ("version", pack.pack_version()),
+        ],
     )
 }
 
@@ -125,6 +126,7 @@ pub(crate) fn switch_answer_ops(
 /// blank name; [`EditError::Library`] if the item is not a system template,
 /// the name makes a condition text too long, or the template names a part
 /// this methodology or pack does not have.
+#[allow(clippy::too_many_arguments)]
 pub fn derive_ops(
     project: &Project,
     pack: &LibraryPack,
@@ -133,6 +135,7 @@ pub fn derive_ops(
     name: &str,
     actor: &str,
     now_ms: u64,
+    language: Language,
 ) -> Result<Vec<Op>, EditError> {
     let name = name.trim();
     let mut ops = vec![Op::AddElement {
@@ -142,7 +145,7 @@ pub fn derive_ops(
         provenance: Provenance::human(actor, now_ms),
     }];
     ops.extend(materialize_ops(
-        project, pack, item, system, name, actor, now_ms,
+        project, pack, item, system, name, actor, now_ms, language,
     )?);
     Ok(ops)
 }
@@ -154,6 +157,7 @@ pub(crate) fn derive_into_ops(
     system: ElementId,
     actor: &str,
     now_ms: u64,
+    language: Language,
 ) -> Result<Vec<Op>, EditError> {
     let el = live_system(project, system)?;
     if el.attribute(TEMPLATE_KEY).is_some() || el.attribute(TEMPLATE_VERSION_KEY).is_some() {
@@ -170,7 +174,16 @@ pub(crate) fn derive_into_ops(
             "this system already has integration property attributes",
         ));
     }
-    materialize_ops(project, pack, item, system, el.name(), actor, now_ms)
+    materialize_ops(
+        project,
+        pack,
+        item,
+        system,
+        el.name(),
+        actor,
+        now_ms,
+        language,
+    )
 }
 
 pub(crate) fn detach_ops(
@@ -201,7 +214,7 @@ pub(crate) fn detach_ops(
     Ok(ops)
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn materialize_ops(
     project: &Project,
     pack: &LibraryPack,
@@ -210,6 +223,7 @@ fn materialize_ops(
     name: &str,
     actor: &str,
     now_ms: u64,
+    language: Language,
 ) -> Result<Vec<Op>, EditError> {
     let (it, template) = system_template(pack, item)?;
     if name.is_empty() {
@@ -217,7 +231,7 @@ fn materialize_ops(
     }
     let prov = Provenance::catalog(actor, now_ms);
     let m = project.methodology();
-    let description = answer_description(pack, &it.name);
+    let description = answer_description(pack, &it.name, language);
     if description.chars().count() > MAX_CONDITION_TEXT {
         return Err(err(
             "the system name is too long for its integration properties",
@@ -268,12 +282,9 @@ fn materialize_ops(
             provenance: prov.clone(),
         });
         for i in &c.interfaces {
-            let kind = m.interface_kind(&i.kind).ok_or_else(|| {
-                EditError::Library(format!(
-                    "the template needs the interface kind {}, which this methodology does not have",
-                    shown(&i.kind)
-                ))
-            })?;
+            let kind = m
+                .interface_kind(&i.kind)
+                .ok_or_else(|| lacks("vocab-interface-kind", &i.kind))?;
             let iid = InterfaceId::new_v7();
             interfaces.insert((c.name.as_str(), i.name.as_str()), iid);
             ops.push(Op::AddInterface {
@@ -298,14 +309,7 @@ fn materialize_ops(
         let properties = a
             .properties
             .iter()
-            .map(|key| {
-                m.property(key).ok_or_else(|| {
-                    EditError::Library(format!(
-                        "the template needs the security property {}, which this methodology does not have",
-                        shown(key)
-                    ))
-                })
-            })
+            .map(|key| m.property(key).ok_or_else(|| lacks("vocab-property", key)))
             .collect::<Result<PropertySet, EditError>>()?;
         let component = *components
             .get(a.component.as_str())
@@ -328,12 +332,9 @@ fn materialize_ops(
     type Nodes = Option<(TreeId, crate::library::NodeParts)>;
     let mut threats: BTreeMap<&str, (ThreatId, Nodes)> = BTreeMap::new();
     for t in &template.threats {
-        let category = m.threat_category(&t.category).ok_or_else(|| {
-            EditError::Library(format!(
-                "the template needs the threat category {}, which this methodology does not have",
-                shown(&t.category)
-            ))
-        })?;
+        let category = m
+            .threat_category(&t.category)
+            .ok_or_else(|| lacks("vocab-threat-category", &t.category))?;
         let asset = *assets
             .get(t.asset.as_str())
             .ok_or_else(|| err("a template threat names an asset the template does not have"))?;
@@ -354,7 +355,7 @@ fn materialize_ops(
                 .ok_or_else(|| err("the template's base attack tree is not in the pack"))?;
             let tree = TreeId::new_v7();
             let (tree_ops, parts) = crate::library::template_tree_ops(
-                project, pack, tree_item, tree, id, &map, actor, now_ms,
+                project, pack, tree_item, tree, id, &map, actor, now_ms, language,
             )?;
             ops.extend(tree_ops);
             nodes = Some((tree, parts));

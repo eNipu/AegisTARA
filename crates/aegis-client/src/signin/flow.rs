@@ -20,6 +20,7 @@ use crate::commands::Command;
 use crate::connection::{DevLogin, LoginMethod, LoginOptions, PasswordSession, Public};
 use crate::error::{ClientError, ServerCode};
 use crate::i18n::Catalog;
+use crate::phrase::{Explain as _, Phrase};
 use crate::provider::{AppProvider, OidcProvider, OidcSettings, PasswordProvider, Secrets};
 use crate::session::{LogOutHook, Session, SessionConfig};
 use crate::settings::Settings;
@@ -42,7 +43,7 @@ enum Event {
     },
     OidcLoggedIn {
         attempt: AuthAttempt,
-        result: Result<(), String>,
+        result: Result<(), Phrase>,
     },
     Restored {
         attempt: AuthAttempt,
@@ -136,7 +137,7 @@ impl SignIn {
         let url = url.trim().trim_end_matches('/').to_owned();
         self.server_url.clone_from(&url);
         if let Err(e) = check_url(&url) {
-            self.error = Some(e.to_string());
+            self.error = Some(e.text_in(&self.catalog));
             self.busy = false;
             self.connecting = false;
             return;
@@ -271,6 +272,7 @@ impl SignIn {
         self.stop_session();
         let forget = Arc::clone(&provider);
         let mut config = SessionConfig::new(user).with_transport(kind);
+        config.language = self.catalog.language();
         config.update_url = std::env::var("AEGIS_UPDATE_URL")
             .ok()
             .filter(|u| !u.is_empty())
@@ -341,7 +343,7 @@ impl SignIn {
                     return;
                 };
                 if let Err(e) = p.set(server, &answer.user.username, answer.token, remember) {
-                    self.error = Some(e.to_string());
+                    self.error = Some(e.text_in(&self.catalog));
                     return;
                 }
                 self.settings.username = user;
@@ -383,7 +385,7 @@ impl SignIn {
                 let result = oidc
                     .log_in_guarded(attempt.guard())
                     .await
-                    .map_err(|e| e.to_string());
+                    .map_err(|e| e.phrase());
                 let _ = events.send(Event::OidcLoggedIn { attempt, result });
             }
         });
@@ -458,10 +460,10 @@ impl SignIn {
                 | Event::Restored { restored: true, .. } => self.reconnect(),
                 Event::OidcLoggedIn { result: Err(e), .. } => {
                     tracing::warn!(error = %e, "login failed");
-                    self.error = Some(
-                        self.catalog
-                            .tr_with("signin-error-login-unfinished", &[("error", &e)]),
-                    );
+                    self.error = Some(self.catalog.tr_with(
+                        "signin-error-login-unfinished",
+                        &[("error", &e.text_in(&self.catalog))],
+                    ));
                 }
                 Event::Restored {
                     restored: false, ..

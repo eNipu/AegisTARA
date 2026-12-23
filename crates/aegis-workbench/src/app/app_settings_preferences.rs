@@ -4,6 +4,7 @@ use std::io;
 use std::path::Path;
 
 use aegis_client::i18n::Language;
+use aegis_client::phrase::Phrase;
 use aegis_client::settings::{Appearance, MAX_SETTINGS_BYTES, Settings};
 use gpui::{Context, Div, ParentElement as _, Styled as _, div};
 use gpui_component::ActiveTheme as _;
@@ -40,7 +41,9 @@ pub(super) fn write_preference(
     let mut settings = Settings::load_for_edit(path)?;
     change(&mut settings);
     if serde_json::to_string_pretty(&settings)?.len() as u64 > MAX_SETTINGS_BYTES {
-        return Err(io::Error::other("settings exceed the size limit"));
+        return Err(io::Error::other(Phrase::Fixed(
+            "settings exceed the size limit",
+        )));
     }
     settings.save(path)?;
     Ok(settings)

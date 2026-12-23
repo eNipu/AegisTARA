@@ -24,6 +24,9 @@ use aegis_model::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::explain::kind_id;
+use crate::i18n::Catalog;
+use crate::phrase::{Explain, Phrase};
 use crate::view::{SuggestionRow, UiState, shown_tree};
 use crate::workspace::Workspace;
 
@@ -160,13 +163,13 @@ impl Gear1Predictor {
         if meta.file_type().is_symlink() || !meta.is_file() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "model artifact must be a regular file",
+                Phrase::Fixed("model artifact must be a regular file"),
             ));
         }
         if meta.len() > MAX_MODEL_ARTIFACT_BYTES {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "model artifact exceeds 16 MiB cap",
+                Phrase::Fixed("model artifact exceeds 16 MiB cap"),
             ));
         }
         let raw = fs::read_to_string(path)?;
@@ -445,29 +448,48 @@ fn infer_interfaces(text: &str) -> Vec<String> {
     out
 }
 
+/// The catalog id of a built-in step template. A trained model brings its own
+/// texts; those stay in the language it was trained in.
+fn template_id(template: &str) -> Option<&'static str> {
+    Some(match template {
+        "Inject spoofed frames on {bus} interface targeting {ecu}" => "suggestion-inject",
+        "Replay captured authentication or session token against {ecu}" => "suggestion-replay",
+        "Bypass firmware signature or diagnostic security access on {ecu}" => "suggestion-bypass",
+        "Extract cryptographic keys via debug port or fault injection on {ecu}" => {
+            "suggestion-extract"
+        }
+        "Flood {bus} channel to starve safety-critical messages on {ecu}" => "suggestion-flood",
+        "Exploit {threat} weakness on {ecu} over exposed {bus} link" => "suggestion-exploit",
+        _ => return None,
+    })
+}
+
 fn instantiate_step_label(
     template: &str,
     threat_name: &str,
     asset_name: &str,
     bus_label: &str,
+    words: &Catalog,
 ) -> String {
-    let clean_threat = if threat_name.trim().is_empty() {
-        "unauthorized access"
-    } else {
-        threat_name.trim()
+    let or = |text: &str, other: &str| match text.trim() {
+        "" => words.tr(other),
+        text => text.to_owned(),
     };
-    let clean_asset = if asset_name.trim().is_empty() {
-        "target component"
-    } else {
-        asset_name.trim()
+    let threat = or(threat_name, "suggestion-no-threat");
+    let asset = or(asset_name, "suggestion-no-asset");
+    let mut out = match template_id(template) {
+        Some(id) => words.tr_with(
+            id,
+            &[("threat", &threat), ("ecu", &asset), ("bus", bus_label)],
+        ),
+        None => template
+            .replace("{threat}", &threat)
+            .replace("{ecu}", &asset)
+            .replace("{asset}", &asset)
+            .replace("{bus}", bus_label)
+            .replace("{id}", "R155-5.1")
+            .replace("{function}", "control command"),
     };
-    let mut out = template
-        .replace("{threat}", clean_threat)
-        .replace("{ecu}", clean_asset)
-        .replace("{asset}", clean_asset)
-        .replace("{bus}", bus_label)
-        .replace("{id}", "R155-5.1")
-        .replace("{function}", "control command");
     if out.chars().count() > aegis_model::MAX_NAME_CHARS {
         out = out
             .chars()
@@ -503,7 +525,7 @@ fn resolve_catalog_citation(m: &Methodology, predicted_code: &str) -> Option<Cit
 }
 
 /// Synthesizes a verified [`SuggestionBranch`] of ghost attack-tree steps for
-/// the currently shown attack tree in `ws`.
+/// the currently shown attack tree in `ws`, named in the language of `words`.
 ///
 /// # Errors
 ///
@@ -512,6 +534,7 @@ fn resolve_catalog_citation(m: &Methodology, predicted_code: &str) -> Option<Cit
 pub fn suggest_tree_nodes(
     ws: &Workspace,
     ui: &UiState,
+    words: &Catalog,
 ) -> Result<SuggestionBranch, SuggestionError> {
     let project = ws.project();
     let m = project.methodology();
@@ -558,24 +581,23 @@ pub fn suggest_tree_nodes(
     let threat_name = linked_threat.map_or_else(
         || {
             tree.get(tree.root())
-                .map_or("attack scenario", Node::label)
-                .to_owned()
+                .map_or_else(|| words.tr("suggestion-no-goal"), |n| n.label().to_owned())
         },
         |(_, t)| t.name().to_owned(),
     );
     let asset_name = linked_threat
         .and_then(|(_, t)| project.asset(t.asset()))
-        .map_or_else(|| "target module".to_owned(), |a| a.name().to_owned());
+        .map_or_else(|| words.tr("suggestion-no-module"), |a| a.name().to_owned());
 
     let combined_context = format!("{threat_name} {asset_name} {}", parent_node.label());
     let interfaces = infer_interfaces(&combined_context);
     let bus_label = match interfaces.first().map(String::as_str) {
-        Some("ethernet") => "Ethernet",
-        Some("wireless") => "wireless RF",
-        Some("cellular") => "cellular",
-        Some("usb") => "USB",
-        Some("debug-port") => "debug",
-        _ => "CAN",
+        Some("ethernet") => "Ethernet".to_owned(),
+        Some("wireless") => words.tr("suggestion-bus-wireless"),
+        Some("cellular") => words.tr("suggestion-bus-cellular"),
+        Some("usb") => "USB".to_owned(),
+        Some("debug-port") => words.tr("suggestion-bus-debug"),
+        _ => "CAN".to_owned(),
     };
 
     let existing_siblings: Vec<String> = tree
@@ -663,7 +685,7 @@ pub fn suggest_tree_nodes(
         if usize::try_from(added).unwrap_or(usize::MAX) >= MAX_PROPOSED_NODES {
             break;
         }
-        let concrete = instantiate_step_label(&tpl, &threat_name, &asset_name, bus_label);
+        let concrete = instantiate_step_label(&tpl, &threat_name, &asset_name, &bus_label, words);
         if concrete.trim().is_empty() || !existing_labels.insert(concrete.to_lowercase()) {
             continue;
         }
@@ -694,10 +716,13 @@ pub fn suggest_tree_nodes(
             citations.push(cat);
         }
         let pct = (prob.clamp(0.15, 0.99) * 100.0).round();
-        let feas_word = feas_level
-            .and_then(|l| m.feasibility_level_label(l))
-            .unwrap_or("Unrated");
-        if let Ok(note) = Citation::note(format!("Gear 1 · {feas_word} ({pct:.0}%)")) {
+        let level = feas_level
+            .and_then(|l| m.feasibility_level_label_for_lang(l, words.language().code()))
+            .map_or_else(|| words.tr("workbench-tree-detail-unrated"), str::to_owned);
+        if let Ok(note) = Citation::note(words.tr_with(
+            "suggestion-note",
+            &[("level", &level), ("percent", &format!("{pct:.0}"))],
+        )) {
             citations.push(note);
         }
 
@@ -716,11 +741,12 @@ pub fn suggest_tree_nodes(
 /// Converts the pending items of a [`SuggestionBranch`] into [`SuggestionRow`]s
 /// for the UI.
 #[must_use]
-pub fn suggestion_rows(ws: &Workspace) -> Vec<SuggestionRow> {
+pub fn suggestion_rows(ws: &Workspace, words: &Catalog) -> Vec<SuggestionRow> {
     let Some(branch) = ws.suggestions() else {
         return Vec::new();
     };
     let m = ws.project().methodology();
+    let lang = words.language().code();
     branch
         .items()
         .iter()
@@ -730,18 +756,22 @@ pub fn suggestion_rows(ws: &Workspace) -> Vec<SuggestionRow> {
                     node, feasibility, ..
                 } => {
                     let k = match node.gate_kind() {
-                        None => "Step",
-                        Some(GateKind::Or) => "OR gate",
-                        Some(GateKind::And) => "AND gate",
-                        Some(GateKind::SeqAnd) => "SEQ gate",
+                        None => "tree-kind-step",
+                        Some(GateKind::Or) => "tree-kind-or",
+                        Some(GateKind::And) => "tree-kind-and",
+                        Some(GateKind::SeqAnd) => "tree-kind-seq",
                     };
                     let f = feasibility
-                        .and_then(|l| m.feasibility_level_label(l))
-                        .unwrap_or("Unrated");
-                    (k.to_owned(), f.to_owned())
+                        .and_then(|l| m.feasibility_level_label_for_lang(l, lang))
+                        .map_or_else(|| words.tr("workbench-tree-detail-unrated"), str::to_owned);
+                    (words.tr(k), f)
                 }
-                GhostPreview::Entity { kind, .. } => (format!("{kind:?}"), "Entity".to_owned()),
-                GhostPreview::Modification { .. } => ("Edit".to_owned(), "Proposal".to_owned()),
+                GhostPreview::Entity { kind, .. } => {
+                    (words.tr(kind_id(*kind)), words.tr("suggestion-entity"))
+                }
+                GhostPreview::Modification { .. } => {
+                    (words.tr("suggestion-edit"), words.tr("suggestion-proposal"))
+                }
             };
             let mut cite_parts = Vec::new();
             for c in item.citations() {
@@ -794,7 +824,8 @@ pub fn review_tree(
     action: TreeSuggestionAction,
     actor: &str,
     timestamp_ms: u64,
-) -> Result<bool, String> {
+    words: &Catalog,
+) -> Result<bool, Phrase> {
     use TreeSuggestionAction::{Accept, AcceptAll, Generate, Reject, RejectAll};
     let belongs_to_tree = |item: &SuggestionItem| matches!(item.preview(), GhostPreview::TreeNode { tree: target, .. } if *target == tree);
     match action {
@@ -804,29 +835,28 @@ pub fn review_tree(
                 selected_node,
                 ..UiState::default()
             };
-            let branch = suggest_tree_nodes(ws, &ui).map_err(|e| e.to_string())?;
-            ws.set_suggestions(Some(branch))
-                .map_err(|e| e.to_string())?;
+            let branch = suggest_tree_nodes(ws, &ui, words).map_err(|e| e.phrase())?;
+            ws.set_suggestions(Some(branch)).map_err(|e| e.phrase())?;
             Ok(false)
         }
         Accept(id) | Reject(id) => {
-            let stale = "That suggestion is no longer pending";
-            let branch = ws.suggestions().ok_or(stale)?;
-            let item = branch.get(id).ok_or(stale)?;
+            const STALE: Phrase = Phrase::Fixed("That suggestion is no longer pending");
+            let branch = ws.suggestions().ok_or(STALE)?;
+            let item = branch.get(id).ok_or(STALE)?;
             if !belongs_to_tree(item) {
                 return Err("That suggestion belongs to a different context".into());
             }
             if matches!(action, Reject(_)) {
-                ws.reject_suggestion(id).map_err(|e| e.to_string())?;
+                ws.reject_suggestion(id).map_err(|e| e.phrase())?;
                 return Ok(false);
             }
             ws.accept_suggestion(id, actor, timestamp_ms)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.phrase())?;
             Ok(true)
         }
         AcceptAll(id) | RejectAll(id) => {
-            let stale = "That suggestion branch is no longer pending";
-            let branch = ws.suggestions().filter(|b| b.id() == id).ok_or(stale)?;
+            const STALE: Phrase = Phrase::Fixed("That suggestion branch is no longer pending");
+            let branch = ws.suggestions().filter(|b| b.id() == id).ok_or(STALE)?;
             if !branch.items().iter().all(belongs_to_tree) {
                 return Err("That suggestion branch contains items outside this tree".into());
             }
@@ -836,7 +866,7 @@ pub fn review_tree(
             }
             ws.accept_all_suggestions(actor, timestamp_ms)
                 .map(|count| count > 0)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.phrase())
         }
     }
 }
@@ -848,6 +878,7 @@ mod tests {
     use aegis_model::{Provenance, ProvenanceSource};
 
     use super::*;
+    use crate::i18n::english;
     use crate::sample::sample_ops;
     use crate::view::Page;
     use crate::workspace::Origin;
@@ -876,7 +907,7 @@ mod tests {
     fn suggest_tree_nodes_produces_validated_ghost_steps_for_sample_project() {
         let (mut ws, ui) = sample_workspace();
 
-        let branch = suggest_tree_nodes(&ws, &ui).expect("suggest tree nodes");
+        let branch = suggest_tree_nodes(&ws, &ui, &english()).expect("suggest tree nodes");
         assert!(!branch.is_empty());
         assert!(branch.len() <= MAX_PROPOSED_NODES);
         branch
@@ -884,7 +915,7 @@ mod tests {
             .expect("valid against project");
 
         ws.set_suggestions(Some(branch)).expect("set suggestions");
-        let rows = suggestion_rows(&ws);
+        let rows = suggestion_rows(&ws, &english());
         assert_eq!(rows.len(), MAX_PROPOSED_NODES);
         assert!(rows.iter().all(|r| r.kind == "Step"));
 
@@ -920,7 +951,9 @@ mod tests {
         let before = ws.project().snapshot_digest().expect("snapshot");
         let pending = ws.pending_batches();
         let undo = ws.edits().count();
-        let review = |ws: &mut Workspace, tree, action| review_tree(ws, tree, action, "bob", 2_000);
+        let review = |ws: &mut Workspace, tree, action| {
+            review_tree(ws, tree, action, "bob", 2_000, &english())
+        };
         let generate = Generate {
             selected_node: None,
         };
@@ -932,28 +965,24 @@ mod tests {
         let other = TreeId::new_v7();
         assert!(review(&mut ws, other, generate).is_err());
         assert_eq!(
-            review(&mut ws, other, Accept(item)).err().as_deref(),
-            Some("That suggestion belongs to a different context")
+            review(&mut ws, other, Accept(item)).err(),
+            Some("That suggestion belongs to a different context".into())
         );
         assert_eq!(
-            review(&mut ws, other, RejectAll(branch.id()))
-                .err()
-                .as_deref(),
-            Some("That suggestion branch contains items outside this tree")
+            review(&mut ws, other, RejectAll(branch.id())).err(),
+            Some("That suggestion branch contains items outside this tree".into())
         );
         assert_eq!(ws.suggestions(), Some(&branch));
         assert_eq!(review(&mut ws, tree, Reject(item)), Ok(false));
         assert_eq!(
-            review(&mut ws, tree, Accept(item)).err().as_deref(),
-            Some("That suggestion is no longer pending")
+            review(&mut ws, tree, Accept(item)).err(),
+            Some("That suggestion is no longer pending".into())
         );
         assert_eq!(review(&mut ws, tree, generate), Ok(false));
         let next = ws.suggestions().expect("replacement suggestions").clone();
         assert_eq!(
-            review(&mut ws, tree, AcceptAll(branch.id()))
-                .err()
-                .as_deref(),
-            Some("That suggestion branch is no longer pending")
+            review(&mut ws, tree, AcceptAll(branch.id())).err(),
+            Some("That suggestion branch is no longer pending".into())
         );
         assert_eq!(ws.suggestions(), Some(&next));
         assert_eq!(review(&mut ws, tree, RejectAll(next.id())), Ok(false));
@@ -975,7 +1004,9 @@ mod tests {
             let tree_idx = ws.project().attack_tree_idx(&tree).expect("tree index");
             let pending = ws.pending_batches();
             let undo = ws.edits().count();
-            let review = |ws: &mut Workspace, action| review_tree(ws, tree, action, "bob", 2_000);
+            let review = |ws: &mut Workspace, action| {
+                review_tree(ws, tree, action, "bob", 2_000, &english())
+            };
             assert_eq!(review(&mut ws, generate), Ok(false));
             let branch = ws.suggestions().expect("staged suggestions");
             let (_, mut ghosts) = branch.preview_tree(ws.project(), tree).expect("ghosts");

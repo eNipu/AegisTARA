@@ -46,6 +46,7 @@ fn derive(ws: &mut Workspace) -> ElementId {
             pack,
             id,
             name: "Gateway".into(),
+            language: aegis_client::i18n::Language::En,
         },
     );
     id
@@ -189,6 +190,7 @@ fn apply(ws: &mut Workspace, pack: &Arc<LibraryPack>, system: ElementId, take: b
             pack: pack.clone(),
             system,
             take_base,
+            language: aegis_client::i18n::Language::En,
         },
     );
 }
@@ -358,10 +360,11 @@ fn wrong_choice_count_is_refused() {
         pack: changed_base(),
         system,
         take_base: Vec::new(),
+        language: aegis_client::i18n::Language::En,
     };
     assert!(matches!(
         edit.to_ops(ws.project(), "mira", 1),
-        Err(EditError::Library(ref e)) if e == "the review changed; open it again"
+        Err(EditError::Library(ref e)) if e.to_string() == "the review changed; open it again"
     ));
 }
 

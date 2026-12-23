@@ -494,6 +494,7 @@ impl ItemTab {
                 pack: Arc::clone(w.library()),
                 system,
                 take_base,
+                language: w.catalog.language(),
             };
             let ok = w.apply_edit_skipping(&edit, Some(me), cx);
             (ok, w.item_view(self.owner))
@@ -757,7 +758,7 @@ impl ItemTab {
                 .p_3()
                 .text_sm()
                 .text_color(color(&t.error))
-                .child(err.clone())
+                .child(err.text_in(&self.catalog))
                 .into_any_element(),
         };
 
@@ -780,7 +781,7 @@ impl ItemTab {
         };
         let me = cx.entity_id();
         let edits = wb.read_with(cx, |w, _| {
-            diagram::set_item_diagram_edits(w.workspace().project(), &value)
+            diagram::set_item_diagram_edits(w.workspace().project(), &value, &w.catalog)
         });
         for edit in edits {
             wb.update(cx, |w, cx| {

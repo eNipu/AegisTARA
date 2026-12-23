@@ -7,7 +7,7 @@ use aegis_model::{
     ThreatId, TreeId,
 };
 
-use crate::i18n::Catalog;
+use crate::i18n::{Catalog, Language};
 use crate::inspector::reason_target;
 use crate::pages;
 use crate::table;
@@ -210,42 +210,83 @@ fn risk_state(ws: &Workspace, tid: ThreatId) -> RiskState {
     }
 }
 
-fn risk_label(m: &Methodology, state: RiskState) -> &str {
-    match state {
-        RiskState::Level(level) => m.risk_level_label(level).unwrap_or("unrated"),
-        RiskState::Unrated => "unrated",
-        RiskState::NotApplicable => "not applicable",
+/// The plural ending of an English noun after the count `n`.
+pub(crate) fn plural_s(n: &str) -> &'static str {
+    if n == "1" { "" } else { "s" }
+}
+
+/// The first few of `changes` (ID, name, level before, level after) in
+/// words; the rest are counted.
+pub(crate) fn risk_changes(changes: &[(&str, &str, String, String)], words: &Catalog) -> String {
+    let separator = match words.language() {
+        Language::Ja => "、",
+        Language::En | Language::Pseudo => ", ",
+    };
+    let details = changes
+        .iter()
+        .take(MAX_TOAST_RISKS)
+        .map(|(id, name, before, after)| {
+            words.tr_with(
+                "toast-risk",
+                &[
+                    ("id", id),
+                    ("name", name),
+                    ("before", before),
+                    ("after", after),
+                ],
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(separator);
+    match changes.len().saturating_sub(MAX_TOAST_RISKS) {
+        0 => details,
+        more => words.tr_with(
+            "toast-risks-more",
+            &[("details", &details), ("n", &more.to_string())],
+        ),
     }
 }
 
-fn switch_lead(p: &Project, target: SwitchTarget) -> String {
+fn risk_label(m: &Methodology, state: RiskState, words: &Catalog) -> String {
+    let label = match state {
+        RiskState::Level(level) => m.risk_level_label_for_lang(level, words.language().code()),
+        RiskState::Unrated => None,
+        RiskState::NotApplicable => return words.tr("toast-not-applicable"),
+    };
+    label.map_or_else(|| words.tr("toast-unrated"), str::to_owned)
+}
+
+fn switch_lead(p: &Project, target: SwitchTarget, words: &Catalog) -> String {
     match target {
         SwitchTarget::Condition(id) => match p.condition_idx(&id).and_then(|i| p.condition(i)) {
             Some(c) => {
-                let s = if c.present() { "on" } else { "off" };
                 let who = named_target(p, Selection::Condition(id));
-                format!("Condition '{who}' switched {s}")
+                let id = if c.present() {
+                    "toast-condition-on"
+                } else {
+                    "toast-condition-off"
+                };
+                words.tr_with(id, &[("name", &who)])
             }
-            None => "Condition switched".to_owned(),
+            None => words.tr("toast-condition"),
         },
         SwitchTarget::Assumption(id) => match p.assumption_idx(&id).and_then(|i| p.assumption(i)) {
             Some(a) => {
                 let who = named_target(p, Selection::Assumption(id));
-                if a.holds() {
-                    format!("Assumption '{who}' now holds")
+                let id = if a.holds() {
+                    "toast-assumption-holds"
                 } else {
-                    format!("Assumption '{who}' no longer holds")
-                }
+                    "toast-assumption-fails"
+                };
+                words.tr_with(id, &[("name", &who)])
             }
-            None => "Assumption switched".to_owned(),
+            None => words.tr("toast-assumption"),
         },
-        SwitchTarget::AttackFilter => {
-            if p.attack_filter().is_default() {
-                "Attacker profile reset to default".to_owned()
-            } else {
-                "Attacker profile updated".to_owned()
-            }
-        }
+        SwitchTarget::AttackFilter => words.tr(if p.attack_filter().is_default() {
+            "toast-profile-reset"
+        } else {
+            "toast-profile"
+        }),
     }
 }
 
@@ -276,15 +317,19 @@ impl ConditionSnapshot {
     /// included and which threat risks moved.
     #[must_use]
     pub fn toast(&self, ws: &Workspace) -> String {
+        self.toast_in(ws, &crate::i18n::english())
+    }
+
+    /// [`toast`](Self::toast) in the language of `words`.
+    #[must_use]
+    pub fn toast_in(&self, ws: &Workspace, words: &Catalog) -> String {
         let project = ws.project();
         let m = project.methodology();
-        let lead = switch_lead(project, self.target);
+        let lead = switch_lead(project, self.target, words);
 
         let after_steps = excluded_leaf_steps(project);
         let excluded = after_steps.difference(&self.excluded_steps).count();
         let included = self.excluded_steps.difference(&after_steps).count();
-        let step_word = if excluded == 1 { "step" } else { "steps" };
-
         let mut moved: Vec<(String, String, RiskState, RiskState)> = Vec::new();
         for &(tid, before) in &self.risks {
             let after = risk_state(ws, tid);
@@ -302,29 +347,30 @@ impl ConditionSnapshot {
         }
         moved.sort_by(|a, b| a.0.cmp(&b.0));
 
+        let (excluded, included) = (excluded.to_string(), included.to_string());
+        let mut args = vec![
+            ("lead", lead.as_str()),
+            ("excluded", excluded.as_str()),
+            ("included", included.as_str()),
+            ("s", plural_s(&excluded)),
+        ];
         if moved.is_empty() {
-            format!("{lead}: {excluded} {step_word} excluded, {included} included, no risk moved")
-        } else {
-            let n = moved.len();
-            let risk_word = if n == 1 { "risk" } else { "risks" };
-            let mut details = moved
-                .iter()
-                .take(MAX_TOAST_RISKS)
-                .map(|(vis, name, before, after)| {
-                    format!(
-                        "{vis} '{name}' {} \u{2192} {}",
-                        risk_label(m, *before),
-                        risk_label(m, *after),
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            if n > MAX_TOAST_RISKS {
-                details.push_str(&format!(", and {} more", n - MAX_TOAST_RISKS));
-            }
-            format!(
-                "{lead}: {excluded} {step_word} excluded, {included} included, {n} {risk_word} moved ({details})"
-            )
+            return words.tr_with("toast-excluded", &args);
         }
+        let changes: Vec<_> = moved
+            .iter()
+            .map(|(vis, name, before, after)| {
+                let (before, after) = (risk_label(m, *before, words), risk_label(m, *after, words));
+                (vis.as_str(), name.as_str(), before, after)
+            })
+            .collect();
+        let risks = moved.len().to_string();
+        let details = risk_changes(&changes, words);
+        args.extend([
+            ("risks", risks.as_str()),
+            ("r", plural_s(&risks)),
+            ("details", details.as_str()),
+        ]);
+        words.tr_with("toast-excluded-moved", &args)
     }
 }

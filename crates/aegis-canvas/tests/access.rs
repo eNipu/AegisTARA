@@ -6,7 +6,7 @@
 
 mod common;
 
-use aegis_canvas::access::{describe, sentence, visible};
+use aegis_canvas::access::{describe, visible};
 use aegis_canvas::{LayoutConfig, NodeKind, NodeStyle, Point, Scene, Size, Tone, Viewport};
 
 fn scene() -> Scene {
@@ -30,10 +30,6 @@ fn the_root_is_a_gate_with_children_and_no_parent() {
     assert_eq!(a.label, "Steal vehicle");
     assert!(matches!(a.kind, NodeKind::Gate(_)));
     assert_eq!((a.depth, a.children, a.parent), (0, 2, None));
-    assert_eq!(
-        sentence(&a, false),
-        "Steal vehicle. OR gate with 2 children. Root of the tree."
-    );
 }
 
 #[test]
@@ -45,11 +41,6 @@ fn a_step_says_where_it_sits_and_how_it_is_rated() {
         a.parent_label.as_deref(),
         Some("Keyless entry relay attack")
     );
-    assert_eq!(
-        sentence(&a, false),
-        "Relay to vehicle <antenna> & start. Step. Child 2 of 2 under Keyless entry relay attack. \
-         Rating 14 · Medium. On the deciding path."
-    );
 }
 
 #[test]
@@ -57,11 +48,6 @@ fn a_gate_in_the_middle_counts_the_shared_child_too() {
     let s = scene();
     let a = describe(&s, 1).expect("keyless");
     assert_eq!(a.children, 3, "two own steps and the shared one");
-    assert_eq!(
-        sentence(&a, false),
-        "Keyless entry relay attack. Sequential AND gate with 3 children. \
-         Child 1 of 2 under Steal vehicle."
-    );
 }
 
 #[test]
@@ -69,29 +55,10 @@ fn a_shared_step_says_it_is_reached_from_another_gate() {
     let s = scene();
     let a = describe(&s, 5).expect("shared");
     assert_eq!(a.shared_from, 1);
-    let text = sentence(&a, false);
-    assert!(
-        text.contains("Child 1 of 3 under Reprogram key via OBD-II port"),
-        "{text}"
-    );
-    assert!(text.contains("Also reached from 1 other gate."), "{text}");
-}
-
-#[test]
-fn a_one_child_gate_and_the_selection_are_worded_properly() {
-    let s = scene();
-    let a = describe(&s, 3).expect("step");
-    let text = sentence(&a, true);
-    assert!(text.ends_with("Selected."), "{text}");
-    assert!(!sentence(&a, false).contains("Selected"));
-    // Singular and plural.
-    let tree = common::build(&[(0, false)], &[]);
-    let one = Scene::from_tree(&tree, LayoutConfig::default(), |_| NodeStyle::default());
-    let root = describe(&one, 0).expect("root");
-    assert!(
-        sentence(&root, false).contains("with 1 child."),
-        "{}",
-        sentence(&root, false)
+    assert_eq!((a.position, a.siblings), (1, 3));
+    assert_eq!(
+        a.parent_label.as_deref(),
+        Some("Reprogram key via OBD-II port")
     );
 }
 
@@ -149,7 +116,7 @@ fn a_big_tree_is_described_in_time_for_what_is_visible_only() {
 }
 
 #[test]
-fn an_excluded_node_carries_its_reasons_in_describe_and_sentence() {
+fn an_excluded_node_carries_its_reasons_in_its_description() {
     let tree = common::sample();
     let s = Scene::from_tree(&tree, LayoutConfig::default(), |i| NodeStyle {
         excluded: (i.index() == 3).then(|| "Needs CF00 Ethernet (off)".into()),
@@ -161,20 +128,13 @@ fn an_excluded_node_carries_its_reasons_in_describe_and_sentence() {
         excluded.excluded.as_deref(),
         Some("Needs CF00 Ethernet (off)")
     );
-    let spoken = sentence(&excluded, false);
-    assert!(
-        spoken.contains(" Excluded: Needs CF00 Ethernet (off)."),
-        "{spoken}"
-    );
 
     let included = describe(&s, 4).expect("included step");
     assert_eq!(included.excluded, None);
-    let included_spoken = sentence(&included, false);
-    assert!(!included_spoken.contains("Excluded:"), "{included_spoken}");
 }
 
 #[test]
-fn a_control_off_node_carries_control_off_in_describe_and_sentence() {
+fn a_control_off_node_carries_control_off_in_its_description() {
     let tree = common::sample();
     let s = Scene::from_tree(&tree, LayoutConfig::default(), |i| match i.index() {
         3 => NodeStyle {
@@ -192,17 +152,10 @@ fn a_control_off_node_carries_control_off_in_describe_and_sentence() {
 
     let off = describe(&s, 3).expect("control off step");
     assert_eq!(off.excluded.as_deref(), Some("control off"));
-    let spoken = sentence(&off, false);
-    assert!(spoken.contains("control off"), "{spoken}");
 
     let both = describe(&s, 4).expect("both reasons step");
     assert_eq!(
         both.excluded.as_deref(),
         Some("control off: Needs CF00 Ethernet (off)")
-    );
-    let both_spoken = sentence(&both, false);
-    assert!(
-        both_spoken.contains(" Excluded: control off: Needs CF00 Ethernet (off)."),
-        "{both_spoken}"
     );
 }

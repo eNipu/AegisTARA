@@ -214,7 +214,7 @@ impl Terms {
 }
 
 /// `word` with its first letter changed by `case`.
-fn first(word: &str, case: fn(&str) -> String) -> String {
+pub(crate) fn first(word: &str, case: fn(&str) -> String) -> String {
     let at = word.chars().next().map_or(0, char::len_utf8);
     let (head, tail) = word.split_at(at);
     case(head) + tail
@@ -286,12 +286,16 @@ impl Catalog {
     /// byte-for-byte comparisons).
     #[must_use]
     pub fn tr_with(&self, id: &str, args: &[(&str, &str)]) -> String {
-        let Some(message) = self.bundle.get_message(id) else {
-            return format!("[{id}]");
-        };
-        let Some(pattern) = message.value() else {
-            return format!("[{id}]");
-        };
+        self.format(id, args).unwrap_or_else(|| format!("[{id}]"))
+    }
+
+    /// The message `id` with no arguments, if the catalog has it.
+    pub(crate) fn find(&self, id: &str) -> Option<String> {
+        self.format(id, &[])
+    }
+
+    fn format(&self, id: &str, args: &[(&str, &str)]) -> Option<String> {
+        let pattern = self.bundle.get_message(id)?.value()?;
         let terms = self.terms.borrow();
         let mut fluent_args = FluentArgs::new();
         terms.set(&mut fluent_args);
@@ -304,11 +308,7 @@ impl Catalog {
             .format_pattern(pattern, Some(&fluent_args), &mut errors)
             .into_owned();
         let value = strip_bidi_controls(&value);
-        if value.is_empty() {
-            format!("[{id}]")
-        } else {
-            value
-        }
+        (!value.is_empty()).then_some(value)
     }
 }
 

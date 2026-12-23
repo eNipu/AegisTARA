@@ -70,5 +70,5 @@ fn hostile_empty_and_oversized_imports_are_refused_safely() {
     let oversized = vec![b'a'; MAX_DOC_IMPORT_BYTES + 1];
     let err = import_document_bytes(ImportFormat::Markdown, &oversized)
         .expect_err("oversized document must be rejected");
-    assert!(err.contains("exceeds"));
+    assert!(err.to_string().contains("larger than"), "{err}");
 }

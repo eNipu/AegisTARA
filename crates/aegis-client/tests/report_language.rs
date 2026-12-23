@@ -129,6 +129,27 @@ fn a_japanese_report_has_no_english_of_its_own() {
 }
 
 #[test]
+fn the_frame_of_a_japanese_html_report_is_japanese() {
+    let ws = demo_workspace(Language::Ja);
+    let bytes = export_report_bytes(&ws, ExportKind::Report, &ctx(), &japanese(), None, false)
+        .expect("exports");
+    let html = String::from_utf8(bytes).expect("UTF-8");
+    assert!(html.contains("<html lang=\"ja\">"), "marked as Japanese");
+    let (_, body) = html.split_once("</style>").expect("a style sheet");
+    // The text between the tags; the drawings have their own checks.
+    let mut texts = Vec::new();
+    for part in body.split('<').skip(1) {
+        texts.extend(part.split_once('>').map(|(_, text)| text));
+    }
+    assert!(
+        texts.contains(&"目次"),
+        "the table of contents has its title"
+    );
+    let found = leaks(texts);
+    assert!(found.is_empty(), "English in the page: {found:#?}");
+}
+
+#[test]
 fn problems_and_the_comparison_are_japanese_too() {
     let base = demo_workspace(Language::Ja).project().clone();
     let ws = Workspace::new(draft(&base), 0);

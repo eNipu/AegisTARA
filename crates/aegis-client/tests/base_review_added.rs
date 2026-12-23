@@ -44,6 +44,7 @@ fn derive(ws: &mut Workspace) -> ElementId {
             pack,
             id,
             name: "Gateway".into(),
+            language: aegis_client::i18n::Language::En,
         },
     );
     id
@@ -171,6 +172,7 @@ fn apply(ws: &mut Workspace, pack: &Arc<LibraryPack>, system: ElementId, tick: b
             pack: pack.clone(),
             system,
             take_base: vec![tick; review.rows.len()],
+            language: aegis_client::i18n::Language::En,
         },
     );
 }
@@ -437,6 +439,7 @@ fn apply_skips_unticked_prerequisites() {
                     .iter()
                     .map(|row| row.label != skip && row.review == ReviewKind::Added)
                     .collect(),
+                language: aegis_client::i18n::Language::En,
             },
         );
         let p = ws.project();

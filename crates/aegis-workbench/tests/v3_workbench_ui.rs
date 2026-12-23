@@ -38,6 +38,10 @@ fn open_workbench(
     })
 }
 
+fn english() -> Catalog {
+    Catalog::load(Language::En)
+}
+
 #[gpui::test]
 fn status_bar_tracks_risks_diagnostics_read_only_and_attacker_filter_without_note_clobber(
     cx: &mut TestAppContext,
@@ -836,17 +840,19 @@ fn tree_tab_library_drawer_searches_and_inserts_with_undo(cx: &mut TestAppContex
         .expect("tab");
     assert!(vcx.read_entity(&tab, |t, _| t.library().is_none()));
     tab.update(vcx, |t, cx| t.toggle_library(cx));
-    let all = vcx.read_entity(&tab, |t, _| t.library().expect("open").rows().len());
+    let all = vcx.read_entity(&tab, |t, _| {
+        t.library().expect("open").rows(&english()).len()
+    });
     assert!(all > 1, "the demo pack lists items");
 
     tab.update(vcx, |t, cx| t.library_search("zzz-no-such-item", cx));
     assert_eq!(
-        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows().len()),
+        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows(&english()).len()),
         0
     );
     tab.update(vcx, |t, cx| t.library_search("", cx));
     assert_eq!(
-        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows().len()),
+        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows(&english()).len()),
         all
     );
 
@@ -1550,7 +1556,11 @@ fn typing_in_the_library_search_filters_and_leaves_the_tree_alone(cx: &mut TestA
     vcx.simulate_keystrokes("backspace");
     vcx.run_until_parked();
     assert_eq!(
-        vcx.read_entity(&tab, |t, _| t.library().expect("open").rows().len()),
+        vcx.read_entity(&tab, |t, _| t
+            .library()
+            .expect("open")
+            .rows(&english())
+            .len()),
         0
     );
     assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), nodes);

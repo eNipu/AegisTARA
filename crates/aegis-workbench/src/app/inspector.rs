@@ -593,8 +593,12 @@ impl InspectorPanel {
     /// Restores the missing part identified by its base link.
     pub fn readd_base_part(&self, link: ElementId, cx: &mut Context<Self>) {
         if let Some(wb) = self.workbench.upgrade() {
-            let pack = wb.read(cx).library().clone();
-            self.apply_structural_reset(Edit::ReaddBasePart { pack, link }, cx);
+            let edit = Edit::ReaddBasePart {
+                pack: wb.read(cx).library().clone(),
+                link,
+                language: self.catalog.language(),
+            };
+            self.apply_structural_reset(edit, cx);
         }
     }
 

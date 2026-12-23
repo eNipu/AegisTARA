@@ -7,7 +7,8 @@
 use aegis_client::attacker_profile::attacker_profile_view;
 use aegis_client::command_table::shortcut_label;
 use aegis_client::i18n::Catalog;
-use aegis_client::pages::overview;
+use aegis_client::pages::overview_words;
+use aegis_client::systems::SystemView;
 use aegis_client::table::Tone;
 use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
@@ -107,7 +108,7 @@ impl StatusSnapshot {
                 format!("{path} · {}", catalog.tr(state))
             }
         };
-        let ov = overview(workspace);
+        let ov = overview_words(workspace, &SystemView::all(), catalog);
         let ap = attacker_profile_view(workspace, catalog);
         let risk_pills = ov
             .residual

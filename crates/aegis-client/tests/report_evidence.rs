@@ -305,11 +305,15 @@ fn evidence_rejects_stale_scopes_and_unconfirmed_revisions() {
         ] {
             let err = export_evidence_bytes(workspace, kind, &ctx, &options(systems), local)
                 .expect_err("unknown system");
-            assert!(err.starts_with("Unknown evidence systems") && err.contains("Missing"));
+            assert_eq!(
+                err.to_string(),
+                "The project has no system with a name the evidence asks for"
+            );
         }
         assert!(
             export_evidence_bytes(&ws, kind, &draft, &opts, local)
                 .expect_err("draft")
+                .to_string()
                 .contains("saved or confirmed revision")
         );
         for (workspace, context, rev) in [
@@ -324,6 +328,7 @@ fn evidence_rejects_stale_scopes_and_unconfirmed_revisions() {
             assert!(
                 export_evidence_bytes(workspace, kind, context, &opts, rev)
                     .expect_err("unconfirmed revision")
+                    .to_string()
                     .contains("confirmed server sequence")
             );
         }
@@ -331,6 +336,7 @@ fn evidence_rejects_stale_scopes_and_unconfirmed_revisions() {
     assert!(
         export_evidence_bytes(&ws, ExportKind::TreeSvg, &ctx, &opts, local)
             .expect_err("tree SVG")
+            .to_string()
             .contains("Tree SVG")
     );
 }

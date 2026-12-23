@@ -11,6 +11,7 @@ use aegis_canvas::{
     NodeStyle, Paint, Point, RenderOptions, Scene, Size, Tone, Viewport, render_detail,
 };
 use aegis_client::base::BaseMark;
+use aegis_client::canvas_words::CanvasWords;
 use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
 use aegis_client::library::{InsertMode, InsertOptions, LibraryView};
@@ -295,6 +296,7 @@ impl TreeTab {
             mode,
             options: InsertOptions {
                 with_ratings: self.library_ratings,
+                language: self.catalog.language(),
                 ..InsertOptions::default()
             },
         };
@@ -586,11 +588,13 @@ impl TreeTab {
     }
 
     fn render_with(&self, viewport: &Viewport) -> DisplayList {
+        let words = CanvasWords::new(&self.catalog);
         render_detail(
             &self.scene,
             viewport,
             &RenderOptions {
                 selected: self.focused_index(),
+                words: words.node_words(),
             },
             self.detail_mode,
         )
@@ -1096,27 +1100,37 @@ impl Render for TreeTab {
                         .text_color(color(&t.ink))
                         .child(label)
                 };
-                let active = l.filter_text();
-                let facets = l.facet_choices().into_iter().enumerate().map(|(i, name)| {
-                    let on = active.contains(&name);
-                    chip(format!("library-facet-{i}").into(), name, on).on_click(
-                        cx.listener(move |this, _, _, cx| this.library_toggle_facet(i, cx)),
-                    )
-                });
+                let active = l.filter_text(&self.catalog);
+                let facets =
+                    l.facet_choices(&self.catalog)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, name)| {
+                            let on = active.contains(&name);
+                            chip(format!("library-facet-{i}").into(), name, on).on_click(
+                                cx.listener(move |this, _, _, cx| this.library_toggle_facet(i, cx)),
+                            )
+                        });
                 let picked = l.picked_row();
-                let rows = l.rows().into_iter().enumerate().map(|(i, cells)| {
-                    div()
-                        .id(("library-row", i))
-                        .px_2()
-                        .py_1()
-                        .text_xs()
-                        .cursor_pointer()
-                        .border_b_1()
-                        .border_color(color(&t.line))
-                        .when(picked == Some(i), |d| d.bg(color(&t.accent_wash)))
-                        .child(cells.join("  ·  "))
-                        .on_click(cx.listener(move |this, _, _, cx| this.library_pick(Some(i), cx)))
-                });
+                let rows = l
+                    .rows(&self.catalog)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, cells)| {
+                        div()
+                            .id(("library-row", i))
+                            .px_2()
+                            .py_1()
+                            .text_xs()
+                            .cursor_pointer()
+                            .border_b_1()
+                            .border_color(color(&t.line))
+                            .when(picked == Some(i), |d| d.bg(color(&t.accent_wash)))
+                            .child(cells.join("  ·  "))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.library_pick(Some(i), cx)),
+                            )
+                    });
                 let can_insert = can_edit && l.picked_item().is_some();
                 let insert = tool_btn("library-insert", &tr("tree-library-insert"), can_insert)
                     .when(can_insert, |d| {
@@ -1154,7 +1168,7 @@ impl Render for TreeTab {
                         div()
                             .text_xs()
                             .text_color(color(&t.ink_muted))
-                            .child(l.preview()),
+                            .child(l.preview(&self.catalog)),
                     )
                     .child(h_flex().gap_1().child(ratings).child(insert))
             });
