@@ -2368,6 +2368,8 @@ impl Workbench {
             now_ms: now_ms(),
             seq: self.workspace.confirmed_seq(),
             unsaved: self.has_unsaved_changes(),
+            // A server project is covered by the server's license.
+            community: self.hosted.is_none() && self.license.as_ref().is_none_or(|l| l.community),
         }
     }
 

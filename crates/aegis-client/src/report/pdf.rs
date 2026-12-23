@@ -1308,6 +1308,7 @@ mod tests {
             now_ms: 0,
             seq: 42,
             unsaved: false,
+            community: false,
         };
         let mut opts = ReportOptions::default();
         opts.profile.sections.cover = false;

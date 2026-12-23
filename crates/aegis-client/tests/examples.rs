@@ -100,6 +100,7 @@ fn every_example_prints_a_report() {
             now_ms: 1,
             seq: 0,
             unsaved: false,
+            community: false,
         };
         let opts = ReportOptions {
             profile: ReportProfile::default(),

@@ -171,6 +171,7 @@ fn license(editing: bool) -> LocalLicense {
         editing,
         grace: false,
         days_left: editing.then_some(30),
+        community: false,
     }
 }
 

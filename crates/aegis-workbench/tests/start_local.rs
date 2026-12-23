@@ -1,4 +1,4 @@
-//! The start screen on this computer: a license file and a project folder,
+//! The start screen on this computer: a project folder with or without a license file,
 //! New workspace, Try the sample and Back to Start (job 208, slice 208d).
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
@@ -11,6 +11,7 @@ use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::folder::{WorkspaceFolder, is_workspace};
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::license_file::now_secs;
+use aegis_client::report::ReportOptions;
 use aegis_client::settings::{Appearance, Settings};
 use aegis_client::systems::system_rows;
 use aegis_client::view::Selection;
@@ -237,13 +238,43 @@ fn a_folder_that_is_not_a_workspace_stays_on_start(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn empty_fields_ask_for_a_folder_and_a_license(cx: &mut TestAppContext) {
+fn an_empty_folder_field_asks_for_a_folder(cx: &mut TestAppContext) {
     let (_, keys) = issuer();
     let mut w = open(cx, "empty-fields", keys);
     w.open_local(Path::new(""), Path::new(""));
     assert_eq!(w.error().as_deref(), Some("Choose a project folder."));
-    w.open_local(Path::new("/somewhere"), Path::new(""));
-    assert_eq!(w.error().as_deref(), Some("Choose your license file."));
+}
+
+/// The footer every report of the open project prints.
+fn footer(w: &mut Window<'_>) -> String {
+    let wb = w.workbench().expect("workbench");
+    w.cx.update(|_, cx| {
+        wb.read(cx)
+            .report_preview(&ReportOptions::default())
+            .watermark
+    })
+}
+
+/// ADR 0079: with no license file a folder opens for editing, and only then
+/// do reports say they are for noncommercial use.
+#[gpui::test]
+fn no_license_opens_the_community_edition_and_marks_reports(cx: &mut TestAppContext) {
+    const MARK: &str = "Made with AegisTARA Community, for noncommercial use only.";
+    let (issuer, keys) = issuer();
+    let dir = workspace("community");
+    let lic = license_file(&issuer, &scratch("community-lic"), now_secs() + 30 * DAY);
+    let mut w = open(cx, "community", keys);
+
+    w.open_local(&dir, Path::new(""));
+    assert_eq!(w.folder().as_deref(), Some(dir.as_path()));
+    assert_eq!(w.read_only(), None, "the Community edition edits");
+    assert!(footer(&mut w).ends_with(MARK), "{}", footer(&mut w));
+
+    w.run("back-to-start");
+    w.open_local(&dir, &lic);
+    assert_eq!(w.folder().as_deref(), Some(dir.as_path()));
+    assert!(!footer(&mut w).contains("Community"), "{}", footer(&mut w));
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[gpui::test]

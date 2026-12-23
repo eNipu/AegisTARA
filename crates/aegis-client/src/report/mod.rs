@@ -264,6 +264,9 @@ pub struct ReportContext {
     pub seq: u64,
     /// Whether unsaved edits are included (marked "Draft").
     pub unsaved: bool,
+    /// Whether the app runs without a license file (ADR 0079): every report
+    /// then says it was made for noncommercial use.
+    pub community: bool,
 }
 
 impl ReportContext {
@@ -271,8 +274,13 @@ impl ReportContext {
     /// the time, marked confidential as the reports always were (job 050).
     #[must_use]
     pub fn watermark(&self) -> String {
+        let note = if self.community {
+            " Made with AegisTARA Community, for noncommercial use only."
+        } else {
+            ""
+        };
         format!(
-            "Confidential. Exported by {} on {}.",
+            "Confidential. Exported by {} on {}.{note}",
             self.user,
             format_ms(self.now_ms)
         )

@@ -133,6 +133,7 @@ fn requirements_survive_saving_and_reach_the_report_and_workbook() {
         now_ms: 1,
         seq: 1,
         unsaved: false,
+        community: false,
     };
     assert!(
         report_doc(&f.ws, &context)

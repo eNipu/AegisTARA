@@ -1744,6 +1744,7 @@ impl<P: CredentialProvider> Actor<P> {
             now_ms: (self.config.clock_ms)(),
             seq: open.ws.confirmed_seq(),
             unsaved: open.ws.pending_batches() > 0,
+            community: false,
         };
         let tree = shown_tree(&open.ws, &open.ui);
         let residual = open.ui.show_residual;

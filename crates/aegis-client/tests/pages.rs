@@ -615,6 +615,7 @@ fn exports_are_complete_escaped_and_deterministic() {
         now_ms: 1_792_956_600_000,
         seq: 42,
         unsaved: false,
+        community: false,
     };
     let html = report_html(&t.ws, &ctx);
     assert_eq!(html, report_html(&t.ws, &ctx), "deterministic");
@@ -656,6 +657,7 @@ fn context(unsaved: bool) -> ReportContext {
         now_ms: 1_792_956_600_000,
         seq: 42,
         unsaved,
+        community: false,
     }
 }
 

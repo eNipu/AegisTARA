@@ -275,6 +275,7 @@ async fn write(
         now_ms: now_ms(),
         seq,
         unsaved: false,
+        community: false,
     };
     tokio::task::spawn_blocking(move || {
         let ws = Workspace::new(model, seq);

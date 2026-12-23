@@ -19,8 +19,27 @@ pub struct LocalLicense {
     /// Whether the paid period is over and the grace period runs.
     pub grace: bool,
     /// Whole days to the end of the paid period when active, of the grace
-    /// period in grace; `None` when expired.
+    /// period in grace; `None` when expired and in the Community edition.
     pub days_left: Option<u64>,
+    /// Whether this is the free Community edition: no license file, for
+    /// noncommercial use, with a mark on every report (ADR 0079).
+    pub community: bool,
+}
+
+impl LocalLicense {
+    /// The Community edition: every local feature, no end date, noncommercial
+    /// use only. The repository license (PolyForm Noncommercial) grants that
+    /// use to everyone, so no file is needed.
+    #[must_use]
+    pub fn community() -> Self {
+        Self {
+            customer: String::new(),
+            editing: true,
+            grace: false,
+            days_left: None,
+            community: true,
+        }
+    }
 }
 
 /// The largest license file read. Real files are well under 2 KiB.
@@ -62,6 +81,7 @@ pub fn check_license(
         editing,
         grace,
         days_left,
+        community: false,
     })
 }
 

@@ -7524,6 +7524,7 @@ fn report_and_workbook_list_shared_blocks_with_where_they_are_used() {
         now_ms: 0,
         seq: 0,
         unsaved: false,
+        community: false,
     };
     let html = report_html(&ws, &ctx);
     for wanted in [

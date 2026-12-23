@@ -248,6 +248,7 @@ fn both_languages_print_a_full_report() {
             now_ms: 1,
             seq: 0,
             unsaved: false,
+            community: false,
         };
         let opts = ReportOptions {
             profile: ReportProfile {

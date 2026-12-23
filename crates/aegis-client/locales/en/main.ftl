@@ -5,6 +5,9 @@
 report-title = { $project } - TARA report
 report-subtitle = Threat analysis and risk assessment. Methodology: { $methodology }. State of the server at change { $seq }. Engine { $engine }.
 draft-warning = Draft: this report includes changes that are not saved on the server yet.
+report-exported-by = Exported by { $user } on { $when }.
+report-classified = { $mark }. { $text }
+report-community = Made with AegisTARA Community, for noncommercial use only.
 project-notes = Project notes
 descriptions = Descriptions
 
@@ -392,13 +395,15 @@ signin-error-login-unfinished = The login did not finish: { $error }
 license-unreadable = The license file { $path } cannot be read: { $error }
 license-invalid = The license file cannot be used: { $error }
 license-not-yet-valid = This license is not valid yet. Check the computer's date.
-workbench-needs-license = Open a project folder from the start screen, with your license file.
+workbench-needs-license = Open a project folder from the start screen.
 workbench-read-only-expired = Read-only: the license of { $customer } has expired.
 
 # Start screen (job 208)
 start-local = On this computer
 start-folder = Project folder
 start-license = License file
+start-license-optional = Leave empty for the free Community edition
+start-license-community = Community edition: free for noncommercial use, and every report says so. Commercial work needs a license file.
 start-browse = Browse…
 start-open = Open
 start-new = New workspace…
@@ -419,7 +424,6 @@ start-license-ok = Licensed to { $customer }, { $days } days left.
 start-license-grace = Licensed to { $customer }: the license has ended, { $days } days of grace left.
 start-license-expired = The license of { $customer } has expired: projects open read-only.
 start-needs-folder = Choose a project folder.
-start-needs-license = Choose your license file.
 start-folder-not-empty = { $path } is not empty. Choose an empty or new folder for a new workspace.
 server-title = Company server
 server-address = Server address
@@ -937,6 +941,8 @@ app-settings-local-expired = The license has expired. Projects can be read, not 
 app-settings-local-grace = The paid period is over. Editing works for { $days } more days.
 app-settings-local-valid = Valid for { $days } more days.
 app-settings-no-license = No license file is open.
+app-settings-local-community = Community edition
+app-settings-local-community-about = Free for noncommercial use, and every report says so. For commercial work, choose a license file on the start screen.
 app-settings-nothing-found = No setting matches.
 app-settings-cancel = Cancel
 app-settings-current-password = Current password

@@ -1,7 +1,8 @@
 //! The start screen: two examples to look around in, the industry examples
-//! ([`aegis_client::examples`]), a project folder and a
+//! ([`aegis_client::examples`]), a project folder and an optional
 //! license file on this computer, Open and New workspace. The license is checked with
-//! `read_license`; the folder is opened by the shell's workbench.
+//! `read_license`; without one the folder opens in the Community edition
+//! (ADR 0079). The folder is opened by the shell's workbench.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -149,7 +150,11 @@ impl StartScreen {
             })
         };
         let folder = input(catalog.tr("start-folder"), settings.standalone_folder, cx);
-        let license_path = input(catalog.tr("start-license"), settings.standalone_license, cx);
+        let license_path = input(
+            catalog.tr("start-license-optional"),
+            settings.standalone_license,
+            cx,
+        );
         let enter = |this: &mut Self,
                      _: &Entity<InputState>,
                      ev: &InputEvent,
@@ -225,7 +230,8 @@ impl StartScreen {
         self.folder.update(cx, |f, cx| f.focus(window, cx));
     }
 
-    /// The folder and the checked license, or the error shown.
+    /// The folder and the checked license (the Community edition when no file
+    /// is named), or the error shown.
     fn checked(&mut self, cx: &mut Context<Self>) -> Option<(PathBuf, LocalLicense)> {
         let folder = self.folder.read(cx).value().trim().to_owned();
         let license_file = self.license_file(cx);
@@ -233,7 +239,7 @@ impl StartScreen {
         let res = if folder.is_empty() {
             Err(tr("start-needs-folder"))
         } else if license_file.as_os_str().is_empty() {
-            Err(tr("start-needs-license"))
+            Ok(LocalLicense::community())
         } else {
             read_license(
                 &license_file,
@@ -347,9 +353,13 @@ impl StartScreen {
         .detach();
     }
 
-    /// The license line: who is licensed and for how long.
-    fn license_text(&self) -> Option<String> {
-        let l = self.license.as_ref()?;
+    /// The license line: the Community edition while the field is empty, else
+    /// who is licensed and for how long.
+    fn license_text(&self, cx: &gpui::App) -> Option<String> {
+        if self.license_file(cx).as_os_str().is_empty() {
+            return Some(self.config.catalog.tr("start-license-community"));
+        }
+        let l = self.license.as_ref().filter(|l| !l.community)?;
         let days = l.days_left.unwrap_or(0).to_string();
         let args = [("customer", l.customer.as_str()), ("days", days.as_str())];
         let id = match (l.editing, l.grace) {
@@ -369,7 +379,7 @@ fn set_text(input: &Entity<InputState>, path: &Path, window: &mut Window, cx: &m
 impl Render for StartScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tr = |id: &str| SharedString::from(self.config.catalog.tr(id));
-        let license_line = self.license_text();
+        let license_line = self.license_text(cx);
         let error = self.error.clone();
         let browse = |id: &'static str, pick: Pick, cx: &mut Context<Self>| {
             Button::new(id)

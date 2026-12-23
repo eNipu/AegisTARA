@@ -5,6 +5,9 @@
 report-title = ⟦{ $project } - TARA répôrt␣␣⟧
 report-subtitle = ⟦Thréât ânâlýsîs ând rîsk âsséssmént. Méthôdôlôgý: { $methodology }. Stâté ôf thé sérvér ât chângé { $seq }. Éngîné { $engine }.␣⟧
 draft-warning = ⟦Drâft: thîs répôrt înclûdés chângés thât âré nôt sâvéd ôn thé sérvér ýét.␣␣⟧
+report-exported-by = ⟦Expôrtéd bý { $user } ôn { $when }.␣⟧
+report-classified = ⟦{ $mark }. { $text }␣⟧
+report-community = ⟦Mâdé wîth AégîsTARA Cômmûnîtý, fôr nôncômmércîâl ûsé ônlý.␣⟧
 project-notes = ⟦Prôjéct nôtés␣⟧
 descriptions = ⟦Déscrîptîôns␣⟧
 
@@ -384,13 +387,15 @@ signin-error-login-unfinished = ⟦Thé lôgîn dîd nôt fînîsh: { $error }�
 license-unreadable = ⟦Thé lîcénsé fîlé { $path } cânnôt bé réâd: { $error }␣⟧
 license-invalid = ⟦Thé lîcénsé fîlé cânnôt bé ûséd: { $error }␣⟧
 license-not-yet-valid = ⟦Thîs lîcénsé îs nôt vâlîd ýét. Chéck thé cômpûtér's dâté.␣⟧
-workbench-needs-license = ⟦Opén â prôjéct fôldér frôm thé stârt scréén, wîth ýôûr lîcénsé fîlé.␣⟧
+workbench-needs-license = ⟦Opén â prôjéct fôldér frôm thé stârt scréén.␣⟧
 workbench-read-only-expired = ⟦Réâd-ônlý: thé lîcénsé ôf { $customer } hâs éxpîréd.␣⟧
 
 # Start screen (job 208)
 start-local = ⟦Ôn thîs cômpûtér␣⟧
 start-folder = ⟦Prôjéct fôldér␣⟧
 start-license = ⟦Lîcénsé fîlé␣⟧
+start-license-optional = ⟦Léâvé émptý fôr thé fréé Cômmûnîtý édîtîôn␣⟧
+start-license-community = ⟦Cômmûnîtý édîtîôn: fréé fôr nôncômmércîâl ûsé, ând évérý répôrt sâýs sô. Cômmércîâl wôrk nééds â lîcénsé fîlé.␣⟧
 start-browse = ⟦Brôwsé…␣⟧
 start-open = ⟦Ôpén␣⟧
 start-new = ⟦Néw wôrkspâcé…␣⟧
@@ -411,7 +416,6 @@ start-license-ok = ⟦Lîcénséd tô { $customer }, { $days } dâýs léft.␣�
 start-license-grace = ⟦Lîcénséd tô { $customer }: thé lîcénsé hâs éndéd, { $days } dâýs ôf grâcé léft.␣⟧
 start-license-expired = ⟦Thé lîcénsé ôf { $customer } hâs éxpîréd: prôjécts ôpén réâd-ônlý.␣⟧
 start-needs-folder = ⟦Chôôsé â prôjéct fôldér.␣⟧
-start-needs-license = ⟦Chôôsé ýôûr lîcénsé fîlé.␣⟧
 start-folder-not-empty = ⟦{ $path } îs nôt émptý. Chôôsé ân émptý ôr néw fôldér fôr â néw wôrkspâcé.␣⟧
 server-title = ⟦Cômpâný sérvér␣⟧
 server-address = ⟦Sérvér âddréss␣⟧
@@ -929,6 +933,8 @@ app-settings-local-expired = ⟦Thé lîcénsé hâs éxpîréd. Prôjécts cân
 app-settings-local-grace = ⟦Thé pâîd pérîôd îs ôvér. Edîtîng wôrks fôr { $days } môré dâýs.␣⟧
 app-settings-local-valid = ⟦Vâlîd fôr { $days } môré dâýs.␣⟧
 app-settings-no-license = ⟦Nô lîcénsé fîlé îs ôpén.␣⟧
+app-settings-local-community = ⟦Cômmûnîtý édîtîôn␣⟧
+app-settings-local-community-about = ⟦Fréé fôr nôncômmércîâl ûsé, ând évérý répôrt sâýs sô. Fôr cômmércîâl wôrk, chôôsé â lîcénsé fîlé ôn thé stârt scréén.␣⟧
 app-settings-nothing-found = ⟦Nô séttîng mâtchés.␣⟧
 app-settings-cancel = ⟦Câncél␣⟧
 app-settings-current-password = ⟦Cûrrént pâsswôrd␣⟧

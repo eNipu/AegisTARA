@@ -329,6 +329,7 @@ fn report_ctx() -> aegis_client::report::ReportContext {
         now_ms: 1_792_956_600_000,
         seq: 9,
         unsaved: false,
+        community: false,
     }
 }
 

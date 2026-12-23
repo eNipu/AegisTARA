@@ -14,6 +14,7 @@ fn context() -> ReportContext {
         now_ms: 1,
         seq: 1,
         unsaved: false,
+        community: false,
     }
 }
 

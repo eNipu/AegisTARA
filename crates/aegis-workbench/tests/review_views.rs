@@ -82,6 +82,7 @@ fn saved_reviews_are_copied_and_corruption_stays_visible(cx: &mut TestAppContext
             editing: true,
             grace: false,
             days_left: Some(5),
+            community: false,
         }));
         let id = w
             .append_review(
@@ -545,6 +546,7 @@ fn enable_reviews(w: &mut Workbench) {
         editing: true,
         grace: false,
         days_left: Some(5),
+        community: false,
     }));
 }
 

@@ -4,6 +4,9 @@
 report-title = { $project } - TARAレポート
 report-subtitle = 脅威分析およびリスクアセスメント。手法: { $methodology }。サーバーの状態: 変更 { $seq }。エンジン { $engine }。
 draft-warning = 下書き: このレポートには、まだサーバーに保存されていない変更が含まれています。
+report-exported-by = { $when } に { $user } が出力しました。
+report-classified = { $mark }。{ $text }
+report-community = AegisTARA Community版で作成。非商用利用に限ります。
 project-notes = プロジェクトのメモ
 descriptions = 説明
 
@@ -383,13 +386,15 @@ signin-error-login-unfinished = ログインが完了しませんでした: { $e
 license-unreadable = ライセンスファイル { $path } を読み込めません: { $error }
 license-invalid = ライセンスファイルを使用できません: { $error }
 license-not-yet-valid = このライセンスはまだ有効ではありません。コンピューターの日付を確認してください。
-workbench-needs-license = スタート画面から、ライセンスファイルを指定してプロジェクトフォルダーを開いてください。
+workbench-needs-license = スタート画面からプロジェクトフォルダーを開いてください。
 workbench-read-only-expired = 読み取り専用: { $customer } のライセンスの有効期限が切れています。
 
 # Start screen (job 208)
 start-local = このコンピューター
 start-folder = プロジェクトフォルダー
 start-license = ライセンスファイル
+start-license-optional = 無料のCommunity版を使う場合は空欄のままにしてください
+start-license-community = Community版: 非商用の利用は無料です。レポートにはその旨が記載されます。商用の利用にはライセンスファイルが必要です。
 start-browse = 参照…
 start-open = 開く
 start-new = 新しいワークスペース…
@@ -410,7 +415,6 @@ start-license-ok = { $customer } にライセンスされています。残り {
 start-license-grace = { $customer } にライセンスされています: ライセンス期間は終了しました。猶予期間は残り { $days } 日です。
 start-license-expired = { $customer } のライセンスは期限切れです: プロジェクトは読み取り専用で開きます。
 start-needs-folder = プロジェクトフォルダーを選んでください。
-start-needs-license = ライセンスファイルを選んでください。
 start-folder-not-empty = { $path } は空ではありません。新しいワークスペースには、空のフォルダーか新しいフォルダーを選んでください。
 server-title = 会社サーバー
 server-address = サーバーアドレス
@@ -928,6 +932,8 @@ app-settings-local-expired = ライセンスの期限が切れています。プ
 app-settings-local-grace = 有効期間は終了しました。あと { $days } 日間は編集できます。
 app-settings-local-valid = あと { $days } 日間有効です。
 app-settings-no-license = ライセンスファイルが開かれていません。
+app-settings-local-community = Community版
+app-settings-local-community-about = 非商用の利用は無料です。レポートにはその旨が記載されます。商用の利用には、スタート画面でライセンスファイルを選んでください。
 app-settings-nothing-found = 一致する設定はありません。
 app-settings-cancel = キャンセル
 app-settings-current-password = 現在のパスワード

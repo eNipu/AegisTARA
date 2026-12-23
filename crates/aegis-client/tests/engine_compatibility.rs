@@ -143,6 +143,7 @@ async fn compatible_build_advertises_contract_and_records_baseline_and_report_id
         now_ms: 1_700_000_000_000,
         seq: 0,
         unsaved: false,
+        community: false,
     };
     let doc = report_doc(&ws, &ctx);
     let cover_rows = doc

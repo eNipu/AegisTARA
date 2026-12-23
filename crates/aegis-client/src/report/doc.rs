@@ -565,7 +565,8 @@ fn push_target_figures(b: &mut Vec<Block>, figures: &[FigureAttachment], target:
     }
 }
 
-/// The per-page footer: the classification mark (if any) and the exporter.
+/// The per-page footer: the classification mark (if any), the exporter and,
+/// in the Community edition, the noncommercial note.
 #[must_use]
 pub fn report_watermark(
     ctx: &ReportContext,
@@ -574,15 +575,17 @@ pub fn report_watermark(
     lang: Language,
 ) -> String {
     let when = format_ms_lang(ctx.now_ms, lang);
-    if classification == Classification::None {
-        format!("Exported by {} on {when}.", ctx.user)
-    } else {
-        format!(
-            "{}. Exported by {} on {when}.",
-            classification.label(catalog),
-            ctx.user
-        )
+    let mut out = catalog.tr_with("report-exported-by", &[("user", &ctx.user), ("when", &when)]);
+    if classification != Classification::None {
+        out = catalog.tr_with(
+            "report-classified",
+            &[("mark", &classification.label(catalog)), ("text", &out)],
+        );
     }
+    if ctx.community {
+        out = format!("{out} {}", catalog.tr("report-community"));
+    }
+    out
 }
 
 // ---- filtering ------------------------------------------------------------
@@ -2058,6 +2061,7 @@ mod tests {
             now_ms: 1_792_956_600_000,
             seq: 1,
             unsaved: false,
+            community: false,
         };
         for lang in [Language::En, Language::Ja, Language::Pseudo] {
             let cat = Catalog::load(lang);
