@@ -322,6 +322,7 @@ impl Render for ReportsTab {
                 .on_click(cx.listener(move |this, _, window, cx| this.export(kind, window, cx)))
         });
 
+        let heading = |id: &str| section_heading(self.catalog.tr(id), muted);
         let form = v_flex()
             .id("report-form")
             .w(px(340.))
@@ -331,10 +332,10 @@ impl Render for ReportsTab {
             .p_3()
             .border_r_1()
             .border_color(line)
-            .child(section_heading("LANGUAGE", muted))
+            .child(heading("report-pick-language"))
             .child(h_flex().flex_wrap().gap_1().children(languages))
             .when(!self.systems.is_empty() || invalid_scope, |d| {
-                d.child(section_heading("SYSTEMS", muted)).child(
+                d.child(heading("report-systems")).child(
                     h_flex()
                         .flex_wrap()
                         .gap_1()
@@ -342,7 +343,7 @@ impl Render for ReportsTab {
                         .children(system_chips),
                 )
             })
-            .child(section_heading("SECTIONS", muted))
+            .child(heading("report-pick-sections"))
             .child(
                 h_flex()
                     .flex_wrap()
@@ -350,9 +351,9 @@ impl Render for ReportsTab {
                     .children(sections)
                     .child(review_notes),
             )
-            .child(section_heading("CLASSIFICATION", muted))
+            .child(heading("report-pick-classification"))
             .child(h_flex().flex_wrap().gap_1().children(marks))
-            .child(section_heading("EXPORT", muted))
+            .child(heading("report-pick-export"))
             .child(h_flex().flex_wrap().gap_1().children(export_buttons))
             .children(
                 self.source_status
@@ -367,11 +368,13 @@ impl Render for ReportsTab {
                 .border_b_1()
                 .border_color(line)
                 .child(div().flex_1().child(s.title.clone()))
-                .child(
-                    div()
-                        .text_color(muted)
-                        .child(format!("{} blocks, {} rows", s.blocks, s.rows)),
-                )
+                .child(div().text_color(muted).child(self.catalog.tr_with(
+                    "report-section-size",
+                    &[
+                        ("blocks", &s.blocks.to_string()),
+                        ("rows", &s.rows.to_string()),
+                    ],
+                )))
         });
         let preview = v_flex()
             .id("report-preview")

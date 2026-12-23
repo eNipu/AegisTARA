@@ -4,8 +4,10 @@
 //! cargo run -p aegis-workbench --example screenshots -- <folder> [en|ja] [light|dark]
 //! ```
 //!
-//! For looking at a change, and for the pictures in the demo script. macOS
-//! only: GPUI has no offscreen renderer on Windows.
+//! For looking at a change, and for the pictures of the manual, the README and
+//! the website (`docs/manual/capture.md`). The report names the user of the
+//! computer: set `USER` to a name that may be published. macOS only: GPUI has
+//! no offscreen renderer on Windows.
 #![forbid(unsafe_code)]
 
 #[cfg(not(target_os = "macos"))]
@@ -31,15 +33,21 @@ mod mac {
 
     use aegis_client::explorer::{ExplorerKey, Folder, Owner};
     use aegis_client::i18n::{Catalog, Language};
+    use aegis_client::provider::memory_secrets;
     use aegis_client::settings::Appearance;
     use aegis_client::view::Selection;
     use aegis_client::what_if::Pick;
     use aegis_license::TrustedKeys;
-    use aegis_workbench::app::{Shell, StartConfig, Workbench, apply_appearance, bind_all};
+    use aegis_workbench::app::{
+        ServerSetup, Shell, StartConfig, Workbench, apply_appearance, bind_all,
+    };
     use gpui::{
         AnyWindowHandle, AppContext as _, Context, Entity, HeadlessAppContext, Window, px, size,
     };
     use gpui_component::Root;
+
+    /// The start screen with all its examples.
+    const START_HEIGHT: f32 = 1500.;
 
     struct Camera<'a> {
         cx: HeadlessAppContext,
@@ -104,34 +112,51 @@ mod mac {
             "dark" => Appearance::Dark,
             _ => Appearance::Light,
         };
-        let config = StartConfig {
-            catalog: Rc::new(Catalog::load(Language::from_code(language))),
-            appearance,
-            settings_path: None,
-            keys: TrustedKeys::vendor(),
-            server: None,
-        };
         cx.update(|cx| {
             gpui_component::init(cx);
             bind_all(cx);
         });
-        let mut shell = None;
-        let window = cx
-            .open_window(size(px(1400.), px(900.)), |window, cx| {
-                apply_appearance(appearance, window, cx);
-                let s = cx.new(|cx| Shell::new(config, window, cx));
-                shell = Some(s.clone());
-                cx.new(|cx| Root::new(s, window, cx))
-            })
-            .expect("a window");
+        // Never connects; without it the start screen has no server part.
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let mut open = |height: f32| {
+            let config = StartConfig {
+                catalog: Rc::new(Catalog::load(Language::from_code(language))),
+                appearance,
+                settings_path: None,
+                keys: TrustedKeys::vendor(),
+                server: Some(ServerSetup {
+                    runtime: runtime.handle().clone(),
+                    secrets: memory_secrets(),
+                    keep: None,
+                }),
+            };
+            let mut shell = None;
+            let window = cx
+                .open_window(size(px(1400.), px(height)), |window, cx| {
+                    apply_appearance(appearance, window, cx);
+                    let s = cx.new(|cx| Shell::new(config, window, cx));
+                    shell = Some(s.clone());
+                    cx.new(|cx| Root::new(s, window, cx))
+                })
+                .expect("a window");
+            (window.into(), shell.expect("a shell"))
+        };
+        // Tall enough for the whole start screen, then the usual size.
+        let (tall, start) = open(START_HEIGHT);
+        let (window, shell) = open(900.);
         let mut camera = Camera {
             cx,
-            window: window.into(),
-            shell: shell.expect("a shell"),
+            window: tall,
+            shell: start,
             dir,
             count: 0,
         };
         camera.shot("start");
+        (camera.window, camera.shell) = (window, shell);
         // The two figures of the manual that show the small sample.
         camera.shell(|s, _, cx| {
             let start = s.start_screen().expect("the start screen").clone();
@@ -150,23 +175,8 @@ mod mac {
             start.update(cx, |s, cx| s.open_demo(cx));
         });
         camera.shot("overview");
-        for (name, folder) in [
-            ("item", Folder::ItemDefinition),
-            ("configurations", Folder::Configurations),
-            ("assets", Folder::Assets),
-            ("harms", Folder::Damage),
-            ("threats", Folder::Threats),
-            ("controls", Folder::Controls),
-            ("risks", Folder::Risks),
-            ("goals", Folder::Goals),
-            ("claims", Folder::Claims),
-            ("settings", Folder::ProjectSettings),
-        ] {
-            camera.workbench(|w, window, cx| {
-                w.open(ExplorerKey::Folder(Owner::Project, folder), window, cx);
-            });
-            camera.shot(name);
-        }
+        // The pictures of the README and the website: few tabs, no lower panel.
+        camera.workbench(|w, window, cx| w.run("toggle-bottom-dock", window, cx));
         let (tree, threat) = camera.workbench(|w, _, _| {
             let p = w.workspace().project();
             let (_, threat, t) = p.threat_scenarios().next().expect("a threat");
@@ -208,16 +218,34 @@ mod mac {
             camera.shot(&format!("findings-{name}"));
             camera.workbench(|w, window, cx| assert!(w.apply_findings(window, cx)));
         }
+        camera.workbench(|w, window, cx| w.run("show-reports", window, cx));
+        camera.shot("report");
+        camera.workbench(|w, window, cx| w.run("toggle-bottom-dock", window, cx));
+        for (name, folder) in [
+            ("item", Folder::ItemDefinition),
+            ("configurations", Folder::Configurations),
+            ("assets", Folder::Assets),
+            ("harms", Folder::Damage),
+            ("threats", Folder::Threats),
+            ("controls", Folder::Controls),
+            ("risks", Folder::Risks),
+            ("goals", Folder::Goals),
+            ("claims", Folder::Claims),
+            ("settings", Folder::ProjectSettings),
+        ] {
+            camera.workbench(|w, window, cx| {
+                w.open(ExplorerKey::Folder(Owner::Project, folder), window, cx);
+            });
+            camera.shot(name);
+        }
         for command in [
             "show-summary",
             "show-traceability",
-            "show-reports",
             "show-misuse-cases",
             "show-glossary-documents",
             "show-versions",
             "show-reviews",
             "show-figures",
-            "toggle-bottom-dock",
             "palette",
         ] {
             camera.workbench(|w, window, cx| w.run(command, window, cx));

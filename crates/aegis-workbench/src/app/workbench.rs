@@ -15,13 +15,13 @@ use aegis_client::explorer::{
 };
 use aegis_client::folder::WorkspaceFolder;
 use aegis_client::grid::GridSelection;
-use aegis_client::i18n::Catalog;
+use aegis_client::i18n::{Catalog, Language};
 use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{ProjectListKind, problems, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
 use aegis_client::report::preview::ReportPreview;
 use aegis_client::report::{
-    EvidenceRevision, ExportKind, ReportContext, ReportOptions, ReportProfile,
+    EvidenceRevision, ExportKind, ReportContext, ReportLanguage, ReportOptions, ReportProfile,
     export_evidence_bytes,
 };
 use aegis_client::sample::can_add_sample;
@@ -3179,10 +3179,16 @@ impl Workbench {
         self.show_tab(panel_handle(entity), window, cx);
     }
 
-    /// The workstation default for a fresh report in the current project.
+    /// The workstation default for a fresh report in the current project;
+    /// without one, a report in the language of the window.
     #[must_use]
     pub fn default_report_profile(&self) -> ReportProfile {
-        let mut profile = self.settings.report_profile();
+        let settings = &self.settings;
+        let mut profile = settings.report_profile();
+        let chosen = |p: &ReportProfile| p.name == settings.report_profile_name;
+        if self.catalog.language() == Language::Ja && !settings.report_profiles.iter().any(chosen) {
+            profile.language = ReportLanguage::Japanese;
+        }
         profile.filters.systems.clear();
         profile
     }

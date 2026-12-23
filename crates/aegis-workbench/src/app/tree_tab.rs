@@ -1333,7 +1333,7 @@ impl Render for TreeTab {
             // Hover summary with the node's full detail (252): label, kind,
             // score, and any ceiling/exclusion/shared-step annotation.
             let tip_text = {
-                let mut s = format!("{label} · {kind:?}");
+                let mut s = format!("{label} · {}", gate_label(kind));
                 s.push_str(&format!("\n{score}"));
                 if let Some(c) = &capped {
                     s.push_str(&format!("\n{c}"));

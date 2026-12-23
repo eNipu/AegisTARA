@@ -177,7 +177,7 @@ If your company runs an AegisTARA server, its administrator gives you its
 address and tells you how to sign in.
 
 1. On the start screen, under **Company server**, enter the **Server address**
-   and click **Connect**. Leave **Connection** on `auto` unless the
+   and click **Connect**. Leave **Connection** on **Automatic** unless the
    administrator says otherwise.
 2. Sign in with **Log in with company account**, or with a **User name** and
    **Password** if your company uses them. With a password, **Keep me logged

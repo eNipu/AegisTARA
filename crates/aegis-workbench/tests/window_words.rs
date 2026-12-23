@@ -20,6 +20,7 @@ const SAME_IN_EVERY_LANGUAGE: &[&str] = &[
     "SF Mono",
     "Ctrl+Enter",
     "Workbench",
+    "{} — AegisTARA",
     // A stand-in tree that is replaced before anything is drawn.
     "Empty",
     // Keys in element IDs.
@@ -30,7 +31,7 @@ const SAME_IN_EVERY_LANGUAGE: &[&str] = &[
     "Japanese",
     "None",
     "Secret",
-    // Technical causes put inside a translated message (259-ja-errors).
+    // Technical causes put inside a translated message (266-ja-errors).
     "no methodology {rules}",
     "settings exceed the size limit",
     "the file is larger than 16 MiB",
@@ -67,14 +68,22 @@ fn literals(line: &str) -> Vec<&str> {
     out
 }
 
-/// A capitalised word, or two words with a space between them.
+/// A capitalised word, a word in capitals, or words with a space between
+/// them.
 fn is_wording(text: &str) -> bool {
     let mut chars = text.chars();
     let capitalised = chars.next().is_some_and(|c| c.is_ascii_uppercase())
         && chars.next().is_some_and(|c| c.is_ascii_lowercase());
     let word = |w: &str| w.len() > 1 && w.chars().all(|c| c.is_ascii_alphabetic());
     let words: Vec<&str> = text.split(' ').collect();
-    capitalised || words.windows(2).any(|two| two.iter().all(|w| word(w)))
+    let in_capitals = text.len() > 4 && text.chars().all(|c| c.is_ascii_uppercase());
+    // `{} threats, {} rows`: words beside values.
+    let beside_a_value = words.len() > 1
+        && words.iter().any(|w| {
+            let w = w.trim_end_matches([',', '.', ':', ')']);
+            w.len() > 3 && word(w)
+        });
+    capitalised || in_capitals || beside_a_value
 }
 
 #[test]

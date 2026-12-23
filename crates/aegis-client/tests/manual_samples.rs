@@ -217,7 +217,6 @@ fn manual_links_and_screenshot_files() {
 }
 
 #[test]
-#[ignore = "requires genuine EN/JA GUI window captures per docs/manual/capture.md (flagged for owner review in factory/backlog.md)"]
 fn manual_screenshot_pngs() {
     let root = manual_root();
     for locale in ["en", "ja"] {

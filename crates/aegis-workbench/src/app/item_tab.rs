@@ -1257,10 +1257,10 @@ impl Render for ItemTab {
                 .border_color(line)
                 .child(label)
                 .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("{} threats", b.threats.len())),
+                    div().text_xs().text_color(muted).child(
+                        self.catalog
+                            .tr_with("overview-threats", &[("n", &b.threats.len().to_string())]),
+                    ),
                 )
                 .children(rows)
                 .child(edit)
