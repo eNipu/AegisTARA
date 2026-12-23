@@ -13,15 +13,19 @@ const SAME_IN_EVERY_LANGUAGE: &[&str] = &[
     "AegisTARA",
     "BottomDock",
     "Consolas",
+    "DOCX",
     "DejaVu Sans Mono",
     "Explorer",
     "Grid",
+    "HTML",
+    "JAMA",
     "Jira",
     "Polarion",
     "ReqIF",
     "SF Mono",
     "Ctrl+Enter",
     "Workbench",
+    "XLSX",
     "{} — AegisTARA",
     // A stand-in tree that is replaced before anything is drawn.
     "Empty",
@@ -72,7 +76,8 @@ fn is_wording(text: &str) -> bool {
         && chars.next().is_some_and(|c| c.is_ascii_lowercase());
     let word = |w: &str| w.len() > 1 && w.chars().all(|c| c.is_ascii_alphabetic());
     let words: Vec<&str> = text.split(' ').collect();
-    let in_capitals = text.len() > 4 && text.chars().all(|c| c.is_ascii_uppercase());
+    // The gates keep their logic symbols (OR, AND, SEQ) in every language.
+    let in_capitals = text.len() > 3 && text.chars().all(|c| c.is_ascii_uppercase());
     // `{} threats, {} rows`: words beside values.
     let beside_a_value = words.len() > 1
         && words.iter().any(|w| {

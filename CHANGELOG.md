@@ -19,6 +19,8 @@ changes are in [docs/adr](docs/adr).
   before anything is saved.
 - Seven complete example projects from different industries, in English and
   Japanese.
+- The whole window in English or Japanese, with its error messages and the names
+  of undo steps.
 
 ### Evidence and exchange
 

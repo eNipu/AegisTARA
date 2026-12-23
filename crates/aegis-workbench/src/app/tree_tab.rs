@@ -861,12 +861,14 @@ fn paint_color(paint: Paint, t: &Tokens, dark_mode: bool) -> Hsla {
     }
 }
 
-fn gate_label(kind: NodeKind) -> &'static str {
+/// The kind on a card. A step is a word of the window's language; the gates
+/// keep their logic symbols.
+fn kind_label(kind: NodeKind, step: &SharedString) -> SharedString {
     match kind {
-        NodeKind::Step => "STEP",
-        NodeKind::Gate(GateKind::Or) => "OR",
-        NodeKind::Gate(GateKind::And) => "AND",
-        NodeKind::Gate(GateKind::SeqAnd) => "SEQ",
+        NodeKind::Step => step.clone(),
+        NodeKind::Gate(GateKind::Or) => "OR".into(),
+        NodeKind::Gate(GateKind::And) => "AND".into(),
+        NodeKind::Gate(GateKind::SeqAnd) => "SEQ".into(),
     }
 }
 
@@ -1257,6 +1259,7 @@ impl Render for TreeTab {
         // Interactive node layer positioned from `DisplayList` rects.
         let mut nodes_layer = div().size_full().relative().child(edge_layer);
         let focused_pos = self.focused_index().map(|idx| idx.index());
+        let step = SharedString::from(self.catalog.tr("canvas-step").to_uppercase());
         for item in &list.items {
             let Item::Rect {
                 rect,
@@ -1272,7 +1275,7 @@ impl Render for TreeTab {
                 continue;
             };
             let label = SharedString::from(self.scene.label(*v).to_owned());
-            let kind = self.scene.kind(*v);
+            let kind = kind_label(self.scene.kind(*v), &step);
             let style = self.scene.style(*v);
             let is_sel = focused_pos == Some(pos);
             let ghost = self.ghosts.get(&pos);
@@ -1347,7 +1350,7 @@ impl Render for TreeTab {
             // Hover summary with the node's full detail (252): label, kind,
             // score, and any ceiling/exclusion/shared-step annotation.
             let tip_text = {
-                let mut s = format!("{label} · {}", gate_label(kind));
+                let mut s = format!("{label} · {kind}");
                 s.push_str(&format!("\n{score}"));
                 if let Some(c) = &capped {
                     s.push_str(&format!("\n{c}"));
@@ -1449,7 +1452,7 @@ impl Render for TreeTab {
                                             d.rounded_sm().bg(color(&t.raised))
                                         })
                                         .text_color(color(&t.ink_muted))
-                                        .child(gate_label(kind)),
+                                        .child(kind),
                                 )
                                 .when(is_ghost, |d| {
                                     d.child(

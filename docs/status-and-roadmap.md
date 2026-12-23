@@ -1,6 +1,6 @@
 # AegisTARA — Status and Roadmap
 
-- **Date:** 2026-12-23
+- **Date:** 2026-12-24
 - **Baseline:** `master`, release 1.0 candidate. The Slint app was removed on 2026-11-29 (D44, ADR 0077); it survives only on branch `slint-shell`.
 - **Audience:** the next maintainer or agent picking up this repository.
 - **Where the details are:** [current-architecture.md](current-architecture.md) (entry point), [architecture.md](architecture.md) (struct-level detail), [decisions.md](decisions.md) and [adr/](adr/) (why), [engineering-standards.md](engineering-standards.md) (binding rules), [`factory/backlog.md`](../factory/backlog.md) (every job, done and open, in priority order).
@@ -28,7 +28,7 @@ Not in 1.0, although code exists: the AI assistants and gateway, Jira and other 
 | Server (`aegis-server`) | Built and hardened (jobs 214–224): one actor per project, edit lease, submit reconciliation, PostgreSQL store, event log retention, qualified identities, production auth guard |
 | Desktop app (`aegis-workbench`) | Built: start screen, project explorer with systems and templates, tables, inspector, attack-tree canvas with library, item definition (text, schematic, sketch), traceability matrix and graph, what-if, summary, versions, reviews, figures, Excel and document import, reports, penetration test findings as evidence (ADR 0080), app and project settings, administration, update check, legacy-folder conversion. GUI tests run on macOS and Windows on every push (239) |
 | Reports | One document model feeds HTML, PDF (Inter + Noto Sans JP), DOCX and XLSX; report profiles pick sections, systems, filters, language and branding; exports are recorded in the event log |
-| Languages | English and Japanese catalogs with a pseudo-locale check; the window, the reports and the workbooks are Japanese throughout, checked by tests (254, 241b, 241c). Error sentences, undo names and a few other sentences of the client library are still English (266, a 1.0 line) |
+| Languages | English and Japanese catalogs with a pseudo-locale check; the window, its errors and undo names, the reports and the workbooks are Japanese throughout, checked by tests (254, 241b, 241c, 266). No native speaker has reviewed the texts of 266 yet |
 | Licensing and updates | Ed25519 license files with seats and grace period; without one, the free Community edition for noncommercial use, named on its reports; a team server always needs a license (ADR 0079); signed update manifests checked on request, the installer downloaded but never run (ADR 0048) |
 | Release tooling | Release workflow on a `v*` tag (244), `scripts/release-check.sh` (246), SBOM per release, offline bundle |
 | Security documents | `SECURITY.md` (five-year support period) and the product security pack in English and Japanese (`docs/security-pack/`, checked by `scripts/check-security-pack.sh`) |
@@ -39,9 +39,9 @@ Not in 1.0, although code exists: the AI assistants and gateway, Jira and other 
 
 ## 3. What is left before 1.0
 
-The Release 1.0 queue at the top of [`factory/backlog.md`](../factory/backlog.md) is the source of truth. On 2026-12-23:
+The Release 1.0 queue at the top of [`factory/backlog.md`](../factory/backlog.md) is the source of truth. On 2026-12-24:
 
-1. **Gate 1, nothing known is broken:** done but for the Japanese of the sentences the client library writes itself (266).
+1. **Gate 1, nothing known is broken:** done; the last line, Japanese for the sentences the client library writes itself (266), is built.
 2. **Gate 2, one real TARA start to finish:** the end-to-end release test is built (241) and the gaps it found are closed (241a to 241d). A person still has to do one real TARA in the app and note where it stops them.
 3. **Gate 3, a release we can repeat and recover:** the dry run of the release workflow makes every file (244), and the upgrade, backup and restore test runs in CI (245).
 4. **The owner's steps** (`scripts/release-check.sh` prints them): fill `vendor.keys` and `update.keys` with the production keys, provide the signing secrets, turn on private vulnerability reporting and GitHub Pages, tag the release, and publish the draft release.
