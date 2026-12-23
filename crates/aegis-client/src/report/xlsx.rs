@@ -533,7 +533,6 @@ fn party_kind(kind: aegis_model::PartyKind, words: &Catalog) -> String {
 
 /// The workbook in the language of `words`; `ws` must speak it too (see
 /// [`Workspace::in_language`]). `note` is written under the Overview.
-
 #[allow(clippy::too_many_lines)]
 pub(super) fn workbook_xlsx(
     ws: &Workspace,

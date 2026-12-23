@@ -390,7 +390,7 @@ pub(crate) fn methodology_line(project: &Project, catalog: &Catalog) -> String {
         &[
             ("name", m.label_for_lang(catalog.language().code())),
             ("key", m.key()),
-            ("version", &m.version().to_string()),
+            ("version", m.version()),
         ],
     )
 }

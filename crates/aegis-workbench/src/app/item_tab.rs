@@ -961,12 +961,13 @@ impl Render for ItemTab {
                         .p_3()
                         .text_sm()
                         .text_color(muted)
-                        .child("No components yet."),
+                        .child(self.catalog.tr("item-no-components")),
                 )
                 .into_any_element();
         };
         let z = self.painted_zoom();
         let zoom_pct = self.zoom_percent();
+        let count = |id: &str, n: usize| self.catalog.tr_with(id, &[("n", &n.to_string())]);
         let header = h_flex()
             .gap_3()
             .px_3()
@@ -977,9 +978,9 @@ impl Render for ItemTab {
             .border_color(line)
             .text_xs()
             .text_color(muted)
-            .child(format!("{} components", d.components))
-            .child(format!("{} trust boundaries", d.boundaries))
-            .child(format!("{} data flows", d.flows))
+            .child(count("item-count-components", d.components))
+            .child(count("item-count-boundaries", d.boundaries))
+            .child(count("item-count-flows", d.flows))
             .child(div().flex_1())
             .child(
                 h_flex()

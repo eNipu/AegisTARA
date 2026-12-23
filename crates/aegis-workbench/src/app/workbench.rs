@@ -17,7 +17,7 @@ use aegis_client::folder::WorkspaceFolder;
 use aegis_client::grid::GridSelection;
 use aegis_client::i18n::Catalog;
 use aegis_client::license_file::LocalLicense;
-use aegis_client::pages::{problems, selection_visual_id};
+use aegis_client::pages::{ProjectListKind, problems, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
 use aegis_client::report::preview::ReportPreview;
 use aegis_client::report::{
@@ -328,6 +328,7 @@ impl Workbench {
     ) -> Self {
         let workspace = workbench_sample();
         let project = workspace.project();
+        cx.set_global(super::panels::WindowWords(Rc::clone(&catalog)));
         catalog.speak(project.methodology());
         let names = project
             .methodology()
@@ -342,6 +343,7 @@ impl Workbench {
                 tr("workbench-overview"),
                 SharedString::from(SAMPLE_NAME),
                 &workspace,
+                Rc::clone(&catalog),
                 me.clone(),
                 cx,
             )
@@ -377,8 +379,16 @@ impl Workbench {
             read_only: None,
             server: None,
         };
-        let bottom =
-            cx.new(|cx| BottomPanel::new(tr("workbench-bottom"), &workspace, init_changes, me, cx));
+        let bottom = cx.new(|cx| {
+            BottomPanel::new(
+                tr("workbench-bottom"),
+                &workspace,
+                init_changes,
+                Rc::clone(&catalog),
+                me,
+                cx,
+            )
+        });
 
         let settings = settings_path
             .as_deref()
@@ -701,7 +711,7 @@ impl Workbench {
                 let sys_name = row
                     .as_ref()
                     .map(|r| SharedString::from(r.label.clone()))
-                    .unwrap_or_else(|| SharedString::from("System"));
+                    .unwrap_or_else(|| SharedString::from(self.catalog.tr("system")));
                 let slot = row.and_then(|r| r.system_slot);
                 (vec![project, sys_name, title.clone()], slot)
             }
@@ -1216,6 +1226,11 @@ impl Workbench {
             self.toggle(key, cx);
             return;
         }
+        // The parties are added and edited in the tab of the project's lists.
+        if key == ExplorerKey::Folder(Owner::Project, Folder::Parties) {
+            self.show_project_list(ProjectListKind::Parties, window, cx);
+            return;
+        }
         if !self.tabs.contains_key(&key)
             && let ExplorerKey::Folder(owner, folder) = key
             && let Some(table_id) = table_for_folder(folder)
@@ -1261,7 +1276,7 @@ impl Workbench {
             let title = self
                 .content(key)
                 .map(|(t, _)| t)
-                .unwrap_or_else(|| SharedString::from("Attack tree"));
+                .unwrap_or_else(|| SharedString::from(self.catalog.tr("tree-caption")));
             let (segments, slot) = self.table_breadcrumb(key, &title);
             let wb = cx.weak_entity();
             let ws = &self.workspace;
@@ -1296,7 +1311,7 @@ impl Workbench {
             let title = self
                 .content(key)
                 .map(|(t, _)| t)
-                .unwrap_or_else(|| SharedString::from("Item definition"));
+                .unwrap_or_else(|| SharedString::from(self.catalog.tr("section-item-definition")));
             let owner = match key {
                 ExplorerKey::Folder(o, _) => o,
                 _ => Owner::Project,
@@ -1880,7 +1895,10 @@ impl Workbench {
             "show-traceability" => self.show_traceability(window, cx),
             "show-what-if" => self.show_what_if(window, cx),
             "show-summary" => self.show_summary(window, cx),
-            "show-glossary-documents" => self.show_glossary_documents(window, cx),
+            "show-glossary-documents" => {
+                self.show_project_list(ProjectListKind::Glossary, window, cx);
+            }
+            "show-parties" => self.show_project_list(ProjectListKind::Parties, window, cx),
             "begin-edit" | "end-edit" | "reload-project" if self.hosted.is_none() => {
                 let note = self.catalog.tr("workbench-edit-lock-local");
                 self.set_note(Some(note), cx);
@@ -2342,7 +2360,7 @@ impl Workbench {
                         .and_then(|k| gpui::Keystroke::parse_with_os(k, os).ok());
                     let label = self.catalog.tr(&c.label_id()).into();
                     let row = (icon(c.icon).unwrap_or(IconName::File), label, keys);
-                    let name = SharedString::from(c.group.name());
+                    let name = SharedString::from(self.catalog.tr(c.group.name_id()));
                     match groups.iter_mut().find(|(n, _)| *n == name) {
                         Some((_, rows)) => rows.push(row),
                         None => groups.push((name, vec![row])),
@@ -2488,7 +2506,7 @@ impl Workbench {
     ) -> Result<usize, String> {
         if self.hosted.is_some() {
             // Writing it here would leave the server's event log without it.
-            return Err("a server project is exported through its session".to_owned());
+            return Err(self.catalog.tr("export-through-server"));
         }
         if let Some(problem) = self.report_export_error(&opts.profile) {
             return Err(problem);
@@ -2616,26 +2634,22 @@ impl Workbench {
                 };
                 let project = w.workspace.project().clone();
                 let context = w.report_context();
+                let label = path.file_name().unwrap_or(path.as_os_str());
+                let done = w
+                    .catalog
+                    .tr_with("report-done", &[("file", &label.to_string_lossy())]);
                 Some(executor.spawn(async move {
                     let workspace = Workspace::new(project, context.seq);
-                    match write_local_evidence(&workspace, kind, &context, &opts, &path) {
-                        Ok(_) => {
-                            let label = path
-                                .file_name()
-                                .unwrap_or(path.as_os_str())
-                                .to_string_lossy();
-                            format!("Exported {label}")
-                        }
-                        Err(error) => error,
-                    }
+                    write_local_evidence(&workspace, kind, &context, &opts, &path).map(|_| done)
                 }))
             }) else {
                 return;
             };
-            let note = task.await;
+            let result = task.await;
             let _ = this.update_in(cx, |w, window, cx| {
                 if w.workspace_generation == stamp.generation() {
-                    let success = note.starts_with("Exported");
+                    let success = result.is_ok();
+                    let (Ok(note) | Err(note)) = result;
                     w.set_note(Some(note.clone()), cx);
                     if success {
                         widgets::toast(window, Notification::success(note), cx);
@@ -3352,16 +3366,25 @@ impl Workbench {
         }
     }
 
-    /// The glossary and related documents tab, when it is open.
+    /// The tab of the project's own lists, when it is open.
     #[must_use]
     pub fn glossary_documents_tab(&self) -> Option<&Entity<GlossaryDocumentsTab>> {
         self.glossary_documents.as_ref()
     }
 
-    /// Opens (or shows) the glossary and related documents tab.
-    fn show_glossary_documents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens (or shows) the tab of the project's own lists. A tab that is
+    /// open keeps its list when that belongs to the same command.
+    pub fn show_project_list(
+        &mut self,
+        list: ProjectListKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let entity = match &self.glossary_documents {
-            Some(e) => e.clone(),
+            Some(e) => {
+                e.update(cx, |t, cx| t.show_group(list, cx));
+                e.clone()
+            }
             None => {
                 let (name, ro, cat, me) = (
                     SharedString::from(self.name.clone()),
@@ -3369,8 +3392,9 @@ impl Workbench {
                     Rc::clone(&self.catalog),
                     cx.weak_entity(),
                 );
-                let e =
-                    cx.new(|cx| GlossaryDocumentsTab::new(name, &self.workspace, ro, cat, me, cx));
+                let e = cx.new(|cx| {
+                    GlossaryDocumentsTab::new(name, &self.workspace, list, ro, cat, me, cx)
+                });
                 self.glossary_documents = Some(e.clone());
                 e
             }
@@ -3490,7 +3514,7 @@ impl Workbench {
         let items = search(&p.entries, &p.query, PALETTE_LIMIT)
             .into_iter()
             .map(|e| {
-                let section = SharedString::from(e.section().label());
+                let section = SharedString::from(self.catalog.tr(e.section().label_id()));
                 let cells = [&e.visual_id, &e.title, &e.detail, &e.keys]
                     .map(|t| SharedString::from(t.clone()));
                 CommandItem::new()
@@ -3726,7 +3750,7 @@ impl Workbench {
                     let title = self
                         .content(k)
                         .map(|(t, _)| t)
-                        .unwrap_or_else(|| SharedString::from("Attack tree"));
+                        .unwrap_or_else(|| SharedString::from(self.catalog.tr("tree-caption")));
                     let crumb = self.table_breadcrumb(k, &title);
                     Some((e.clone(), crumb))
                 }
@@ -3792,12 +3816,20 @@ impl Render for Workbench {
         } else {
             self.light.clone()
         };
-        let top = render_top_bar(&self.name, &snap, tools, &tokens, dark_mode, cx);
+        let top = render_top_bar(
+            &self.name,
+            &snap,
+            tools,
+            &self.catalog,
+            &tokens,
+            dark_mode,
+            cx,
+        );
         let notice = self
             .note
             .clone()
             .map(|n| render_notice_bar(&n, &tokens, dark_mode, cx));
-        let status = render_status_bar(&snap, &tokens, dark_mode, cx);
+        let status = render_status_bar(&snap, &self.catalog, &tokens, dark_mode, cx);
         root.relative()
             .on_action(cx.listener(|w, a: &CloseTabByEntity, window, cx| {
                 w.close_tab_by_entity(a.entity_id, window, cx);

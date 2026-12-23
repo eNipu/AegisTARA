@@ -1,0 +1,120 @@
+//! Every word the window shows comes from the message catalogs (job 254):
+//! an English literal in the window's code would stay English in Japanese.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Literals that are the same in every language: product, format and font
+/// names, and names the code matches on.
+const SAME_IN_EVERY_LANGUAGE: &[&str] = &[
+    "AegisTARA",
+    "BottomDock",
+    "Consolas",
+    "Copied from library ",
+    "DejaVu Sans Mono",
+    "Explorer",
+    "Grid",
+    "Jira",
+    "Polarion",
+    "ReqIF",
+    "SF Mono",
+    "Ctrl+Enter",
+    "Workbench",
+    // A stand-in tree that is replaced before anything is drawn.
+    "Empty",
+    // Keys in element IDs.
+    "Bilingual",
+    "Confidential",
+    "English",
+    "Internal",
+    "Japanese",
+    "None",
+    "Secret",
+    // Technical causes put inside a translated message (259-ja-errors).
+    "no methodology {rules}",
+    "settings exceed the size limit",
+    "the file is larger than 16 MiB",
+    "the file is not UTF-8 text",
+    "{error}; could not clean up the copy: {}",
+];
+
+fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).expect("source folder") {
+        let path = entry.expect("entry").path();
+        if path.is_dir() {
+            sources(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// The string literals of one line, without their quotes.
+fn literals(line: &str) -> Vec<&str> {
+    let (mut out, mut start, mut escaped) = (Vec::new(), None, false);
+    for (at, c) in line.char_indices() {
+        match (c, start) {
+            _ if escaped => escaped = false,
+            ('\\', Some(_)) => escaped = true,
+            ('"', None) => start = Some(at + 1),
+            ('"', Some(from)) => {
+                out.push(&line[from..at]);
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A capitalised word, or two words with a space between them.
+fn is_wording(text: &str) -> bool {
+    let mut chars = text.chars();
+    let capitalised = chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase());
+    let word = |w: &str| w.len() > 1 && w.chars().all(|c| c.is_ascii_alphabetic());
+    let words: Vec<&str> = text.split(' ').collect();
+    capitalised || words.windows(2).any(|two| two.iter().all(|w| word(w)))
+}
+
+#[test]
+fn the_window_has_no_english_of_its_own() {
+    let mut files = Vec::new();
+    sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/app"),
+        &mut files,
+    );
+    assert!(files.len() > 40, "the window's sources are here");
+    let mut found = Vec::new();
+    for path in files {
+        let text = fs::read_to_string(&path).expect("source");
+        let tests = ["#[cfg(test)]", "#[cfg(all(test"]
+            .iter()
+            .filter_map(|mark| text.find(mark))
+            .min();
+        let code = &text[..tests.unwrap_or(text.len())];
+        for (n, line) in code.lines().enumerate() {
+            let start = line.trim_start();
+            let not_shown = ["//", "#[", "dock_panel!(", "unreachable!", "assert"]
+                .iter()
+                .any(|p| start.starts_with(p))
+                || line.contains(".expect(")
+                || line.contains("panic!(")
+                || line.contains("eprintln!(");
+            if not_shown {
+                continue;
+            }
+            for text in literals(line) {
+                if is_wording(text) && !SAME_IN_EVERY_LANGUAGE.contains(&text) {
+                    let file = path.file_name().unwrap_or_default().to_string_lossy();
+                    found.push(format!("{file}:{}: {text:?}", n + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "take these from the catalog, or add them to SAME_IN_EVERY_LANGUAGE:\n{}",
+        found.join("\n")
+    );
+}

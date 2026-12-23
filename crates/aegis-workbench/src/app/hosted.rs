@@ -365,7 +365,7 @@ impl Workbench {
         {
             link.exported.clone_from(&p.last_export);
             if let Some(path) = &p.last_export {
-                self.note = Some(format!("Exported {path}"));
+                self.note = Some(self.catalog.tr_with("report-done", &[("file", path)]));
                 changed = true;
             }
         }

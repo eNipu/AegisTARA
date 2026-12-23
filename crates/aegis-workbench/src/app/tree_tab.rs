@@ -120,7 +120,7 @@ impl TreeTab {
         let mut tab = Self {
             focus_handle: cx.focus_handle(),
             tree_id,
-            title: SharedString::from("Attack tree"),
+            title: SharedString::from(catalog.tr("tree-caption")),
             breadcrumb,
             system_slot,
             scene: Scene::from_tree(
@@ -657,6 +657,22 @@ impl TreeTab {
         self.run_edit(edit, cx);
     }
 
+    /// Adds a step (`None`) or a gate under the selected node, named "New …".
+    pub(super) fn add_new(&mut self, gate: Option<GateKind>, cx: &mut Context<Self>) {
+        let name = self.catalog.tr(match gate {
+            None => "tree-new-step",
+            Some(GateKind::Or) => "tree-new-or",
+            Some(GateKind::And | GateKind::SeqAnd) => "tree-new-and",
+        });
+        self.add_child(gate, &name, cx);
+    }
+
+    /// Adds a step named "New attack step" beside the selected node.
+    pub(super) fn add_new_sibling(&mut self, cx: &mut Context<Self>) {
+        let name = self.catalog.tr("tree-new-step");
+        self.add_sibling(&name, cx);
+    }
+
     /// Cycles the gate logic (`OR` -> `AND` -> `SEQ`) on the selected gate node.
     pub fn cycle_selected_gate(&mut self, cx: &mut Context<Self>) {
         let Some(node) = self.selected else {
@@ -763,8 +779,7 @@ impl TreeTab {
         };
         let root_label = tree
             .get(tree.root())
-            .map_or("Attack tree", |n| n.label())
-            .to_owned();
+            .map_or_else(|| self.catalog.tr("tree-caption"), |n| n.label().to_owned());
         self.title = SharedString::from(root_label);
 
         let mut ids = vec![NodeId::new_v7(); tree.len()];
@@ -905,6 +920,7 @@ impl Render for TreeTab {
         let can_edit = self.can_edit_nodes();
         let can_delete = can_edit && self.selected.is_some() && self.selected != root_id;
 
+        let tr = |id: &str| self.catalog.tr(id);
         let tool_btn = |id: &'static str, label: &str, enabled: bool| {
             let mut el = div()
                 .id(id)
@@ -937,30 +953,30 @@ impl Render for TreeTab {
             .border_b_1()
             .border_color(color(&t.line))
             .child(
-                tool_btn("tree-add-step", "+ Step", can_edit).when(can_edit, |d| {
+                tool_btn("tree-add-step", &tr("tree-step"), can_edit).when(can_edit, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
-                        this.add_child(None, "New attack step", cx);
+                        this.add_new(None, cx);
                     }))
                 }),
             )
             .child(
-                tool_btn("tree-add-or", "+ OR", can_edit).when(can_edit, |d| {
+                tool_btn("tree-add-or", &tr("tree-or"), can_edit).when(can_edit, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
-                        this.add_child(Some(GateKind::Or), "New OR gate", cx);
+                        this.add_new(Some(GateKind::Or), cx);
                     }))
                 }),
             )
             .child(
-                tool_btn("tree-add-and", "+ AND", can_edit).when(can_edit, |d| {
+                tool_btn("tree-add-and", &tr("tree-and"), can_edit).when(can_edit, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| {
-                        this.add_child(Some(GateKind::And), "New AND gate", cx);
+                        this.add_new(Some(GateKind::And), cx);
                     }))
                 }),
             )
             .child(
                 tool_btn(
                     "tree-toggle-gate",
-                    "Cycle gate",
+                    &tr("tree-cycle-gate"),
                     can_edit && is_selected_gate,
                 )
                 .when(can_edit && is_selected_gate, |d| {
@@ -970,29 +986,35 @@ impl Render for TreeTab {
                 }),
             )
             .child(
-                tool_btn("tree-add-sibling", "+ Sibling", can_delete).when(can_delete, |d| {
-                    d.on_click(cx.listener(|this, _, _, cx| {
-                        this.add_sibling("New attack step", cx);
-                    }))
-                }),
+                tool_btn("tree-add-sibling", &tr("tree-sibling"), can_delete).when(
+                    can_delete,
+                    |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| {
+                            this.add_new_sibling(cx);
+                        }))
+                    },
+                ),
             )
             .children(self.fragment_save_button(cx))
             .child(
-                tool_btn("tree-move-up", "Up", can_delete).when(can_delete, |d| {
+                tool_btn("tree-move-up", &tr("tree-up"), can_delete).when(can_delete, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.move_selected(-1, cx)))
                 }),
             )
             .child(
-                tool_btn("tree-move-down", "Down", can_delete).when(can_delete, |d| {
+                tool_btn("tree-move-down", &tr("tree-down"), can_delete).when(can_delete, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.move_selected(1, cx)))
                 }),
             )
             .child(
-                tool_btn("tree-delete-node", "Delete", can_delete).when(can_delete, |d| {
-                    d.on_click(cx.listener(|this, _, _, cx| {
-                        this.remove_selected_node(cx);
-                    }))
-                }),
+                tool_btn("tree-delete-node", &tr("tree-delete"), can_delete).when(
+                    can_delete,
+                    |d| {
+                        d.on_click(cx.listener(|this, _, _, cx| {
+                            this.remove_selected_node(cx);
+                        }))
+                    },
+                ),
             )
             .child(bar_sep(color(&t.line_strong)))
             .child(self.suggest_steps_button(&t, cx))
@@ -1000,7 +1022,10 @@ impl Render for TreeTab {
             .child(
                 styled_chip(color(&t.surface), color(&t.line))
                     .text_color(color(&t.ink_muted))
-                    .child(format!("{} nodes", self.scene.len())),
+                    .child(
+                        self.catalog
+                            .tr_with("tree-nodes", &[("n", &self.scene.len().to_string())]),
+                    ),
             )
             .child(
                 tool_btn("tree-zoom-out", "-", true).on_click(cx.listener(|this, _, _, cx| {
@@ -1025,11 +1050,13 @@ impl Render for TreeTab {
                     this.zoom_in(cx);
                 })),
             )
-            .child(tool_btn("tree-zoom-fit", "Fit", true).on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.fit(cx);
-                },
-            )))
+            .child(
+                tool_btn("tree-zoom-fit", &tr("tree-fit"), true).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.fit(cx);
+                    },
+                )),
+            )
             .child(
                 tool_btn("tree-detail-mode", &detail_label, true)
                     .debug_selector(|| "tree-detail-mode".to_owned())
@@ -1048,7 +1075,7 @@ impl Render for TreeTab {
                     })),
             )
             .child(
-                tool_btn("tree-library", "Library", true)
+                tool_btn("tree-library", &tr("tree-library"), true)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_library(cx))),
             )
             .children(self.company_offer_controls(cx));
@@ -1091,13 +1118,13 @@ impl Render for TreeTab {
                         .on_click(cx.listener(move |this, _, _, cx| this.library_pick(Some(i), cx)))
                 });
                 let can_insert = can_edit && l.picked_item().is_some();
-                let insert = tool_btn("library-insert", "Insert at selection", can_insert)
+                let insert = tool_btn("library-insert", &tr("tree-library-insert"), can_insert)
                     .when(can_insert, |d| {
                         d.on_click(cx.listener(|this, _, _, cx| this.insert_library(cx)))
                     });
                 let ratings = chip(
                     "library-ratings".into(),
-                    "With ratings".into(),
+                    tr("tree-library-ratings"),
                     self.library_ratings,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -1118,7 +1145,7 @@ impl Render for TreeTab {
                     .border_l_1()
                     .border_color(color(&t.line))
                     .text_color(color(&t.ink))
-                    .child(div().text_sm().font_semibold().child("Library"))
+                    .child(div().text_sm().font_semibold().child(tr("tree-library")))
                     .children(self.company_switch(cx))
                     .children(self.library_search.as_ref().map(|(s, _)| Input::new(s)))
                     .child(h_flex().flex_wrap().gap_1().children(facets))

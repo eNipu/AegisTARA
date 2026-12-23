@@ -162,7 +162,7 @@ impl Workbench {
                 let msg = self
                     .note
                     .clone()
-                    .unwrap_or_else(|| "could not apply edit".to_owned());
+                    .unwrap_or_else(|| self.catalog.tr("edit-failed"));
                 return Err(msg);
             }
             tab.update(cx, |t, cx| t.clear_editor(cx));
@@ -186,7 +186,7 @@ impl Workbench {
                 return Err(self
                     .note
                     .clone()
-                    .unwrap_or_else(|| "could not apply edit".to_owned()));
+                    .unwrap_or_else(|| self.catalog.tr("edit-failed")));
             }
             tab.update(cx, |t, cx| t.clear_rename(cx));
         }
@@ -462,7 +462,7 @@ impl Workbench {
 
     fn save_committed_folder(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(folder) = &mut self.folder else {
-            return Err("no project folder is open".to_owned());
+            return Err(self.catalog.tr("no-folder-open"));
         };
         folder
             .save(self.workspace.project())

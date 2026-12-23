@@ -2,7 +2,10 @@
 //! click/keyboard navigation) and `Changes` (saved/pending workspace state,
 //! active editor draft indicator, undo/redo) — job `191-bottom-dock`.
 
-use aegis_client::pages::{ProblemRow, problems};
+use std::rc::Rc;
+
+use aegis_client::i18n::Catalog;
+use aegis_client::pages::{ProblemRow, problems_in};
 use aegis_client::view::Selection;
 use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
@@ -71,33 +74,33 @@ pub struct ChangesSnapshot {
 }
 
 impl ChangesSnapshot {
-    /// The one-word state shown beside the heading.
+    /// The message ID of the state shown beside the heading.
     #[must_use]
-    pub fn state_text(&self) -> &'static str {
+    pub fn state_id(&self) -> &'static str {
         if self.read_only.is_some() {
-            "Read-only"
+            "read-only"
         } else if self.editor_dirty {
-            "Uncommitted draft"
+            "dock-state-draft"
         } else if self.server.is_some() && self.unsaved {
-            "Saving to the server"
+            "dock-state-saving"
         } else if self.unsaved {
-            "Unsaved changes"
+            "dock-state-unsaved"
         } else if self.server.is_some() {
-            "Saved on the server"
+            "dock-state-server"
         } else if self.folder_path.is_some() {
-            "Saved"
+            "dock-state-saved"
         } else {
-            "In-memory sample"
+            "dock-state-sample"
         }
     }
 
     /// Where the project lives.
     #[must_use]
-    pub fn location(&self) -> String {
+    pub fn location(&self, words: &Catalog) -> String {
         self.server
             .clone()
             .or_else(|| self.folder_path.clone())
-            .unwrap_or_else(|| "Sample project in memory (use Save As to persist)".to_owned())
+            .unwrap_or_else(|| words.tr("dock-location-sample"))
     }
 }
 
@@ -111,6 +114,7 @@ pub struct BottomPanel {
     problems: Vec<ProblemRow>,
     selected_problem: Option<usize>,
     changes: ChangesSnapshot,
+    catalog: Rc<Catalog>,
     light: Tokens,
     dark: Tokens,
 }
@@ -123,6 +127,7 @@ impl BottomPanel {
         title: SharedString,
         ws: &Workspace,
         changes: ChangesSnapshot,
+        catalog: Rc<Catalog>,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -135,6 +140,7 @@ impl BottomPanel {
             problems: Vec::new(),
             selected_problem: None,
             changes,
+            catalog,
             light: light(),
             dark: dark(),
         };
@@ -144,7 +150,7 @@ impl BottomPanel {
 
     /// Recomputes problems from `ws` and updates `changes` state.
     pub fn refresh(&mut self, ws: &Workspace, changes: ChangesSnapshot, cx: &mut Context<Self>) {
-        self.problems = problems(ws);
+        self.problems = problems_in(ws, &self.catalog);
         self.changes = changes;
         self.clamp_selection();
         cx.notify();
@@ -271,6 +277,8 @@ impl BottomPanel {
         let accent = color(&tokens.accent);
         let wash = color(&tokens.accent_wash);
 
+        let tr = |id: &str| self.catalog.tr(id);
+        let count = |id: &str, n: usize| self.catalog.tr_with(id, &[("n", &n.to_string())]);
         let total = self.problems.len();
         let errors = self.problems.iter().filter(|p| p.error).count();
         let warnings = total.saturating_sub(errors);
@@ -294,9 +302,9 @@ impl BottomPanel {
         };
 
         let changes_label = if self.changes.unsaved {
-            "Changes •".to_owned()
+            format!("{} •", tr("dock-changes"))
         } else {
-            "Changes".to_owned()
+            tr("dock-changes")
         };
 
         let filter_chip = |id: &'static str, label: String, kind: ProblemFilter| {
@@ -324,7 +332,7 @@ impl BottomPanel {
             .border_color(line)
             .child(tab_btn(
                 "bottom-tab-problems",
-                format!("Problems ({total})"),
+                count("dock-problems", total),
                 self.active_tab == BottomTab::Problems,
                 BottomTab::Problems,
             ))
@@ -338,23 +346,23 @@ impl BottomPanel {
             .when(self.active_tab == BottomTab::Problems, |d| {
                 d.child(filter_chip(
                     "bottom-filter-all",
-                    format!("All {total}"),
+                    count("dock-filter-all", total),
                     ProblemFilter::All,
                 ))
                 .child(filter_chip(
                     "bottom-filter-errors",
-                    format!("Errors {errors}"),
+                    count("dock-filter-errors", errors),
                     ProblemFilter::Errors,
                 ))
                 .child(filter_chip(
                     "bottom-filter-warnings",
-                    format!("Warnings {warnings}"),
+                    count("dock-filter-warnings", warnings),
                     ProblemFilter::Warnings,
                 ))
             })
             .when(
                 self.active_tab == BottomTab::Changes && self.changes.read_only.is_some(),
-                |d| d.child(hazard_pill("Read-only", true, dark_mode)),
+                |d| d.child(hazard_pill(tr("read-only"), true, dark_mode)),
             )
     }
 
@@ -374,16 +382,16 @@ impl BottomPanel {
         let visible = self.visible_problems();
         if visible.is_empty() {
             let msg = if self.problems.is_empty() {
-                "No problems found."
+                "dock-no-problems"
             } else {
-                "No problems match the current filter."
+                "dock-no-matching-problems"
             };
             return div()
                 .flex_1()
                 .p_3()
                 .text_xs()
                 .text_color(muted)
-                .child(msg)
+                .child(self.catalog.tr(msg))
                 .into_any_element();
         }
 
@@ -393,10 +401,10 @@ impl BottomPanel {
             .map(|(ix, row)| {
                 let selected = self.selected_problem == Some(ix);
                 let (badge_bg, badge_fg, kind_text) = match (row.error, dark_mode) {
-                    (true, false) => (color("#FDE6DC"), color("#8F2D00"), "Error"),
-                    (false, false) => (color("#FEF3D6"), color("#7A4D00"), "Warn"),
-                    (true, true) => (color("#451C0C"), color("#FF9E75"), "Error"),
-                    (false, true) => (color("#3D2B08"), color("#F5C451"), "Warn"),
+                    (true, false) => (color("#FDE6DC"), color("#8F2D00"), "dock-error"),
+                    (false, false) => (color("#FEF3D6"), color("#7A4D00"), "dock-warning"),
+                    (true, true) => (color("#451C0C"), color("#FF9E75"), "dock-error"),
+                    (false, true) => (color("#3D2B08"), color("#F5C451"), "dock-warning"),
                 };
                 let icon_name = if row.error {
                     IconName::CircleX
@@ -427,7 +435,7 @@ impl BottomPanel {
                             .text_color(icon_col)
                             .child(Icon::new(icon_name).xsmall()),
                     )
-                    .child(pill_box(badge_bg, badge_fg).child(kind_text))
+                    .child(pill_box(badge_bg, badge_fg).child(self.catalog.tr(kind_text)))
                     .when(!vid.is_empty(), |d| {
                         d.child(div().text_xs().font_semibold().text_color(muted).child(vid))
                     })
@@ -464,7 +472,17 @@ impl BottomPanel {
             (false, true) => (color("#0E3329"), color("#72DFBD")),
         };
 
-        let pending_ops = c.current_seq.saturating_sub(c.saved_seq);
+        let tr = |id: &str| self.catalog.tr(id);
+        let sequence = |id: &str| {
+            let n = [
+                c.current_seq,
+                c.saved_seq,
+                c.current_seq.saturating_sub(c.saved_seq),
+            ]
+            .map(|n| n.to_string());
+            let args = [("current", &*n[0]), ("saved", &*n[1]), ("pending", &*n[2])];
+            self.catalog.tr_with(id, &args)
+        };
         let wb_save = self.workbench.clone();
         let wb_undo = self.workbench.clone();
         let wb_redo = self.workbench.clone();
@@ -480,14 +498,14 @@ impl BottomPanel {
                 h_flex()
                     .items_center()
                     .gap_2()
-                    .child(section_heading("Workspace state", muted))
-                    .child(pill_box(state_bg, state_fg).child(c.state_text()))
+                    .child(section_heading(tr("dock-state"), muted))
+                    .child(pill_box(state_bg, state_fg).child(tr(c.state_id())))
                     .child(div().flex_1())
                     .child(
                         Button::new("bottom-undo")
                             .ghost()
                             .xsmall()
-                            .label("Undo")
+                            .label(tr("cmd-undo"))
                             .disabled(!c.can_undo || c.read_only.is_some())
                             .on_click(move |_, window, cx| {
                                 let _ = wb_undo.update(cx, |w, cx| w.run("undo", window, cx));
@@ -497,7 +515,7 @@ impl BottomPanel {
                         Button::new("bottom-redo")
                             .ghost()
                             .xsmall()
-                            .label("Redo")
+                            .label(tr("cmd-redo"))
                             .disabled(!c.can_redo || c.read_only.is_some())
                             .on_click(move |_, window, cx| {
                                 let _ = wb_redo.update(cx, |w, cx| w.run("redo", window, cx));
@@ -508,11 +526,11 @@ impl BottomPanel {
                             Button::new("bottom-save")
                                 .primary()
                                 .xsmall()
-                                .label(if c.folder_path.is_some() {
-                                    "Save"
+                                .label(tr(if c.folder_path.is_some() {
+                                    "cmd-save"
                                 } else {
-                                    "Save As…"
-                                })
+                                    "cmd-save-as"
+                                }))
                                 .disabled(
                                     c.read_only.is_some()
                                         || (!c.unsaved && c.folder_path.is_some()),
@@ -534,7 +552,12 @@ impl BottomPanel {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().w(px(110.)).text_color(muted).child("Project"))
+                            .child(
+                                div()
+                                    .w(px(110.))
+                                    .text_color(muted)
+                                    .child(tr("dock-project")),
+                            )
                             .child(
                                 div()
                                     .font_semibold()
@@ -545,30 +568,34 @@ impl BottomPanel {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().w(px(110.)).text_color(muted).child("Location"))
-                            .child(div().text_color(ink).child(c.location())),
+                            .child(
+                                div()
+                                    .w(px(110.))
+                                    .text_color(muted)
+                                    .child(tr("dock-location")),
+                            )
+                            .child(div().text_color(ink).child(c.location(&self.catalog))),
                     )
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().w(px(110.)).text_color(muted).child("Sequence"))
+                            .child(
+                                div()
+                                    .w(px(110.))
+                                    .text_color(muted)
+                                    .child(tr("dock-sequence")),
+                            )
                             .child(div().text_color(ink).child(if c.server.is_some() {
-                                format!(
-                                    "Confirmed #{} ({pending_ops} waiting for the server)",
-                                    c.saved_seq
-                                )
+                                sequence("dock-sequence-server")
                             } else {
-                                format!(
-                                    "Current #{} · Last saved #{} ({pending_ops} since save)",
-                                    c.current_seq, c.saved_seq
-                                )
+                                sequence("dock-sequence-local")
                             })),
                     )
                     .when_some(c.read_only.as_ref(), |d, reason| {
                         d.child(
                             h_flex()
                                 .gap_2()
-                                .child(div().w(px(110.)).text_color(muted).child("Read-only"))
+                                .child(div().w(px(110.)).text_color(muted).child(tr("read-only")))
                                 .child(
                                     div().text_color(color(&tokens.error)).child(reason.clone()),
                                 ),

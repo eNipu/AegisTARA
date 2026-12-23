@@ -52,6 +52,10 @@ pub enum ProjectListField {
     Version,
     /// Related document link (`link`).
     Link,
+    /// Party role, as [`PartyKind::as_str`](aegis_model::PartyKind::as_str) writes it.
+    Role,
+    /// Whether a condition is present: `true` or `false`.
+    Present,
 }
 
 /// Editable field of a verification record.
@@ -1229,6 +1233,35 @@ pub enum Edit {
         /// Link or unlink.
         linked: bool,
     },
+    /// Adds a party that can be responsible for goals and claims.
+    AddParty {
+        /// New ID.
+        id: aegis_model::PartyId,
+        /// Name.
+        name: String,
+        /// Role.
+        kind: aegis_model::PartyKind,
+    },
+    /// Renames a party.
+    RenameParty {
+        /// The party.
+        party: aegis_model::PartyId,
+        /// New name.
+        name: String,
+    },
+    /// Changes the role of a party.
+    SetPartyKind {
+        /// The party.
+        party: aegis_model::PartyId,
+        /// New role.
+        kind: aegis_model::PartyKind,
+    },
+    /// Removes a party, unlisting it from goals and claims first, as one
+    /// undo step.
+    RemoveParty {
+        /// The party.
+        party: aegis_model::PartyId,
+    },
     /// Lists or unlists a party as responsible for a goal.
     LinkGoalParty {
         /// The goal.
@@ -1995,6 +2028,7 @@ fn clear_descriptions_before_removal(
             Op::RemoveAssumption { id } => Some(E::Assumption(*id)),
             Op::RemoveSharedStep { id } => Some(E::SharedStep(*id)),
             Op::RemoveCondition { id } => Some(E::Condition(*id)),
+            Op::RemoveParty { id } => Some(E::Party(*id)),
             Op::RemoveElement { id } => Some(E::Element(*id)),
             _ => None,
         };
@@ -2380,6 +2414,63 @@ fn live_function(project: &Project, id: ElementId) -> Result<&aegis_model::Eleme
         .ok_or(EditError::Missing)
 }
 
+/// The edit of the party or condition that a project-list edit stands for,
+/// or `None` for the lists kept as plain elements.
+fn typed_list_edit(edit: &Edit) -> Result<Option<Edit>, EditError> {
+    use aegis_model::{ConditionId, PartyId, PartyKind};
+    use {ProjectListField as F, ProjectListKind as L};
+    let party = |id: &ElementId| PartyId::from_uuid(*id.as_uuid()).map_err(|_| EditError::Missing);
+    let condition =
+        |id: &ElementId| ConditionId::from_uuid(*id.as_uuid()).map_err(|_| EditError::Missing);
+    Ok(Some(match edit {
+        Edit::AddProjectListRow { list, id, name } => match list {
+            L::Parties => Edit::AddParty {
+                id: party(id)?,
+                name: name.clone(),
+                kind: PartyKind::Other,
+            },
+            L::Conditions => Edit::AddCondition {
+                id: condition(id)?,
+                name: name.clone(),
+            },
+            L::Glossary | L::Documents => return Ok(None),
+        },
+        Edit::RemoveProjectListRow { list, id } => match list {
+            L::Parties => Edit::RemoveParty { party: party(id)? },
+            L::Conditions => Edit::RemoveCondition {
+                condition: condition(id)?,
+            },
+            L::Glossary | L::Documents => return Ok(None),
+        },
+        Edit::SetProjectListField {
+            list,
+            id,
+            field,
+            text,
+        } => match (list, field) {
+            (L::Glossary | L::Documents, _) => return Ok(None),
+            (L::Parties, F::Name) => Edit::RenameParty {
+                party: party(id)?,
+                name: text.clone(),
+            },
+            (L::Parties, F::Role) => Edit::SetPartyKind {
+                party: party(id)?,
+                kind: PartyKind::from_str(text).ok_or(EditError::UnknownChoice)?,
+            },
+            (L::Conditions, F::Name) => Edit::RenameCondition {
+                condition: condition(id)?,
+                name: text.clone(),
+            },
+            (L::Conditions, F::Present) => Edit::SetConditionPresent {
+                condition: condition(id)?,
+                present: text.parse().map_err(|_| EditError::UnknownChoice)?,
+            },
+            _ => return Err(EditError::UnknownChoice),
+        },
+        _ => return Ok(None),
+    }))
+}
+
 /// The element `id`, if it belongs to `list`.
 fn live_project_list_row(
     project: &Project,
@@ -2388,7 +2479,7 @@ fn live_project_list_row(
 ) -> Result<&aegis_model::Element, EditError> {
     project
         .element(id)
-        .filter(|e| e.kind() == list.element_kind())
+        .filter(|e| Some(e.kind()) == list.element_kind())
         .ok_or(EditError::Missing)
 }
 
@@ -2469,6 +2560,9 @@ impl Edit {
         actor: &str,
         now_ms: u64,
     ) -> Result<Vec<Op>, EditError> {
+        if let Some(edit) = typed_list_edit(self)? {
+            return edit.to_ops(project, actor, now_ms);
+        }
         if self.unchanged(project) {
             return Ok(Vec::new());
         }
@@ -3045,7 +3139,7 @@ impl Edit {
             }
             Edit::AddProjectListRow { list, id, name: n } => vec![Op::AddElement {
                 id: *id,
-                kind: list.element_kind(),
+                kind: list.element_kind().ok_or(EditError::Missing)?,
                 name: name(n)?,
                 provenance: p,
             }],
@@ -4526,6 +4620,51 @@ impl Edit {
                 ops.push(Op::RemoveCondition { id: *condition });
                 ops
             }
+            Edit::AddParty { id, name: n, kind } => vec![Op::AddParty {
+                id: *id,
+                name: name(n)?,
+                kind: *kind,
+                provenance: p,
+            }],
+            Edit::RenameParty { party, name: n } => {
+                project.party_idx(party).ok_or(EditError::Missing)?;
+                vec![Op::RenameParty {
+                    id: *party,
+                    name: name(n)?,
+                    provenance: p,
+                }]
+            }
+            Edit::SetPartyKind { party, kind } => {
+                project.party_idx(party).ok_or(EditError::Missing)?;
+                vec![Op::SetPartyKind {
+                    id: *party,
+                    kind: *kind,
+                    provenance: p,
+                }]
+            }
+            Edit::RemoveParty { party } => {
+                let idx = project.party_idx(party).ok_or(EditError::Missing)?;
+                let goals = project
+                    .cybersecurity_goals()
+                    .filter(|(_, _, g)| g.responsible().contains(&idx))
+                    .map(|(_, goal, _)| Op::UnlinkGoalParty {
+                        goal,
+                        party: *party,
+                        provenance: p.clone(),
+                    });
+                let claims = project
+                    .cybersecurity_claims()
+                    .filter(|(_, _, c)| c.responsible().contains(&idx))
+                    .map(|(_, claim, _)| Op::UnlinkClaimParty {
+                        claim,
+                        party: *party,
+                        provenance: p.clone(),
+                    });
+                goals
+                    .chain(claims)
+                    .chain([Op::RemoveParty { id: *party }])
+                    .collect()
+            }
             Edit::LinkGoalParty {
                 goal,
                 party,
@@ -5035,6 +5174,14 @@ impl Edit {
                 live_system(project, *system).is_ok()
                     && crate::systems::is_external(project, *system) == *external
             }
+            Edit::RenameParty { party, name } => project
+                .party_idx(party)
+                .and_then(|i| project.party(i))
+                .is_some_and(|x| x.name() == name.trim()),
+            Edit::SetPartyKind { party, kind } => project
+                .party_idx(party)
+                .and_then(|i| project.party(i))
+                .is_some_and(|x| x.kind() == *kind),
             Edit::RenameCondition { condition, name } => project
                 .condition_idx(condition)
                 .and_then(|i| project.condition(i))
@@ -5280,6 +5427,7 @@ impl Edit {
                 Some(Selection::Control(*id))
             }
             Edit::AddGoal { id, .. } | Edit::AddGoalFor { id, .. } => Some(Selection::Goal(*id)),
+            Edit::AddParty { id, .. } => Some(Selection::Party(*id)),
             Edit::AddCondition { id, .. } => Some(Selection::Condition(*id)),
             Edit::AddAssumption { id, .. } => Some(Selection::Assumption(*id)),
             Edit::AddClaim { id, .. } | Edit::AddClaimFor { id, .. } => Some(Selection::Claim(*id)),

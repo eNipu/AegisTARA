@@ -1,4 +1,5 @@
-//! Project-wide glossary and related documents dock panel (FND-11, FND-12).
+//! Project-wide lists in one dock panel: the glossary and related documents
+//! (FND-11, FND-12), the parties and the configuration conditions.
 
 use std::rc::Rc;
 
@@ -6,7 +7,7 @@ use aegis_client::commands::{Edit, ProjectListField};
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::{ProjectListKind, project_list_rows};
 use aegis_client::workspace::Workspace;
-use aegis_model::ElementId;
+use aegis_model::{ElementId, PartyKind};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
@@ -21,7 +22,7 @@ use gpui_component::{
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::breadcrumb_bar;
+use super::widgets::{Segment, breadcrumb_bar, segment, segments};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -45,17 +46,65 @@ const fn columns(list: ProjectListKind) -> [Option<ProjectListField>; 4] {
             Some(ProjectListField::Version),
             Some(ProjectListField::Link),
         ],
+        ProjectListKind::Parties => [
+            Some(ProjectListField::Name),
+            Some(ProjectListField::Role),
+            None,
+            None,
+        ],
+        ProjectListKind::Conditions => [
+            Some(ProjectListField::Name),
+            Some(ProjectListField::Present),
+            None,
+            None,
+        ],
     }
 }
 
-/// Dock panel for viewing and editing glossary terms and related documents.
+/// The values a field takes with their message IDs, when it is a choice.
+fn choices(field: ProjectListField) -> Vec<(&'static str, String)> {
+    match field {
+        ProjectListField::Role => PartyKind::ALL
+            .map(|k| (k.as_str(), format!("party-{}", k.as_str())))
+            .to_vec(),
+        ProjectListField::Present => [("true", "yes"), ("false", "no")]
+            .map(|(value, word)| (value, word.to_owned()))
+            .to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+/// The switch of `list`: its element ID and message ID.
+const fn switch_ids(list: ProjectListKind) -> (&'static str, &'static str) {
+    match list {
+        ProjectListKind::Glossary => ("glossary-documents-tab-glossary", "section-glossary"),
+        ProjectListKind::Documents => (
+            "glossary-documents-tab-documents",
+            "glossary-documents-related",
+        ),
+        ProjectListKind::Parties => ("glossary-documents-tab-parties", "explorer-parties"),
+        ProjectListKind::Conditions => ("glossary-documents-tab-conditions", "conditions"),
+    }
+}
+
+/// The command that opens `list`, whose label is the tab's title.
+const fn title_id(list: ProjectListKind) -> &'static str {
+    match list {
+        ProjectListKind::Glossary | ProjectListKind::Documents => "cmd-show-glossary-documents",
+        ProjectListKind::Parties | ProjectListKind::Conditions => "cmd-show-parties",
+    }
+}
+
+type Rows = Vec<(ElementId, Vec<String>)>;
+
+/// Dock panel for viewing and editing the project's own lists.
 pub struct GlossaryDocumentsTab {
     focus_handle: FocusHandle,
     title: SharedString,
     project_name: SharedString,
     active: ProjectListKind,
-    glossary: Vec<(ElementId, Vec<String>)>,
-    documents: Vec<(ElementId, Vec<String>)>,
+    /// The rows of each list, in the order of [`ProjectListKind::ALL`].
+    rows: [Rows; 4],
     read_only: bool,
     draft: Option<(DraftTarget, Entity<InputState>, Subscription)>,
     apply_focus: FocusHandle,
@@ -68,10 +117,11 @@ pub struct GlossaryDocumentsTab {
 dock_panel!(GlossaryDocumentsTab, "GlossaryDocumentsTab");
 
 impl GlossaryDocumentsTab {
-    /// Creates the panel from `ws`, defaulting to the glossary list.
+    /// Creates the panel from `ws`, showing `active`.
     pub fn new(
         project_name: SharedString,
         ws: &Workspace,
+        active: ProjectListKind,
         read_only: bool,
         catalog: Rc<Catalog>,
         workbench: WeakEntity<Workbench>,
@@ -79,11 +129,10 @@ impl GlossaryDocumentsTab {
     ) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
-            title: catalog.tr("cmd-show-glossary-documents").into(),
+            title: catalog.tr(title_id(active)).into(),
             project_name,
-            active: ProjectListKind::Glossary,
-            glossary: project_list_rows(ws, ProjectListKind::Glossary),
-            documents: project_list_rows(ws, ProjectListKind::Documents),
+            active,
+            rows: ProjectListKind::ALL.map(|list| project_list_rows(ws, list)),
             read_only,
             draft: None,
             apply_focus: cx.focus_handle(),
@@ -126,10 +175,7 @@ impl GlossaryDocumentsTab {
     /// Rows currently displayed for `list`.
     #[must_use]
     pub fn rows(&self, list: ProjectListKind) -> &[(ElementId, Vec<String>)] {
-        match list {
-            ProjectListKind::Glossary => &self.glossary,
-            ProjectListKind::Documents => &self.documents,
-        }
+        &self.rows[list as usize]
     }
 
     /// Rows currently displayed on the active tab.
@@ -150,12 +196,20 @@ impl GlossaryDocumentsTab {
         self.draft.is_some()
     }
 
-    /// Switches between Glossary and Related documents, discarding any draft.
+    /// Switches to another list, discarding any draft.
     pub fn set_active(&mut self, list: ProjectListKind, cx: &mut Context<Self>) {
         if self.active != list {
             self.active = list;
+            self.title = self.catalog.tr(title_id(list)).into();
             self.drop_draft(cx);
             cx.notify();
+        }
+    }
+
+    /// Switches to `list` unless the list on show has the same title.
+    pub fn show_group(&mut self, list: ProjectListKind, cx: &mut Context<Self>) {
+        if title_id(self.active) != title_id(list) {
+            self.set_active(list, cx);
         }
     }
 
@@ -218,6 +272,25 @@ impl GlossaryDocumentsTab {
         self.submit_and_reload(edit, cx)
     }
 
+    /// Sets a field of `id` that is a choice, such as a party's role.
+    pub fn choose(
+        &mut self,
+        id: ElementId,
+        field: ProjectListField,
+        value: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.submit_and_reload(
+            Edit::SetProjectListField {
+                list: self.active,
+                id,
+                field,
+                text: value.to_owned(),
+            },
+            cx,
+        )
+    }
+
     /// Discards the open inline draft without mutating the workspace.
     pub fn cancel_draft(&mut self, cx: &mut Context<Self>) {
         if self.drop_draft(cx) {
@@ -238,8 +311,7 @@ impl GlossaryDocumentsTab {
 
     fn load(&mut self, name: SharedString, ws: &Workspace, read_only: bool) {
         self.project_name = name;
-        self.glossary = project_list_rows(ws, ProjectListKind::Glossary);
-        self.documents = project_list_rows(ws, ProjectListKind::Documents);
+        self.rows = ProjectListKind::ALL.map(|list| project_list_rows(ws, list));
         self.read_only = read_only;
     }
 
@@ -350,6 +422,34 @@ impl GlossaryDocumentsTab {
         {
             return self.draft_editor(&input.clone(), cx).into_any_element();
         }
+        let options = field.map(choices).unwrap_or_default();
+        if let (Some(f), false) = (field, options.is_empty()) {
+            let read_only = self.read_only;
+            return h_flex()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    segments(t).children(options.into_iter().map(|(value, label)| {
+                        let state = if text == value {
+                            Segment::Current
+                        } else {
+                            Segment::Other
+                        };
+                        let id = format!("glossary-documents-choice-{cell_id}-{value}");
+                        let selector = id.clone();
+                        let choice = segment(self.catalog.tr(&label), state, t)
+                            .id(SharedString::from(id))
+                            .debug_selector(move || selector);
+                        if read_only {
+                            return choice;
+                        }
+                        choice.on_click(cx.listener(move |this, _, _, cx| {
+                            this.choose(row_id, f, value, cx);
+                        }))
+                    })),
+                )
+                .into_any_element();
+        }
         let empty = text.is_empty();
         let fg = if empty || field.is_none() {
             color(&t.ink_muted)
@@ -409,7 +509,8 @@ impl Render for GlossaryDocumentsTab {
                 .border_b_1()
                 .border_color(b)
         };
-        let switch = |id: &'static str, key: &'static str, kind: ProjectListKind| {
+        let switch = |kind: ProjectListKind| {
+            let (id, key) = switch_ids(kind);
             let b = Button::new(id).small().label(self.catalog.tr(key));
             let b = if self.active == kind {
                 b.primary()
@@ -433,20 +534,7 @@ impl Render for GlossaryDocumentsTab {
             .justify_between()
             .px_4()
             .py_1p5()
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(switch(
-                        "glossary-documents-tab-glossary",
-                        "section-glossary",
-                        ProjectListKind::Glossary,
-                    ))
-                    .child(switch(
-                        "glossary-documents-tab-documents",
-                        "glossary-documents-related",
-                        ProjectListKind::Documents,
-                    )),
-            )
+            .child(h_flex().gap_1().children(ProjectListKind::ALL.map(switch)))
             .child(
                 div()
                     .debug_selector(|| "glossary-documents-add".into())
@@ -459,6 +547,7 @@ impl Render for GlossaryDocumentsTab {
                 self.active
                     .headers()
                     .iter()
+                    .filter(|h| !h.is_empty())
                     .map(|h| div().flex_1().min_w_0().text_xs().child(self.catalog.tr(h))),
             )
             .child(div().w_16().flex_shrink_0());
@@ -470,6 +559,7 @@ impl Render for GlossaryDocumentsTab {
                 let cell_els: Vec<_> = cols
                     .iter()
                     .enumerate()
+                    .take(cells.len())
                     .map(|(c, &f)| {
                         self.render_cell(
                             (r * 4 + c, row_id, f),

@@ -3512,3 +3512,83 @@ fn tree_tab_supports_pinch_zoom(cx: &mut TestAppContext) {
     tab.update(vcx, |t, cx| t.zoom_reset(cx));
     assert_eq!(vcx.read_entity(&tab, |t, _| t.zoom_percent()), 100);
 }
+
+/// Parties and conditions could once only come from an import: this adds
+/// both from the window, starting at the explorer.
+#[gpui::test]
+fn parties_and_conditions_are_added_from_the_window(cx: &mut TestAppContext) {
+    use aegis_client::pages::ProjectListKind;
+    use gpui::Modifiers;
+
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let click = |vcx: &mut VisualTestContext, selector: String| {
+        let bounds = vcx
+            .debug_bounds(Box::leak(selector.clone().into_boxed_str()))
+            .unwrap_or_else(|| panic!("missing {selector}"));
+        vcx.simulate_click(bounds.center(), Modifiers::default());
+        draw(vcx);
+    };
+    draw(vcx);
+    wb.update_in(vcx, |w, window, cx| {
+        w.open(
+            ExplorerKey::Folder(Owner::Project, Folder::Parties),
+            window,
+            cx,
+        );
+    });
+    draw(vcx);
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.glossary_documents_tab().cloned())
+        .expect("the parties open in the project lists");
+
+    for (switch, list, name, column, value) in [
+        (
+            "glossary-documents-tab-parties",
+            ProjectListKind::Parties,
+            "Bosch",
+            1,
+            "supplier",
+        ),
+        (
+            "glossary-documents-tab-conditions",
+            ProjectListKind::Conditions,
+            "OBD port fitted",
+            1,
+            "false",
+        ),
+    ] {
+        click(vcx, switch.into());
+        let count = vcx.read_entity(&tab, |t, _| {
+            assert_eq!(t.active(), list);
+            t.active_rows().len()
+        });
+        click(vcx, "glossary-documents-add".into());
+        vcx.simulate_input(name);
+        click(vcx, "glossary-documents-apply".into());
+        let row = vcx.read_entity(&tab, |t, _| {
+            assert_eq!(t.active_rows().len(), count + 1);
+            t.active_rows()
+                .iter()
+                .position(|(_, cells)| cells[0] == name)
+                .expect("the new row")
+        });
+        click(
+            vcx,
+            format!("glossary-documents-choice-{}-{value}", row * 4 + column),
+        );
+        assert_eq!(
+            vcx.read_entity(&tab, |t, _| t.active_rows()[row].1[column].clone()),
+            value
+        );
+        click(vcx, format!("glossary-documents-remove-{row}"));
+        assert_eq!(
+            vcx.read_entity(&tab, |t, _| t.active_rows().len()),
+            count,
+            "{list:?} row is gone again"
+        );
+    }
+}

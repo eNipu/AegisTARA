@@ -7,21 +7,21 @@ use super::doc::{Block, Style, report_doc_with_options};
 use super::profile::{ReportOptions, ReportSections};
 use crate::workspace::Workspace;
 
-/// The section switches of a profile: key, label.
+/// The section switches of a profile: key, message ID of the label.
 pub const SECTION_SWITCHES: [(&str, &str); 13] = [
-    ("cover", "Cover page"),
-    ("notes", "Project notes"),
-    ("executive_summary", "Executive summary"),
-    ("item_definition", "Item definition"),
-    ("figures", "Figures"),
-    ("assets", "Assets"),
-    ("damage", "Damage scenarios"),
-    ("threats", "Threat scenarios"),
-    ("attack_trees", "Attack trees"),
-    ("risks", "Risk register"),
-    ("controls", "Security controls"),
-    ("goals_claims", "Goals and claims"),
-    ("problems", "Open problems"),
+    ("cover", "report-switch-cover"),
+    ("notes", "report-switch-notes"),
+    ("executive_summary", "report-switch-executive-summary"),
+    ("item_definition", "report-switch-item-definition"),
+    ("figures", "report-switch-figures"),
+    ("assets", "report-switch-assets"),
+    ("damage", "report-switch-damage"),
+    ("threats", "report-switch-threats"),
+    ("attack_trees", "report-switch-attack-trees"),
+    ("risks", "report-switch-risks"),
+    ("controls", "report-switch-controls"),
+    ("goals_claims", "report-switch-goals-claims"),
+    ("problems", "report-switch-problems"),
 ];
 
 /// Whether the section `key` is on, or `None` for an unknown key.

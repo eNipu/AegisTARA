@@ -28,17 +28,27 @@ use super::widgets::{breadcrumb_bar, columns, section_heading, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
-const LANGUAGES: [(&str, ReportLanguage); 3] = [
-    ("English", ReportLanguage::English),
-    ("Japanese", ReportLanguage::Japanese),
-    ("Bilingual", ReportLanguage::Bilingual),
+/// Each language: the key in its element ID, its message and its value.
+const LANGUAGES: [(&str, &str, ReportLanguage); 3] = [
+    ("English", "report-language-en", ReportLanguage::English),
+    ("Japanese", "report-language-ja", ReportLanguage::Japanese),
+    ("Bilingual", "report-bilingual", ReportLanguage::Bilingual),
 ];
 
-const CLASSIFICATIONS: [(&str, Classification); 4] = [
-    ("None", Classification::None),
-    ("Internal", Classification::Internal),
-    ("Confidential", Classification::Confidential),
-    ("Secret", Classification::Secret),
+/// Each mark: the key in its element ID, its message and its value.
+const CLASSIFICATIONS: [(&str, &str, Classification); 4] = [
+    ("None", "report-classification-none", Classification::None),
+    (
+        "Internal",
+        "classification-internal",
+        Classification::Internal,
+    ),
+    (
+        "Confidential",
+        "classification-confidential",
+        Classification::Confidential,
+    ),
+    ("Secret", "classification-secret", Classification::Secret),
 ];
 
 const EXPORTS: [(&str, ExportKind); 5] = [
@@ -242,18 +252,21 @@ impl Render for ReportsTab {
         let sections = SECTION_SWITCHES.iter().map(|(key, label)| {
             let on = section_enabled(&self.profile.sections, key).unwrap_or(false);
             let key = *key;
-            chip(format!("report-section-{key}").into(), label, on).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let now = section_enabled(&this.profile.sections, key).unwrap_or(false);
-                    this.set_section(key, !now, cx);
-                },
-            ))
+            chip(
+                format!("report-section-{key}").into(),
+                &self.catalog.tr(label),
+                on,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let now = section_enabled(&this.profile.sections, key).unwrap_or(false);
+                this.set_section(key, !now, cx);
+            }))
         });
-        let languages = LANGUAGES.iter().map(|(label, l)| {
+        let languages = LANGUAGES.iter().map(|(key, label, l)| {
             let l = *l;
             chip(
-                format!("report-language-{label}").into(),
-                label,
+                format!("report-language-{key}").into(),
+                &self.catalog.tr(label),
                 self.profile.language == l,
             )
             .on_click(cx.listener(move |this, _, _, cx| this.set_language(l, cx)))
@@ -267,18 +280,18 @@ impl Render for ReportsTab {
         .on_click(
             cx.listener(|this, _, _, cx| this.set_review_notes(!this.profile.review_notes, cx)),
         );
-        let marks = CLASSIFICATIONS.iter().map(|(label, c)| {
+        let marks = CLASSIFICATIONS.iter().map(|(key, label, c)| {
             let c = *c;
             chip(
-                format!("report-classification-{label}").into(),
-                label,
+                format!("report-classification-{key}").into(),
+                &self.catalog.tr(label),
                 self.profile.branding.classification == c,
             )
             .on_click(cx.listener(move |this, _, _, cx| this.set_classification(c, cx)))
         });
         let all_systems = chip(
             "report-systems-all".into(),
-            "All systems",
+            &self.catalog.tr("report-all-systems"),
             self.profile.filters.systems.is_empty(),
         )
         .on_click(cx.listener(|this, _, _, cx| this.clear_systems(cx)));

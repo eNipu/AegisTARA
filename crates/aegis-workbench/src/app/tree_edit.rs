@@ -217,11 +217,11 @@ impl TreeTab {
             A::Rename => {
                 self.begin_rename(window, cx);
             }
-            A::AddStep => self.add_child(None, "New attack step", cx),
-            A::AddOr => self.add_child(Some(GateKind::Or), "New OR gate", cx),
-            A::AddAnd => self.add_child(Some(GateKind::And), "New AND gate", cx),
+            A::AddStep => self.add_new(None, cx),
+            A::AddOr => self.add_new(Some(GateKind::Or), cx),
+            A::AddAnd => self.add_new(Some(GateKind::And), cx),
             A::CycleGate => self.cycle_selected_gate(cx),
-            A::AddSibling => self.add_sibling("New attack step", cx),
+            A::AddSibling => self.add_new_sibling(cx),
             A::MoveUp => self.move_selected(-1, cx),
             A::MoveDown => self.move_selected(1, cx),
             A::Delete => self.remove_selected_node(cx),

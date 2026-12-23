@@ -177,20 +177,24 @@ pub fn control_status_label(s: aegis_model::ControlStatus, words: &Catalog) -> S
 /// "Changed by alice on 25 Oct 2026 19:30 UTC", or empty for no provenance.
 #[must_use]
 pub fn changed_text(p: &Provenance) -> String {
+    changed_text_in(p, &crate::i18n::english())
+}
+
+/// [`changed_text`] in the language of `words`.
+#[must_use]
+pub fn changed_text_in(p: &Provenance, words: &Catalog) -> String {
+    use aegis_model::ProvenanceSource as S;
     if p.actor().is_empty() {
         return String::new();
     }
-    let source = match p.source() {
-        aegis_model::ProvenanceSource::Human => "",
-        aegis_model::ProvenanceSource::Import => " (imported)",
-        aegis_model::ProvenanceSource::Catalog => " (from a catalog)",
-        aegis_model::ProvenanceSource::Ai => " (AI suggestion)",
+    let id = match p.source() {
+        S::Human => "changed-by",
+        S::Import => "changed-by-import",
+        S::Catalog => "changed-by-catalog",
+        S::Ai => "changed-by-ai",
     };
-    format!(
-        "Last changed by {} on {}{source}",
-        p.actor(),
-        format_ms(p.timestamp_ms())
-    )
+    let when = format_ms(p.timestamp_ms());
+    words.tr_with(id, &[("user", p.actor()), ("when", &when)])
 }
 
 /// A row that names a related entity and leads to it.
@@ -2037,19 +2041,33 @@ pub enum ProjectListKind {
     Glossary,
     /// Related documents (`ElementKind::Document`).
     Documents,
+    /// The parties that can be responsible for goals and claims.
+    Parties,
+    /// The conditions of the project's configuration.
+    Conditions,
 }
 
 impl ProjectListKind {
-    /// The model element kind backing this list.
+    /// Every list, in the order the tab shows them.
+    pub const ALL: [Self; 4] = [
+        Self::Glossary,
+        Self::Documents,
+        Self::Parties,
+        Self::Conditions,
+    ];
+
+    /// The model element kind backing this list; parties and conditions
+    /// have types of their own.
     #[must_use]
-    pub const fn element_kind(self) -> ElementKind {
+    pub const fn element_kind(self) -> Option<ElementKind> {
         match self {
-            Self::Glossary => ElementKind::Term,
-            Self::Documents => ElementKind::Document,
+            Self::Glossary => Some(ElementKind::Term),
+            Self::Documents => Some(ElementKind::Document),
+            Self::Parties | Self::Conditions => None,
         }
     }
 
-    /// The column message IDs for this list.
+    /// The column message IDs for this list; an empty one is no column.
     #[must_use]
     pub const fn headers(self) -> [&'static str; 4] {
         match self {
@@ -2060,6 +2078,8 @@ impl ProjectListKind {
                 "document-version",
                 "document-link",
             ],
+            Self::Parties => ["party", "party-role", "id", ""],
+            Self::Conditions => ["condition", "condition-present", "id", ""],
         }
     }
 }
@@ -2101,11 +2121,37 @@ fn project_list_with_ids(
     (headers, rows)
 }
 
-/// Rows for the glossary (FND-11) or related documents (FND-12) with each
-/// row's stable [`ElementId`]. Time O(elements × attributes).
+/// Rows for the glossary (FND-11), related documents (FND-12), parties or
+/// conditions with each row's stable ID. A party's role is its
+/// [`PartyKind::as_str`](aegis_model::PartyKind::as_str), a condition is
+/// `true` when present. Time O(elements × attributes).
 #[must_use]
 pub fn project_list_rows(ws: &Workspace, list: ProjectListKind) -> Vec<(ElementId, Vec<String>)> {
-    project_list_with_ids(ws, list.element_kind()).1
+    let p = ws.project();
+    // Every ID of the model is a version 7 UUID, so this never drops a row.
+    let row = |id: Result<ElementId, aegis_model::ModelError>, cells: [String; 3]| {
+        Some((id.ok()?, cells.to_vec()))
+    };
+    match list {
+        ProjectListKind::Glossary => project_list_with_ids(ws, ElementKind::Term).1,
+        ProjectListKind::Documents => project_list_with_ids(ws, ElementKind::Document).1,
+        ProjectListKind::Parties => p
+            .parties()
+            .filter_map(|(i, id, x)| {
+                let visual_id = p.party_visual_id(i).unwrap_or_default();
+                let cells = [x.name().to_owned(), x.kind().as_str().to_owned(), visual_id];
+                row(ElementId::from_uuid(*id.as_uuid()), cells)
+            })
+            .collect(),
+        ProjectListKind::Conditions => p
+            .conditions()
+            .filter_map(|(i, id, x)| {
+                let visual_id = p.condition_visual_id(i).unwrap_or_default();
+                let cells = [x.name().to_owned(), x.present().to_string(), visual_id];
+                row(ElementId::from_uuid(*id.as_uuid()), cells)
+            })
+            .collect(),
+    }
 }
 
 /// The glossary (FND-11) or the related documents (FND-12): column message IDs
@@ -3342,6 +3388,12 @@ pub struct ProcessMapBox {
 /// list, and the Project box must agree with its sidebar group.
 #[must_use]
 pub fn process_map(ws: &Workspace, baselines: usize) -> Vec<ProcessMapBox> {
+    process_map_in(ws, baselines, &crate::i18n::english())
+}
+
+/// [`process_map`] with its names in the language of `words`.
+#[must_use]
+pub fn process_map_in(ws: &Workspace, baselines: usize, words: &Catalog) -> Vec<ProcessMapBox> {
     let project = ws.project();
     let methodology = project.methodology();
     let rows = problems(ws);
@@ -3381,7 +3433,7 @@ pub fn process_map(ws: &Workspace, baselines: usize) -> Vec<ProcessMapBox> {
             } else {
                 format!("⚠ {findings}")
             };
-            let label = group.label().to_owned();
+            let label = words.tr(group.label_id());
             ProcessMapBox {
                 group: *group,
                 accessible_name: format!("{label} {count} {mark}"),

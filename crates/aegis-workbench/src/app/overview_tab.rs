@@ -2,8 +2,14 @@
 //! bars, Top Risks list, and Element Counts — driven exclusively by
 //! `aegis_client::pages::{overview, process_map}` (`Overview3.dc.html`).
 
+use std::rc::Rc;
+
 use aegis_client::explorer::{ExplorerKey, Folder, Owner};
-use aegis_client::pages::{Count, Overview, ProcessMapBox, RiskRow, overview, process_map};
+use aegis_client::i18n::Catalog;
+use aegis_client::pages::{
+    Count, Overview, ProcessMapBox, RiskRow, overview_words, process_map_in,
+};
+use aegis_client::systems::SystemView;
 use aegis_client::table::Tone;
 use aegis_client::view::{PageGroup, Selection};
 use aegis_client::workspace::Workspace;
@@ -42,6 +48,7 @@ pub struct OverviewTab {
     methodology: SharedString,
     overview: Overview,
     process: Vec<ProcessMapBox>,
+    catalog: Rc<Catalog>,
     workbench: WeakEntity<Workbench>,
     sample_offer: Option<SharedString>,
     light: Tokens,
@@ -56,12 +63,13 @@ impl OverviewTab {
         title: SharedString,
         project_name: SharedString,
         ws: &Workspace,
+        catalog: Rc<Catalog>,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
         let methodology = SharedString::from(ws.project().methodology().label().to_owned());
-        let ov = overview(ws);
-        let process = process_map(ws, 0);
+        let ov = overview_words(ws, &SystemView::all(), &catalog);
+        let process = process_map_in(ws, 0, &catalog);
         Self {
             focus_handle: cx.focus_handle(),
             title,
@@ -69,6 +77,7 @@ impl OverviewTab {
             methodology,
             overview: ov,
             process,
+            catalog,
             workbench,
             sample_offer: None,
             light: light(),
@@ -87,8 +96,8 @@ impl OverviewTab {
         self.title = title;
         self.project_name = project_name;
         self.methodology = SharedString::from(ws.project().methodology().label().to_owned());
-        self.overview = overview(ws);
-        self.process = process_map(ws, 0);
+        self.overview = overview_words(ws, &SystemView::all(), &self.catalog);
+        self.process = process_map_in(ws, 0, &self.catalog);
         cx.notify();
     }
 
@@ -121,7 +130,7 @@ impl OverviewTab {
     fn render_distribution_card(
         &self,
         id: &'static str,
-        heading: &'static str,
+        heading: String,
         counts: &[Count],
         tokens: &Tokens,
         dark_mode: bool,
@@ -203,21 +212,17 @@ impl OverviewTab {
                     .justify_between()
                     .child(section_heading(heading, muted))
                     .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(format!("{total} threats")),
+                        div().text_xs().text_color(muted).child(
+                            self.catalog
+                                .tr_with("overview-threats", &[("n", &total.to_string())]),
+                        ),
                     ),
             )
             .children(bars)
     }
 
     fn render_process_map(&self, tokens: &Tokens, dark_mode: bool, cx: &mut Context<Self>) -> Div {
-        let glossary_label = self
-            .workbench
-            .upgrade()
-            .map(|wb| SharedString::from(wb.read(cx).catalog.tr("cmd-show-glossary-documents")))
-            .unwrap_or_else(|| SharedString::from("Glossary and documents"));
+        let glossary_label = SharedString::from(self.catalog.tr("cmd-show-glossary-documents"));
         let ink = color(&tokens.ink);
         let muted = color(&tokens.ink_muted);
         let line = color(&tokens.line);
@@ -319,7 +324,10 @@ impl OverviewTab {
 
         v_flex()
             .gap_2()
-            .child(section_heading("Process map", muted))
+            .child(section_heading(
+                self.catalog.tr("overview-process-map"),
+                muted,
+            ))
             .child(h_flex().flex_wrap().gap_2().children(cards))
     }
 
@@ -423,14 +431,17 @@ impl OverviewTab {
                 .p_3()
                 .text_xs()
                 .text_color(muted)
-                .child("No evaluated risks yet.")
+                .child(self.catalog.tr("overview-no-risks"))
         } else {
             v_flex().children(rows)
         };
 
         v_flex()
             .gap_2()
-            .child(section_heading("Top risks", muted))
+            .child(section_heading(
+                self.catalog.tr("overview-top-risks"),
+                muted,
+            ))
             .child(
                 div()
                     .rounded_md()
@@ -473,9 +484,10 @@ impl Render for OverviewTab {
                 )
         });
 
-        let diag_label = format!(
-            "{} errors · {} warnings",
-            self.overview.errors, self.overview.warnings
+        let diag_label = super::status_bar::diagnostics_text(
+            self.overview.errors,
+            self.overview.warnings,
+            &self.catalog,
         );
         let process_map = self.render_process_map(tokens, dark_mode, cx);
 
@@ -570,14 +582,14 @@ impl Render for OverviewTab {
                             .gap_3()
                             .child(self.render_distribution_card(
                                 "overview-inherent-risks",
-                                "Initial risk",
+                                self.catalog.tr("overview-initial-risk"),
                                 &self.overview.inherent,
                                 tokens,
                                 dark_mode,
                             ))
                             .child(self.render_distribution_card(
                                 "overview-residual-risks",
-                                "Residual risk",
+                                self.catalog.tr("overview-residual-risk"),
                                 &self.overview.residual,
                                 tokens,
                                 dark_mode,

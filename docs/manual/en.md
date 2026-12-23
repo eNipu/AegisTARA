@@ -122,6 +122,15 @@ is computed for unrated steps or unlinked trees.
    folder and license are prefilled, so **Open** reopens the same copy with the
    saved content.
 
+### Parties and conditions
+
+**Responsible parties** in the Explorer, or the command **Parties and
+conditions**, opens the lists a project shares: glossary, related documents,
+responsible parties and conditions. **Add row** adds a customer or supplier;
+click its role to set it. The parties can then be chosen as responsible for a
+cybersecurity goal or claim. Removing a party also takes it off the goals and
+claims that name it, as one undo step.
+
 ## 7. Previewing and exporting a report
 
 Open **Reports**, choose the report language (*English*, *Japanese*, or

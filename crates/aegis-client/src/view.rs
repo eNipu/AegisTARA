@@ -184,17 +184,17 @@ impl PageGroup {
         !matches!(self, PageGroup::Outputs | PageGroup::Project)
     }
 
-    /// A human-readable name, for the process map (UI-18).
+    /// The message ID of the name, for the process map (UI-18).
     #[must_use]
-    pub fn label(self) -> &'static str {
+    pub fn label_id(self) -> &'static str {
         match self {
-            PageGroup::ItemDefinition => "Item definition",
-            PageGroup::Impact => "Impact",
-            PageGroup::AssetsThreats => "Assets and threats",
-            PageGroup::Feasibility => "Attack feasibility",
-            PageGroup::Risk => "Risk and treatment",
-            PageGroup::Outputs => "Outputs",
-            PageGroup::Project => "Project",
+            PageGroup::ItemDefinition => "group-item-definition",
+            PageGroup::Impact => "group-impact",
+            PageGroup::AssetsThreats => "group-assets-threats",
+            PageGroup::Feasibility => "group-feasibility",
+            PageGroup::Risk => "group-risk",
+            PageGroup::Outputs => "group-outputs",
+            PageGroup::Project => "group-project",
         }
     }
 }

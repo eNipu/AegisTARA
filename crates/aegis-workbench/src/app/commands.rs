@@ -92,6 +92,7 @@ command_actions! {
     "show-reviews" => ShowReviews,
     "show-misuse-cases" => ShowMisuseCases,
     "show-glossary-documents" => ShowGlossaryDocuments,
+    "show-parties" => ShowParties,
 }
 
 const MAC: bool = cfg!(target_os = "macos");
@@ -172,7 +173,7 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
             ],
         ),
         menu(
-            CommandGroup::File.name(),
+            &catalog.tr(CommandGroup::File.name_id()),
             &[
                 "open-folder",
                 "save",
@@ -183,9 +184,9 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
                 "export-reqif",
             ],
         ),
-        menu(CommandGroup::Edit.name(), &["undo", "redo"]),
+        menu(&catalog.tr(CommandGroup::Edit.name_id()), &["undo", "redo"]),
         menu(
-            CommandGroup::View.name(),
+            &catalog.tr(CommandGroup::View.name_id()),
             &[
                 "toggle-explorer",
                 "toggle-inspector",
@@ -199,6 +200,9 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
                 "show-reviews",
             ],
         ),
-        menu(CommandGroup::Navigate.name(), &["palette", "go-to-cause"]),
+        menu(
+            &catalog.tr(CommandGroup::Navigate.name_id()),
+            &["palette", "go-to-cause"],
+        ),
     ]);
 }

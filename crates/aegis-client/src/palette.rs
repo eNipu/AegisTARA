@@ -37,13 +37,13 @@ pub enum PaletteSection {
 }
 
 impl PaletteSection {
-    /// Human-readable heading for the palette group.
+    /// The message ID of the group's heading.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label_id(self) -> &'static str {
         match self {
-            PaletteSection::Elements => "Elements",
-            PaletteSection::Commands => "Commands",
-            PaletteSection::BaseLibrary => "Base library",
+            PaletteSection::Elements => "palette-elements",
+            PaletteSection::Commands => "palette-commands",
+            PaletteSection::BaseLibrary => "palette-base-library",
         }
     }
 }
@@ -91,7 +91,7 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
         })
         .map(|c| PaletteEntry {
             title: catalog.tr(&c.label_id()),
-            detail: c.group.name().to_owned(),
+            detail: catalog.tr(c.group.name_id()),
             visual_id: String::new(),
             catalog: Vec::new(),
             keys: c

@@ -424,6 +424,10 @@ fn target_of(op: &Op) -> Option<Selection> {
         | Op::RemoveTrustBoundary { id } => Selection::TrustBoundary(*id),
         Op::AddBoundaryComponent { boundary, .. }
         | Op::RemoveBoundaryComponent { boundary, .. } => Selection::TrustBoundary(*boundary),
+        Op::AddParty { id, .. }
+        | Op::RenameParty { id, .. }
+        | Op::SetPartyKind { id, .. }
+        | Op::RemoveParty { id } => Selection::Party(*id),
         Op::AddCondition { id, .. }
         | Op::RenameCondition { id, .. }
         | Op::SetConditionPresent { id, .. }
@@ -473,6 +477,7 @@ fn parts(op: &Op, p: &Project) -> Parts {
     let assumption = |id: &_| name_of(p, &ElementRef::Assumption(*id));
     let shared = |id: &_| name_of(p, &ElementRef::SharedStep(*id));
     let some = |n: &str| Some(n.to_owned());
+    let party = |id: &_| name_of(p, &ElementRef::Party(*id));
     let condition = |id: &aegis_model::ConditionId| {
         p.condition_idx(id)
             .and_then(|i| p.condition(i))
@@ -688,6 +693,11 @@ fn parts(op: &Op, p: &Project) -> Parts {
             ("change", "components of trust boundary", boundary(b))
         }
         Op::RemoveTrustBoundary { id } => ("remove", "trust boundary", boundary(id)),
+
+        Op::AddParty { name, .. } => ("add", "party", some(name)),
+        Op::RenameParty { id, .. } => ("rename", "party", party(id)),
+        Op::SetPartyKind { id, .. } => ("change", "role of party", party(id)),
+        Op::RemoveParty { id } => ("remove", "party", party(id)),
 
         Op::AddCondition { name, .. } => ("add", "condition", some(name)),
         Op::RenameCondition { id, .. } => ("rename", "condition", condition(id)),

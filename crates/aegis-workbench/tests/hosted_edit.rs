@@ -402,8 +402,8 @@ fn an_edit_reaches_the_server_and_undo_and_reopen_agree(cx: &mut TestAppContext)
     assert!(location.contains("Saved on"), "{location}");
     // The bottom panel shows a server project as saved there, not as a sample.
     let changes = w.wb(|w, cx| w.bottom_panel().read(cx).changes().clone());
-    assert_eq!(changes.state_text(), "Saved on the server");
-    assert_eq!(changes.server.as_deref(), Some(changes.location().as_str()));
+    assert_eq!(changes.state_id(), "dock-state-server");
+    assert_eq!(changes.server.as_deref(), Some(changes.location(&catalog).as_str()));
     assert_eq!(changes.current_seq, changes.saved_seq);
 
     let bob = bob_session(&rt, &url);
