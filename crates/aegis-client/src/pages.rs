@@ -20,6 +20,7 @@ use aegis_model::{
 };
 
 use crate::commands::TREATMENTS;
+use crate::i18n::{Catalog, Language};
 use crate::time::format_ms;
 use crate::view::{Page, PageGroup, RiskView, Selection, UiState};
 use crate::workspace::Workspace;
@@ -74,6 +75,7 @@ pub fn vocabulary(m: &Methodology) -> Vocabulary {
 /// translation.
 #[must_use]
 pub fn vocabulary_for_lang(m: &Methodology, lang: &str) -> Vocabulary {
+    let words = crate::i18n::shared(Language::from_code(lang));
     Vocabulary {
         properties: m
             .properties()
@@ -142,7 +144,7 @@ pub fn vocabulary_for_lang(m: &Methodology, lang: &str) -> Vocabulary {
             .collect(),
         treatments: TREATMENTS
             .iter()
-            .map(|t| treatment_label(*t).to_owned())
+            .map(|t| treatment_label(*t, &words))
             .collect(),
         element_names: m.element_names_for_lang(lang).clone(),
         has_attack_potential: m.has_attack_potential(),
@@ -151,13 +153,25 @@ pub fn vocabulary_for_lang(m: &Methodology, lang: &str) -> Vocabulary {
 
 /// The word for a treatment decision.
 #[must_use]
-pub fn treatment_label(t: aegis_model::RiskTreatment) -> &'static str {
-    match t {
-        aegis_model::RiskTreatment::Avoid => "Avoid",
-        aegis_model::RiskTreatment::Reduce => "Reduce",
-        aegis_model::RiskTreatment::Share => "Share",
-        aegis_model::RiskTreatment::Retain => "Retain",
-    }
+pub fn treatment_label(t: aegis_model::RiskTreatment, words: &Catalog) -> String {
+    use aegis_model::RiskTreatment as T;
+    words.tr(match t {
+        T::Avoid => "treatment-avoid",
+        T::Reduce => "treatment-reduce",
+        T::Share => "treatment-share",
+        T::Retain => "treatment-retain",
+    })
+}
+
+/// The word for how far a control has come.
+#[must_use]
+pub fn control_status_label(s: aegis_model::ControlStatus, words: &Catalog) -> String {
+    use aegis_model::ControlStatus as S;
+    words.tr(match s {
+        S::Implemented => "control-status-implemented",
+        S::Planned => "control-status-planned",
+        S::Off => "control-status-off",
+    })
 }
 
 /// "Changed by alice on 25 Oct 2026 19:30 UTC", or empty for no provenance.
@@ -1397,36 +1411,44 @@ fn explain_risk(
     project: &Project,
     risk: Result<&aegis_model::ThreatRisk, aegis_model::ModelError>,
     what: &str,
-) -> Vec<String> {
+    words: &Catalog,
+) -> String {
     let m = project.methodology();
+    let what = words.tr(what);
     let Ok(risk) = risk else {
-        return vec![format!(
-            "{what}: cannot be computed yet. It needs a feasibility (an attack tree or a direct rating) and at least one rated damage scenario."
-        )];
+        return words.tr_with("risk-why-missing", &[("what", &what)]);
     };
     let Some(entry) = risk.deciding_entry() else {
-        return vec![format!("{what}: no rated damage scenario is linked.")];
+        return words.tr_with("risk-why-unlinked", &[("what", &what)]);
     };
     let damage = project
         .damage_scenario_idx(&entry.damage())
         .and_then(|i| project.damage_scenario(i))
         .map_or("?", |d| d.name());
     let cat = entry.category();
-    vec![format!(
-        "{what}: {} = {} impact \"{}\" ({}) x feasibility {}. The worst of {} damage rating(s) decides.",
-        m.risk_level_label(entry.risk()).unwrap_or("?"),
-        m.impact_category_label(cat).unwrap_or("?"),
-        damage,
-        m.level_label(cat, entry.impact()).unwrap_or("?"),
-        feasibility_label(m, entry.feasibility()),
-        risk.entries().len(),
-    )]
+    words.tr_with(
+        "risk-why",
+        &[
+            ("what", &what),
+            ("risk", m.risk_level_label(entry.risk()).unwrap_or("?")),
+            ("category", m.impact_category_label(cat).unwrap_or("?")),
+            ("damage", damage),
+            ("level", m.level_label(cat, entry.impact()).unwrap_or("?")),
+            ("feasibility", &feasibility_label(m, entry.feasibility())),
+            ("count", &risk.entries().len().to_string()),
+        ],
+    )
+}
+
+/// Message arguments as the catalog takes them.
+fn args_ref<'a>(args: &'a [(&'a str, String)]) -> Vec<(&'a str, &'a str)> {
+    args.iter().map(|(k, v)| (*k, v.as_str())).collect()
 }
 
 /// Settings that cap the step deciding a threat's residual feasibility, each
 /// with its source, deciding one first (CFG-05). Empty when nothing caps it.
 /// Time O(depth + rules on the step).
-fn ceiling_lines(ws: &Workspace, id: ThreatId) -> Vec<String> {
+fn ceiling_lines(ws: &Workspace, id: ThreatId, words: &Catalog) -> Vec<String> {
     /// Ceilings written out; the step inspector lists all of them.
     const SHOWN: usize = 3;
     let project = ws.project();
@@ -1454,27 +1476,29 @@ fn ceiling_lines(ws: &Workspace, id: ThreatId) -> Vec<String> {
         .take(SHOWN)
         .filter_map(|c| {
             let name = project.security_control(c.control())?.name();
-            let level = feasibility_label(m, c.feasibility());
-            if c.source() == aegis_model::CeilingSource::StepMitigation && c.bypass().is_some() {
-                return Some(format!(
-                    "Step \"{}\" is capped at bypass {level} by {name}.",
-                    node_label(project, tree_id, node),
-                ));
-            }
-            let from = match c.source() {
-                aegis_model::CeilingSource::ControlRule { target, .. } => {
-                    format!(" (from {})", crate::view::through_label(project, target))
+            let mut args = vec![
+                ("step", node_label(project, tree_id, node)),
+                ("level", feasibility_label(m, c.feasibility())),
+                ("control", name.to_owned()),
+            ];
+            let id = match c.source() {
+                aegis_model::CeilingSource::StepMitigation if c.bypass().is_some() => {
+                    "step-capped-bypass"
                 }
-                aegis_model::CeilingSource::StepMitigation => " (on this step)".to_owned(),
+                aegis_model::CeilingSource::StepMitigation => "step-capped-here",
+                aegis_model::CeilingSource::ControlRule { target, .. } => {
+                    args.push(("from", crate::view::through_label(project, target)));
+                    "step-capped-from"
+                }
             };
-            Some(format!(
-                "Step \"{}\" is capped at {level} by {name}{from}.",
-                node_label(project, tree_id, node),
-            ))
+            Some(words.tr_with(id, &args_ref(&args)))
         })
         .collect();
     if ceilings.len() > SHOWN {
-        lines.push(format!("and {} more on that step.", ceilings.len() - SHOWN));
+        lines.push(words.tr_with(
+            "step-capped-more",
+            &[("count", &(ceilings.len() - SHOWN).to_string())],
+        ));
     }
     lines
 }
@@ -1499,28 +1523,35 @@ fn pair_rationale(
 /// The selected threat's details. Time O(damage + trees + goals + claims).
 #[must_use]
 pub fn threat_detail(ws: &Workspace, id: ThreatId) -> Option<ThreatDetail> {
+    threat_detail_in(ws, id, &crate::i18n::english())
+}
+
+/// [`threat_detail`] with its sentences in the language of `words`.
+#[must_use]
+pub fn threat_detail_in(ws: &Workspace, id: ThreatId, words: &Catalog) -> Option<ThreatDetail> {
     let project = ws.project();
     let m = project.methodology();
     let t_idx = project.threat_scenario_idx(&id)?;
     let t = project.threat_scenario(t_idx)?;
     let asset_idx = t.asset();
     let (inherent, residual) = threat_risks(ws, id);
-    let mut why = explain_risk(
-        project,
-        ws.cache().evaluate_risk(project, id),
-        "Risk before controls",
-    );
-    why.extend(explain_risk(
-        project,
-        ws.cache().evaluate_residual_risk(project, id),
-        "Risk after controls",
-    ));
-    why.extend(ceiling_lines(ws, id));
+    let mut why = vec![
+        explain_risk(
+            project,
+            ws.cache().evaluate_risk(project, id),
+            "risk-before-controls",
+            words,
+        ),
+        explain_risk(
+            project,
+            ws.cache().evaluate_residual_risk(project, id),
+            "risk-after-controls",
+            words,
+        ),
+    ];
+    why.extend(ceiling_lines(ws, id, words));
     if t.attack_tree().is_some() && t.direct_feasibility().is_some() {
-        why.push(
-            "The attack tree decides the feasibility; the direct rating is kept but not used."
-                .to_owned(),
-        );
+        why.push(words.tr("risk-why-tree-decides"));
     }
     let feasibility = ws
         .cache()
@@ -1690,6 +1721,7 @@ pub struct DecidingStepView {
 fn reduction(
     ws: &Workspace,
     id: ThreatId,
+    words: &Catalog,
 ) -> (Vec<ReducedByEntry>, Option<DecidingStepView>, bool) {
     let project = ws.project();
     let m = project.methodology();
@@ -1728,7 +1760,8 @@ fn reduction(
                 .security_control(c.control())
                 .map_or_else(String::new, |k| k.name().to_owned()),
             on: if c.bypass().is_some() {
-                format!("bypass {}", feasibility_label(m, c.feasibility()))
+                let level = feasibility_label(m, c.feasibility());
+                words.tr_with("bypass-level", &[("level", &level)])
             } else {
                 match c.source() {
                     aegis_model::CeilingSource::ControlRule { target, .. } => {
@@ -1772,7 +1805,7 @@ pub fn reduced_by_cell(row: &RiskRow) -> String {
 /// Full list of settings for reports and exports, `None` when nothing caps
 /// the deciding step. Time O(settings).
 #[must_use]
-pub fn reduced_by_text(row: &RiskRow) -> Option<String> {
+pub fn reduced_by_text(row: &RiskRow, words: &Catalog) -> Option<String> {
     if row.reduced_by.is_empty() {
         return None;
     }
@@ -1780,11 +1813,8 @@ pub fn reduced_by_text(row: &RiskRow) -> Option<String> {
         row.reduced_by
             .iter()
             .map(|e| {
-                let status_tag = if e.status == aegis_model::ControlStatus::Implemented {
-                    Some("Implemented")
-                } else {
-                    None
-                };
+                let status_tag = (e.status == aegis_model::ControlStatus::Implemented)
+                    .then(|| control_status_label(e.status, words));
                 match (e.on.is_empty(), status_tag) {
                     (true, None) => e.name.clone(),
                     (true, Some(st)) => format!("{} ({st})", e.name),
@@ -1811,6 +1841,12 @@ pub fn lowers_label(n: usize) -> String {
 /// order). Time O(threats log threats).
 #[must_use]
 pub fn risk_rows(ws: &Workspace) -> Vec<RiskRow> {
+    risk_rows_in(ws, &crate::i18n::english())
+}
+
+/// [`risk_rows`] with its words in the language of `words`.
+#[must_use]
+pub fn risk_rows_in(ws: &Workspace, words: &Catalog) -> Vec<RiskRow> {
     let project = ws.project();
     let m = project.methodology();
     let mut rows: Vec<(usize, RiskRow)> = project
@@ -1840,19 +1876,21 @@ pub fn risk_rows(ws: &Workspace) -> Vec<RiskRow> {
                     )
                 })
                 .unwrap_or_default();
-            let (reduced_by, deciding_step, lowered) = reduction(ws, id);
+            let (reduced_by, deciding_step, lowered) = reduction(ws, id, words);
             let goal_names: Vec<&str> = t
                 .goals()
                 .iter()
                 .filter_map(|&g| project.cybersecurity_goal(g).map(|g| g.name()))
                 .collect();
             let backing = match goal_names.as_slice() {
-                [one] => format!("Goal: {one}"),
-                many if !many.is_empty() => format!("Goals: {}", many.join(", ")),
+                [one] => words.tr_with("backing-goal", &[("names", one)]),
+                many if !many.is_empty() => {
+                    words.tr_with("backing-goals", &[("names", &many.join(", "))])
+                }
                 _ => t
                     .claim()
                     .and_then(|c| project.cybersecurity_claim(c))
-                    .map(|c| format!("Claim: {}", c.name()))
+                    .map(|c| words.tr_with("backing-claim", &[("names", c.name())]))
                     .unwrap_or_default(),
             };
             (
@@ -1878,9 +1916,8 @@ pub fn risk_rows(ws: &Workspace) -> Vec<RiskRow> {
                     residual,
                     treatment: t
                         .treatment()
-                        .map(treatment_label)
-                        .unwrap_or_default()
-                        .to_owned(),
+                        .map(|t| treatment_label(t, words))
+                        .unwrap_or_default(),
                     backing,
                     reduced_by,
                     deciding_step,
@@ -2247,7 +2284,7 @@ pub fn control_rows(ws: &Workspace) -> Vec<ControlRow> {
     }
     let mut lowers = std::collections::HashMap::new();
     for (_, id, _) in project.threat_scenarios() {
-        let (entries, _, lowered) = reduction(ws, id);
+        let (entries, _, lowered) = reduction(ws, id, &crate::i18n::english());
         if lowered {
             for e in entries {
                 *lowers.entry(e.control).or_insert(0usize) += 1;
@@ -2499,6 +2536,7 @@ pub fn claim_rows(ws: &Workspace) -> Vec<ClaimRow> {
 /// The selected goal's details.
 #[must_use]
 pub fn goal_detail(ws: &Workspace, id: GoalId) -> Option<GoalDetail<GoalId>> {
+    let words = crate::i18n::english();
     let project = ws.project();
     let idx = project.cybersecurity_goal_idx(&id)?;
     let g = project.cybersecurity_goal(idx)?;
@@ -2528,9 +2566,8 @@ pub fn goal_detail(ws: &Workspace, id: GoalId) -> Option<GoalDetail<GoalId>> {
                 label: t.name().to_owned(),
                 detail: t
                     .treatment()
-                    .map(treatment_label)
-                    .unwrap_or_default()
-                    .to_owned(),
+                    .map(|t| treatment_label(t, &words))
+                    .unwrap_or_default(),
                 target: Selection::Threat(tid),
             })
             .collect(),
@@ -2541,6 +2578,7 @@ pub fn goal_detail(ws: &Workspace, id: GoalId) -> Option<GoalDetail<GoalId>> {
 /// The selected claim's details.
 #[must_use]
 pub fn claim_detail(ws: &Workspace, id: ClaimId) -> Option<GoalDetail<ClaimId>> {
+    let words = crate::i18n::english();
     let project = ws.project();
     let idx = project.cybersecurity_claim_idx(&id)?;
     let c = project.cybersecurity_claim(idx)?;
@@ -2560,9 +2598,8 @@ pub fn claim_detail(ws: &Workspace, id: ClaimId) -> Option<GoalDetail<ClaimId>> 
                 label: t.name().to_owned(),
                 detail: t
                     .treatment()
-                    .map(treatment_label)
-                    .unwrap_or_default()
-                    .to_owned(),
+                    .map(|t| treatment_label(t, &words))
+                    .unwrap_or_default(),
                 target: Selection::Threat(tid),
             })
             .collect(),
@@ -2741,521 +2778,289 @@ fn node_label(project: &Project, tree: TreeId, node: aegis_model::NodeId) -> Str
 /// Turns one lint code into a sentence and a target.
 #[must_use]
 pub fn problem(project: &Project, code: LintCode) -> ProblemRow {
+    problem_in(project, code, &crate::i18n::english())
+}
+
+/// [`problem`] with its sentence in the language of `words`.
+#[must_use]
+pub fn problem_in(project: &Project, code: LintCode, words: &Catalog) -> ProblemRow {
     use LintCode as L;
+    use Selection as S;
     let m = project.methodology();
-    let q = |s: Selection| cited(project, s);
-    let (text, target) = match code {
-        L::AssetWithoutThreats { asset } => {
-            let s = Selection::Asset(asset);
-            (format!("Asset {} has no threat scenarios.", q(s)), s)
-        }
-        L::AssetPropertyUntested { asset, property } => {
-            let s = Selection::Asset(asset);
-            (
-                format!(
-                    "No threat scenario on asset {} violates its property \"{}\".",
-                    q(s),
-                    m.property_label(property).unwrap_or("?")
-                ),
-                s,
-            )
-        }
+    let lang = words.language().code();
+    let error = code.severity() == LintSeverity::Error;
+    let step = |tree, node| vec![("node", node_label(project, tree, node))];
+    let kind = |k| {
+        m.control_kind_label_for_lang(k, lang)
+            .unwrap_or("?")
+            .to_owned()
+    };
+    // The message, the element it is about and what else the message names.
+    let (id, s, mut args) = match code {
+        L::AssetWithoutThreats { asset } => ("problem-asset-no-threats", S::Asset(asset), vec![]),
+        L::AssetPropertyUntested { asset, property } => (
+            "problem-property-untested",
+            S::Asset(asset),
+            vec![(
+                "property",
+                m.property_label_for_lang(property, lang)
+                    .unwrap_or("?")
+                    .to_owned(),
+            )],
+        ),
         L::DamageScenarioWithoutImpacts { damage } => {
-            let s = Selection::Damage(damage);
-            (
-                format!(
-                    "{} {} has no impact rating.",
-                    m.element_names().damage_scenario.singular,
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-damage-no-impact", S::Damage(damage), vec![])
         }
         L::ImpactWithoutRationale { damage } => {
-            let s = Selection::Damage(damage);
-            (
-                format!(
-                    "{} {} has an impact rating without a rationale.",
-                    m.element_names().damage_scenario.singular,
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-impact-no-rationale", S::Damage(damage), vec![])
         }
-        L::FeasibilityWithoutRationale { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} has a feasibility rating without a rationale.",
-                    m.element_names().threat_scenario.singular,
-                    q(s)
-                ),
-                s,
-            )
-        }
+        L::FeasibilityWithoutRationale { threat } => (
+            "problem-feasibility-no-rationale",
+            S::Threat(threat),
+            vec![],
+        ),
         L::DamageScenarioUnlinked { damage } => {
-            let s = Selection::Damage(damage);
-            (
-                format!(
-                    "No {} leads to {} {}.",
-                    m.element_names().threat_scenario.singular.to_lowercase(),
-                    m.element_names().damage_scenario.singular.to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-damage-unlinked", S::Damage(damage), vec![])
         }
         L::ThreatWithoutDamages { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} links no {}, so it has no risk.",
-                    m.element_names().threat_scenario.singular,
-                    q(s),
-                    m.element_names().damage_scenario.singular.to_lowercase()
-                ),
-                s,
-            )
+            ("problem-threat-no-damage", S::Threat(threat), vec![])
         }
         L::ThreatWithoutFeasibility { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} has no {} and no direct feasibility rating.",
-                    m.element_names().threat_scenario.singular,
-                    q(s),
-                    m.element_names().attack_tree.singular.to_lowercase()
-                ),
-                s,
-            )
+            ("problem-threat-no-feasibility", S::Threat(threat), vec![])
         }
         L::RedundantDirectFeasibility { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} has a direct rating that its {} overrides.",
-                    m.element_names().threat_scenario.singular,
-                    q(s),
-                    m.element_names().attack_tree.singular.to_lowercase()
-                ),
-                s,
-            )
+            ("problem-rating-overridden", S::Threat(threat), vec![])
         }
-        L::ThreatWithoutTreatment { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} has no treatment decision.",
-                    m.element_names().threat_scenario.singular,
-                    q(s)
-                ),
-                s,
-            )
-        }
+        L::ThreatWithoutTreatment { threat } => ("problem-no-treatment", S::Threat(threat), vec![]),
         L::ReduceTreatmentWithoutControls { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} is reduced, but no control mitigates any of its attack steps.",
-                    m.element_names().threat_scenario.singular,
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-reduce-no-control", S::Threat(threat), vec![])
         }
         L::ReduceTreatmentWithoutGoal { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} is reduced but has no {}.",
-                    m.element_names().threat_scenario.singular,
-                    q(s),
-                    m.element_names().cybersecurity_goal.singular.to_lowercase()
-                ),
-                s,
-            )
+            ("problem-reduce-no-goal", S::Threat(threat), vec![])
         }
         L::RetainOrShareTreatmentWithoutClaim { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} is retained or shared but has no {}.",
-                    m.element_names().threat_scenario.singular,
-                    q(s),
-                    m.element_names()
-                        .cybersecurity_claim
-                        .singular
-                        .to_lowercase()
-                ),
-                s,
-            )
+            ("problem-retain-no-claim", S::Threat(threat), vec![])
         }
         L::ShareTreatmentWithoutOtherParty { threat } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} is shared but its {} names no party other than us.",
-                    m.element_names().threat_scenario.singular,
-                    q(s),
-                    m.element_names()
-                        .cybersecurity_claim
-                        .singular
-                        .to_lowercase()
-                ),
-                s,
-            )
+            ("problem-share-no-party", S::Threat(threat), vec![])
         }
-        L::GoalOnNonReduceThreat { threat, goal } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} has goal {} but its treatment is not Reduce.",
-                    m.element_names().threat_scenario.singular,
-                    q(s),
-                    q(Selection::Goal(goal))
-                ),
-                s,
-            )
-        }
-        L::ClaimOnNonRetainOrShareThreat { threat, claim } => {
-            let s = Selection::Threat(threat);
-            (
-                format!(
-                    "{} {} has claim {} but its treatment is not Retain or Share.",
-                    m.element_names().threat_scenario.singular,
-                    q(s),
-                    q(Selection::Claim(claim))
-                ),
-                s,
-            )
-        }
-        L::AttackTreeUnlinked { tree } => {
-            let s = Selection::Tree(tree);
-            (
-                format!(
-                    "{} {} is not linked to a {}.",
-                    m.element_names().attack_tree.singular,
-                    q(s),
-                    m.element_names().threat_scenario.singular.to_lowercase()
-                ),
-                s,
-            )
-        }
+        L::GoalOnNonReduceThreat { threat, goal } => (
+            "problem-goal-not-reduce",
+            S::Threat(threat),
+            vec![("other", cited(project, S::Goal(goal)))],
+        ),
+        L::ClaimOnNonRetainOrShareThreat { threat, claim } => (
+            "problem-claim-not-retain",
+            S::Threat(threat),
+            vec![("other", cited(project, S::Claim(claim)))],
+        ),
+        L::AttackTreeUnlinked { tree } => ("problem-tree-unlinked", S::Tree(tree), vec![]),
         L::AttackTreeGateEmpty { tree, node } => {
-            let s = Selection::Tree(tree);
-            (
-                format!(
-                    "Gate \"{}\" in {} {} has no children.",
-                    node_label(project, tree, node),
-                    m.element_names().attack_tree.singular.to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-gate-empty", S::Tree(tree), step(tree, node))
         }
         L::LibraryRatingNotReviewed { tree, node } => {
-            let s = Selection::Tree(tree);
-            (
-                format!(
-                    "Step \"{}\" in {} {} has a rating copied from the library that nobody has reviewed.",
-                    node_label(project, tree, node),
-                    m.element_names().attack_tree.singular.to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-library-rating", S::Tree(tree), step(tree, node))
         }
         L::AttackTreeStepUnrated { tree, node } => {
-            let s = Selection::Tree(tree);
-            (
-                format!(
-                    "Step \"{}\" in {} {} is not rated.",
-                    node_label(project, tree, node),
-                    m.element_names().attack_tree.singular.to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-step-unrated", S::Tree(tree), step(tree, node))
         }
         L::AttackTreeStepIncompleteFactors { tree, node } => {
-            let s = Selection::Tree(tree);
-            (
-                format!(
-                    "Step \"{}\" in {} {} has some attack potential factors but not all.",
-                    node_label(project, tree, node),
-                    m.element_names().attack_tree.singular.to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-step-factors", S::Tree(tree), step(tree, node))
         }
         L::RedundantStepFeasibility { tree, node } => {
-            let s = Selection::Tree(tree);
-            (
-                format!(
-                    "Step \"{}\" in {} {} has a direct rating that its attack potential overrides.",
-                    node_label(project, tree, node),
-                    m.element_names().attack_tree.singular.to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-step-overridden", S::Tree(tree), step(tree, node))
         }
         L::StepSettingsIncomplete { tree, node } => {
-            let s = Selection::Tree(tree);
-            (
-                format!(
-                    "Step \"{}\" in {} {} needs both a Through item and an Attack type, or no security setting can apply to it.",
-                    node_label(project, tree, node),
-                    m.element_names().attack_tree.singular.to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-step-settings", S::Tree(tree), step(tree, node))
         }
         L::SecurityControlUnused { control } => {
-            let s = Selection::Control(control);
-            (
-                format!("Control {} is not attached to any attack step.", q(s)),
-                s,
-            )
+            ("problem-control-unused", S::Control(control), vec![])
         }
-        L::ControlRulesDifferFromKind { control } => {
-            let s = Selection::Control(control);
-            let label = project
-                .security_control_idx(&control)
-                .and_then(|idx| project.security_control(idx))
-                .and_then(|c| c.kind())
-                .and_then(|k| m.control_kind_label(k))
-                .unwrap_or("?");
-            (
-                format!(
-                    "Setting {} has rules that differ from its pack preset \"{label}\".",
-                    q(s)
-                ),
-                s,
-            )
-        }
+        L::ControlRulesDifferFromKind { control } => (
+            "problem-control-rules",
+            S::Control(control),
+            vec![(
+                "preset",
+                project
+                    .security_control_idx(&control)
+                    .and_then(|idx| project.security_control(idx))
+                    .and_then(|c| c.kind())
+                    .map_or_else(|| "?".to_owned(), kind),
+            )],
+        ),
         L::ConflictingSettings {
             item,
             first,
             second,
         } => {
-            let s = match item {
-                aegis_model::ItemRef::Component(id) => Selection::Component(id),
-                aegis_model::ItemRef::Interface(id) => Selection::Interface(id),
+            let names = m.element_names_for_lang(lang);
+            let (s, noun) = match item {
+                aegis_model::ItemRef::Component(id) => (S::Component(id), &names.component),
+                aegis_model::ItemRef::Interface(id) => (S::Interface(id), &names.interface),
             };
-            let noun = match item {
-                aegis_model::ItemRef::Component(_) => &m.element_names().component.singular,
-                aegis_model::ItemRef::Interface(_) => &m.element_names().interface.singular,
-            };
-            let a = m.control_kind_label(first).unwrap_or("?");
-            let b = m.control_kind_label(second).unwrap_or("?");
             (
-                format!(
-                    "{} {} has settings \"{a}\" and \"{b}\" that the pack says conflict.",
-                    noun,
-                    q(s)
-                ),
+                "problem-settings-conflict",
                 s,
+                vec![
+                    ("kind", noun.singular.to_string()),
+                    ("first", kind(first)),
+                    ("second", kind(second)),
+                ],
             )
         }
         L::CybersecurityGoalWithoutControls { goal } => {
-            let s = Selection::Goal(goal);
-            (
-                format!(
-                    "{} {} has no controls.",
-                    m.element_names().cybersecurity_goal.singular,
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-goal-no-control", S::Goal(goal), vec![])
         }
-        L::CybersecurityGoalUnlinked { goal } => {
-            let s = Selection::Goal(goal);
-            (
-                format!(
-                    "No {} uses {} {}.",
-                    m.element_names().threat_scenario.singular.to_lowercase(),
-                    m.element_names().cybersecurity_goal.singular.to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
-        }
+        L::CybersecurityGoalUnlinked { goal } => ("problem-goal-unused", S::Goal(goal), vec![]),
         L::CybersecurityClaimUnlinked { claim } => {
-            let s = Selection::Claim(claim);
-            (
-                format!(
-                    "No {} uses {} {}.",
-                    m.element_names().threat_scenario.singular.to_lowercase(),
-                    m.element_names()
-                        .cybersecurity_claim
-                        .singular
-                        .to_lowercase(),
-                    q(s)
-                ),
-                s,
-            )
+            ("problem-claim-unused", S::Claim(claim), vec![])
         }
-        L::AssumptionWithoutClaim { assumption } => {
-            let s = Selection::Assumption(assumption);
-            let c = m
-                .element_names()
-                .cybersecurity_claim
-                .singular
-                .to_lowercase();
-            (format!("No {c} uses assumption {}.", q(s)), s)
-        }
-        L::AssetUnbound { asset } => {
-            let s = Selection::Asset(asset);
-            (
-                format!(
-                    "{} {} is not bound to any {}.",
-                    m.element_names().asset.singular,
-                    q(s),
-                    m.element_names().component.singular.to_lowercase()
-                ),
-                s,
-            )
-        }
-        L::ComponentWithoutSystem { component } => {
-            let s = Selection::Component(component);
-            (
-                format!(
-                    "{} {} is in no system.",
-                    m.element_names().component.singular,
-                    q(s)
-                ),
-                s,
-            )
-        }
-        L::FunctionWithoutComponents { function } => {
-            let name = project.element(function).map_or("?", |e| e.name());
-            return ProblemRow {
-                error: code.severity() == LintSeverity::Error,
-                visual_id: project.element_visual_id(function).unwrap_or_default(),
-                text: format!("Function \"{name}\" is not implemented by any component."),
-                target: None,
-            };
-        }
-        L::SuspectTraceLink { from, to } => {
-            let name = |t| {
-                project.visual_id(t).unwrap_or_else(|| match t {
-                    aegis_model::ElementRef::ItemDescription => "item description".to_owned(),
-                    aegis_model::ElementRef::ItemScope => "item scope".to_owned(),
-                    _ => "project".to_owned(),
-                })
-            };
-            return ProblemRow {
-                error: code.severity() == LintSeverity::Error,
-                visual_id: name(from),
-                text: format!(
-                    "{} changed after its trace link to {} was confirmed.",
-                    name(from),
-                    name(to)
-                ),
-                target: crate::inspector::reason_target(aegis_model::Reason::OwnerExcluded(from)),
-            };
-        }
-        L::UndeclaredVerificationValue { verification } => {
-            let name = project.element(verification).map_or("?", |e| e.name());
-            return ProblemRow {
-                error: code.severity() == LintSeverity::Error,
-                visual_id: project.element_visual_id(verification).unwrap_or_default(),
-                text: format!(
-                    "Verification \"{name}\" has a method or result the methodology does not declare."
-                ),
-                target: None,
-            };
-        }
-        L::UndeclaredTraceRelation { from, to } => {
-            let name = |t| project.visual_id(t).unwrap_or_else(|| "project".to_owned());
-            return ProblemRow {
-                error: code.severity() == LintSeverity::Error,
-                visual_id: name(from),
-                text: format!(
-                    "The trace link from {} to {} has a relation the methodology does not declare.",
-                    name(from),
-                    name(to)
-                ),
-                target: crate::inspector::reason_target(aegis_model::Reason::OwnerExcluded(from)),
-            };
-        }
-        L::RequirementNotAllocated { requirement } => {
-            let name = project.element(requirement).map_or("?", |e| e.name());
-            return ProblemRow {
-                error: code.severity() == LintSeverity::Error,
-                visual_id: project.element_visual_id(requirement).unwrap_or_default(),
-                text: format!(
-                    "Requirement \"{name}\" is not allocated to the item or a component."
-                ),
-                target: None,
-            };
-        }
+        L::AssumptionWithoutClaim { assumption } => (
+            "problem-assumption-unused",
+            S::Assumption(assumption),
+            vec![],
+        ),
+        L::AssetUnbound { asset } => ("problem-asset-unbound", S::Asset(asset), vec![]),
+        L::ComponentWithoutSystem { component } => (
+            "problem-component-no-system",
+            S::Component(component),
+            vec![],
+        ),
         L::SystemBoundaryFlowWithoutThreat { flow } => {
-            let s = Selection::DataFlow(flow);
-            (
-                format!(
-                    "{} {} links two systems but has no {}.",
-                    m.element_names().data_flow.singular,
-                    q(s),
-                    m.element_names().threat_scenario.singular.to_lowercase()
-                ),
-                s,
-            )
+            ("problem-system-flow", S::DataFlow(flow), vec![])
         }
         L::BoundaryCrossingDataFlowWithoutThreat { flow } => {
-            let s = Selection::DataFlow(flow);
-            (
-                format!(
-                    "{} {} crosses a {} but has no {}.",
-                    m.element_names().data_flow.singular,
-                    q(s),
-                    m.element_names().trust_boundary.singular.to_lowercase(),
-                    m.element_names().threat_scenario.singular.to_lowercase()
-                ),
-                s,
-            )
+            ("problem-boundary-flow", S::DataFlow(flow), vec![])
+        }
+        L::FunctionWithoutComponents { function } => {
+            return element_problem(project, error, function, "problem-function-unused", words);
+        }
+        L::UndeclaredVerificationValue { verification } => {
+            let id = "problem-verification-value";
+            return element_problem(project, error, verification, id, words);
+        }
+        L::RequirementNotAllocated { requirement } => {
+            let id = "problem-requirement-unallocated";
+            return element_problem(project, error, requirement, id, words);
+        }
+        L::SuspectTraceLink { from, to } => {
+            return trace_problem(project, error, from, to, "problem-trace-suspect", words);
+        }
+        L::UndeclaredTraceRelation { from, to } => {
+            return trace_problem(project, error, from, to, "problem-trace-relation", words);
         }
         L::SystemNameShared { system, first } => {
-            return shared_system_name(project, system, first);
+            // A system is no `Selection`, so the row has no target and shows
+            // in every system's report.
+            let visual_id = project.element_visual_id(system).unwrap_or_default();
+            let first = project.element_visual_id(first).unwrap_or_default();
+            let name = element_name(project, system);
+            return ProblemRow {
+                error,
+                text: words.tr_with(
+                    "problem-system-name",
+                    &[("id", &visual_id), ("name", name), ("first", &first)],
+                ),
+                visual_id,
+                target: None,
+            };
         }
     };
+    args.push(("item", cited(project, s)));
     ProblemRow {
-        error: code.severity() == LintSeverity::Error,
-        visual_id: selection_visual_id(project, target),
-        text,
-        target: Some(target),
+        error,
+        visual_id: selection_visual_id(project, s),
+        text: words.tr_with(id, &args_ref(&with_names(m, lang, args))),
+        target: Some(s),
     }
 }
 
-/// A system is no [`Selection`], so the row has no target and shows in every
-/// system's report.
-fn shared_system_name(project: &Project, system: ElementId, first: ElementId) -> ProblemRow {
-    let sys = project.element_visual_id(system).unwrap_or_default();
-    let first_vis = project.element_visual_id(first).unwrap_or_default();
-    let name = project
-        .element(system)
-        .map_or("?", aegis_model::Element::name);
+/// `args` and the methodology's element names: `$threat` inside a sentence,
+/// `$Threat` where it starts one.
+fn with_names(
+    m: &Methodology,
+    lang: &str,
+    mut args: Vec<(&'static str, String)>,
+) -> Vec<(&'static str, String)> {
+    let names = m.element_names_for_lang(lang);
+    for (inside, first, name) in [
+        ("asset", "Asset", &names.asset),
+        ("damage", "Damage", &names.damage_scenario),
+        ("threat", "Threat", &names.threat_scenario),
+        ("tree", "Tree", &names.attack_tree),
+        ("goal", "Goal", &names.cybersecurity_goal),
+        ("claim", "Claim", &names.cybersecurity_claim),
+        ("component", "Component", &names.component),
+        ("flow", "Flow", &names.data_flow),
+        ("boundary", "Boundary", &names.trust_boundary),
+    ] {
+        args.push((inside, name.singular.to_lowercase()));
+        args.push((first, name.singular.to_string()));
+    }
+    args.push(("threats", names.threat_scenario.plural.to_lowercase()));
+    args
+}
+
+fn element_name(project: &Project, id: ElementId) -> &str {
+    project.element(id).map_or("?", aegis_model::Element::name)
+}
+
+/// A problem of an element that no page opens, so the row has no target.
+fn element_problem(
+    project: &Project,
+    error: bool,
+    element: ElementId,
+    id: &str,
+    words: &Catalog,
+) -> ProblemRow {
     ProblemRow {
-        error: false,
-        text: format!(
-            "System {sys} \"{name}\" has the same name as {first_vis}; a report profile that names \"{name}\" covers both."
-        ),
-        visual_id: sys,
+        error,
+        visual_id: project.element_visual_id(element).unwrap_or_default(),
+        text: words.tr_with(id, &[("name", element_name(project, element))]),
         target: None,
+    }
+}
+
+/// A problem of a trace link; the row opens the element the link starts at.
+fn trace_problem(
+    project: &Project,
+    error: bool,
+    from: aegis_model::ElementRef,
+    to: aegis_model::ElementRef,
+    id: &str,
+    words: &Catalog,
+) -> ProblemRow {
+    let name = |t| {
+        project.visual_id(t).unwrap_or_else(|| {
+            words.tr(match t {
+                aegis_model::ElementRef::ItemDescription => "problem-place-description",
+                aegis_model::ElementRef::ItemScope => "problem-place-scope",
+                _ => "problem-place-project",
+            })
+        })
+    };
+    ProblemRow {
+        error,
+        visual_id: name(from),
+        text: words.tr_with(id, &[("from", &name(from)), ("to", &name(to))]),
+        target: crate::inspector::reason_target(aegis_model::Reason::OwnerExcluded(from)),
     }
 }
 
 /// Every problem, errors first. Time O(lint).
 #[must_use]
 pub fn problems(ws: &Workspace) -> Vec<ProblemRow> {
+    problems_in(ws, &crate::i18n::english())
+}
+
+/// [`problems`] with its sentences in the language of `words`.
+#[must_use]
+pub fn problems_in(ws: &Workspace, words: &Catalog) -> Vec<ProblemRow> {
     let project = ws.project();
     let mut rows: Vec<ProblemRow> = project
         .lint()
         .iter()
-        .map(|f| problem(project, f.code()))
+        .map(|f| problem_in(project, f.code(), words))
         .collect();
     rows.sort_by_key(|r| !r.error);
     rows
@@ -3302,7 +3107,7 @@ pub struct Overview {
 /// The systems a view shows: the project's usage and the view's set.
 type Shown<'a> = Option<(&'a aegis_model::SystemUse, aegis_model::SystemSet)>;
 
-fn distribution(ws: &Workspace, residual: bool, shown: Shown<'_>) -> Vec<Count> {
+fn distribution(ws: &Workspace, residual: bool, shown: Shown<'_>, words: &Catalog) -> Vec<Count> {
     let project = ws.project();
     let m = project.methodology();
     let levels: Vec<(aegis_model::RiskLevel, String)> = m
@@ -3338,7 +3143,7 @@ fn distribution(ws: &Workspace, residual: bool, shown: Shown<'_>) -> Vec<Count> 
         })
         .collect();
     out.push(Count {
-        label: "Not rated".to_owned(),
+        label: words.tr("count-not-rated"),
         count: counts[n],
         tone: Tone::Unrated,
     });
@@ -3356,6 +3161,16 @@ pub fn overview(ws: &Workspace) -> Overview {
 /// log threats + lint).
 #[must_use]
 pub fn overview_in(ws: &Workspace, view: &crate::systems::SystemView) -> Overview {
+    overview_words(ws, view, &crate::i18n::english())
+}
+
+/// [`overview_in`] with its words in the language of `words`.
+#[must_use]
+pub fn overview_words(
+    ws: &Workspace,
+    view: &crate::systems::SystemView,
+    words: &Catalog,
+) -> Overview {
     let p = ws.project();
     let view = view.normalized(p);
     let usage = p.system_use();
@@ -3384,7 +3199,7 @@ pub fn overview_in(ws: &Workspace, view: &crate::systems::SystemView) -> Overvie
         });
     }
     let errors = rows.iter().filter(|r| r.error).count();
-    let mut top = risk_rows(ws);
+    let mut top = risk_rows_in(ws, words);
     if filtered {
         top.retain(|r| {
             p.threat_scenario_idx(&r.id)
@@ -3482,8 +3297,8 @@ pub fn overview_in(ws: &Workspace, view: &crate::systems::SystemView) -> Overvie
     let tp = crate::top_paths::top_paths(ws, &view);
     Overview {
         counts,
-        inherent: distribution(ws, false, shown),
-        residual: distribution(ws, true, shown),
+        inherent: distribution(ws, false, shown, words),
+        residual: distribution(ws, true, shown, words),
         errors,
         warnings: rows.len() - errors,
         top,
@@ -3857,14 +3672,28 @@ pub struct Comparison {
     pub hidden: usize,
 }
 
-fn risk_snapshot_text(m: &Methodology, s: Option<aegis_model::RiskSnapshot>) -> String {
+fn risk_snapshot_text(
+    m: &Methodology,
+    s: Option<aegis_model::RiskSnapshot>,
+    words: &Catalog,
+) -> String {
     match s {
-        None => "not evaluated".to_owned(),
+        None => words.tr("diff-not-evaluated"),
         Some(s) => match s.max_risk() {
             Some(r) => m.risk_level_label(r).unwrap_or("?").to_owned(),
-            None => format!("feasibility {}", feasibility_label(m, s.feasibility())),
+            None => words.tr_with(
+                "diff-feasibility",
+                &[("level", &feasibility_label(m, s.feasibility()))],
+            ),
         },
     }
+}
+
+fn now_and_before(words: &Catalog, id: &str, now: usize, before: usize) -> String {
+    words.tr_with(
+        id,
+        &[("now", &now.to_string()), ("before", &before.to_string())],
+    )
 }
 
 /// Compares `base` (a baseline) with `current`. Time proportional to the
@@ -3894,6 +3723,21 @@ pub fn comparison_in(
     current: &Project,
     view: &crate::systems::SystemView,
 ) -> Result<Comparison, aegis_model::ModelError> {
+    comparison_words(base, baseline, current, view, &crate::i18n::english())
+}
+
+/// [`comparison_in`] with its words in the language of `words`.
+///
+/// # Errors
+///
+/// The model's error if the two use different methodologies.
+pub fn comparison_words(
+    base: &Project,
+    baseline: &str,
+    current: &Project,
+    view: &crate::systems::SystemView,
+    words: &Catalog,
+) -> Result<Comparison, aegis_model::ModelError> {
     let diff = base.diff(current)?;
     let m = current.methodology();
     let all = view.is_all();
@@ -3918,6 +3762,8 @@ pub fn comparison_in(
     };
     let mut lines = Vec::new();
     let mut hidden = 0usize;
+    let [added, removed, changed, risk] =
+        ["diff-added", "diff-removed", "diff-changed", "diff-risk"].map(|id| words.tr(id));
     let mut push = |kind: &str, text: String, target: Option<Selection>, show: bool| {
         if show {
             lines.push(DiffLine {
@@ -3931,12 +3777,13 @@ pub fn comparison_in(
     };
     macro_rules! entity {
         ($what:literal, $set:expr, $sel:expr) => {{
+            let what = words.tr($what);
             let set = $set;
             for id in set.added() {
                 let s = $sel(*id);
                 push(
-                    "Added",
-                    format!("{} {}", $what, cited(current, s)),
+                    &added,
+                    format!("{what} {}", cited(current, s)),
                     Some(s),
                     in_cur(s),
                 );
@@ -3944,8 +3791,8 @@ pub fn comparison_in(
             for id in set.removed() {
                 let s = $sel(*id);
                 push(
-                    "Removed",
-                    format!("{} {}", $what, cited(base, s)),
+                    &removed,
+                    format!("{what} {}", cited(base, s)),
                     Some(s),
                     in_base(s),
                 );
@@ -3953,21 +3800,24 @@ pub fn comparison_in(
             for id in set.modified() {
                 let s = $sel(*id);
                 push(
-                    "Changed",
-                    format!("{} {}", $what, cited(current, s)),
+                    &changed,
+                    format!("{what} {}", cited(current, s)),
                     Some(s),
                     in_cur(s),
                 );
             }
         }};
     }
-    entity!("Component", diff.components(), Selection::Component);
+    entity!("diff-component", diff.components(), Selection::Component);
     {
         let sys_of =
             |p: &Project, id: ComponentId| p.component_idx(&id).and_then(|i| p.component_system(i));
         let sys_text = |p: &Project, s: Option<ElementId>| {
             s.and_then(|s| crate::systems::system_name(p, s))
-                .map_or_else(|| "no system".to_owned(), |n| format!("system \"{n}\""))
+                .map_or_else(
+                    || words.tr("diff-no-system"),
+                    |n| words.tr_with("diff-in-system", &[("name", &n)]),
+                )
         };
         for id in diff.components().modified() {
             let (old, new) = (sys_of(base, *id), sys_of(current, *id));
@@ -3976,12 +3826,21 @@ pub fn comparison_in(
                     || old.is_some_and(|s| view.contains(s))
                     || new.is_some_and(|s| view.contains(s));
                 push(
-                    "Changed",
-                    format!(
-                        "Component {}: moved from {} to {}",
-                        cited(current, Selection::Component(*id)),
-                        sys_text(base, old),
-                        sys_text(current, new)
+                    &changed,
+                    words.tr_with(
+                        "diff-moved",
+                        &[
+                            (
+                                "item",
+                                &format!(
+                                    "{} {}",
+                                    words.tr("diff-component"),
+                                    cited(current, Selection::Component(*id))
+                                ),
+                            ),
+                            ("from", &sys_text(base, old)),
+                            ("to", &sys_text(current, new)),
+                        ],
                     ),
                     Some(Selection::Component(*id)),
                     show,
@@ -3989,10 +3848,10 @@ pub fn comparison_in(
             }
         }
     }
-    entity!("Interface", diff.interfaces(), Selection::Interface);
-    entity!("Data flow", diff.data_flows(), Selection::DataFlow);
+    entity!("diff-interface", diff.interfaces(), Selection::Interface);
+    entity!("diff-data-flow", diff.data_flows(), Selection::DataFlow);
     entity!(
-        "Trust boundary",
+        "diff-trust-boundary",
         diff.trust_boundaries(),
         Selection::TrustBoundary
     );
@@ -4000,7 +3859,8 @@ pub fn comparison_in(
         let system = |p: &Project, id: ElementId| {
             let e = p.element(id).filter(|e| e.kind() == ElementKind::System)?;
             Some(format!(
-                "System {} \"{}\"",
+                "{} {} \"{}\"",
+                words.tr("diff-system"),
                 p.element_visual_id(id).unwrap_or_default(),
                 e.name()
             ))
@@ -4008,50 +3868,44 @@ pub fn comparison_in(
         let set = diff.elements();
         for id in set.added() {
             if let Some(t) = system(current, *id) {
-                push("Added", t, None, all || view.contains(*id));
+                push(&added, t, None, all || view.contains(*id));
             }
         }
         for id in set.removed() {
             if let Some(t) = system(base, *id) {
-                push("Removed", t, None, all || view.contains(*id));
+                push(&removed, t, None, all || view.contains(*id));
             }
         }
         for id in set.modified() {
             if let Some(t) = system(current, *id) {
-                push("Changed", t, None, all || view.contains(*id));
+                push(&changed, t, None, all || view.contains(*id));
             }
         }
     }
-    entity!("Asset", diff.assets(), Selection::Asset);
+    entity!("diff-asset", diff.assets(), Selection::Asset);
+    entity!("diff-damage", diff.damage_scenarios(), Selection::Damage);
+    entity!("diff-threat", diff.threat_scenarios(), Selection::Threat);
+    entity!("diff-tree", diff.attack_trees(), Selection::Tree);
     entity!(
-        "Damage scenario",
-        diff.damage_scenarios(),
-        Selection::Damage
+        "diff-shared-step",
+        diff.shared_steps(),
+        Selection::SharedStep
     );
-    entity!(
-        "Threat scenario",
-        diff.threat_scenarios(),
-        Selection::Threat
-    );
-    entity!("Attack tree", diff.attack_trees(), Selection::Tree);
-    entity!("Shared step", diff.shared_steps(), Selection::SharedStep);
     {
+        let noun = words.tr("diff-control");
         let set = diff.security_controls();
         for id in set.added() {
             push(
-                "Added",
-                format!(
-                    "Security control {}",
-                    cited(current, Selection::Control(*id))
-                ),
+                &added,
+                format!("{noun} {}", cited(current, Selection::Control(*id))),
                 Some(Selection::Control(*id)),
                 in_cur(Selection::Control(*id)),
             );
         }
         for id in set.removed() {
             push(
-                "Removed",
-                format!("Security control {}", cited(base, Selection::Control(*id))),
+                &removed,
+                format!("{noun} {}", cited(base, Selection::Control(*id))),
                 Some(Selection::Control(*id)),
                 in_base(Selection::Control(*id)),
             );
@@ -4074,20 +3928,20 @@ pub fn comparison_in(
                     let mut parts = Vec::new();
                     if bt != ct {
                         parts.push(if ct.len() == bt.len() {
-                            "applied items changed".to_owned()
+                            words.tr("diff-targets-changed")
                         } else {
-                            format!("applied to {} (was {})", ct.len(), bt.len())
+                            now_and_before(words, "diff-targets-count", ct.len(), bt.len())
                         });
                     }
                     if br != cr {
                         parts.push(if cr.len() == br.len() {
-                            "rule ceilings changed".to_owned()
+                            words.tr("diff-rules-changed")
                         } else {
-                            format!("{} rule(s) (was {})", cr.len(), br.len())
+                            now_and_before(words, "diff-rules-count", cr.len(), br.len())
                         });
                     }
                     if bb != cb {
-                        parts.push("bypass tree changed".to_owned());
+                        parts.push(words.tr("diff-bypass-changed"));
                     }
                     if parts.is_empty() {
                         String::new()
@@ -4098,15 +3952,16 @@ pub fn comparison_in(
                 _ => String::new(),
             };
             push(
-                "Changed",
-                format!("Security control {what}{detail}"),
+                &changed,
+                format!("{noun} {what}{detail}"),
                 Some(Selection::Control(*id)),
                 in_cur(Selection::Control(*id)),
             );
         }
     }
-    entity!("Goal", diff.cybersecurity_goals(), Selection::Goal);
-    entity!("Claim", diff.cybersecurity_claims(), Selection::Claim);
+    entity!("diff-goal", diff.cybersecurity_goals(), Selection::Goal);
+    entity!("diff-claim", diff.cybersecurity_claims(), Selection::Claim);
+    let direction = |word: &str| words.tr(&format!("diff-{word}"));
     for d in diff.changed_risks() {
         let (threat_ref, show) = if current.threat_scenario_idx(&d.threat()).is_some() {
             (
@@ -4120,37 +3975,43 @@ pub fn comparison_in(
             )
         };
         push(
-            "Risk",
-            format!(
-                "{threat_ref}: before controls {} to {} ({}); after controls {} to {} ({})",
-                risk_snapshot_text(m, d.inherent().before()),
-                risk_snapshot_text(m, d.inherent().after()),
-                d.inherent().change().as_str(),
-                risk_snapshot_text(m, d.residual().before()),
-                risk_snapshot_text(m, d.residual().after()),
-                d.residual().change().as_str(),
+            &risk,
+            words.tr_with(
+                "diff-risk-line",
+                &[
+                    ("threat", &threat_ref),
+                    ("a", &risk_snapshot_text(m, d.inherent().before(), words)),
+                    ("b", &risk_snapshot_text(m, d.inherent().after(), words)),
+                    ("first", &direction(d.inherent().change().as_str())),
+                    ("c", &risk_snapshot_text(m, d.residual().before(), words)),
+                    ("d", &risk_snapshot_text(m, d.residual().after(), words)),
+                    ("second", &direction(d.residual().change().as_str())),
+                ],
             ),
             Some(Selection::Threat(d.threat())),
             show,
         );
     }
     if diff.attack_filter_changed() {
-        push("Changed", "Attacker profile changed".to_owned(), None, true);
+        push(&changed, words.tr("diff-profile"), None, true);
     }
-    let count = |k: &str| lines.iter().filter(|l| l.kind == k).count();
+    let count = |k: &str| lines.iter().filter(|l| l.kind == k).count().to_string();
     let mut summary = match (lines.is_empty(), hidden) {
-        (true, 0) => "Nothing changed since this baseline.".to_owned(),
-        (true, _) => "Nothing changed in this view since this baseline.".to_owned(),
-        _ => format!(
-            "Since this baseline: {} added, {} removed, {} changed, {} risk(s) moved.",
-            count("Added"),
-            count("Removed"),
-            count("Changed"),
-            count("Risk")
+        (true, 0) => words.tr("diff-none"),
+        (true, _) => words.tr("diff-none-in-view"),
+        _ => words.tr_with(
+            "diff-summary",
+            &[
+                ("added", &count(&added)),
+                ("removed", &count(&removed)),
+                ("changed", &count(&changed)),
+                ("risks", &count(&risk)),
+            ],
         ),
     };
     if hidden > 0 {
-        summary.push_str(&format!(" {hidden} more outside this view."));
+        summary.push(' ');
+        summary.push_str(&words.tr_with("diff-hidden", &[("count", &hidden.to_string())]));
     }
     let scope = if all {
         None

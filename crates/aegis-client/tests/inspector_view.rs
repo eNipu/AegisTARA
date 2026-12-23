@@ -848,8 +848,11 @@ fn inspector_view_populates_all_14_selection_kinds_relations_systems_and_exclusi
     }));
 
     // Check excluded TreeNode and Asset exclusion_reason and exclusion_causes.
-    let (step_is_excl, step_reason) =
-        selection_exclusion(ws.project(), Selection::TreeNode(tree_id, step_excluded));
+    let (step_is_excl, step_reason) = selection_exclusion(
+        ws.project(),
+        Selection::TreeNode(tree_id, step_excluded),
+        &Catalog::load(Language::En),
+    );
     assert!(step_is_excl);
     assert!(
         step_reason

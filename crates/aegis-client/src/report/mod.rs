@@ -139,62 +139,97 @@ pub fn export_evidence_bytes(
         return Err(format!("Unknown evidence systems: {shown}"));
     }
 
+    // The register is a data file and stays English.
+    let lang = match kind {
+        ExportKind::RiskRegister => crate::i18n::Language::En,
+        _ => opts.languages().first().copied().unwrap_or_default(),
+    };
+    let words = crate::i18n::shared(lang);
     let (label, value) = match revision {
         EvidenceRevision::LocalSaved => (
-            "Saved snapshot",
+            "evidence-saved",
             project.snapshot_digest().map_err(|e| e.to_string())?,
         ),
-        EvidenceRevision::ServerConfirmed(seq) => ("Confirmed server sequence", seq.to_string()),
+        EvidenceRevision::ServerConfirmed(seq) => ("evidence-confirmed", seq.to_string()),
     };
     let identity = VersionIdentity::of(project.methodology());
     let mut rows = vec![
-        vec![label.to_owned(), value],
-        vec!["Methodology key".to_owned(), identity.methodology_key],
+        vec![words.tr(label), value],
         vec![
-            "Methodology version".to_owned(),
+            words.tr("evidence-methodology-key"),
+            identity.methodology_key,
+        ],
+        vec![
+            words.tr("evidence-methodology-version"),
             identity.methodology_version,
         ],
-        vec!["Methodology digest".to_owned(), identity.methodology_digest],
         vec![
-            "Methodology pin".to_owned(),
+            words.tr("evidence-methodology-digest"),
+            identity.methodology_digest,
+        ],
+        vec![
+            words.tr("evidence-methodology-pin"),
             project
                 .methodology_pin()
-                .unwrap_or("unpinned (legacy)")
-                .to_owned(),
+                .map_or_else(|| words.tr("report-pack-unpinned"), str::to_owned),
         ],
-        vec!["Engine version".to_owned(), identity.engine_version],
+        vec![words.tr("evidence-engine-version"), identity.engine_version],
         vec![
-            "Engine semantics".to_owned(),
+            words.tr("evidence-engine-semantics"),
             identity.engine_semantics.to_string(),
         ],
     ];
     if view.is_all() {
-        rows.push(vec!["Scope".to_owned(), "Whole project".to_owned()]);
+        rows.push(vec![
+            words.tr("evidence-scope"),
+            words.tr("evidence-whole-project"),
+        ]);
     } else {
         rows.extend(
             view_names(project, &view)
                 .into_iter()
-                .map(|name| vec!["System".to_owned(), name]),
+                .map(|name| vec![words.tr("evidence-system"), name]),
         );
     }
 
     match kind {
         ExportKind::Report => {
-            Ok(html::render_html(&doc::evidence_doc(ws, ctx, opts, rows)).into_bytes())
+            Ok(html::render_html(&doc::evidence_doc(ws, ctx, opts, rows, &words)).into_bytes())
         }
         ExportKind::ReportPdf => {
-            pdf::render_pdf(&doc::evidence_doc(ws, ctx, opts, rows), ctx).map_err(|e| e.to_string())
+            pdf::render_pdf(&doc::evidence_doc(ws, ctx, opts, rows, &words), ctx)
+                .map_err(|e| e.to_string())
         }
-        ExportKind::ReportDocx => Ok(docx::report_docx(&doc::evidence_doc(ws, ctx, opts, rows))?),
-        ExportKind::ReportXlsx => Ok(xlsx::workbook_xlsx(
-            ws,
-            &opts.profile.figures,
-            &view,
-            Some(rows),
-        )),
+        ExportKind::ReportDocx => Ok(docx::report_docx(&doc::evidence_doc(
+            ws, ctx, opts, rows, &words,
+        ))?),
+        ExportKind::ReportXlsx => Ok(workbook(ws, ctx, opts, &view, Some(rows))),
         ExportKind::RiskRegister => Ok(csv::evidence_csv(ws, ctx, &view, &rows).into_bytes()),
         ExportKind::TreeSvg => Err("Tree SVG does not support evidence exports".to_owned()),
     }
+}
+
+/// The workbook in the profile's language. A bilingual profile gets the
+/// English one: a workbook has one header row, and the import reads both.
+fn workbook(
+    ws: &Workspace,
+    ctx: &ReportContext,
+    opts: &ReportOptions,
+    view: &crate::systems::SystemView,
+    evidence: Option<Vec<Vec<String>>>,
+) -> Vec<u8> {
+    let lang = opts.languages().first().copied().unwrap_or_default();
+    let words = crate::i18n::shared(lang);
+    let note = ctx.community.then(|| words.tr("report-community"));
+    let local = ws.in_language(lang.code());
+    xlsx::workbook_xlsx(
+        local.as_ref().unwrap_or(ws),
+        &opts.profile.figures,
+        view,
+        &words,
+        note.as_deref(),
+        evidence,
+    )
 }
 
 /// Builds the file of one export. `tree` and `residual` pick what
@@ -238,11 +273,11 @@ pub(crate) fn export_bytes(
             Some(report_pdf_with_options(ws, ctx, opts).map_err(|e| e.to_string())?)
         }
         ExportKind::ReportDocx => Some(report_docx(&doc::report_doc_with_options(ws, ctx, opts))?),
-        ExportKind::ReportXlsx => Some(report_workbook_xlsx_in(
-            ws,
-            &opts.profile.figures,
-            &crate::systems::view_of_names(ws.project(), &opts.profile.filters.systems),
-        )),
+        ExportKind::ReportXlsx => {
+            let systems = &opts.profile.filters.systems;
+            let view = crate::systems::view_of_names(ws.project(), systems);
+            Some(workbook(ws, ctx, opts, &view, None))
+        }
         ExportKind::RiskRegister => Some(risk_register_csv(ws, ctx).into_bytes()),
         ExportKind::TreeSvg => tree
             .and_then(|t| tree_svg(ws, t, residual))

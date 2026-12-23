@@ -7,6 +7,7 @@ use aegis_model::{
     ThreatId, TreeId,
 };
 
+use crate::i18n::Catalog;
 use crate::inspector::reason_target;
 use crate::pages;
 use crate::table;
@@ -58,13 +59,22 @@ pub(crate) fn threat_risk_not_applicable(ws: &Workspace, threat: ThreatId, resid
 /// attack-tree leaf step in `project`.
 #[must_use]
 pub fn excluded_entries(project: &Project) -> Vec<(String, String)> {
+    excluded_entries_in(project, &crate::i18n::english())
+}
+
+/// [`excluded_entries`] with the reasons in the language of `words`.
+#[must_use]
+pub fn excluded_entries_in(project: &Project, words: &Catalog) -> Vec<(String, String)> {
     let app = project.applicability();
     let mut out = Vec::new();
     for (eref, reasons) in app.excluded_elements() {
         if let Some(sel) = reason_target(Reason::OwnerExcluded(eref)) {
             let vis = pages::selection_visual_id(project, sel);
             let label = table::selection_label(project, sel);
-            out.push((dotted_item(&vis, &label), reasons_text(project, reasons)));
+            out.push((
+                dotted_item(&vis, &label),
+                reasons_text_in(project, reasons, words),
+            ));
         }
     }
     for (tree_id, node_id, reasons) in app.excluded_nodes() {
@@ -77,7 +87,7 @@ pub fn excluded_entries(project: &Project) -> Vec<(String, String)> {
             let tree_vis = project.attack_tree_visual_id(tidx).unwrap_or_default();
             out.push((
                 dotted_item(&tree_vis, node.label()),
-                reasons_text(project, reasons),
+                reasons_text_in(project, reasons, words),
             ));
         }
     }
@@ -87,55 +97,63 @@ pub fn excluded_entries(project: &Project) -> Vec<(String, String)> {
 /// Human-readable exclusion reasons for an element or tree node, joined by `"; "`.
 #[must_use]
 pub fn reasons_text(project: &Project, reasons: &[Reason]) -> String {
+    reasons_text_in(project, reasons, &crate::i18n::english())
+}
+
+/// [`reasons_text`] in the language of `words`.
+#[must_use]
+pub fn reasons_text_in(project: &Project, reasons: &[Reason], words: &Catalog) -> String {
+    let m = project.methodology();
+    let lang = words.language().code();
+    // `named` when the element has a name or number to show, else `plain`.
+    let about = |target: Option<Selection>, plain: &str, named: &str| match target
+        .map(|sel| named_target(project, sel))
+    {
+        Some(who) if !who.is_empty() => words.tr_with(named, &[("name", &who)]),
+        _ => words.tr(plain),
+    };
     reasons
         .iter()
         .map(|&reason| match reason {
-            Reason::ConditionOff(cid) => {
-                let who = named_target(project, Selection::Condition(cid));
-                if who.is_empty() {
-                    "Needs a condition (off)".to_owned()
-                } else {
-                    format!("Needs {who} (off)")
-                }
-            }
-            Reason::AssumptionHolds(aid) => match named_target(project, Selection::Assumption(aid))
-            {
-                who if who.is_empty() => "An assumption holds".to_owned(),
-                who => format!("Assumption {who} holds"),
-            },
-            Reason::OwnerExcluded(_) => {
-                let who = reason_target(reason)
-                    .map(|sel| named_target(project, sel))
-                    .unwrap_or_default();
-                if who.is_empty() {
-                    "Owner is excluded".to_owned()
-                } else {
-                    format!("Owner {who} is excluded")
-                }
-            }
+            Reason::ConditionOff(id) => about(
+                Some(Selection::Condition(id)),
+                "excluded-needs-condition",
+                "excluded-needs",
+            ),
+            Reason::AssumptionHolds(id) => about(
+                Some(Selection::Assumption(id)),
+                "excluded-assumption",
+                "excluded-assumption-named",
+            ),
+            Reason::OwnerExcluded(_) => about(
+                reason_target(reason),
+                "excluded-owner",
+                "excluded-owner-named",
+            ),
             Reason::ViaExcluded(_) => {
-                let who = reason_target(reason)
-                    .map(|sel| named_target(project, sel))
-                    .unwrap_or_default();
-                if who.is_empty() {
-                    "Via is excluded".to_owned()
-                } else {
-                    format!("Via {who} is excluded")
-                }
+                about(reason_target(reason), "excluded-via", "excluded-via-named")
             }
             Reason::OutsideProfile { factor, level } => {
-                let m = project.methodology();
-                let f = m.feasibility_factor_label(factor).unwrap_or("factor");
-                let l = m.factor_level_label(factor, level).unwrap_or("level");
-                format!("Outside attacker profile: {f} = {l}")
+                let f = m.feasibility_factor_label_for_lang(factor, lang);
+                let l = m.factor_level_label_for_lang(factor, level, lang);
+                words.tr_with(
+                    "excluded-profile",
+                    &[
+                        ("factor", f.unwrap_or("factor")),
+                        ("level", l.unwrap_or("level")),
+                    ],
+                )
             }
-            Reason::AttackerType(t) => {
-                let label = project.methodology().attacker_type_label(t).unwrap_or("?");
-                format!("Outside attacker profile: attacker type {label}")
-            }
-            Reason::Scalability => "Scalability filter excludes this threat".to_owned(),
-            Reason::AllPathsExcluded => "Every attack path is excluded".to_owned(),
-            _ => "Excluded".to_owned(),
+            Reason::AttackerType(t) => words.tr_with(
+                "excluded-attacker-type",
+                &[(
+                    "name",
+                    m.attacker_type_label_for_lang(t, lang).unwrap_or("?"),
+                )],
+            ),
+            Reason::Scalability => words.tr("excluded-scalability"),
+            Reason::AllPathsExcluded => words.tr("excluded-all-paths"),
+            _ => words.tr("excluded-other"),
         })
         .collect::<Vec<_>>()
         .join("; ")

@@ -293,7 +293,7 @@ fn bypass_ceiling_surfaces_everywhere_as_bypass_level() {
     assert_eq!(risk_row.reduced_by.len(), 1);
     assert_eq!(risk_row.reduced_by[0].on, "bypass Medium");
     assert_eq!(risk_row.reduced_by[0].ceiling, "Medium");
-    let rb_text = reduced_by_text(risk_row).expect("reduced_by_text");
+    let rb_text = reduced_by_text(risk_row, &Catalog::load(Language::En)).expect("reduced_by_text");
     assert!(rb_text.contains("bypass Medium"), "{rb_text}");
 
     // 5. control_uses & ControlDetail::bypass.

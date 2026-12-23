@@ -2650,7 +2650,10 @@ fn selection_label_and_selection_exclusion_report_live_and_excluded_state() {
         selection_label(ws.project(), Selection::Asset(AssetId::new_v7())),
         ""
     );
-    assert_eq!(selection_exclusion(ws.project(), sel), (false, None));
+    assert_eq!(
+        selection_exclusion(ws.project(), sel, &Catalog::load(Language::En)),
+        (false, None)
+    );
 
     // Gate the asset behind an off condition and verify selection_exclusion reports it.
     let cond_id = ConditionId::new_v7();
@@ -2674,7 +2677,7 @@ fn selection_label_and_selection_exclusion_report_live_and_excluded_state() {
     )
     .expect("apply condition exclusion");
 
-    let (excluded, reason) = selection_exclusion(ws.project(), sel);
+    let (excluded, reason) = selection_exclusion(ws.project(), sel, &Catalog::load(Language::En));
     assert!(excluded);
     let reason = reason.expect("exclusion reason");
     assert!(

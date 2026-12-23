@@ -27,10 +27,12 @@ on this computer, a look around without a license, and a company server:
 
 **On this computer**
 
-- **Project folder** and **License file**, each with **Browse…**, pick the
-  folder and the standalone license file.
-- **Open** opens the project folder with that license. The folder and license
-  are remembered, so the next start screen is prefilled.
+- **Project folder**, with **Browse…**, picks the folder of the project.
+- **License file** is for commercial work. Leave it empty to use the free
+  **Community edition**: it can do everything, it is for noncommercial use, and
+  every report it makes says so.
+- **Open** opens the project folder. The folder and license are remembered, so
+  the next start screen is prefilled.
 - **New workspace…** creates a new empty workspace in an empty folder you
   choose, and asks *Which rules apply to the product?* (for example ISO/SAE
   21434 with UN R155, or the EU Cyber Resilience Act).
@@ -63,20 +65,20 @@ The Workbench has three independent language settings:
 - **Report language:** chosen per report profile in **Reports** (*English*,
   *Japanese*, or *Bilingual*). It is independent of the UI language.
 
-## 3. Open a sample copy with a license
+## 3. Open a sample copy
 
 1. Copy an entire sample folder, for example
    [samples/en/ecu](samples/en/ecu/), to a working location (Finder/Explorer:
    copy the whole `ecu` folder, not just single files). A workspace is the
    whole folder: `aegis.json`, `systems/`, and `shared/`.
 2. On the start screen, enter the copied folder path (or use **Browse…**),
-   choose your **License file** with **Browse…**, and click **Open**.
+   leave **License file** empty or choose yours, and click **Open**.
 3. The project opens with the copied folder as its workspace; edits are
    written back into the copy when you **Save**.
 
-Without a license file you can still practice: click **Try the sample** to
-work in the built-in "Sample project" in memory, then use **Save As…** to
-store a copy in a folder of your choice.
+You can also start without a folder: click **Try the sample** to work in the
+built-in "Sample project" in memory, then use **Save As…** to store a copy in a
+folder of your choice.
 
 ## 4. The Explorer and a threat's relationships
 

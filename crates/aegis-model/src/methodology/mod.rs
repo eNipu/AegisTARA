@@ -3773,6 +3773,102 @@ impl Methodology {
         self.translations.get(lang)
     }
 
+    /// A copy of the methodology whose own labels are its `lang` labels, for a
+    /// document written in that language: code that asks for a label without
+    /// naming a language then gets the right one. Keys, order, rules and
+    /// [`pack_digest`](Self::pack_digest) stay the same, so every index and
+    /// pin of a project keeps its meaning. A label the table leaves out keeps
+    /// its default. `None` when the pack has no table for `lang`.
+    ///
+    /// Time O(size of the methodology).
+    ///
+    /// ```
+    /// use aegis_model::Methodology;
+    ///
+    /// # fn main() -> Result<(), aegis_model::PackError> {
+    /// let m = Methodology::iso21434_r155()?;
+    /// let ja = m.in_language("ja").expect("the pack has Japanese labels");
+    /// let (level, _, _) = m.risk_levels().next().expect("a risk level");
+    /// assert_eq!(ja.risk_level_label(level), m.risk_level_label_for_lang(level, "ja"));
+    /// assert_eq!(ja.pack_digest(), m.pack_digest());
+    /// assert!(m.in_language("xx").is_none());
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn in_language(&self, lang: &str) -> Option<Methodology> {
+        fn relabel<'a>(
+            entries: impl Iterator<Item = &'a mut Entry>,
+            table: &BTreeMap<Arc<str>, Arc<str>>,
+        ) {
+            for e in entries {
+                if let Some(label) = table.get(&e.key) {
+                    e.label = Arc::clone(label);
+                }
+            }
+        }
+        fn relabel_defs(entries: &mut [LevelDef], table: &BTreeMap<Arc<str>, Arc<str>>) {
+            for e in entries {
+                if let Some(label) = table.get(&e.key) {
+                    e.label = Arc::clone(label);
+                }
+            }
+        }
+        let tr = self.translations.get(lang)?;
+        let mut m = self.clone();
+        if let Some(label) = &tr.label {
+            m.label = Arc::clone(label);
+        }
+        if let Some(names) = &tr.element_names {
+            // The table holds display names only; the vocabularies declared
+            // beside them stay the pack's.
+            let pack = std::mem::replace(&mut m.element_names, names.clone());
+            m.element_names.interface_kinds = pack.interface_kinds;
+            m.element_names.attack_types = pack.attack_types;
+            m.element_names.attacker_types = pack.attacker_types;
+            m.element_names.control_kinds = pack.control_kinds;
+            m.element_names.vocabularies = pack.vocabularies;
+            m.element_names.translations = pack.translations;
+        }
+        let words = &mut m.element_names.vocabularies;
+        relabel_defs(&mut words.trace_relations, &tr.vocabularies.trace_relations);
+        relabel_defs(
+            &mut words.verification_methods,
+            &tr.vocabularies.verification_methods,
+        );
+        relabel_defs(
+            &mut words.verification_results,
+            &tr.vocabularies.verification_results,
+        );
+        relabel(m.interface_kinds.iter_mut(), &tr.interface_kinds);
+        relabel(m.attack_types.iter_mut(), &tr.attack_types);
+        relabel(m.attacker_types.iter_mut(), &tr.attacker_types);
+        relabel(
+            m.control_kinds.iter_mut().map(|k| &mut k.entry),
+            &tr.control_kinds,
+        );
+        for c in &mut m.impact_categories {
+            relabel(std::iter::once(&mut c.entry), &tr.impact_categories);
+            relabel(c.levels.iter_mut(), &tr.impact_levels);
+        }
+        relabel(m.feasibility_levels.iter_mut(), &tr.feasibility_levels);
+        relabel(m.risk_levels.iter_mut(), &tr.risk_levels);
+        relabel(m.properties.iter_mut(), &tr.properties);
+        relabel(
+            m.threat_categories.iter_mut().map(|t| &mut t.entry),
+            &tr.threat_categories,
+        );
+        relabel(
+            m.schemes.iter_mut().map(|s| &mut s.entry),
+            &tr.catalog_schemes,
+        );
+        for f in &mut m.factors {
+            relabel(std::iter::once(&mut f.entry), &tr.feasibility_factors);
+            relabel(f.levels.iter_mut().map(|l| &mut l.entry), &tr.factor_levels);
+        }
+        Some(m)
+    }
+
     /// Returns the display label of the methodology for `lang`, falling back to
     /// [`Self::label`].
     #[must_use]

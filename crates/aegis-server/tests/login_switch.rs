@@ -361,7 +361,10 @@ async fn a_member_added_by_name_gets_access_with_either_login() {
     let mut erin = env.company("erin", &[]).await;
     let err = erin.list_memberships(read()).await.expect_err("no access");
     assert_eq!(err.code(), Code::PermissionDenied);
-    let stored = admin.set_membership(grant("user:erin")).await.expect("added");
+    let stored = admin
+        .set_membership(grant("user:erin"))
+        .await
+        .expect("added");
     assert_eq!(
         stored.into_inner().member,
         format!("oidc:{}:erin", env.idp.issuer())
@@ -370,7 +373,10 @@ async fn a_member_added_by_name_gets_access_with_either_login() {
 
     // `Bob ` is the password account, however it is typed; a company user
     // with the same user ID gets nothing from it.
-    let stored = admin.set_membership(grant("user:Bob ")).await.expect("added");
+    let stored = admin
+        .set_membership(grant("user:Bob "))
+        .await
+        .expect("added");
     assert_eq!(stored.into_inner().member, "local:bob");
     let mut company_bob = env.company("bob", &[]).await;
     let err = company_bob

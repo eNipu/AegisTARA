@@ -11,8 +11,9 @@
 //! the session thread). [`Language`] is the cheap, `Copy` choice that the
 //! view model and settings carry.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::fmt;
+use std::rc::Rc;
 
 use aegis_model::{ElementNamesDef, Methodology};
 
@@ -309,6 +310,22 @@ impl Catalog {
             value
         }
     }
+}
+
+/// The catalog of `language` with the standard words, loaded once per thread.
+/// It is shared, so nobody may call [`Catalog::speak`] on it.
+pub(crate) fn shared(language: Language) -> Rc<Catalog> {
+    thread_local! {
+        static LOADED: [OnceCell<Rc<Catalog>>; 3] = const { [const { OnceCell::new() }; 3] };
+    }
+    LOADED.with(|loaded| {
+        Rc::clone(loaded[language as usize].get_or_init(|| Rc::new(Catalog::load(language))))
+    })
+}
+
+/// The shared English catalog, for callers that have no language to pass.
+pub(crate) fn english() -> Rc<Catalog> {
+    shared(Language::En)
 }
 
 #[cfg(test)]

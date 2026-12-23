@@ -571,14 +571,16 @@ fn report_cover_method_html_pdf_and_xlsx_render_active_profile_in_en_and_ja() {
                 cat.tr("report-excluded-reason")
             ]
         );
+        let outside = cat.tr("excluded-profile");
+        let outside = outside.split(':').next().expect("words before the factor");
         assert!(
-            ex_rows
-                .iter()
-                .any(|r| r[1].contains("Outside attacker profile")),
+            ex_rows.iter().any(|r| r[1].contains(outside)),
             "missing factor exclusion in {ex_rows:?}"
         );
         assert!(
-            ex_rows.iter().any(|r| r[1].contains("Scalability")),
+            ex_rows
+                .iter()
+                .any(|r| r[1] == cat.tr("excluded-scalability")),
             "missing scalability exclusion in {ex_rows:?}"
         );
 

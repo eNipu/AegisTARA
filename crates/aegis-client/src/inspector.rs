@@ -446,10 +446,9 @@ fn explain_threat(
     let project = ws.project();
     let t_idx = project.threat_scenario_idx(&id)?;
     let t = project.threat_scenario(t_idx)?;
-    let lines = if catalog.is_some() {
-        pages::threat_detail(ws, id)?.why
-    } else {
-        Vec::new()
+    let lines = match catalog {
+        Some(catalog) => pages::threat_detail_in(ws, id, catalog)?.why,
+        None => Vec::new(),
     };
     let mut causes = Vec::new();
     if let Some(tree_idx) = t.attack_tree()
@@ -776,7 +775,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             )
         }
         Selection::Threat(id) => {
-            let d = pages::threat_detail(ws, id)?;
+            let d = pages::threat_detail_in(ws, id, catalog)?;
             fields.push(field(
                 catalog.tr("risk-before-controls"),
                 d.inherent
@@ -1286,7 +1285,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
         name: selection_label(project, sel),
         kind,
         systems,
-        excluded_reason: selection_exclusion(project, sel).1,
+        excluded_reason: selection_exclusion(project, sel, catalog).1,
         exclusion_causes: exclusion_causes(project, sel, catalog),
         changed,
         description,

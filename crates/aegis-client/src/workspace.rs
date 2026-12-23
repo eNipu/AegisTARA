@@ -251,6 +251,17 @@ impl Workspace {
         &self.project
     }
 
+    /// The same content for a document in `lang`, with the methodology's
+    /// labels in that language ([`Project::in_language`]) and no edit
+    /// history. `None` when the methodology has no labels for `lang`.
+    #[must_use]
+    pub fn in_language(&self, lang: &str) -> Option<Workspace> {
+        Some(Workspace::new(
+            self.project.in_language(lang)?,
+            self.confirmed_seq,
+        ))
+    }
+
     /// The evaluation cache, current with [`project`](Self::project).
     #[must_use]
     pub fn cache(&self) -> &ProjectEvalCache {

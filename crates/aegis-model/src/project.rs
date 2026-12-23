@@ -978,6 +978,19 @@ impl Project {
         &self.methodology
     }
 
+    /// A copy of the project for a document in `lang`: the same content, with
+    /// the methodology's labels in that language
+    /// ([`Methodology::in_language`]). `None` when the pack has no labels for
+    /// `lang`. Time O(project size).
+    #[must_use]
+    pub fn in_language(&self, lang: &str) -> Option<Project> {
+        let methodology = Arc::new(self.methodology.in_language(lang)?);
+        Some(Project {
+            methodology,
+            ..self.clone()
+        })
+    }
+
     /// The pinned methodology pack digest (`sha256:<hex>`), or `None` for an
     /// unpinned legacy project loaded without a digest.
     #[must_use]

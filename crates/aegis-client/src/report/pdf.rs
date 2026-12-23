@@ -1317,6 +1317,7 @@ mod tests {
             &ctx,
             &opts,
             vec![vec!["Confirmed server sequence".into(), "42".into()]],
+            &crate::i18n::english(),
         );
         let mut fonts = Fonts::new().expect("fonts load");
         let pages = layout(&doc, &mut fonts);

@@ -136,6 +136,17 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Replaces the hatch text of every excluded node with what `text`
+    /// returns for its present label (`None` for the plain "excluded"), so a
+    /// drawing can be in the reader's language. Time O(n).
+    pub fn relabel_excluded(&mut self, text: impl Fn(Option<&str>) -> String) {
+        for style in &mut self.styles {
+            if style.excluded.is_some() {
+                style.excluded_label = Some(text(style.excluded_label.as_deref()));
+            }
+        }
+    }
+
     /// Lays out `tree`. `style` is asked once per node.
     ///
     /// Time O(n log n) (the index build; the layout itself is O(n)),
