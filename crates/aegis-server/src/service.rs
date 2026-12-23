@@ -158,7 +158,17 @@ impl<S: ProjectStore> AegisService<S> {
     /// configured issuer. Only a development server matches `user:` keys.
     /// Never links the two by name: a password account wins, and the stored
     /// key says which it is.
+    ///
+    /// A `group:` key is matched against the groups in the company login's
+    /// token, so a server with password accounts only refuses it: that
+    /// member could never open the project.
     fn qualified_member(&self, member: Member) -> Result<Member, ServerError> {
+        if member.as_str().starts_with("group:")
+            && self.accounts.is_some()
+            && self.oidc_issuer.is_none()
+        {
+            return Err(ServerError::InvalidRequest("groups need company login"));
+        }
         let Some(name) = member.as_str().strip_prefix("user:") else {
             return Ok(member);
         };

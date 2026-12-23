@@ -2151,6 +2151,77 @@ fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut
     assert!(ja_cover.contains(&"ロゴ：未記録".to_owned()));
 }
 
+/// A Japanese window shows the pack's Japanese labels, follows every edit and
+/// undo, and still writes an English report with the pack's English labels.
+#[gpui::test]
+fn a_japanese_window_shows_the_packs_japanese_labels(cx: &mut TestAppContext) {
+    use aegis_client::report::{ExportKind, ReportOptions};
+
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        bind_all(cx);
+    });
+    let (wb, vcx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Workbench::new(
+            Rc::new(Catalog::load(Language::Ja)),
+            Appearance::Light,
+            None,
+            window,
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    let levels = |w: &Workbench| -> Vec<String> {
+        w.workspace()
+            .project()
+            .methodology()
+            .risk_levels()
+            .map(|(_, _, label)| label.to_owned())
+            .collect()
+    };
+    let shown = vcx.read_entity(&wb, |w, _| levels(w));
+    assert!(shown.contains(&"リスク 5".to_owned()), "{shown:?}");
+    let pills = vcx.read_entity(&wb, |w, cx| w.status_snapshot(cx).risk_pills);
+    assert!(pills.iter().any(|p| p.label == "リスク 5"), "{pills:?}");
+
+    let (asset, before) = vcx.read_entity(&wb, |w, _| {
+        let (_, id, asset) = w.workspace().project().assets().next().expect("an asset");
+        (id, asset.name().to_owned())
+    });
+    let name = |w: &Workbench| {
+        let project = w.workspace().project();
+        let idx = project.asset_idx(&asset).expect("the asset");
+        project.asset(idx).expect("the asset").name().to_owned()
+    };
+    wb.update(vcx, |w, cx| {
+        let edit = Edit::RenameAsset {
+            asset,
+            name: "改名した資産".into(),
+        };
+        assert!(w.apply_edit(&edit, cx));
+        assert_eq!(name(w), "改名した資産");
+        assert_eq!(levels(w), shown);
+    });
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    assert_eq!(vcx.read_entity(&wb, |w, _| name(w)), before);
+
+    let dir = std::env::temp_dir().join(format!("aegis-ja-window-{}", AssetId::new_v7()));
+    let out = dir.join("report.html");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.save_as(&dir, window, cx).expect("save the sample");
+            w.export_report_to_path(ExportKind::Report, &ReportOptions::default(), &out)
+                .expect("an English report");
+            assert_eq!(levels(w), shown, "saving keeps the window Japanese");
+        })
+    });
+    let report = std::fs::read_to_string(&out).expect("the report");
+    assert!(report.contains("Risk 5"), "English labels in the report");
+    assert!(!report.contains("リスク 5"), "no Japanese risk level in it");
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
 #[gpui::test]
 fn traceability_graph_svg(cx: &mut TestAppContext) {
     let (wb, vcx) = open_workbench(cx, Appearance::Light);

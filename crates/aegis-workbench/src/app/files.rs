@@ -17,7 +17,9 @@ use aegis_model::Project;
 use gpui::{Context, PathPromptOptions, PromptButton, PromptLevel, Window};
 
 use super::status_bar::StatusSnapshot;
-use super::workbench::{Body, OVERVIEW, Workbench, WorkbenchEvent, now_ms, remove};
+use super::workbench::{
+    Body, OVERVIEW, Workbench, WorkbenchEvent, now_ms, remove, translated_labels,
+};
 use crate::convert::{Conversion, ConvertBy, convert_legacy, converted_copy, is_legacy};
 
 /// What happens once the project may be left.
@@ -386,11 +388,13 @@ impl Workbench {
             .methodology()
             .element_names_for_lang(self.catalog.language().code())
             .clone();
+        self.labels = translated_labels(&self.methodology, &self.catalog);
         self.saved_seq = ws.confirmed_seq();
         self.workspace = ws;
+        self.relabel();
         self.editor_dirty = false;
         self.prev_risks = StatusSnapshot::build(
-            &self.workspace,
+            self.workspace(),
             &self.catalog,
             None,
             false,

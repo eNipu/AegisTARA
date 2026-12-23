@@ -21,7 +21,6 @@ use aegis_model::{
 
 use crate::commands::TREATMENTS;
 use crate::i18n::{Catalog, Language};
-use crate::time::format_ms;
 use crate::view::{Page, PageGroup, RiskView, Selection, UiState};
 use crate::workspace::Workspace;
 
@@ -193,7 +192,7 @@ pub fn changed_text_in(p: &Provenance, words: &Catalog) -> String {
         S::Catalog => "changed-by-catalog",
         S::Ai => "changed-by-ai",
     };
-    let when = format_ms(p.timestamp_ms());
+    let when = crate::time::format_ms_lang(p.timestamp_ms(), words.language());
     words.tr_with(id, &[("user", p.actor()), ("when", &when)])
 }
 

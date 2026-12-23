@@ -216,6 +216,11 @@ pub struct Workbench {
     dark: Tokens,
     /// The open project folder; `None` for the in-memory sample.
     pub(super) folder: Option<WorkspaceFolder>,
+    /// The pack with its labels in the application's language; `None` when
+    /// the pack has none for it, or they are the pack's own.
+    pub(super) labels: Option<Arc<Methodology>>,
+    /// `workspace` with `labels`, made again by `relabel`.
+    pub(super) shown: Option<Workspace>,
     /// The confirmed sequence of the workspace when it was last saved.
     pub(super) saved_seq: u64,
     /// Whether any open table tab holds an uncommitted cell-editor draft.
@@ -309,6 +314,17 @@ fn kind(names: &ElementNamesDef, sel: Selection) -> Option<String> {
     Some(n.singular.to_string())
 }
 
+/// `methodology` with its labels in the language of `catalog`; `None` when
+/// that is the pack's own language or the pack has no labels for it.
+pub(super) fn translated_labels(
+    methodology: &Methodology,
+    catalog: &Catalog,
+) -> Option<Arc<Methodology>> {
+    methodology
+        .in_language(catalog.language().code())
+        .map(Arc::new)
+}
+
 pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -334,7 +350,10 @@ impl Workbench {
             .methodology()
             .element_names_for_lang(catalog.language().code())
             .clone();
-        let index = ExplorerIndex::build(&workspace, &names, &catalog, SAMPLE_NAME);
+        let labels = translated_labels(project.methodology(), &catalog);
+        let shown = labels.as_ref().and_then(|l| workspace.labelled(l));
+        let view = shown.as_ref().unwrap_or(&workspace);
+        let index = ExplorerIndex::build(view, &names, &catalog, SAMPLE_NAME);
         let tr = |id: &str| SharedString::from(catalog.tr(id));
 
         let me = cx.weak_entity();
@@ -342,7 +361,7 @@ impl Workbench {
             OverviewTab::new(
                 tr("workbench-overview"),
                 SharedString::from(SAMPLE_NAME),
-                &workspace,
+                view,
                 Rc::clone(&catalog),
                 me.clone(),
                 cx,
@@ -382,7 +401,7 @@ impl Workbench {
         let bottom = cx.new(|cx| {
             BottomPanel::new(
                 tr("workbench-bottom"),
-                &workspace,
+                view,
                 init_changes,
                 Rc::clone(&catalog),
                 me,
@@ -494,7 +513,7 @@ impl Workbench {
 
         let methodology = Arc::clone(project.methodology());
         let init_status = StatusSnapshot::build(
-            &workspace,
+            shown.as_ref().unwrap_or(&workspace),
             &catalog,
             None,
             false,
@@ -516,6 +535,8 @@ impl Workbench {
         window.focus(&gpui::Focusable::focus_handle(&explorer, cx), cx);
         let mut wb = Self {
             workspace,
+            shown,
+            labels,
             index,
             state: ExplorerState::default(),
             catalog,
@@ -666,7 +687,7 @@ impl Workbench {
     pub(super) fn refresh_bottom(&self, cx: &mut Context<Self>) {
         let changes = self.changes_snapshot();
         self.bottom
-            .update(cx, |b, cx| b.refresh(&self.workspace, changes, cx));
+            .update(cx, |b, cx| b.refresh(self.workspace(), changes, cx));
         if let Some(tab) = &self.reports {
             let status = self.report_source_error();
             tab.update(cx, |t, cx| t.set_source_status(status, cx));
@@ -679,7 +700,7 @@ impl Workbench {
     pub fn sample_offer(&self) -> bool {
         self.hosted.is_some()
             && self.read_only.is_none()
-            && can_add_sample(self.workspace.project())
+            && can_add_sample(self.workspace().project())
     }
 
     /// Refreshes the Overview tab from the current workspace and project name.
@@ -691,7 +712,7 @@ impl Workbench {
                 .sample_offer()
                 .then(|| SharedString::from(self.catalog.tr("cmd-add-sample")));
             e.update(cx, |t, cx| {
-                t.refresh(title, name, &self.workspace, cx);
+                t.refresh(title, name, self.workspace(), cx);
                 t.set_sample_offer(offer, cx);
             });
         }
@@ -740,9 +761,36 @@ impl Workbench {
         self.explorer.read(cx).rows().len()
     }
 
-    /// The workspace shown.
+    /// The workspace as the window shows it, for reading only: the
+    /// project's own when the pack's labels are already in the
+    /// application's language, else a copy with translated labels and no
+    /// edit history ([`Workspace::labelled`]). Edits, saves and exports use
+    /// the project's own.
     pub fn workspace(&self) -> &Workspace {
-        &self.workspace
+        let Some(shown) = &self.shown else {
+            return &self.workspace;
+        };
+        // `relabel` runs after every change.
+        debug_assert_eq!(shown.revision(), self.workspace.revision());
+        shown
+    }
+
+    /// Makes the copy [`workspace`](Self::workspace) returns again, after
+    /// the project or its suggestions changed.
+    pub(super) fn relabel(&mut self) {
+        self.shown = self
+            .labels
+            .as_ref()
+            .and_then(|labels| self.workspace.labelled(labels));
+    }
+
+    /// `project`, another state of the project shown (a saved version), with
+    /// the labels the window shows.
+    pub(super) fn relabelled(&self, project: aegis_model::Project) -> aegis_model::Project {
+        self.labels
+            .as_ref()
+            .and_then(|labels| project.labelled(labels))
+            .unwrap_or(project)
     }
 
     /// Whether the opt-in read-only developer JSON source toggle is enabled.
@@ -777,7 +825,7 @@ impl Workbench {
         visible: bool,
         cx: &mut Context<Self>,
     ) {
-        let columns = tree_table_columns(self.workspace.project().methodology(), &self.catalog);
+        let columns = tree_table_columns(self.workspace().project().methodology(), &self.catalog);
         if !columns
             .iter()
             .any(|c| c.key == key && c.kind != ColumnKind::Id)
@@ -818,7 +866,7 @@ impl Workbench {
     fn tree_table_setting_key(&self) -> String {
         format!(
             "tree-table:{}",
-            self.workspace.project().methodology().key()
+            self.workspace().project().methodology().key()
         )
     }
 
@@ -860,7 +908,7 @@ impl Workbench {
         if owner != Owner::Project {
             return None;
         }
-        let project = self.workspace.project();
+        let project = self.workspace().project();
         let mut lines: Vec<SharedString> = project
             .attack_trees()
             .filter(|(idx, _, _)| {
@@ -888,7 +936,8 @@ impl Workbench {
 
     fn tree_folder_view(&self, owner: Owner, lines: Vec<SharedString>) -> TreeFolderView {
         let mode = self.settings.tree_table_mode;
-        let mut columns = tree_table_columns(self.workspace.project().methodology(), &self.catalog);
+        let mut columns =
+            tree_table_columns(self.workspace().project().methodology(), &self.catalog);
         let shown = self
             .settings
             .table_columns
@@ -899,7 +948,7 @@ impl Workbench {
         }
         let rows = if mode {
             let visible: Vec<_> = columns.iter().filter(|c| c.visible).cloned().collect();
-            tree_table_rows(&self.workspace, owner, &visible, &self.catalog)
+            tree_table_rows(self.workspace(), owner, &visible, &self.catalog)
         } else {
             Vec::new()
         };
@@ -939,7 +988,7 @@ impl Workbench {
             e.update(cx, |t, cx| {
                 t.widths = widths;
                 t.set_breadcrumb(segments, slot);
-                t.refresh(title, &self.workspace, cols, dev_source, skip, cx)
+                t.refresh(title, self.workspace(), cols, dev_source, skip, cx)
             });
         }
     }
@@ -1066,7 +1115,7 @@ impl Workbench {
         }
         if Some(self.inspector.entity_id()) != skip {
             self.inspector.update(cx, |i, cx| {
-                i.set_selection(sel, &self.workspace, skip, cx);
+                i.set_selection(sel, self.workspace(), skip, cx);
             });
         }
         self.figures_selected(sel, cx);
@@ -1075,7 +1124,7 @@ impl Workbench {
     /// The most recently selected live attack tree or tree node, if it still exists.
     #[must_use]
     pub fn last_tree_selection(&self) -> Option<Selection> {
-        let project = self.workspace.project();
+        let project = self.workspace().project();
         match self.last_tree_selection {
             Some(Selection::Tree(t)) => project.attack_tree_idx(&t).map(|_| Selection::Tree(t)),
             Some(Selection::TreeNode(t, n)) => project
@@ -1208,7 +1257,7 @@ impl Workbench {
 
     fn can_open(&self, key: ExplorerKey) -> bool {
         shared(key) != MISUSE_CASES
-            || Page::MisuseCases.is_visible(self.workspace.project().methodology())
+            || Page::MisuseCases.is_visible(self.workspace().project().methodology())
     }
 
     /// Opens the tab of `key`, or shows it when it is open already. A
@@ -1239,7 +1288,7 @@ impl Workbench {
             let (segments, slot) = self.table_breadcrumb(key, &title);
             let cols = self.visible_columns_for(table_id);
             let dev_source = self.developer_source_view();
-            let (cat, wb, ws) = (Rc::clone(&self.catalog), cx.weak_entity(), &self.workspace);
+            let (cat, wb, ws) = (Rc::clone(&self.catalog), cx.weak_entity(), self.workspace());
             let t = cx.new(|cx| {
                 TableTab::new(
                     title, table_id, owner, ws, cols, dev_source, cat, wb, window, cx,
@@ -1279,7 +1328,7 @@ impl Workbench {
                 .unwrap_or_else(|| SharedString::from(self.catalog.tr("tree-caption")));
             let (segments, slot) = self.table_breadcrumb(key, &title);
             let wb = cx.weak_entity();
-            let ws = &self.workspace;
+            let ws = self.workspace();
             let read_only = self.read_only.is_some();
             let catalog = Rc::clone(&self.catalog);
             let tree_tab = cx.new(|cx| {
@@ -1435,10 +1484,10 @@ impl Workbench {
     /// The title and lines of the tab of `key`; `None` when the tree no
     /// longer has it.
     fn content(&self, key: ExplorerKey) -> Option<(SharedString, Vec<SharedString>)> {
-        let project = self.workspace.project();
+        let project = self.workspace().project();
         let empty = || vec![SharedString::from(self.catalog.tr("workbench-list-empty"))];
         if key == PROBLEMS {
-            let lines: Vec<_> = problems(&self.workspace)
+            let lines: Vec<_> = problems(self.workspace())
                 .into_iter()
                 .map(|p| format!("{} {}", p.visual_id, p.text).into())
                 .collect();
@@ -1486,8 +1535,9 @@ impl Workbench {
         skip: Option<gpui::EntityId>,
         cx: &mut Context<Self>,
     ) {
+        self.relabel();
         self.set_note(res.err(), cx);
-        self.index = ExplorerIndex::build(&self.workspace, &self.names, &self.catalog, &self.name);
+        self.index = ExplorerIndex::build(self.workspace(), &self.names, &self.catalog, &self.name);
         let updates: Vec<_> = self
             .tabs
             .iter()
@@ -1585,7 +1635,7 @@ impl Workbench {
         if Some(self.inspector.entity_id()) != skip {
             let cur = self.inspector.read(cx).selection();
             self.inspector.update(cx, |i, cx| {
-                i.set_selection(cur, &self.workspace, skip, cx);
+                i.set_selection(cur, self.workspace(), skip, cx);
             });
         }
     }
@@ -1628,6 +1678,7 @@ impl Workbench {
         ) {
             Ok(true) => self.changed(Ok(()), cx),
             Ok(false) => {
+                self.relabel();
                 self.refresh_trees(None, cx);
                 self.set_note(None, cx);
             }
@@ -1637,7 +1688,7 @@ impl Workbench {
 
     pub(super) fn capture_prev_risks(&mut self) {
         self.prev_risks = StatusSnapshot::build(
-            &self.workspace,
+            self.workspace(),
             &self.catalog,
             None,
             false,
@@ -1733,7 +1784,7 @@ impl Workbench {
                 Some(ExplorerKey::Element(_, _, s)) => Some(s),
                 _ => None,
             })?;
-        let cause = aegis_client::inspector::primary_cause(&self.workspace, current)?;
+        let cause = aegis_client::inspector::primary_cause(self.workspace(), current)?;
         self.open_target(cause, window, cx);
         Some(cause)
     }
@@ -1851,7 +1902,7 @@ impl Workbench {
             "toggle-system-kind" => {
                 if let Some(ExplorerKey::System(system)) = self.state.selected {
                     let external =
-                        !aegis_client::systems::is_external(self.workspace.project(), system);
+                        !aegis_client::systems::is_external(self.workspace().project(), system);
                     let edit = aegis_client::commands::Edit::SetSystemKind { system, external };
                     self.apply_edit(&edit, cx);
                 } else {
@@ -2444,7 +2495,7 @@ impl Workbench {
     /// System names in the open project, in explorer order.
     #[must_use]
     pub fn system_names(&self) -> Vec<String> {
-        system_rows(&self.workspace)
+        system_rows(self.workspace())
             .into_iter()
             .map(|r| r.name)
             .collect()
@@ -2461,7 +2512,7 @@ impl Workbench {
     }
 
     pub(super) fn report_scope_error(&self, profile: &ReportProfile) -> Option<String> {
-        let missing = missing_system_names(self.workspace.project(), &profile.filters.systems);
+        let missing = missing_system_names(self.workspace().project(), &profile.filters.systems);
         if missing.is_empty() {
             return None;
         }
@@ -2663,7 +2714,7 @@ impl Workbench {
     /// The attacker profile and conditions for the analysis tabs.
     #[must_use]
     pub fn settings_views(&self) -> SettingsViews {
-        SettingsViews::build(&self.workspace, &self.catalog)
+        SettingsViews::build(self.workspace(), &self.catalog)
     }
 
     /// The requested analysis tab, when open.
@@ -2732,7 +2783,7 @@ impl Workbench {
         let Some(ExplorerKey::System(id)) = self.state.selected else {
             return None;
         };
-        let element = self.workspace.project().element(id)?;
+        let element = self.workspace().project().element(id)?;
         Some((id, element.name()))
     }
 
@@ -2768,7 +2819,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         self.base_target().is_some_and(|(id, _)| id == system)
-            && aegis_client::base::missing_system_parts(self.workspace.project(), system)
+            && aegis_client::base::missing_system_parts(self.workspace().project(), system)
                 .iter()
                 .any(|part| part.id == link)
             && self.apply_edit(
@@ -2872,7 +2923,7 @@ impl Workbench {
     #[must_use]
     pub fn review_strip(&self, system: ElementId) -> Option<super::item_tab::ReviewStrip> {
         use aegis_client::base::{BaseField, ReviewKind};
-        let project = self.workspace.project();
+        let project = self.workspace().project();
         let review = aegis_client::base::base_review(project, &self.library, system).ok()??;
         let c = &self.catalog;
         let tr = |id: &str| SharedString::from(c.tr(id));
@@ -2949,7 +3000,7 @@ impl Workbench {
         &self,
         system: ElementId,
     ) -> Option<super::item_tab::IntegrationStrip> {
-        let project = self.workspace.project();
+        let project = self.workspace().project();
         let (pinned, version) = aegis_client::templates::template_of(project, system)?;
         let template = self.template_name(&pinned);
         let tr = |id: &str| SharedString::from(self.catalog.tr(id));
@@ -2973,7 +3024,7 @@ impl Workbench {
     #[must_use]
     pub fn item_texts(&self, owner: Owner) -> Vec<super::item_text_page::TextSectionView> {
         use aegis_client::item_text::{SectionKind, display_markdown, item_text_sections};
-        let project = self.workspace.project();
+        let project = self.workspace().project();
         let removed = self.catalog.tr("md-removed");
         item_text_sections(project, owner)
             .into_iter()
@@ -3000,7 +3051,7 @@ impl Workbench {
         use aegis_client::item_text::{
             ItemEntry, display_markdown, item_assumptions, item_functions,
         };
-        let project = self.workspace.project();
+        let project = self.workspace().project();
         let removed = self.catalog.tr("md-removed");
         let view = |e: ItemEntry| EntryView {
             target: e.target,
@@ -3046,7 +3097,7 @@ impl Workbench {
             Owner::System(s) => (self.integration_strip(s), self.review_strip(s)),
             _ => (None, None),
         };
-        let diagram = aegis_client::item_diagram::item_diagram(self.workspace.project(), owner);
+        let diagram = aegis_client::item_diagram::item_diagram(self.workspace().project(), owner);
         let base_marks = diagram
             .iter()
             .flat_map(|d| &d.boxes)
@@ -3155,18 +3206,18 @@ impl Workbench {
 
     /// The traceability matrix of the whole project.
     fn trace_matrix(&self) -> aegis_client::traceability::Traceability {
-        aegis_client::traceability::traceability(&self.workspace, &|_| true)
+        aegis_client::traceability::traceability(self.workspace(), &|_| true)
     }
 
     /// The traceability graph and project-wide counts for a system view.
     pub(super) fn trace_graph_view(&self, view: &SystemView) -> TraceGraphView {
-        let project = self.workspace.project();
+        let project = self.workspace().project();
         let view = view.normalized(project);
         let names = project
             .methodology()
             .element_names_for_lang(self.catalog.language().code());
         let build = |shows: &dyn Fn(Selection) -> bool| {
-            aegis_client::report::screen_graph(&self.workspace, shows, names, &self.catalog)
+            aegis_client::report::screen_graph(self.workspace(), shows, names, &self.catalog)
         };
         let all = build(&|_| true);
         let mut totals = vec![0; all.titles.len()];
@@ -3232,7 +3283,7 @@ impl Workbench {
     #[must_use]
     pub fn what_if_view(&self, picks: &[aegis_client::what_if::Pick]) -> WhatIfView {
         use aegis_client::what_if::{choices, preview};
-        let choices = choices(&self.workspace);
+        let choices = choices(self.workspace());
         let picks: Vec<_> = picks
             .iter()
             .copied()
@@ -3244,7 +3295,7 @@ impl Workbench {
         let changes = if edits.is_empty() {
             Ok(Vec::new())
         } else {
-            preview(&self.workspace, &edits, &self.actor, now_ms())
+            preview(self.workspace(), &edits, &self.actor, now_ms())
                 .map(|w| w.changes)
                 .map_err(|e| e.to_string())
         };
@@ -3349,7 +3400,7 @@ impl Workbench {
                 SharedString::from(self.name.clone()),
                 self.read_only.is_some(),
             );
-            tab.update(cx, |t, cx| t.refresh(name, &self.workspace, ro, cx));
+            tab.update(cx, |t, cx| t.refresh(name, self.workspace(), ro, cx));
         }
     }
 
@@ -3393,7 +3444,7 @@ impl Workbench {
                     cx.weak_entity(),
                 );
                 let e = cx.new(|cx| {
-                    GlossaryDocumentsTab::new(name, &self.workspace, list, ro, cat, me, cx)
+                    GlossaryDocumentsTab::new(name, self.workspace(), list, ro, cat, me, cx)
                 });
                 self.glossary_documents = Some(e.clone());
                 e
@@ -3427,7 +3478,7 @@ impl Workbench {
             return;
         }
         let mac = cfg!(target_os = "macos");
-        let mut entries = entries(Some(&self.workspace), &self.catalog, mac);
+        let mut entries = entries(Some(self.workspace()), &self.catalog, mac);
         for entry in &mut entries {
             if let PaletteTarget::Command(id) = entry.target {
                 entry.keys = super::commands::launch_keymap(cx)
@@ -3681,7 +3732,7 @@ impl Workbench {
         let table = self.active_table_tab(cx).map(|t| t.read(cx).telemetry());
         let tree_zoom = self.active_tree_tab(cx).map(|t| t.read(cx).zoom_percent());
         let mut snapshot = StatusSnapshot::build(
-            &self.workspace,
+            self.workspace(),
             &self.catalog,
             folder_label,
             self.has_unsaved_changes(),
@@ -3762,7 +3813,7 @@ impl Workbench {
                 t.refresh(
                     segments,
                     slot,
-                    &self.workspace,
+                    self.workspace(),
                     self.base_marks(),
                     read_only,
                     cx,

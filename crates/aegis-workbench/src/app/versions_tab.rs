@@ -13,7 +13,7 @@ use std::sync::Arc;
 use aegis_client::commands::Command as SessionCommand;
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::{Comparison, comparison};
-use aegis_client::time::format_ms;
+use aegis_client::time::format_ms_lang;
 use aegis_client::timeline::{TimelineRow, change_rows, local_rows, pending_note, server_rows};
 use aegis_client::versions::{HISTORY_DIR, VersionError, VersionIdentity, VersionStore};
 use aegis_client::view::Page;
@@ -628,9 +628,10 @@ impl Workbench {
         }
         let now = now_ms();
         let name = match name.trim() {
-            "" => self
-                .catalog
-                .tr_with("versions-default-name", &[("when", &format_ms(now))]),
+            "" => self.catalog.tr_with(
+                "versions-default-name",
+                &[("when", &format_ms_lang(now, self.catalog.language()))],
+            ),
             n => n.to_owned(),
         };
         let project = self.workspace.project();
@@ -724,7 +725,8 @@ impl Workbench {
             Ok((name, store.project(id, Arc::clone(&self.methodology))?))
         });
         let compared = read.map_err(|e| e.to_string()).and_then(|(name, base)| {
-            comparison(&base, &name, self.workspace.project())
+            let base = self.relabelled(base);
+            comparison(&base, &name, self.workspace().project())
                 .map(|c| (name, base, c))
                 .map_err(|e| e.to_string())
         });
@@ -791,7 +793,7 @@ impl Workbench {
         let Some((_, name, base)) = tab.read(cx).base() else {
             return;
         };
-        let c = comparison(&base, &name, self.workspace.project()).ok();
+        let c = comparison(&base, &name, self.workspace().project()).ok();
         if tab.update(cx, |t, cx| t.update_comparison(c, cx)) {
             self.refresh_trace_comparison(cx);
         }

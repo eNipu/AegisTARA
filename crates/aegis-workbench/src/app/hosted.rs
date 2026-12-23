@@ -339,6 +339,9 @@ impl Workbench {
                 true
             }
         };
+        if new_rev || branch_changed {
+            self.relabel();
+        }
         if new_rev {
             // A newer replica (a reload, another editor) keeps the note:
             // only the user's next action replaces it.

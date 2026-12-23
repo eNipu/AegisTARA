@@ -984,9 +984,17 @@ impl Project {
     /// `lang`. Time O(project size).
     #[must_use]
     pub fn in_language(&self, lang: &str) -> Option<Project> {
-        let methodology = Arc::new(self.methodology.in_language(lang)?);
-        Some(Project {
-            methodology,
+        self.labelled(&Arc::new(self.methodology.in_language(lang)?))
+    }
+
+    /// A copy of the project with the labels of `methodology`, the same pack
+    /// in another language. Making that pack once and calling this for every
+    /// change is cheaper than [`in_language`](Self::in_language). `None` when
+    /// `methodology` is another pack. Time O(project size).
+    #[must_use]
+    pub fn labelled(&self, methodology: &Arc<Methodology>) -> Option<Project> {
+        (methodology.pack_digest() == self.methodology.pack_digest()).then(|| Project {
+            methodology: Arc::clone(methodology),
             ..self.clone()
         })
     }

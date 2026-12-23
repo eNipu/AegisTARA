@@ -384,6 +384,23 @@ async fn a_member_added_by_name_gets_access_with_either_login() {
         .await
         .expect_err("another person");
     assert_eq!(err.code(), Code::PermissionDenied);
+
+    // A group of the company login: everyone whose token names it, and
+    // nobody else.
+    let mut mira = env.company("mira", &["design-team"]).await;
+    let err = mira.list_memberships(read()).await.expect_err("no access");
+    assert_eq!(err.code(), Code::PermissionDenied);
+    admin
+        .set_membership(grant("group:design-team"))
+        .await
+        .expect("added");
+    mira.list_memberships(read()).await.expect("mira reads");
+    let mut other = env.company("otto", &["design"]).await;
+    let err = other
+        .list_memberships(read())
+        .await
+        .expect_err("another group");
+    assert_eq!(err.code(), Code::PermissionDenied);
     env.stop().await;
 
     // With password accounts only, a name nobody has is refused at once
@@ -401,14 +418,16 @@ async fn a_member_added_by_name_gets_access_with_either_login() {
         .project
         .expect("summary")
         .project_id;
-    let err = admin
-        .set_membership(pb::SetMembershipRequest {
-            project_id: project,
-            member: "user:nobody".into(),
-            role: "analyst".into(),
-        })
-        .await
-        .expect_err("nobody");
-    assert_eq!(err.code(), Code::InvalidArgument);
+    for member in ["user:nobody", "group:design-team"] {
+        let err = admin
+            .set_membership(pb::SetMembershipRequest {
+                project_id: project.clone(),
+                member: member.into(),
+                role: "analyst".into(),
+            })
+            .await
+            .expect_err(member);
+        assert_eq!(err.code(), Code::InvalidArgument);
+    }
     env.stop().await;
 }

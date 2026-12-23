@@ -1493,3 +1493,8 @@ changed-by = ⟦Lâst chângéd bý { $user } ôn { $when }␣⟧
 changed-by-import = ⟦Lâst chângéd bý { $user } ôn { $when } (împôrtéd)␣⟧
 changed-by-catalog = ⟦Lâst chângéd bý { $user } ôn { $when } (frôm â câtâlôg)␣⟧
 changed-by-ai = ⟦Lâst chângéd bý { $user } ôn { $when } (ÂÎ sûggéstîôn)␣⟧
+
+# How the window connects to a server (the technical names stay in the settings file).
+server-transport-auto = ⟦Âûtômâtîc␣⟧
+server-transport-grpc = ⟦Dîréct (gRPC)␣⟧
+server-transport-grpc-web = ⟦Thrôûgh â wéb prôxý (gRPC-Wéb)␣⟧

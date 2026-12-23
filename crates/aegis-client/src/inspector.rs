@@ -725,14 +725,22 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                     None,
                 ));
             }
-            (names.component.singular.to_string(), d.changed)
+            let e = project.component(project.component_idx(&id)?)?;
+            (
+                names.component.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::Interface(id) => {
             let d = pages::interface_detail(ws, id)?;
             if let Some(k) = vocab.interface_kinds.get(d.kind) {
                 fields.push(field(catalog.tr("kind"), k.clone(), None));
             }
-            (names.interface.singular.to_string(), d.changed)
+            let e = project.interface(project.interface_idx(&id)?)?;
+            (
+                names.interface.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::DataFlow(id) => {
             let d = pages::data_flow_detail(ws, id)?;
@@ -745,11 +753,18 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                     None,
                 ));
             }
-            (names.data_flow.singular.to_string(), d.changed)
+            let e = project.data_flow(project.data_flow_idx(&id)?)?;
+            (
+                names.data_flow.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::TrustBoundary(id) => {
-            let d = pages::trust_boundary_detail(ws, id)?;
-            (names.trust_boundary.singular.to_string(), d.changed)
+            let e = project.trust_boundary(project.trust_boundary_idx(&id)?)?;
+            (
+                names.trust_boundary.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::Asset(id) => {
             let a = project.asset(project.asset_idx(&id)?)?;
@@ -863,7 +878,11 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                     None,
                 ));
             }
-            (names.threat_scenario.singular.to_string(), d.changed)
+            let e = project.threat_scenario(project.threat_scenario_idx(&id)?)?;
+            (
+                names.threat_scenario.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::Tree(id) => {
             let idx = project.attack_tree_idx(&id)?;

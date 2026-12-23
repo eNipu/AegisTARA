@@ -1501,3 +1501,8 @@ changed-by = Last changed by { $user } on { $when }
 changed-by-import = Last changed by { $user } on { $when } (imported)
 changed-by-catalog = Last changed by { $user } on { $when } (from a catalog)
 changed-by-ai = Last changed by { $user } on { $when } (AI suggestion)
+
+# How the window connects to a server (the technical names stay in the settings file).
+server-transport-auto = Automatic
+server-transport-grpc = Direct (gRPC)
+server-transport-grpc-web = Through a web proxy (gRPC-Web)

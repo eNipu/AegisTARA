@@ -79,7 +79,7 @@ impl<H: HttpClient> Authn for OidcAuthn<H> {
             user_id: None,
             admin: claims.admin,
             method: AuthMethod::Oidc,
-            groups: Vec::new(),
+            groups: claims.groups.into_iter().map(Arc::from).collect(),
         })
     }
 }

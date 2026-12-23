@@ -408,7 +408,7 @@ impl Workbench {
         self.refresh_figures(cx);
         let element = element_choice(
             self.inspector().read(cx).selection(),
-            self.workspace.project(),
+            self.workspace().project(),
             &self.names,
             &self.catalog,
         );
@@ -427,7 +427,7 @@ impl Workbench {
         let rows = vm.project.as_ref().map_or_else(Vec::new, |p| {
             figure_rows(
                 &p.figures,
-                self.workspace.project(),
+                self.workspace().project(),
                 &self.names,
                 &self.catalog,
             )
@@ -441,7 +441,8 @@ impl Workbench {
     /// update.
     pub(super) fn figures_selected(&mut self, sel: Option<Selection>, cx: &mut Context<Self>) {
         if let Some(tab) = &self.figures {
-            let element = element_choice(sel, self.workspace.project(), &self.names, &self.catalog);
+            let element =
+                element_choice(sel, self.workspace().project(), &self.names, &self.catalog);
             tab.update(cx, |t, cx| t.set_element(element, cx));
         }
     }

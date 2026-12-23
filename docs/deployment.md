@@ -14,6 +14,12 @@ design is in `docs/adr/0034-release-scaffolding.md`.
   the app (Administration, "Login"), use `AEGIS_AUTH=both` with the OIDC
   settings and `AEGIS_ADMIN_PASSWORD` (ADR 0039). If the company login
   ever breaks, start once with `AEGIS_PASSWORD_LOGIN=on` to get back in.
+- To give a whole team access to a project, let the identity provider put
+  the user's groups in the access token, as a list named `groups` or
+  `roles`. In the app, add a project member, tick **Group** and type the
+  name exactly as the token holds it (Microsoft Entra ID sends the group's
+  object ID unless it is set to send names). A person taken out of the
+  group loses the access when their current token ends.
 - A TLS terminating proxy in front of the server. The server speaks plain
   HTTP/2 and HTTP/1.1 (gRPC-Web) and is bound to the host's loopback by
   default. Proxies that forward only HTTP/1.1 work with gRPC-Web
