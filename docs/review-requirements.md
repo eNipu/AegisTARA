@@ -293,7 +293,6 @@ Use the screenshots in `target/shell-screenshots/` and the running app.
   (decision D10).
 - Password reset by e-mail and MFA are not planned for password login.
 - No screen reader path for canvas items (G14).
-- `vendor.keys` and `update.keys` hold no production key yet (G13).
 - One server instance per database (ADR 0035).
 
 ---

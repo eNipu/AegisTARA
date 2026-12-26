@@ -3,5 +3,6 @@
 # prints it). A line starting with `#` is a comment. At most 8 keys, so a key can
 # be rotated and the old one retired later.
 #
-# This build carries no key yet, so it accepts no license. Before the first
-# release, the owner adds the production key here (docs/release-checklist.md).
+# The private keys are kept offline and never in a repository or in CI
+# (docs/release-checklist.md).
+vendor-2027 ZudfVrb6MRNOfWxppmdpV-eiz2icZnhTMPU-AQqECKI

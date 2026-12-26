@@ -167,13 +167,12 @@ fn the_state_follows_the_clock() {
 }
 
 #[test]
-fn the_build_with_no_vendor_key_accepts_no_license() {
-    // `keys/vendor.keys` holds no key until the owner adds one.
+fn the_shipped_keys_refuse_a_license_of_another_key() {
     let s = setup();
-    let vendor = TrustedKeys::vendor();
-    if vendor.is_empty() {
+    for shipped in [TrustedKeys::vendor(), TrustedKeys::updates()] {
+        assert!(!shipped.is_empty());
         assert_eq!(
-            License::verify(&s.file, &vendor),
+            License::verify(&s.file, &shipped),
             Err(LicenseError::UnknownKey)
         );
     }
