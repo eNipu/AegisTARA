@@ -153,7 +153,7 @@ must read back the same projects, history, review notes and baselines.
 ## Persistent admin state (connectors, service accounts, AI gateway)
 
 Not part of release 1.0: connectors, service accounts and the AI gateway have
-no screen in 1.0. Leave these two settings unset unless the vendor asks.
+no settings screen in 1.0. Leave these two settings unset unless the vendor asks.
 
 To preserve external connector credentials (Jira Cloud / Data Center), scoped
 service-account token digests, and server-side AI gateway providers/policies
