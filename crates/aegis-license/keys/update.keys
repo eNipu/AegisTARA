@@ -2,6 +2,6 @@
 # same format as vendor.keys. Kept separate from the license keys, so a leaked
 # license key cannot ship code to customers' computers.
 #
-# This build carries no key yet, so the client trusts no update. Before the
-# first release, the owner adds the production update key here
+# The private keys are kept offline and never in a repository or in CI
 # (docs/release-checklist.md).
+update-2027 buPJxMf2rP7_MHsATFNzOit5Rx9okRTDuvGTWKAMTyk

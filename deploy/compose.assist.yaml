@@ -9,14 +9,9 @@
 # loopback address only; `assist-link` listens there and forwards to the
 # model.
 #
-# Provider settings (admin API):
-#   id:                  assist-model
-#   adapter:             open_ai_compatible
-#   base_url:            http://127.0.0.1:8080
-#   model:               qwen4-35b-a3b   (the alias below)
-#   data_leaves_company: false
-#   model_license:       Apache-2.0
-#   api_key:             the value of AEGIS_ASSIST_API_KEY
+# The server registers this model at start (AEGIS_ASSIST_API_KEY). An
+# administrator switches the AI suggestions on in the app: App settings,
+# Administration.
 
 services:
   assist-model:
@@ -64,6 +59,8 @@ services:
 
   server:
     environment:
+      AEGIS_ASSIST_API_KEY: ${AEGIS_ASSIST_API_KEY:?set AEGIS_ASSIST_API_KEY in deploy/.env}
+      AEGIS_ASSIST_MODEL_ALIAS: ${AEGIS_ASSIST_MODEL_ALIAS:-qwen4-35b-a3b}
       # Provider, policies and the golden gate file survive a restart.
       AEGIS_STATE_DIR: /var/lib/aegis
       AEGIS_SECRET_KEY: ${AEGIS_SECRET_KEY:?set AEGIS_SECRET_KEY in deploy/.env}

@@ -58,5 +58,5 @@ is commercial use in almost every case, and it is what the paid editions sell.
 - One field, `ReportContext::community`, decides the mark. A new kind of export
   must write it; `start_local.rs` and `report_language.rs` test the ones there
   are. The SVG of a single attack tree has no place for text and is not marked.
-- Commercial license files still need a vendor key in `aegis-license`
-  (`vendor.keys` is empty). Making and keeping that key is the owner's step.
+- Commercial license files are signed with the vendor key whose public half is in
+  `vendor.keys` (since 2026-12-26). Keeping the private half is the owner's step.

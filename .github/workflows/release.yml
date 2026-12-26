@@ -243,13 +243,14 @@ jobs:
       REF_NAME: ${{ github.ref_name }}
       REPO: ${{ github.repository }}
       RUN_ID: ${{ github.run_id }}
-      GH_TOKEN: ${{ github.token }}
       HAS_UPDATE_KEY: ${{ secrets.AEGIS_UPDATE_KEY_PK8 != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Collect the files
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "$RUN_ID" --repo "$REPO" --pattern 'release-*' --dir collected
           mkdir -p dist
@@ -259,6 +260,11 @@ jobs:
         if: env.HAS_UPDATE_KEY == 'true'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+      # Built in a step of its own: the build scripts of the dependencies must
+      # not see the update key or a token that can write to the repository.
+      - name: Build the signing tool
+        if: env.HAS_UPDATE_KEY == 'true'
+        run: cargo build --locked --release -p aegis-license --features issuer --bin aegis-license
       # The signed update manifest names the two installers at their release
       # download address; the offline bundle carries them with the image.
       - name: Sign the update manifest and build the offline bundle
@@ -267,7 +273,6 @@ jobs:
           KEY_PK8: ${{ secrets.AEGIS_UPDATE_KEY_PK8 }}
           KEY_ID: ${{ secrets.AEGIS_UPDATE_KEY_ID }}
         run: |
-          cargo build --locked --release -p aegis-license --features issuer --bin aegis-license
           bin=target/release/aegis-license
           key="$RUNNER_TEMP/update.pk8"
           printf '%s' "$KEY_PK8" | base64 --decode > "$key"
@@ -298,6 +303,8 @@ jobs:
           cat SHA256SUMS
       - name: Draft the GitHub release
         if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$REF_NAME" --repo "$REPO" --draft --verify-tag \
             --title "AegisTARA $VERSION" \

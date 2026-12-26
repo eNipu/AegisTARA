@@ -63,8 +63,8 @@ use crate::report::{
 };
 use crate::sample::sample_ops;
 use crate::state::{
-    BaselineRow, ConnectionView, EditRow, HistoryRow, LeaveView, LicenseView, Me, MembershipRow,
-    Mode, Notice, NoticeAction, NumbersCheck, PageData, ProjectEntry, ProjectView,
+    AiSettingsView, BaselineRow, ConnectionView, EditRow, HistoryRow, LeaveView, LicenseView, Me,
+    MembershipRow, Mode, Notice, NoticeAction, NumbersCheck, PageData, ProjectEntry, ProjectView,
     ServerSettingsView, Severity, SyncView, UserRow, ViewModel,
 };
 use crate::suggest::{SuggestionAction, SuggestionPlace};
@@ -229,6 +229,7 @@ impl Session {
             users: Vec::new(),
             admin_text: None,
             settings: None,
+            ai: None,
             events: Vec::new(),
             events_error: None,
             sessions: Vec::new(),
@@ -267,6 +268,7 @@ impl Session {
             users: Vec::new(),
             admin_text: None,
             settings: None,
+            ai: None,
             audit_rows: Vec::new(),
             events_error: None,
             session_rows: Vec::new(),
@@ -606,6 +608,8 @@ enum Internal<P> {
     },
     Settings(Result<pb::ServerSettings, ClientError>),
     SettingsSet(Result<pb::ServerSettings, ClientError>),
+    Ai(Result<pb::ListAiProvidersResponse, ClientError>),
+    AiSet(Result<bool, ClientError>),
     AdminDone {
         what: Phrase,
         result: Result<(), ClientError>,
@@ -667,6 +671,7 @@ struct Actor<P: CredentialProvider> {
     users: Vec<UserRow>,
     admin_text: Option<String>,
     settings: Option<ServerSettingsView>,
+    ai: Option<AiSettingsView>,
     audit_rows: Vec<crate::audit::EventRow>,
     events_error: Option<String>,
     session_rows: Vec<crate::audit::SessionRow>,
@@ -1367,6 +1372,28 @@ impl<P: CredentialProvider> Actor<P> {
                 Ok(s) => self.settings = Some(settings_view(&s)),
                 Err(e) => self.on_failure("Could not load the server settings", &e),
             },
+            // An older server has no such settings: then there is no switch.
+            Internal::Ai(result) => self.ai = result.ok().map(ai_view),
+            Internal::AiSet(result) => {
+                let text = match result {
+                    Ok(on) => {
+                        if let Some(ai) = &mut self.ai {
+                            ai.enabled = on;
+                        }
+                        if let ConnectionView::Online { ai_enabled, .. } = &mut self.connection {
+                            *ai_enabled = on;
+                        }
+                        Phrase::Fixed(if on {
+                            "AI suggestions are on. Other users see them after they connect again."
+                        } else {
+                            "AI suggestions are off."
+                        })
+                    }
+                    Err(e) => Phrase::new("session-ai-unchanged").with_phrase("error", e.phrase()),
+                };
+                self.admin_text = Some(self.say(&text));
+                self.notice(Severity::Info, text);
+            }
             Internal::SettingsSet(result) => match result {
                 Ok(s) => {
                     let text = if s.password_login_enabled {
@@ -1454,6 +1481,7 @@ impl<P: CredentialProvider> Actor<P> {
                 self.admin_wanted = false;
                 self.users.clear();
                 self.settings = None;
+                self.ai = None;
                 self.audit_rows.clear();
                 self.events_error = None;
                 self.session_rows.clear();
@@ -1679,6 +1707,7 @@ impl<P: CredentialProvider> Actor<P> {
     fn load_settings(&self) {
         if self.me.as_ref().is_some_and(|m| m.admin) {
             self.spawn(|conn| async move { Internal::Settings(conn.server_settings().await) });
+            self.spawn(|conn| async move { Internal::Ai(conn.list_ai_providers().await) });
         }
     }
 
@@ -1686,6 +1715,12 @@ impl<P: CredentialProvider> Actor<P> {
         if let AdminAction::SetPasswordLogin { enabled } = action {
             self.spawn(move |conn| async move {
                 Internal::SettingsSet(conn.set_password_login(enabled).await)
+            });
+            return;
+        }
+        if let AdminAction::SetAi { enabled } = action {
+            self.spawn(move |conn| async move {
+                Internal::AiSet(conn.set_ai_gateway_enabled(enabled).await)
             });
             return;
         }
@@ -1710,7 +1745,7 @@ impl<P: CredentialProvider> Actor<P> {
             AdminAction::ResetPassword { username, .. } => ("session-user-password", username),
             AdminAction::DeleteUser { username } => ("session-user-delete", username),
             AdminAction::RevokeSession { username, .. } => ("session-user-end-session", username),
-            AdminAction::SetPasswordLogin { .. } => return,
+            AdminAction::SetPasswordLogin { .. } | AdminAction::SetAi { .. } => return,
         };
         let what = Phrase::new(id).with("user", username);
         self.spawn(move |conn| async move {
@@ -1755,8 +1790,8 @@ impl<P: CredentialProvider> Actor<P> {
                     .map(|_| ()),
                 AdminAction::DeleteUser { username } => conn.delete_user(&username).await,
                 AdminAction::RevokeSession { id, .. } => conn.revoke_session(&id).await,
-                // Sent as `Internal::SettingsSet` above; never reaches here.
-                AdminAction::SetPasswordLogin { .. } => Ok(()),
+                // Sent on their own above; never reach here.
+                AdminAction::SetPasswordLogin { .. } | AdminAction::SetAi { .. } => Ok(()),
             };
             Internal::AdminDone {
                 what,
@@ -4146,6 +4181,7 @@ impl<P: CredentialProvider> Actor<P> {
                 users: self.users.clone(),
                 admin_text: self.admin_text.clone(),
                 settings: self.settings,
+                ai: self.ai.clone(),
                 events: self.audit_rows.clone(),
                 events_error: self.events_error.clone(),
                 sessions: self.session_rows.clone(),
@@ -4399,6 +4435,7 @@ impl<P: CredentialProvider> Actor<P> {
             users: self.users.clone(),
             admin_text: self.admin_text.clone(),
             settings: self.settings,
+            ai: self.ai.clone(),
             events: self.audit_rows.clone(),
             events_error: self.events_error.clone(),
             sessions: self.session_rows.clone(),
@@ -4750,6 +4787,14 @@ fn settings_view(s: &pb::ServerSettings) -> ServerSettingsView {
     ServerSettingsView {
         password_login_enabled: s.password_login_enabled,
         company_login_available: s.company_login_available,
+    }
+}
+
+fn ai_view(r: pb::ListAiProvidersResponse) -> AiSettingsView {
+    AiSettingsView {
+        enabled: r.enabled,
+        ready: r.ready,
+        models: r.providers.into_iter().map(|p| p.model).collect(),
     }
 }
 

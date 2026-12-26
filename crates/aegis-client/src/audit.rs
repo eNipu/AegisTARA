@@ -97,6 +97,8 @@ pub fn event_row(e: &pb::EventInfo, catalog: &Catalog) -> EventRow {
             Some((AdminActions, "event-password-login-off", false))
         }
         "password_login_changed" => Some((AdminActions, "event-password-login-on", false)),
+        "ai_switched" if d == "off" => Some((AdminActions, "event-ai-off", false)),
+        "ai_switched" => Some((AdminActions, "event-ai-on", false)),
         "session_revoked" => Some((AdminActions, "event-session-revoked", true)),
         "events_trimmed" => Some((AdminActions, "event-trimmed", true)),
         _ => None,

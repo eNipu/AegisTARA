@@ -58,6 +58,12 @@ are cut to 256 characters.
 | `project_deleted` | A project was deleted. The target is the project ID |
 | `baseline_created` | A baseline (frozen version) was created. The target is the project ID, the detail the baseline ID |
 | `password_login_changed` | An administrator switched password login on or off |
+| `ai_switched` | An administrator switched the AI suggestions on or off |
+| `ai_provider_set` | An administrator set a language model. The target is its ID, the detail its address, its name and whether data leaves the company. No API key |
+| `ai_policy_set` | An administrator set which model an AI feature may use for which projects |
+| `connector_configured`, `connector_removed`, `connector_mapped` | An administrator set up, removed or mapped a connection to an external tool |
+| `connector_pushed`, `connector_pulled` | Data went to an external tool, or statuses came from it |
+| `service_token_created`, `service_token_revoked` | An administrator issued or revoked a service token. The token itself is not stored |
 | `session_revoked` | An administrator ended a session of a user |
 | `events_trimmed` | The retention removed old events (4.4, 4.5) |
 | `membership_changed` | A project membership was added or its role changed. The detail is the member and the role |

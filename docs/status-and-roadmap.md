@@ -44,11 +44,11 @@ The Release 1.0 queue at the top of [`factory/backlog.md`](../factory/backlog.md
 1. **Gate 1, nothing known is broken:** done; the last line, Japanese for the sentences the client library writes itself (266), is built.
 2. **Gate 2, one real TARA start to finish:** the end-to-end release test is built (241) and the gaps it found are closed (241a to 241d). A person still has to do one real TARA in the app and note where it stops them.
 3. **Gate 3, a release we can repeat and recover:** the dry run of the release workflow makes every file (244), and the upgrade, backup and restore test runs in CI (245).
-4. **The owner's steps** (`scripts/release-check.sh` prints them): fill `vendor.keys` and `update.keys` with the production keys, provide the signing secrets, turn on private vulnerability reporting and GitHub Pages, tag the release, and publish the draft release.
+4. **The owner's steps** (`scripts/release-check.sh` prints them): keep the two private keys offline (their public halves are in `vendor.keys` and `update.keys` since 2026-12-26), provide the signing certificates, turn on GitHub Pages, and publish the draft release. Private vulnerability reporting is on.
 
 ## 4. After 1.0
 
-In backlog order: find in page, back and forward, and smaller screen gaps (255–259); a test plan for the penetration tester (268); before the AI features are announced, ideas rated by a security analyst, a stored classification for each project and a settings screen (271 to 273; the model and why it was chosen: [`ai-model-history.md`](ai-model-history.md)); then the Phase 6 and 7 lines further down the backlog. Company SSO for a specific provider, Polarion and JAMA connectors, and signed installers wait for a customer order or a certificate (`[waiting]` lines).
+In backlog order: find in page, back and forward, and smaller screen gaps (255–259); a test plan for the penetration tester (268); for the AI suggestions, which 1.0 has as an option that is off by default, ideas rated by a security analyst, more settings, and a stored classification for each project before any cloud model is offered (271 to 273; the model and why it was chosen: [`ai-model-history.md`](ai-model-history.md)); then the Phase 6 and 7 lines further down the backlog. Company SSO for a specific provider, Polarion and JAMA connectors, and signed installers wait for a customer order or a certificate (`[waiting]` lines).
 
 ---
 

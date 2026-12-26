@@ -40,6 +40,7 @@ use std::sync::Arc;
 
 use crate::auth::Principal;
 use crate::ids::ProjectId;
+use crate::service_accounts::TokenScope;
 use crate::store::ProjectMembership;
 
 /// Longest member key accepted on the wire, in bytes (`user:`/`group:` prefix
@@ -160,17 +161,32 @@ impl Access {
         found
     }
 
-    /// Whether the project explicitly grants `role` to the caller or their group.
+    /// Whether the project explicitly grants `role` to the caller or their
+    /// group. A service token holds no role: its scopes do not name one.
     #[must_use]
     pub fn has_role(&self, project: ProjectId, who: &Principal, role: &str) -> bool {
-        self.roles_for(project, who)
-            .iter()
-            .any(|granted| granted.as_ref() == role)
+        who.token.is_none()
+            && self
+                .roles_for(project, who)
+                .iter()
+                .any(|granted| granted.as_ref() == role)
     }
 
-    /// Whether `who` may `permission` on `project`.
+    /// Whether `who` may `permission` on `project`. A service token can only
+    /// narrow what the role of its member row allows.
     #[must_use]
     pub fn allows(&self, project: ProjectId, who: &Principal, permission: Permission) -> bool {
+        if let Some(token) = &who.token {
+            let scope = match permission {
+                Permission::Read => TokenScope::Read,
+                Permission::Review => TokenScope::Propose,
+                Permission::Write => TokenScope::Write,
+                Permission::Manage | Permission::Admin => return false,
+            };
+            if !token.grants(scope, project) {
+                return false;
+            }
+        }
         if who.admin {
             return true;
         }

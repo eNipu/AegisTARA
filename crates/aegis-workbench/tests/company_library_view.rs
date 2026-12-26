@@ -209,6 +209,12 @@ fn company_drawer_reviews_saves_and_copies_with_confirmed_offer(cx: &mut TestApp
         );
         assert!(t.company_slots().is_none());
     });
+    // A project keeps an owner, so somebody else has to be one first.
+    send(Command::SetMembership {
+        member: "user:lead".into(),
+        role: "project_owner".into(),
+    });
+    until(|| session.view().memberships.len() == 2);
     send(Command::SetMembership {
         member: "user:owner".into(),
         role: "methodology_owner".into(),

@@ -78,6 +78,8 @@ projects, signs out, and prints `ok`. The first failure prints its reason.
 
 - `dev-license` skips the license check, so there is no seat limit. Never
   use this image for a customer.
+- All users share one address for the login limits, because
+  `AEGIS_BEHIND_PROXY` is not set (docs/deployment.md). Fine for a test server.
 - One replica only. The account cache assumes one server per database
   (ADR 0035).
 - Proxies may close idle HTTP streams. The server sends a heartbeat on `Watch`

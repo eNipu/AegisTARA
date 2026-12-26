@@ -355,3 +355,127 @@ fn logseq_block_editing_preserves_sibling_blocks_and_commits_full_doc(cx: &mut T
     assert!(!editing(&view, cx));
     assert!(commits(&log).is_empty());
 }
+
+/// Opens `text` at `block` in a window, ready for real key presses.
+fn open_at(view: &Entity<MarkdownEditor>, cx: &mut VisualTestContext, text: &str, block: usize) {
+    cx.update(|w, cx| {
+        view.update(cx, |e, cx| {
+            e.cancel(cx);
+            e.set_text(text.to_owned(), text.to_owned(), cx);
+            assert!(e.begin_edit_at_block(block, w, cx));
+        });
+    });
+    redraw(cx);
+}
+
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    for key in keys.split(' ') {
+        cx.simulate_keystrokes(key);
+        redraw(cx);
+    }
+}
+
+fn state(view: &Entity<MarkdownEditor>, cx: &mut VisualTestContext) -> (Option<usize>, String) {
+    cx.read_entity(view, |e, cx| {
+        (e.active_block_index(), e.draft(cx).unwrap_or_default())
+    })
+}
+
+#[gpui::test]
+fn arrow_keys_move_between_blocks_and_inside_the_lists(cx: &mut TestAppContext) {
+    let (view, _log, cx) = open(cx);
+    open_at(&view, cx, "one\n\ntwo\n\nthree", 0);
+    press(cx, "down");
+    assert_eq!(state(&view, cx).0, Some(1));
+    press(cx, "down down down");
+    assert_eq!(state(&view, cx).0, Some(2), "stays in the last block");
+    press(cx, "up");
+    assert_eq!(state(&view, cx).0, Some(1));
+
+    // In a paragraph wrapped over several rows, Up moves one row first.
+    let long = "brake controller ".repeat(60);
+    open_at(&view, cx, &format!("one\n\n{}", long.trim()), 1);
+    press(cx, "up");
+    assert_eq!(state(&view, cx).0, Some(1));
+    press(cx, "home up up up up up up up up up up");
+    assert_eq!(state(&view, cx).0, Some(0));
+
+    // The marker of an open list follows the arrows.
+    open_at(&view, cx, "one", 0);
+    press(cx, "enter enter");
+    cx.simulate_input("/");
+    redraw(cx);
+    press(cx, "down down down up enter");
+    assert_eq!(state(&view, cx).1, "one\n\n### ");
+}
+
+#[gpui::test]
+fn undo_goes_back_through_other_blocks_and_never_leaves_the_draft(cx: &mut TestAppContext) {
+    let (view, log, cx) = open(cx);
+    let escaped = Rc::new(RefCell::new(0));
+    let count = escaped.clone();
+    cx.update(|_, cx| {
+        cx.on_action(move |_: &gpui_component::input::Undo, _| *count.borrow_mut() += 1);
+    });
+    open_at(&view, cx, "one\n\ntwo", 0);
+    cx.simulate_input("X");
+    press(cx, "down");
+    cx.simulate_input("Y");
+    redraw(cx);
+    press(cx, "enter enter");
+    let full = "oneX\n\nY\n\ntwo";
+    assert_eq!(state(&view, cx), (Some(2), full.to_owned()));
+
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        press(cx, "secondary-z");
+        let now = state(&view, cx).1;
+        if seen.last() != Some(&now) {
+            seen.push(now);
+        }
+    }
+    assert_eq!(seen.last().map(String::as_str), Some("one\n\ntwo"));
+    assert!(seen.contains(&"oneX\n\ntwo".to_owned()), "{seen:?}");
+    assert_eq!(*escaped.borrow(), 0, "the project behind the draft is safe");
+
+    for _ in 0..12 {
+        press(cx, "secondary-shift-z");
+    }
+    assert_eq!(state(&view, cx).1, full);
+    assert!(commits(&log).is_empty());
+}
+
+#[gpui::test]
+fn opening_and_closing_a_text_does_not_change_it(cx: &mut TestAppContext) {
+    let (view, log, cx) = open(cx);
+    open_at(&view, cx, "one\n\n\ntwo\n", 0);
+    press(cx, "down escape");
+    assert!(!editing(&view, cx));
+    assert!(commits(&log).is_empty());
+    assert_eq!(
+        cx.read_entity(&view, |e, _| e.text().to_owned()),
+        "one\n\n\ntwo\n"
+    );
+}
+
+#[gpui::test]
+fn format_and_the_markdown_switch_can_be_undone(cx: &mut TestAppContext) {
+    let (view, _log, cx) = open(cx);
+    open_at(&view, cx, "one\n\n*   two", 1);
+    press(cx, "secondary-shift-f");
+    assert_eq!(state(&view, cx).1, "one\n\n- two");
+    press(cx, "secondary-z");
+    assert_eq!(state(&view, cx).1, "one\n\n*   two");
+
+    // From plain Markdown to blocks: there is no earlier block state.
+    cx.update(|w, cx| {
+        view.update(cx, |e, cx| {
+            e.cancel(cx);
+            e.set_source(true, w, cx);
+            e.toggle_mode_in_edit(w, cx);
+        });
+    });
+    redraw(cx);
+    press(cx, "secondary-z secondary-shift-z");
+    assert_eq!(state(&view, cx).1, "one\n\n*   two");
+}

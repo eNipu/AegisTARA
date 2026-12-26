@@ -46,6 +46,10 @@ struct Env {
 }
 
 async fn start() -> Env {
+    start_with(false).await
+}
+
+async fn start_with(behind_proxy: bool) -> Env {
     let accounts = Arc::new(
         Accounts::open(
             AccountBackend::Memory(MemoryAccounts::new()),
@@ -66,7 +70,8 @@ async fn start() -> Env {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
     let service = AegisService::new(Arc::clone(&registry)).with_accounts(Arc::clone(&accounts));
-    let public = AccountsService::new(Some(Arc::clone(&accounts)), LoginOptions::password("T"));
+    let public = AccountsService::new(Some(Arc::clone(&accounts)), LoginOptions::password("T"))
+        .behind_proxy(behind_proxy);
     let auth = AuthLayer::new(Arc::new(PasswordAuthn(accounts)), "");
     let (stop, stopped) = oneshot::channel::<()>();
     let done = tokio::spawn(async move {
@@ -332,5 +337,39 @@ async fn an_admin_lists_and_ends_sessions() {
     env.log_in("bob", "bobs long password")
         .await
         .expect("again");
+    env.stop().await;
+}
+
+/// Every call comes from the proxy's own address, so the limit per address has
+/// to use the one the proxy reports.
+#[tokio::test]
+async fn behind_a_proxy_one_address_cannot_lock_the_others_out() {
+    let env = start_with(true).await;
+    let channel = env.channel().await;
+    let log_in = |from: &'static str, user: String, password: &'static str| {
+        let mut request = Request::new(pb::LogInRequest {
+            username: user,
+            password: password.into(),
+            client_name: "test".into(),
+        });
+        // The first entry is what the caller claims, the last what the proxy saw.
+        request
+            .metadata_mut()
+            .insert("x-forwarded-for", from.parse().expect("ascii"));
+        let mut client = AccountsClient::new(channel.clone());
+        async move { client.log_in(request).await }
+    };
+    let mut limited = false;
+    for n in 0..25 {
+        let from = "198.51.100.7, 203.0.113.9";
+        let err = log_in(from, format!("guess{n}"), "wrong password")
+            .await
+            .expect_err("wrong password");
+        limited |= err.code() == tonic::Code::ResourceExhausted;
+    }
+    assert!(limited, "the guessing address is slowed down");
+    log_in("198.51.100.7", "admin".into(), ADMIN_PASSWORD)
+        .await
+        .expect("another address logs in");
     env.stop().await;
 }

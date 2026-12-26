@@ -38,6 +38,12 @@
 | `project_deleted` | プロジェクトが削除されました。対象はプロジェクト ID です |
 | `baseline_created` | ベースライン (固定されたバージョン) が作成されました。対象はプロジェクト ID、詳細はベースライン ID です |
 | `password_login_changed` | 管理者がパスワードログインをオンまたはオフにしました |
+| `ai_switched` | 管理者が AI の提案をオンまたはオフにしました |
+| `ai_provider_set` | 管理者が言語モデルを設定しました。対象はその ID、詳細はそのアドレス、名前、データが社外に出るかどうかです。API キーは含みません |
+| `ai_policy_set` | 管理者が、AI 機能がどのプロジェクトにどのモデルを使えるかを設定しました |
+| `connector_configured`、`connector_removed`、`connector_mapped` | 管理者が外部ツールへの接続を設定、削除、または項目の対応付けをしました |
+| `connector_pushed`、`connector_pulled` | データを外部ツールに送りました。または、外部ツールからステータスを取り込みました |
+| `service_token_created`、`service_token_revoked` | 管理者がサービストークンを発行または失効させました。トークン自体は保存されません |
 | `session_revoked` | 管理者がユーザーのセッションを終了しました |
 | `events_trimmed` | 保存期間の処理が古いイベントを削除しました (4.4、4.5) |
 | `membership_changed` | プロジェクトのメンバーシップが追加されたか、そのロールが変更されました。詳細はメンバーとロールです |

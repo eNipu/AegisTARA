@@ -6,13 +6,13 @@
 use aegis_client::app_settings::{self, Category, Confirm, FormError};
 use aegis_client::audit::{self, EventGroup, EventRow, SessionRow};
 use aegis_client::commands::Command;
-use aegis_client::state::{ServerSettingsView, UserRow};
+use aegis_client::state::{AiSettingsView, ServerSettingsView, UserRow};
 use aegis_client::view::AdminAction;
 use gpui::{Context, Div, ParentElement as _, SharedString, Styled as _, Window, div};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::Input;
-use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 
 use super::app_settings::{AppSettingsView, col, field, muted, row, set_input};
 
@@ -145,6 +145,18 @@ impl AppSettingsView {
         }
     }
 
+    /// The server's AI suggestions, once loaded.
+    #[must_use]
+    pub fn ai_settings(&self) -> Option<AiSettingsView> {
+        self.view_model().and_then(|vm| vm.ai.clone())
+    }
+
+    /// Switches the AI suggestions on or off at once.
+    pub fn set_ai(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.send(Command::Admin(AdminAction::SetAi { enabled }));
+        cx.notify();
+    }
+
     /// The open sessions, as last loaded.
     #[must_use]
     pub fn sessions(&self) -> Vec<SessionRow> {
@@ -192,6 +204,7 @@ impl AppSettingsView {
             .label(self.tr("app-settings-refresh"))
             .on_click(cx.listener(|s, _, _, cx| s.refresh_admin(cx)));
         let login = self.render_password_login(cx);
+        let ai = self.render_ai(cx);
         let danger = cx.theme().danger;
         let error = self.form_error.clone();
         let create = Button::new("app-settings-create-user")
@@ -235,6 +248,7 @@ impl AppSettingsView {
         col()
             .child(row(refresh))
             .child(login)
+            .children(ai)
             .child(users)
             .child(sessions)
             .child(events)
@@ -353,6 +367,37 @@ impl AppSettingsView {
             .children(settings.map(|_| muted(cx, self.tr(state))))
             .children(settings.map(|_| muted(cx, self.tr(company_id))))
             .child(row(switch))
+    }
+
+    /// The switch and what the server's model can do; none before the server
+    /// has answered, or on one without these settings.
+    fn render_ai(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let ai = self.ai_settings()?;
+        let state = if ai.models.is_empty() {
+            self.tr("app-settings-ai-no-model").to_string()
+        } else {
+            let id = if ai.ready {
+                "app-settings-ai-ready"
+            } else {
+                "app-settings-ai-not-checked"
+            };
+            self.catalog
+                .tr_with(id, &[("model", &ai.models.join(", "))])
+        };
+        let on = ai.enabled;
+        let switch = Checkbox::new("app-settings-ai-switch")
+            .label(self.tr("app-settings-ai-switch"))
+            .checked(on)
+            // Switching off always works.
+            .disabled(!on && !ai.ready)
+            .on_click(cx.listener(|s, on: &bool, _, cx| s.set_ai(*on, cx)));
+        Some(
+            col()
+                .child(div().font_semibold().child(self.tr("app-settings-ai")))
+                .child(muted(cx, self.tr("app-settings-ai-about")))
+                .child(muted(cx, state))
+                .child(row(switch)),
+        )
     }
 
     fn render_user(&self, ix: usize, user: &UserRow, cx: &mut Context<Self>) -> Div {

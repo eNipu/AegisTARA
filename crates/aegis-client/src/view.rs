@@ -964,6 +964,11 @@ pub enum AdminAction {
         /// On or off.
         enabled: bool,
     },
+    /// Switches the AI suggestions on or off for the whole server (job 272).
+    SetAi {
+        /// On or off.
+        enabled: bool,
+    },
 }
 
 /// What a draft will become (UI-08). The draft lives only in the client: it

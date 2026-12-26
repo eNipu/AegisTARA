@@ -2,7 +2,7 @@
 
 - **Status:** Release 1.0 candidate, 2026-12-19. The GPUI desktop app (`aegis-workbench`) is the only desktop app since 2026-11-29 (D44, ADR 0077); the Slint app is kept only on branch `slint-shell`.
 - **Scope:** The entry point for the eight workspace crates, the two ways the desktop app works (a workspace folder on the computer, or a project on a company server), where the saved state lives, identity, methodology and engine compatibility, and deployment boundaries.
-- **1.0 scope:** the desktop app in local-folder mode and against a hosted server, reports, and the server image. The AI assistants, Jira connectors, service tokens and composite projects have code but no screen; they are not part of 1.0 (`factory/backlog.md`, Release 1.0 queue).
+- **1.0 scope:** the desktop app in local-folder mode and against a hosted server, reports, the server image, and AI suggestions from a language model on the server's own host (optional, off by default). Jira connectors, service tokens, composite projects and the other AI helpers (rating, summary and translation drafts) have code but no screen; they are not part of 1.0 (`factory/backlog.md`, Release 1.0 queue).
 - **Deep dives:** [`docs/architecture.md`](architecture.md) for struct-level detail and [`docs/adr/`](adr/) for the decision records.
 
 ---

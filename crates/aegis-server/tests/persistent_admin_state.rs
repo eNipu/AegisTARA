@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use aegis_auth::http::HyperClient;
 use aegis_model::{AssetId, ElementRef, Methodology, Op, OpCodec, Provenance};
+use aegis_server::accounts::{AccountBackend, AuditKind, EventLog, MemoryAccounts};
 use aegis_server::ai_gateway::audit::AiAuditRetention;
 use aegis_server::ai_gateway::{
     AiFeature, AiGateway, AiGatewayError, GatewayKey, PolicyRule, ProjectClassification,
@@ -342,7 +343,10 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
     let gateway = Arc::new(
         AiGateway::new(HyperClient::new(), key, AiAuditRetention::default()).with_golden_gate(gate),
     );
-    let service = AegisService::new(Arc::clone(&registry)).with_ai_gateway(gateway);
+    let events = EventLog::standalone(AccountBackend::Memory(MemoryAccounts::new()));
+    let service = AegisService::new(Arc::clone(&registry))
+        .with_event_log(events.clone())
+        .with_ai_gateway(gateway);
 
     let meth = Arc::new(Methodology::iso21434_r155().expect("iso21434"));
     // Create a project and add one asset with a description.
@@ -476,6 +480,13 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
             .expect("set_ai_policy");
     }
 
+    let log = events.recent(20).await.expect("events");
+    let of = |kind| log.iter().filter(move |e| e.kind == kind);
+    let provider = of(AuditKind::AiProviderSet).next().expect("logged");
+    assert_eq!(provider.target, "local-mock");
+    assert!(!provider.detail.contains("sk-local-test"));
+    assert_eq!(of(AuditKind::AiPolicySet).count(), 4);
+
     // 1. DraftAiDamage
     let dmg = service
         .draft_ai_damage(authed(
@@ -573,4 +584,77 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
         GatewayKey::from_hex("short").unwrap_err(),
         AiGatewayError::InvalidInput("gateway key must be 64 hex characters (32 bytes)")
     );
+}
+
+/// The model next to the server (`AEGIS_ASSIST_API_KEY`): registered at every
+/// start, never switched on by itself, and ready only after its golden run.
+#[test]
+fn the_local_model_is_registered_but_not_switched_on() {
+    let dir = TempDir::new("local-model");
+    let path = dir.path().join("ai_gateway.json");
+    let open = |gate: Gate| {
+        let key = GatewayKey::from_hex(TEST_KEY_HEX).expect("key");
+        AiGateway::with_backing_file(
+            path.clone(),
+            HyperClient::new(),
+            key,
+            AiAuditRetention::default(),
+        )
+        .expect("open")
+        .with_golden_gate(gate)
+    };
+    let local = ProviderInput {
+        id: "assist-model".into(),
+        adapter: ProviderAdapter::OpenAiCompatible,
+        base_url: "http://127.0.0.1:8080".into(),
+        model: "qwen4-35b-a3b".into(),
+        data_leaves_company: false,
+        model_license: "Apache-2.0".into(),
+        api_key: "sk-local".into(),
+    };
+
+    let gateway = open(Gate::default());
+    for elsewhere in [
+        ProviderInput {
+            base_url: "https://models.example.com".into(),
+            ..local.clone()
+        },
+        ProviderInput {
+            data_leaves_company: true,
+            ..local.clone()
+        },
+    ] {
+        assert!(gateway.use_local_model(&elsewhere).is_err());
+    }
+    gateway.use_local_model(&local).expect("register");
+    assert!(!gateway.is_enabled());
+    assert!(!gateway.is_ready(), "no golden run yet");
+
+    // An administrator forbids one feature; the next start keeps that.
+    let (feature, class) = (AiFeature::MissedPaths, ProjectClassification::Restricted);
+    let off = PolicyRule {
+        enabled: false,
+        provider_id: "assist-model".into(),
+        allow_external_data: false,
+    };
+    gateway
+        .set_policy(&admin(), feature, class, off)
+        .expect("policy");
+    let passed = |feature: AiFeature| -> Gate {
+        [Version {
+            feature: feature.as_str().into(),
+            prompt: prompt::version(feature),
+            model: "assist-model/qwen4-35b-a3b".into(),
+        }]
+        .into_iter()
+        .collect()
+    };
+    let again = open(passed(feature));
+    again.use_local_model(&local).expect("register again");
+    assert!(!again.is_ready(), "the only checked feature is forbidden");
+    let again = open(passed(AiFeature::MissedThreats));
+    again.use_local_model(&local).expect("register again");
+    assert!(again.is_ready());
+    assert!(!again.is_enabled());
+    assert_eq!(again.list_providers(&admin()).expect("list").len(), 1);
 }

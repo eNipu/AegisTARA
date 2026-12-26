@@ -22,7 +22,7 @@ These are ready answers to the questions a buyer's security team usually asks be
 | Q-04 | Can the vendor reach our data? | No | The vendor receives no data and has no access path through the product. | 1.1, 1.6 |
 | Q-05 | Does the product send telemetry or usage data? | No | There is no telemetry, no license server and no vendor-hosted service. A search of the source code found no analytics or error-reporting service. | 1.6 |
 | Q-06 | Can it run on a network with no internet? | Yes | Leave the update address empty and install each release from the signed offline bundle. The license is a file checked offline. | 1.6, 6.8 |
-| Q-07 | Which outside services does it need while running? | Partly | None by default. With company login it talks to the customer's identity provider. When an update address is set and the user asks, it fetches the signed update manifest from that address. Cloud AI providers are not built. | 1.4, 1.6 |
+| Q-07 | Which outside services does it need while running? | Partly | None by default. With company login it talks to the customer's identity provider. When an update address is set and the user asks, it fetches the signed update manifest from that address. No cloud AI service is used: the optional language model runs on the customer's own server. | 1.4, 1.6 |
 | Q-08 | Where is our data stored? | Customer | In the customer's PostgreSQL database. In standalone mode it is a project folder on the user's disk. | 1.7 |
 
 ## 6.3 Access control
@@ -35,7 +35,7 @@ These are ready answers to the questions a buyer's security team usually asks be
 | Q-12 | Is there protection against password guessing? | Yes | Password login waits longer after 5 failures per user name, doubling up to 15 minutes, and slows an address after 20 failures. An unknown name takes the same time as a known one. | 3.3 |
 | Q-13 | What is the session timeout? | Partly | A password session ends 12 hours after login by default (1 to 720 hours), whatever the use. There is no separate idle timeout. | 3.4 |
 | Q-14 | Is access role based? | Yes | Every call is checked against the user's role in the project. There are six built-in roles, and they cannot be edited. | 3.5, 3.8 |
-| Q-15 | Is access limited per project? | Yes | Membership is per project. A project with no membership is invisible to users who are not administrators. Group membership is not built. | 3.5 |
+| Q-15 | Is access limited per project? | Yes | Membership is per project. A project with no membership is invisible to users who are not administrators. With company login a group from the token can be a member. | 3.5 |
 | Q-16 | Are administrator duties separated? | Partly | No project role gives server administration. A server administrator has every permission in every project, and the last administrator cannot be removed. | 3.5 |
 | Q-17 | How is a leaver removed? | Partly | With password login an administrator disables or deletes the account and its sessions end. With company login the customer removes the person at its identity provider. In both cases membership rows stay until someone removes them. | 3.4, 5.2, 5.4 |
 | Q-18 | Are there shared or default accounts? | Partly | There is no built-in default password. The customer sets the first administrator password, and the server uses it only while no user exists. The development login must be off, and the release checklist requires it. | 2.3, 3.2 |

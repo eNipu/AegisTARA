@@ -236,6 +236,13 @@ impl<S: ProjectStore> AegisService<S> {
         Ok(who)
     }
 
+    /// Whether `member` is the only owner `project` has.
+    async fn is_last_owner(&self, project: ProjectId, member: &str) -> Result<bool, ServerError> {
+        let rows = self.registry.store().project_memberships(project).await?;
+        let mut owners = rows.iter().filter(|row| is_owner(&row.role));
+        Ok(owners.next().is_some_and(|row| row.member == member) && owners.next().is_none())
+    }
+
     async fn review_changes(
         &self,
         id: ProjectId,
@@ -404,6 +411,11 @@ fn parse_u32_header(
         )));
     }
     Ok(Some(parsed))
+}
+
+/// Whether `role` counts as an owner of a project.
+fn is_owner(role: &str) -> bool {
+    matches!(role, "admin" | "project_owner")
 }
 
 fn project_id(text: &str) -> Result<ProjectId, ServerError> {
@@ -641,6 +653,10 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
     ) -> Result<Response<pb::CreateProjectResponse>, Status> {
         let who = Principal::of(&request)?.clone();
         self.require_compatible_write(&request)?;
+        // No scope of a service token covers a new project.
+        if who.token.is_some() {
+            return Err(ServerError::NotAuthorized.into());
+        }
         let req = request.get_ref();
         let meta = self
             .registry
@@ -1535,6 +1551,9 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         if (req.role == "admin" || req.role == "methodology_owner") && !who.admin {
             return Err(ServerError::NotAuthorized.into());
         }
+        if !is_owner(&req.role) && self.is_last_owner(id, member.as_str()).await? {
+            return Err(ServerError::InvalidRequest("the last owner must stay an owner").into());
+        }
         let membership = ProjectMembership {
             project: id,
             member: member.as_str().to_owned(),
@@ -1570,23 +1589,8 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             return Err(ServerError::NotAuthorized.into());
         }
         let member = Member::parse(&req.member).ok_or(ServerError::InvalidRequest("member"))?;
-        let existing = self
-            .registry
-            .store()
-            .project_memberships(id)
-            .await
-            .map_err(ServerError::from)?;
-        let is_owner_row = existing.iter().any(|row| {
-            row.member == member.as_str() && matches!(row.role.as_str(), "admin" | "project_owner")
-        });
-        if is_owner_row {
-            let other_owners = existing.iter().filter(|row| {
-                row.member != member.as_str()
-                    && matches!(row.role.as_str(), "admin" | "project_owner")
-            });
-            if other_owners.count() == 0 {
-                return Err(ServerError::InvalidRequest("last owner cannot be removed").into());
-            }
+        if self.is_last_owner(id, member.as_str()).await? {
+            return Err(ServerError::InvalidRequest("last owner cannot be removed").into());
         }
         let removed = self
             .registry
@@ -1923,6 +1927,8 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?;
         let enabled = request.into_inner().enabled;
         gw.set_enabled(&who, enabled).map_err(ai_status)?;
+        let detail = if enabled { "on" } else { "off" };
+        self.audit(&who, AuditKind::AiSwitched, "", detail).await;
         Ok(Response::new(pb::SetAiGatewayEnabledResponse { enabled }))
     }
 
@@ -1951,6 +1957,17 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
                 },
             )
             .map_err(ai_status)?;
+        let leaves = if summary.data_leaves_company {
+            "yes"
+        } else {
+            "no"
+        };
+        let detail = format!(
+            "url={} model={} data_leaves_company={leaves}",
+            summary.base_url, summary.model
+        );
+        self.audit(&who, AuditKind::AiProviderSet, &summary.id, &detail)
+            .await;
         Ok(Response::new(ai_provider_info(summary)))
     }
 
@@ -1972,6 +1989,7 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         Ok(Response::new(pb::ListAiProvidersResponse {
             enabled: gw.is_enabled(),
             providers,
+            ready: gw.is_ready(),
         }))
     }
 
@@ -1987,6 +2005,10 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         let req = request.into_inner();
         let classification = parse_ai_classification(&req.classification)?;
         let feature = parse_ai_feature(&req.feature)?;
+        let detail = format!(
+            "{} projects: allowed={} provider={} external={}",
+            req.classification, req.allowed, req.provider_id, req.allow_external_data
+        );
         gw.set_policy(
             &who,
             feature,
@@ -1998,6 +2020,8 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             },
         )
         .map_err(ai_status)?;
+        self.audit(&who, AuditKind::AiPolicySet, feature.as_str(), &detail)
+            .await;
         Ok(Response::new(pb::SetAiPolicyResponse {}))
     }
 

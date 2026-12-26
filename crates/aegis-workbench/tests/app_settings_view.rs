@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use aegis_auth::http::HyperClient;
 use aegis_client::app_settings::{Category, Confirm};
 use aegis_client::audit::EventGroup;
 use aegis_client::connection::Public;
@@ -18,13 +19,20 @@ use aegis_client::i18n::{Catalog, Language};
 use aegis_client::provider::memory_secrets;
 use aegis_client::settings::{Appearance, MAX_SETTINGS_BYTES, Settings};
 use aegis_client::signin::{LoginForm, SignInView, Stage};
-use aegis_client::state::{MembershipRow, ServerSettingsView, UserRow};
+use aegis_client::state::{
+    AiSettingsView, ConnectionView, MembershipRow, ServerSettingsView, UserRow,
+};
 use aegis_client::transport::TransportKind;
 use aegis_license::TrustedKeys;
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
 use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
+use aegis_server::ai_gateway::audit::AiAuditRetention;
+use aegis_server::ai_gateway::{
+    AiFeature, AiGateway, GatewayKey, ProviderAdapter, ProviderInput, prompt,
+};
 use aegis_server::auth_layer::{AuthLayer, PasswordAuthn};
 use aegis_server::config::ServerConfig;
+use aegis_server::golden::Version;
 use aegis_server::methodologies::Methodologies;
 use aegis_server::{AegisService, MemoryStore, Registry, server};
 use aegis_workbench::app::{
@@ -47,6 +55,34 @@ fn runtime() -> Runtime {
 }
 
 /// An in-process password server ("Test server") with one admin user.
+/// A local model that has passed its golden run; switched off.
+fn ai_gateway() -> AiGateway<HyperClient> {
+    let feature = AiFeature::MissedThreats;
+    let passed = Version {
+        feature: feature.as_str().into(),
+        prompt: prompt::version(feature),
+        model: "assist-model/qwen4-35b-a3b".into(),
+    };
+    let gateway = AiGateway::new(
+        HyperClient::new(),
+        GatewayKey::generate().expect("key"),
+        AiAuditRetention::default(),
+    )
+    .with_golden_gate([passed].into_iter().collect());
+    gateway
+        .use_local_model(&ProviderInput {
+            id: "assist-model".into(),
+            adapter: ProviderAdapter::OpenAiCompatible,
+            base_url: "http://127.0.0.1:8080".into(),
+            model: "qwen4-35b-a3b".into(),
+            data_leaves_company: false,
+            model_license: "Apache-2.0".into(),
+            api_key: "sk-local".into(),
+        })
+        .expect("local model");
+    gateway
+}
+
 async fn password_server() -> (String, tokio::sync::oneshot::Sender<()>, JoinHandle<()>) {
     let registry = Arc::new(Registry::new(
         Arc::new(MemoryStore::new()),
@@ -67,7 +103,9 @@ async fn password_server() -> (String, tokio::sync::oneshot::Sender<()>, JoinHan
         .expect("admin");
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
-    let service = AegisService::new(Arc::clone(&registry)).with_accounts(Arc::clone(&accounts));
+    let service = AegisService::new(Arc::clone(&registry))
+        .with_accounts(Arc::clone(&accounts))
+        .with_ai_gateway(Arc::new(ai_gateway()));
     let public = AccountsService::new(
         Some(Arc::clone(&accounts)),
         LoginOptions::password("Test server"),
@@ -1181,4 +1219,42 @@ fn developer_settings_follow_the_open_workbench(cx: &mut TestAppContext) {
         assert!(!v.can_open_problems());
         v.open_problems(cx);
     });
+}
+
+#[gpui::test]
+fn an_administrator_switches_the_ai_suggestions_on_and_off(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let mut w = open(cx, &rt, "ai-switch");
+    w.signed_in_admin(&url);
+    w.administration();
+    w.until("the model is listed", |w| {
+        w.with_settings(|v, _, _| v.ai_settings())
+            == Some(AiSettingsView {
+                enabled: false,
+                ready: true,
+                models: vec!["qwen4-35b-a3b".into()],
+            })
+    });
+    for on in [true, false] {
+        w.with_settings(|v, _, cx| v.set_ai(on, cx));
+        w.until("switched", |w| {
+            // The buttons follow the connection, the switch the settings.
+            w.with_settings(|v, _, _| v.view_model()).is_some_and(|vm| {
+                matches!(vm.connection, ConnectionView::Online { ai_enabled, .. } if ai_enabled == on)
+                    && vm.ai.as_ref().is_some_and(|ai| ai.enabled == on)
+            })
+        });
+    }
+    w.with_settings(|v, _, cx| v.refresh_admin(cx));
+    w.until("both are in the event log", |w| {
+        let events = w.with_settings(|v, _, _| v.events());
+        [
+            "Turned the AI suggestions on",
+            "Turned the AI suggestions off",
+        ]
+        .iter()
+        .all(|what| events.iter().any(|e| e.what == *what))
+    });
+    let _ = stop.send(());
 }

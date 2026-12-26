@@ -80,6 +80,7 @@ impl<H: HttpClient> Authn for OidcAuthn<H> {
             admin: claims.admin,
             method: AuthMethod::Oidc,
             groups: claims.groups.into_iter().map(Arc::from).collect(),
+            token: None,
         })
     }
 }
@@ -161,6 +162,7 @@ impl Authn for DevAuthn {
             admin: request.header(DEV_ADMIN_HEADER) == Some("1"),
             method: AuthMethod::Development,
             groups: Vec::new(),
+            token: None,
         })
     }
 }

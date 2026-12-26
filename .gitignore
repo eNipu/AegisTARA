@@ -43,6 +43,10 @@ deploy/license.aegis
 # CycloneDX SBOMs (cargo cyclonedx, the CI sbom job)
 *.cdx.json
 
+# The owner's business papers and other tools' local settings
+private/
+.commandcode/
+
 # macOS Finder metadata
 .DS_Store
 

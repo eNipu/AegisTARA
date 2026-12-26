@@ -600,8 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn a_build_with_no_update_key_refuses_every_manifest() {
-        // keys/update.keys holds no key until the owner adds one.
+    fn this_build_refuses_a_manifest_nobody_signed() {
         let checker = UpdateChecker::for_this_build();
         assert!(checker.check("AEGIS-UPDATE-1.AAAA.AAAA").is_err());
     }

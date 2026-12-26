@@ -204,6 +204,8 @@ python3 factory/board.py <job-id> stage=merged      # and tick the backlog line
 git add factory/jobs/<job-id> factory/board.json factory/backlog.md factory/lessons.md
 git commit -m "Record factory job <job-id>"
 ```
+The records of finished jobs leave the tree before a release; read them with
+`git show 20b5154:factory/jobs/<job-id>/spec.md`.
 Merge conflict: `git merge --abort`, stop. Never push; the owner pushes and opens the pull
 request.
 

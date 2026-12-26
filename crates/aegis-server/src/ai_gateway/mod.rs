@@ -24,7 +24,7 @@ pub mod wave1;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -173,6 +173,15 @@ impl AiFeature {
         Self::MissedReasons,
     ];
 
+    /// What the app's buttons ask for: "Find what is missing" and "Improve
+    /// the reasons".
+    pub const MISSED: [Self; 4] = [
+        Self::MissedThreats,
+        Self::MissedDamages,
+        Self::MissedPaths,
+        Self::MissedReasons,
+    ];
+
     /// Canonical key used by policy logs and the golden-set gate.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -202,6 +211,16 @@ pub enum ProjectClassification {
     Confidential,
     /// Restricted project: may ONLY use providers where `data_leaves_company == false`.
     Restricted,
+}
+
+impl ProjectClassification {
+    /// Every classification.
+    pub const ALL: [Self; 4] = [
+        Self::Public,
+        Self::Internal,
+        Self::Confidential,
+        Self::Restricted,
+    ];
 }
 
 /// Supported model provider wire protocols as a single enum (AI-02).
@@ -467,24 +486,6 @@ struct DiskGatewayState {
     policies: Vec<DiskPolicy>,
 }
 
-fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<(), AiGatewayError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| AiGatewayError::Transport(format!("create dir: {e}")))?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| AiGatewayError::Transport(format!("write: {e}")))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    std::fs::rename(&tmp, path).map_err(|e| AiGatewayError::Transport(format!("rename: {e}")))?;
-    Ok(())
-}
-
 /// Server-side AI gateway, **off by default** (AI-01 to AI-05).
 #[derive(Clone)]
 pub struct AiGateway<H> {
@@ -569,7 +570,8 @@ impl<H: HttpClient> AiGateway<H> {
                 .collect(),
         };
         let bytes = serde_json::to_vec_pretty(&disk).map_err(|_| AiGatewayError::Crypto)?;
-        write_atomic_private(path, &bytes)
+        crate::private_file::write(path, &bytes)
+            .map_err(|e| AiGatewayError::Transport(format!("write state: {e}")))
     }
 
     /// Returns whether the gateway is currently enabled.
@@ -708,6 +710,59 @@ impl<H: HttpClient> AiGateway<H> {
         g.policies.insert((feature, classification), rule);
         self.persist_locked(&g)?;
         Ok(())
+    }
+
+    /// Uses the model that runs next to this server (`deploy/compose.assist.yaml`)
+    /// for [`AiFeature::MISSED`], for every classification, since no data
+    /// leaves the host. A rule an administrator has set stays as it is. This
+    /// does not switch the gateway on.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AiGatewayError::InvalidInput`] for a provider that is not on
+    /// this host, or any error of [`Self::set_provider`].
+    pub fn use_local_model(&self, input: &ProviderInput) -> Result<(), AiGatewayError> {
+        if input.data_leaves_company || !is_loopback_url(&input.base_url) {
+            return Err(AiGatewayError::InvalidInput("not a model on this host"));
+        }
+        let provider = self.set_provider(&Principal::admin("server"), input)?;
+        let mut g = self
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for feature in AiFeature::MISSED {
+            for classification in ProjectClassification::ALL {
+                g.policies
+                    .entry((feature, classification))
+                    .or_insert_with(|| PolicyRule {
+                        enabled: true,
+                        provider_id: provider.id.clone(),
+                        allow_external_data: false,
+                    });
+            }
+        }
+        self.persist_locked(&g)
+    }
+
+    /// Whether the app's buttons would get an answer once the gateway is on:
+    /// some feature of [`AiFeature::MISSED`] has a rule, a provider and a
+    /// passed golden run for the classification the app sends.
+    #[must_use]
+    pub fn is_ready(&self) -> bool {
+        let g = self
+            .state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        AiFeature::MISSED.into_iter().any(|feature| {
+            g.policies
+                .get(&(feature, ProjectClassification::Restricted))
+                .filter(|rule| rule.enabled)
+                .and_then(|rule| g.providers.get(&rule.provider_id))
+                .is_some_and(|p| {
+                    !p.summary.data_leaves_company
+                        && g.golden_gate.allows(&golden_version(feature, &p.summary))
+                })
+        })
     }
 
     /// Uses `gate` as the golden-set gate (AI-06, 090). A new gateway has an

@@ -5,7 +5,7 @@
 //! projects). Only the SHA-256 digest of each token is retained on the server.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use base64::Engine as _;
@@ -110,6 +110,17 @@ pub struct ServiceTokenInfo {
     pub revoked: bool,
 }
 
+impl ServiceTokenInfo {
+    /// Whether the token may do `scope` on `project`. Every other scope
+    /// includes reading.
+    #[must_use]
+    pub fn grants(&self, scope: TokenScope, project: ProjectId) -> bool {
+        (self.allowed_projects.is_empty() || self.allowed_projects.contains(&project))
+            && (self.scopes.contains(&scope)
+                || (scope == TokenScope::Read && !self.scopes.is_empty()))
+    }
+}
+
 /// Result of creating a token: the plaintext secret is returned once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IssuedServiceToken {
@@ -139,13 +150,7 @@ impl ServiceTokenAuth {
         scope: TokenScope,
         project_id: ProjectId,
     ) -> Result<(), ServiceAccountError> {
-        let project_ok = self.info.allowed_projects.is_empty()
-            || self.info.allowed_projects.contains(&project_id);
-        let scope_ok = self.info.scopes.contains(&scope)
-            || (scope == TokenScope::Read
-                && (self.info.scopes.contains(&TokenScope::Propose)
-                    || self.info.scopes.contains(&TokenScope::Write)));
-        if project_ok && scope_ok {
+        if self.info.grants(scope, project_id) {
             Ok(())
         } else {
             Err(ServiceAccountError::InsufficientScope)
@@ -168,26 +173,6 @@ struct DiskToken {
     expires_ms: Option<u64>,
     revoked: bool,
     digest: [u8; 32],
-}
-
-fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<(), ServiceAccountError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|_| ServiceAccountError::InvalidInput("cannot create token state dir"))?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)
-        .map_err(|_| ServiceAccountError::InvalidInput("cannot write token state"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    std::fs::rename(&tmp, path)
-        .map_err(|_| ServiceAccountError::InvalidInput("cannot rename token state"))?;
-    Ok(())
 }
 
 /// Store for service account API tokens with audit logging and optional atomic
@@ -289,7 +274,8 @@ impl ServiceAccountStore {
             .collect();
         let bytes = serde_json::to_vec_pretty(&items)
             .map_err(|_| ServiceAccountError::InvalidInput("serialize token state"))?;
-        write_atomic_private(path, &bytes)
+        crate::private_file::write(path, &bytes)
+            .map_err(|_| ServiceAccountError::InvalidInput("cannot write token state"))
     }
 
     async fn audit(&self, actor: &str, kind: AuditKind, target: &str, detail: &str) {
@@ -474,6 +460,7 @@ impl ServiceAccountStore {
         }
         let mut principal = Principal::user(&format!("sa:{}", info.name));
         principal.method = AuthMethod::Password;
+        principal.token = Some(Arc::new(info.clone()));
         Ok(ServiceTokenAuth { info, principal })
     }
 }

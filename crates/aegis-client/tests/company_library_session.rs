@@ -144,6 +144,12 @@ async fn company_lifecycle_and_confirmed_offers_through_hosted_session() {
         methodology_key: "iso21434-r155".into(),
     });
     wait(&session, |vm| vm.project.is_some()).await;
+    // A project keeps an owner, so somebody else has to be one first.
+    send(Command::SetMembership {
+        member: "user:lead".into(),
+        role: "project_owner".into(),
+    });
+    wait(&session, |vm| vm.memberships.len() == 2).await;
     send(Command::SetMembership {
         member: "user:owner".into(),
         role: "methodology_owner".into(),

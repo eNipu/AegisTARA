@@ -74,6 +74,7 @@ impl Category {
             ],
             Self::Administration => &[
                 "app-settings-password-login",
+                "app-settings-ai",
                 "app-settings-users",
                 "app-settings-sessions",
                 "app-settings-event-log",

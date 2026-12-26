@@ -67,7 +67,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aegis-auth"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aegis-auth",
  "apple-native-keyring-store",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-canvas"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aegis-model",
  "divan",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-client"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aegis-auth",
  "aegis-canvas",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-license"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aegis-license",
  "base64 0.22.1",
@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-model"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "dhat",
  "divan",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-proto"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bytes",
  "prost",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aegis-auth",
  "aegis-license",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-workbench"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aegis-auth",
  "aegis-canvas",
@@ -3382,7 +3382,7 @@ dependencies = [
  "gpui-pre-shared-string",
  "gpui-pre-sum-tree",
  "gpui-pre-util",
- "heapless 0.9.3",
+ "heapless",
  "icu_segmenter",
  "image",
  "inventory",
@@ -3737,7 +3737,7 @@ version = "0.3.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "151c48c8971486d0592134388451afb871d8a586f7c4cefb29a4645e7e83c825"
 dependencies = [
- "heapless 0.9.3",
+ "heapless",
  "rayon",
 ]
 
@@ -3947,19 +3947,9 @@ dependencies = [
 
 [[package]]
 name = "heapless"
-version = "0.8.0"
+version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
-dependencies = [
- "hash32",
- "stable_deref_trait",
-]
-
-[[package]]
-name = "heapless"
-version = "0.9.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25ba4bd83f9415b58b4ed8dc5714c76e626a105be4646c02630ad730ad3b5aa4"
+checksum = "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2"
 dependencies = [
  "hash32",
  "stable_deref_trait",
@@ -7193,12 +7183,13 @@ dependencies = [
 
 [[package]]
 name = "rstar"
-version = "0.12.2"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "421400d13ccfd26dfa5858199c30a5d76f9c54e0dba7575273025b43c5175dbb"
+checksum = "d95c33d01e9acee7be3363f99e9ef88b1a587186e81e03843fbe39d77d9a0c1f"
 dependencies = [
- "heapless 0.8.0",
+ "heapless",
  "num-traits",
+ "ordered-float",
  "smallvec",
 ]
 
@@ -7316,9 +7307,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.5"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags 2.13.2",
  "errno",

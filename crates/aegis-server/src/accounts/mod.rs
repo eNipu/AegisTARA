@@ -183,13 +183,19 @@ pub enum AuditKind {
     ServiceTokenCreated,
     /// An admin revoked a service account API token (job 106).
     ServiceTokenRevoked,
+    /// An admin switched the AI suggestions on or off (job 272).
+    AiSwitched,
+    /// An admin set a language model the AI suggestions may ask.
+    AiProviderSet,
+    /// An admin set which model an AI feature asks for which projects.
+    AiPolicySet,
 }
 
 impl AuditKind {
     /// Every kind, so a backend can read a stored name back. Adding a kind
     /// means adding it here; the test `every_kind_is_listed_and_round_trips`
     /// fails if it is missing.
-    pub const ALL: [AuditKind; 22] = [
+    pub const ALL: [AuditKind; 25] = [
         AuditKind::LoginOk,
         AuditKind::LoginFailed,
         AuditKind::Logout,
@@ -212,6 +218,9 @@ impl AuditKind {
         AuditKind::ConnectorPulled,
         AuditKind::ServiceTokenCreated,
         AuditKind::ServiceTokenRevoked,
+        AuditKind::AiSwitched,
+        AuditKind::AiProviderSet,
+        AuditKind::AiPolicySet,
     ];
 
     /// The kind with this stored name, if there is one.
@@ -248,6 +257,9 @@ impl AuditKind {
             AuditKind::ConnectorPulled => 19,
             AuditKind::ServiceTokenCreated => 20,
             AuditKind::ServiceTokenRevoked => 21,
+            AuditKind::AiSwitched => 22,
+            AuditKind::AiProviderSet => 23,
+            AuditKind::AiPolicySet => 24,
         }
     }
 
@@ -277,6 +289,9 @@ impl AuditKind {
             AuditKind::ConnectorPulled => "connector_pulled",
             AuditKind::ServiceTokenCreated => "service_token_created",
             AuditKind::ServiceTokenRevoked => "service_token_revoked",
+            AuditKind::AiSwitched => "ai_switched",
+            AuditKind::AiProviderSet => "ai_provider_set",
+            AuditKind::AiPolicySet => "ai_policy_set",
         }
     }
 }
@@ -1237,6 +1252,7 @@ impl Accounts {
             admin: user.admin,
             method: AuthMethod::Password,
             groups: Vec::new(),
+            token: None,
         })
     }
 

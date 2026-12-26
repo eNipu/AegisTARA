@@ -387,6 +387,18 @@ pub struct ServerSettingsView {
     pub company_login_available: bool,
 }
 
+/// The server's AI suggestions, as the administration page shows them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiSettingsView {
+    /// An administrator has switched them on.
+    pub enabled: bool,
+    /// A model that keeps the data in the company has passed its check on
+    /// this server.
+    pub ready: bool,
+    /// The models set up on the server.
+    pub models: Vec<String>,
+}
+
 /// One user on the administration page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserRow {
@@ -631,6 +643,8 @@ pub struct ViewModel {
     pub admin_text: Option<String>,
     /// The login switch, once an administrator has loaded it.
     pub settings: Option<ServerSettingsView>,
+    /// The AI suggestions, once an administrator has loaded them.
+    pub ai: Option<AiSettingsView>,
     /// The server's event log in words, newest first (administrators).
     pub events: Vec<crate::audit::EventRow>,
     /// Why the event log is empty when it could not be read.

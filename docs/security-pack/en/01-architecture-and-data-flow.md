@@ -61,6 +61,7 @@ flowchart LR
 | DF-03 | Desktop app | Identity provider | Company login (OpenID Connect) in the system browser; tokens come back | HTTPS. Only when company login is used. Goes where the customer's identity provider is, which may be outside its network. | The user |
 | DF-04 | Server | Identity provider | A request for the provider's signing keys, used to check tokens; the provider's discovery document at start | HTTPS. Only with company login. No project data. Goes where the customer's identity provider is. | The server |
 | DF-05 | Desktop app | Update address | A signed update manifest when the user chooses Check for updates; the installer when the user chooses Download update | HTTPS to the update address set in App settings, Updates (stored as `update_url` in the desktop settings file) or in the environment variable `AEGIS_UPDATE_URL`, which wins. Only when an address is set and only when the user asks: no timer and no check at start. The manifest must be signed by an update key built into the app, and the installer must match its signed size and SHA-256. The app never runs the installer. No project data is sent. May leave the customer's network. | The user |
+| DF-08 | Server | Language model on the same host | The content of a project a user asks about, when an administrator has switched the AI suggestions on (off by default) | HTTP on the host's loopback address and the container network that has no way out, with an API key. Stays on the host. | The user |
 | DF-07 | Desktop app | Local export folder | Reports and tables the user exports | Files written to a local folder. Leaves the network only if the user sends the files. | The user |
 
 ## 1.5 Trust boundaries
@@ -89,17 +90,21 @@ Besides company login, the only optional outbound flow is the update check
 a signed offline bundle. Company login
 (DF-03, DF-04) talks to the customer's own identity provider.
 
-Not part of release 1.0: the server also has code for Jira connectors,
-service tokens and an AI gateway. Only an administrator can set them up, the
-desktop app has no settings for them, and the 1.0 documents do not offer them.
-The AI gateway (`crates/aegis-server/src/ai_gateway/mod.rs`) is off by
-default, and the app shows no button that asks a model. When an administrator
-enables it, a user who can open a project can send its content to the language
-model the administrator configured. The app marks every project as restricted,
-and for restricted projects the gateway refuses a provider that is configured
-as outside the company. API keys are stored encrypted, and every call is
-recorded in a bounded audit log. The
-MCP server (`crates/aegis-server/src/mcp.rs`) is a separate program that is
+AI suggestions (DF-08) are optional and off by default; until an administrator
+switches them on, the app shows no button that asks a model. The supplied
+set-up (`deploy/compose.assist.yaml`) runs the language model on the server's own
+host, in a container network without a way out. Then a user who can open a
+project can have its content read by that model. The model only proposes: a
+person accepts or rejects every proposal, and the model changes no project and
+rates no risk. The app marks every project as restricted, and for restricted
+projects the AI gateway (`crates/aegis-server/src/ai_gateway/mod.rs`) refuses a
+provider that is configured as outside the company. API keys are stored
+encrypted, every call is recorded in a bounded audit log, and the switch is in
+the event log. No customer data trains a model.
+
+Not part of release 1.0: the server also has code for Jira connectors and
+service tokens. Only an administrator can set them up, the desktop app has no
+settings for them, and the 1.0 documents do not offer them. The MCP server (`crates/aegis-server/src/mcp.rs`) is a separate program that is
 not in the server image; it enforces caller permissions and never changes
 projects directly.
 

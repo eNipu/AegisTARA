@@ -275,6 +275,30 @@ If the connection drops while you edit, the app keeps your pending changes and
 sends them when the server is back; if a change cannot be confirmed, the app
 says so before you close the project.
 
+### Suggestions from a language model
+
+If your administrator has switched the AI suggestions on, a server project has
+more buttons. The language model runs on your company's own server; no project
+data leaves it.
+
+1. Choose **Edit**, then open the threat scenarios or the damage scenarios and
+   click **Find what is missing**. In an attack tree the button is **Suggest
+   steps**. The answer takes up to a minute.
+2. **Review suggestions** lists the ideas. Each has a title, what happens, and
+   **Why it belongs here**.
+3. **Accept** adds the idea to the analysis, **Reject** drops it. An accepted idea
+   is not rated: rate it yourself, as you would your own. One Undo takes it out
+   again.
+4. **Improve the reasons** proposes a reason for the entries that are there. It
+   goes below your own words and changes none of them.
+
+The model is a second pair of eyes. It misses things and is sometimes wrong, so
+read each reason against your product before you accept it.
+
+For administrators: the switch is in **App settings**, **Administration**, under
+**AI suggestions**. The [deployment guide](../deployment.md#local-language-model-optional-d12)
+says how to add the model to the server.
+
 ## Practice with the named sample folders
 
 Repeat the whole sequence in a copy of each shipped sample:
