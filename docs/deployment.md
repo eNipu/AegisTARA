@@ -152,8 +152,9 @@ must read back the same projects, history, review notes and baselines.
 
 ## Persistent admin state (connectors, service accounts, AI gateway)
 
-Not part of release 1.0: connectors, service accounts and the AI gateway have
-no settings screen in 1.0. Leave these two settings unset unless the vendor asks.
+Connectors and service accounts are not part of release 1.0: they have no
+settings screen. Leave these two settings unset unless you use the local
+language model below or the vendor asks.
 
 To preserve external connector credentials (Jira Cloud / Data Center), scoped
 service-account token digests, and server-side AI gateway providers/policies
@@ -173,12 +174,12 @@ service-account bearer secrets to disk.
 
 ## Local language model (optional, D12)
 
-Not part of release 1.0. On a server project the desktop app offers "Find what is missing" for
+Off by default. On a server project the desktop app offers "Find what is missing" for
 threat scenarios, damage scenarios and attack trees: the model proposes what the analysis does not
 have yet, each with its reason. "Improve the reasons" writes why the threats and damage scenarios
 that are there belong in the analysis. People accept or reject every proposal. The buttons appear
-after an administrator has switched the AI features on. There is no screen for the settings yet;
-provider and policies are set through the admin API.
+after an administrator has switched the AI suggestions on (step 6). Only a model on the server's
+own host is offered; there is no cloud provider.
 
 `deploy/compose.assist.yaml` adds a language model on the same host, so that no project data
 leaves it:
@@ -206,8 +207,9 @@ leaves it:
    ```
 
 5. Restart the server (`... restart server assist-link`); it reads the file at start.
-6. Register the provider with the settings at the top of `compose.assist.yaml`, and allow the
-   features you want for each project classification.
+6. In the app, sign in as an administrator, open App settings, Administration, and tick
+   "Show the AI buttons to everyone on this server" under "AI suggestions". The line above the
+   box says whether the model has passed step 4. The switch is in the event log (`ai_switched`).
 
 - The model container is only on the `backend` network (`internal: true`) and publishes no port.
   The server speaks cleartext HTTP to its own loopback address only; the `assist-link` container

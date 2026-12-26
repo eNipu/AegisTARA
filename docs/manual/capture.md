@@ -26,6 +26,11 @@ show.
 | `asset.png` | The demo's **Assets** with one asset in the Inspector |
 | `risks.png` | The demo's **Risk treatment** |
 
+`site/img/<language>/ideas.png` is the exception: it shows real answers of the
+language model (Qwen4-35B-A3B) for the demo, taken from the app on 26 December
+2026. The script cannot repeat it, because it needs the model and the model does
+not answer the same way twice.
+
 The name on the pictures is the invented author of the demo. The script sets it,
 because a report names the user of the computer.
 

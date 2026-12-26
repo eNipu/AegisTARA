@@ -574,3 +574,76 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
         AiGatewayError::InvalidInput("gateway key must be 64 hex characters (32 bytes)")
     );
 }
+
+/// The model next to the server (`AEGIS_ASSIST_API_KEY`): registered at every
+/// start, never switched on by itself, and ready only after its golden run.
+#[test]
+fn the_local_model_is_registered_but_not_switched_on() {
+    let dir = TempDir::new("local-model");
+    let path = dir.path().join("ai_gateway.json");
+    let open = |gate: Gate| {
+        let key = GatewayKey::from_hex(TEST_KEY_HEX).expect("key");
+        AiGateway::with_backing_file(
+            path.clone(),
+            HyperClient::new(),
+            key,
+            AiAuditRetention::default(),
+        )
+        .expect("open")
+        .with_golden_gate(gate)
+    };
+    let local = ProviderInput {
+        id: "assist-model".into(),
+        adapter: ProviderAdapter::OpenAiCompatible,
+        base_url: "http://127.0.0.1:8080".into(),
+        model: "qwen4-35b-a3b".into(),
+        data_leaves_company: false,
+        model_license: "Apache-2.0".into(),
+        api_key: "sk-local".into(),
+    };
+
+    let gateway = open(Gate::default());
+    for elsewhere in [
+        ProviderInput {
+            base_url: "https://models.example.com".into(),
+            ..local.clone()
+        },
+        ProviderInput {
+            data_leaves_company: true,
+            ..local.clone()
+        },
+    ] {
+        assert!(gateway.use_local_model(&elsewhere).is_err());
+    }
+    gateway.use_local_model(&local).expect("register");
+    assert!(!gateway.is_enabled());
+    assert!(!gateway.is_ready(), "no golden run yet");
+
+    // An administrator forbids one feature; the next start keeps that.
+    let (feature, class) = (AiFeature::MissedPaths, ProjectClassification::Restricted);
+    let off = PolicyRule {
+        enabled: false,
+        provider_id: "assist-model".into(),
+        allow_external_data: false,
+    };
+    gateway
+        .set_policy(&admin(), feature, class, off)
+        .expect("policy");
+    let passed = |feature: AiFeature| -> Gate {
+        [Version {
+            feature: feature.as_str().into(),
+            prompt: prompt::version(feature),
+            model: "assist-model/qwen4-35b-a3b".into(),
+        }]
+        .into_iter()
+        .collect()
+    };
+    let again = open(passed(feature));
+    again.use_local_model(&local).expect("register again");
+    assert!(!again.is_ready(), "the only checked feature is forbidden");
+    let again = open(passed(AiFeature::MissedThreats));
+    again.use_local_model(&local).expect("register again");
+    assert!(again.is_ready());
+    assert!(!again.is_enabled());
+    assert_eq!(again.list_providers(&admin()).expect("list").len(), 1);
+}

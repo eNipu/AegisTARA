@@ -31,6 +31,8 @@
 //! | `AEGIS_PACKS_DIR` | unset | Directory of extra methodology pack files |
 //! | `AEGIS_STATE_DIR` | unset | Directory for persisting encrypted connector credentials, service account token digests, and AI gateway configuration across restarts (`0600` files) |
 //! | `AEGIS_SECRET_KEY` | ephemeral random | 64-character hex 256-bit master key (HKDF-SHA-256 domain-separated into distinct AES-256-GCM subkeys for connectors and AI providers); required when `AEGIS_STATE_DIR` is set |
+//! | `AEGIS_ASSIST_API_KEY` | unset | API key of the language model on this host (`deploy/compose.assist.yaml`). When set, the server registers that model at start; an administrator still has to switch the AI suggestions on in the app |
+//! | `AEGIS_ASSIST_MODEL_ALIAS` | `qwen4-35b-a3b` | Name of that model |
 //! | `AEGIS_TLS_PQ_POLICY` | `hybrid_preferred` | Hybrid post-quantum TLS policy for outgoing connections (`hybrid_preferred` offers `X25519MLKEM768` first with classical fallback; `hybrid_required` enforces TLS 1.3 `X25519MLKEM768` + PQ/Catalyst certificates) |
 //! | `RUST_LOG` | `info` | Log filter |
 //!
@@ -64,7 +66,9 @@ use aegis_server::accounts::{
     Retention, spawn_purger,
 };
 use aegis_server::ai_gateway::audit::AiAuditRetention;
-use aegis_server::ai_gateway::{ANSWER_TIMEOUT, AiGateway, GatewayKey};
+use aegis_server::ai_gateway::{
+    ANSWER_TIMEOUT, AiGateway, GatewayKey, ProviderAdapter, ProviderInput,
+};
 use aegis_server::auth::Principal;
 #[cfg(feature = "dev-auth")]
 use aegis_server::auth_layer::DevAuthn;
@@ -609,6 +613,15 @@ async fn start<S: ProjectStore>(
             AiGateway::new(ai_http, gateway_key, AiAuditRetention::default()),
         ),
     };
+    if let Some(api_key) = var("AEGIS_ASSIST_API_KEY") {
+        ai_gateway
+            .use_local_model(&assist_model(api_key, var("AEGIS_ASSIST_MODEL_ALIAS")))
+            .map_err(|e| format!("AEGIS_ASSIST_API_KEY: {e}"))?;
+        tracing::info!(
+            ready = ai_gateway.is_ready(),
+            "local language model registered"
+        );
+    }
     service = service
         .with_connectors(connectors)
         .with_service_accounts(service_accounts.clone())
@@ -641,6 +654,26 @@ async fn start<S: ProjectStore>(
         task.abort();
     }
     result
+}
+
+/// The model of `deploy/compose.assist.yaml`, reached through `assist-link`.
+fn assist_model(api_key: String, alias: Option<String>) -> ProviderInput {
+    const DEFAULT: &str = "qwen4-35b-a3b";
+    let model = alias.unwrap_or_else(|| DEFAULT.to_owned());
+    ProviderInput {
+        id: "assist-model".to_owned(),
+        adapter: ProviderAdapter::OpenAiCompatible,
+        base_url: "http://127.0.0.1:8080".to_owned(),
+        model_license: if model == DEFAULT {
+            "Apache-2.0"
+        } else {
+            "see the model"
+        }
+        .to_owned(),
+        model,
+        data_leaves_company: false,
+        api_key,
+    }
 }
 
 async fn serve<S: ProjectStore, A: Authn>(

@@ -40,6 +40,9 @@ the thing you protect to the test that shows it is protected.
 - **Uses your penetration test.** Import the tester's Excel, CSV, SARIF or JSON
   file. Every finding is linked to the threats and controls it is about, stays a
   warning until it is fixed, and is updated by the retest.
+- **Asks what you have missed.** A language model on your own server can propose
+  threats, damage scenarios and attack paths that are not in the analysis yet,
+  each with its reason. You decide on every one. [More](#ai-suggestions)
 - **Writes the report.** PDF, Word, Excel or HTML, in English, Japanese or
   both, with the reasons in it.
 - **Brings the rules.** ISO/SAE 21434 with UN R155, the EU Cyber Resilience Act
@@ -55,6 +58,26 @@ the thing you protect to the test that shows it is protected.
 <td width="50%"><img src="site/img/en/findings.png" alt="Importing the findings of a penetration test and linking them to a threat and a control"><br><sub>A <b>penetration test</b> becomes evidence in the analysis.</sub></td>
 </tr>
 </table>
+
+## AI suggestions
+
+The hardest question in an analysis is what is not in it. On a project on your
+server, **Find what is missing** asks a language model for threats, damage
+scenarios and attack paths nobody has written down yet, and **Improve the
+reasons** says why an entry belongs there.
+
+<img src="site/img/en/ideas.png" alt="An attack tree with three proposed attack paths in blue; the panel on the right gives the steps of the first one and why it belongs in the analysis, with the buttons Accept and Reject" width="100%">
+
+- **It runs on your hardware.** The model (Qwen4-35B-A3B, Apache-2.0) runs next to
+  your server, on a machine with 32 GB of memory for it or a graphics card with
+  24 GB. No project data leaves the server, and there is no cloud provider.
+- **People decide, rules calculate.** Every proposal is accepted or rejected by a
+  person. The model never rates a risk; that stays with the rule set.
+- **It is a second pair of eyes, not an analyst.** We hid entries from finished
+  analyses: the model brought back 38% of them. A model judged that, not yet a
+  security analyst. [How it was measured](docs/ai-model-history.md)
+- **It is off** until your administrator switches it on.
+  [Set it up](docs/deployment.md#local-language-model-optional-d12)
 
 ## Try it
 

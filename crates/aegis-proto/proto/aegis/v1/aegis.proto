@@ -772,7 +772,7 @@ message EventInfo {
   string actor = 2;
   // login_ok, login_failed, logout, password_changed, user_created,
   // user_updated, user_deleted, export, project_deleted, baseline_created,
-  // password_login_changed, session_revoked.
+  // password_login_changed, session_revoked, ai_switched.
   string kind = 3;
   string target = 4;
   string detail = 5;
@@ -986,6 +986,9 @@ message ListAiProvidersRequest {}
 message ListAiProvidersResponse {
   bool enabled = 1;
   repeated AiProviderInfo providers = 2;
+  // A model without data leaving the company has passed its check for at
+  // least one of the features the app asks for.
+  bool ready = 3;
 }
 
 message SetAiPolicyRequest {

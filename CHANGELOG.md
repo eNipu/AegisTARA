@@ -32,6 +32,16 @@ changes are in [docs/adr](docs/adr).
 - Reports as PDF, Word, Excel and HTML in English, Japanese or both; the risk
   register as CSV; attack trees as SVG.
 
+### AI suggestions
+
+- On a server project, a language model on your own hardware proposes threats,
+  damage scenarios and attack paths the analysis does not have yet, each with its
+  reason, and writes reasons for the entries that are there. People accept or
+  reject every proposal; the model rates nothing.
+- Off until an administrator switches it on in App settings, Administration, and
+  only after the model has passed its check on that server. No project data leaves
+  the server.
+
 ### Working together
 
 - A server on your own machines with password or company sign-in, roles for people

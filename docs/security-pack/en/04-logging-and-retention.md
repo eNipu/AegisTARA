@@ -58,6 +58,7 @@ are cut to 256 characters.
 | `project_deleted` | A project was deleted. The target is the project ID |
 | `baseline_created` | A baseline (frozen version) was created. The target is the project ID, the detail the baseline ID |
 | `password_login_changed` | An administrator switched password login on or off |
+| `ai_switched` | An administrator switched the AI suggestions on or off |
 | `session_revoked` | An administrator ended a session of a user |
 | `events_trimmed` | The retention removed old events (4.4, 4.5) |
 | `membership_changed` | A project membership was added or its role changed. The detail is the member and the role |

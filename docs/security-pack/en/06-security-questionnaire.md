@@ -22,7 +22,7 @@ These are ready answers to the questions a buyer's security team usually asks be
 | Q-04 | Can the vendor reach our data? | No | The vendor receives no data and has no access path through the product. | 1.1, 1.6 |
 | Q-05 | Does the product send telemetry or usage data? | No | There is no telemetry, no license server and no vendor-hosted service. A search of the source code found no analytics or error-reporting service. | 1.6 |
 | Q-06 | Can it run on a network with no internet? | Yes | Leave the update address empty and install each release from the signed offline bundle. The license is a file checked offline. | 1.6, 6.8 |
-| Q-07 | Which outside services does it need while running? | Partly | None by default. With company login it talks to the customer's identity provider. When an update address is set and the user asks, it fetches the signed update manifest from that address. Cloud AI providers are not built. | 1.4, 1.6 |
+| Q-07 | Which outside services does it need while running? | Partly | None by default. With company login it talks to the customer's identity provider. When an update address is set and the user asks, it fetches the signed update manifest from that address. No cloud AI service is used: the optional language model runs on the customer's own server. | 1.4, 1.6 |
 | Q-08 | Where is our data stored? | Customer | In the customer's PostgreSQL database. In standalone mode it is a project folder on the user's disk. | 1.7 |
 
 ## 6.3 Access control

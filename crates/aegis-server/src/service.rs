@@ -1923,6 +1923,8 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?;
         let enabled = request.into_inner().enabled;
         gw.set_enabled(&who, enabled).map_err(ai_status)?;
+        let detail = if enabled { "on" } else { "off" };
+        self.audit(&who, AuditKind::AiSwitched, "", detail).await;
         Ok(Response::new(pb::SetAiGatewayEnabledResponse { enabled }))
     }
 
@@ -1972,6 +1974,7 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         Ok(Response::new(pb::ListAiProvidersResponse {
             enabled: gw.is_enabled(),
             providers,
+            ready: gw.is_ready(),
         }))
     }
 

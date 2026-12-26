@@ -23,6 +23,7 @@ at work.
 | Products | any number | 1 | any number |
 | Desktop app, all methodology packs, all report formats | yes | yes | yes |
 | Your own server: company sign-in, roles, reviews, audit trail | | | yes |
+| AI suggestions from a language model on your own hardware | | | yes |
 | Answers by e-mail | within 3 working days | within 3 working days | within 2 working days |
 | **Price** | **€ 1,490 per year** | **€ 2,900 for 12 months** | **€ 9,900 per year** |
 
