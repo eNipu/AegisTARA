@@ -2,7 +2,7 @@
 
 - Date: 2026-10-11
 - Question: which native Rust UI toolkit lets a user **right-click an attack node and change its feasibility values**, and still meets the rest of [SPEC.md](SPEC.md)?
-- The code: removed from the current tree on 2026-12-26. Get it back with `git checkout 20b5154 -- spikes`.
+- The code: removed from the current tree on 2026-12-26. Get it back with `git checkout f41b23e -- spikes`.
 - Method: five toolkits built the same app on the same shared model and data. Each one was then **re-tested by a separate agent** that tried to refute the builder's claims. All tests ran headless on Linux (Xvfb, Mesa software rendering).
 
 ## TLDR

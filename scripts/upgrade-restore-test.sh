@@ -27,7 +27,7 @@ set -eu
 
 # The last master commit before migration 009, so the upgrade has a schema
 # change to apply. Replace it with the first release tag once one exists.
-pinned=fa3c82f7e9db82463754b38ae412b13a7ed9aa78
+pinned=f998f19b978a4ab807f0c998e8ec1762636c2547
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo_root"

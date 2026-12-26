@@ -38,7 +38,7 @@ build action is pinned to one exact version.
 ## Findings of 2026-10-26
 
 All are fixed. The full text is in the git history
-(`git show 20b5154:docs/security-and-architecture-review.md`).
+(`git show f41b23e:docs/security-and-architecture-review.md`).
 
 | ID | Severity | Title | Status |
 |---|---|---|---|

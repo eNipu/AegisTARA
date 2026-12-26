@@ -3297,7 +3297,7 @@
       "branch": "factory/139-attacker-types",
       "stage": "merged",
       "slice": "139d",
-      "base": "ad1824617d02ee6ad9f67333f453afe888a4c9f3",
+      "base": "6443f2b235b05e6a72cdf98e8585d88854d07d34",
       "reviews": {
         "slice": "139d",
         "gate": "PASS",
@@ -3355,7 +3355,7 @@
       "branch": "factory/225-gpui-hosted-editing",
       "stage": "merged",
       "slice": "225c",
-      "base": "bd4e6525e46bcc962343013eb11be24c879d5fc8",
+      "base": "61b6e57325c33e6a7ec390b1a50d4ff9b7575e1c",
       "reviews": {
         "slice": "225c",
         "gate": "PASS",
@@ -3403,7 +3403,7 @@
       "branch": "factory/210-system-folders",
       "stage": "merged",
       "slice": "210b",
-      "base": "4a1b40f06d3bd0103ccf2e572ab5fe1025eb5c3d",
+      "base": "e972c6cdf89e9e8ce06bd271ac07c0dbae743af7",
       "reviews": {
         "slice": "210b",
         "gate": "PASS",
@@ -3441,7 +3441,7 @@
       "branch": "factory/211-system-templates",
       "stage": "merged",
       "slice": "211c",
-      "base": "96642b856e74d4c04b472d0727a707b7c0056852",
+      "base": "717baf920ffffbdd43457acbdbbc59b93c9490c5",
       "reviews": {
         "slice": "211c",
         "gate": "PASS",
@@ -3501,7 +3501,7 @@
       "branch": "factory/213-app-settings",
       "stage": "merged",
       "slice": "213d",
-      "base": "839b744b35906a82187db44f4036ed7b44013517",
+      "base": "0f2dfe403dc31fa5fc89b51f28afd86590b7fdeb",
       "reviews": {
         "slice": "213d",
         "gate": "PASS",
@@ -3559,7 +3559,7 @@
       "branch": "factory/212-base-inheritance",
       "stage": "merged",
       "slice": "212g",
-      "base": "c73157b61a2c76a85eadd9ea135c08dc4e8ae86d",
+      "base": "d4537117ed7ff5eea18a8855a7f1b972058816de",
       "reviews": {
         "slice": "212g",
         "gate": "PASS",
@@ -3647,7 +3647,7 @@
       "branch": "factory/195-item-tab",
       "stage": "merged",
       "slice": "195f",
-      "base": "af861068b645ef1c28271f651018ee36967bc63e",
+      "base": "e91b91409492b723fd1180811944b3ccfbca4bf8",
       "reviews": {
         "slice": "195f",
         "gate": "PASS",
@@ -3725,7 +3725,7 @@
       "branch": "factory/233-update-check",
       "stage": "merged",
       "slice": "233b",
-      "base": "a8780b99e37848f1901afc8c9558f672b21a6d77",
+      "base": "b717eda29655d0bf5f950228e2b85bbaf10380a0",
       "reviews": {
         "slice": "233b",
         "gate": "PASS",
@@ -3763,7 +3763,7 @@
       "branch": "factory/229-project-admin",
       "stage": "merged",
       "slice": "229b",
-      "base": "7ef22c361a75308e676278f245d74f4694cdf025",
+      "base": "1a0da42bd9930f633f785930abda8970dc2744b3",
       "reviews": {
         "slice": "229b",
         "gate": "PASS",
@@ -3801,7 +3801,7 @@
       "branch": "factory/231-excel-import-screen",
       "stage": "merged",
       "slice": "231c",
-      "base": "8f39e44526c26d3fcbcb79629faa3759a6df916a",
+      "base": "57396bc12ee3df05b11d32d988c71f9f3c1c8b6a",
       "reviews": {
         "slice": "231c",
         "gate": "PASS",
@@ -3849,7 +3849,7 @@
       "branch": "factory/230-figures-screen",
       "stage": "merged",
       "slice": "230c",
-      "base": "806a4b8d77a4aada71c6041dff2e776292f67c3c",
+      "base": "76cfe3c4bffe4f346bf24885c2c42e2ae3fa10de",
       "reviews": {
         "slice": "230c",
         "gate": "PASS",
@@ -3897,7 +3897,7 @@
       "branch": "factory/203-embedded-versions",
       "stage": "merged",
       "slice": "203e",
-      "base": "012940c0a9b68b01a1ddc8c618b35f1750746f40",
+      "base": "cdac8e6ba4c51e4c98ac2c46a3990602dc0eb8cb",
       "reviews": {
         "slice": "203e",
         "gate": "PASS",
@@ -3965,7 +3965,7 @@
       "branch": "factory/227-legacy-workspace-migration",
       "stage": "merged",
       "slice": "227c",
-      "base": "0c29bc54c31da26e76fbbfbe3c7865e7d2ca92a7",
+      "base": "e99517e097a83d1d74a86f40744538d741b45209",
       "reviews": {
         "slice": "227c",
         "gate": "PASS",
@@ -4013,7 +4013,7 @@
       "branch": "factory/209-gpui-outputs-settings",
       "stage": "merged",
       "slice": "209d",
-      "base": "4d1b00f97e6733499b280fc1120aa1c7736e84ff",
+      "base": "9f7f2d1bbd6199afac40f6992d5082ce4fb1167b",
       "reviews": {
         "slice": "209d",
         "gate": "PASS",
@@ -4071,7 +4071,7 @@
       "branch": "factory/235-app-settings-rest",
       "stage": "merged",
       "slice": "235e",
-      "base": "13fc80b4f1b61db28ece3c5439d3d71e46ff5500",
+      "base": "6684942ab64d5584d40bbb1a7faceb92e8fd1ffd",
       "reviews": {
         "slice": "235e",
         "gate": "PASS",
@@ -4139,7 +4139,7 @@
       "branch": "factory/236-base-inheritance-rest",
       "stage": "merged",
       "slice": "236e",
-      "base": "31acbd43cace6ab4878666cde9da44aab38260bf",
+      "base": "b5e189da8514e80cd7b22919d9f037cb1509d382",
       "reviews": {
         "slice": "236e",
         "gate": "PASS",
@@ -4207,7 +4207,7 @@
       "branch": "factory/232-suggestions-screen",
       "stage": "merged",
       "slice": "232c",
-      "base": "82bdd58185bd81b838bbbcae86957261e294793b",
+      "base": "f952a9073377a73e6b51f04b82abf79402043512",
       "reviews": {
         "slice": "232c",
         "gate": "PASS",
@@ -4255,7 +4255,7 @@
       "branch": "factory/234-gui-ci",
       "stage": "merged",
       "slice": "234a",
-      "base": "6d904c007ce902382fe42d8e9b83f203d3d9fb0c",
+      "base": "1a440cc5bd0380b2009f1e06801db92c4ea48769",
       "reviews": {
         "slice": "234a",
         "gate": "PASS",
@@ -4295,7 +4295,7 @@
       "branch": "factory/151-trace-graph",
       "stage": "merged",
       "slice": "151c",
-      "base": "2dcee3b119da2dc77ba662c0109e606a5b45976d",
+      "base": "beae91a6efdda58d79d9a8660fc5b56d5dd81dd3",
       "reviews": {
         "slice": "151c",
         "gate": "PASS",
@@ -4343,7 +4343,7 @@
       "branch": "factory/152-tree-table",
       "stage": "merged",
       "slice": "152b",
-      "base": "cbc359462f83e7d84ff94ff9ead481b46c703077",
+      "base": "791500ec2471cf5b1c7136c6bcfaf73afa932c9b",
       "reviews": {
         "slice": "152b",
         "gate": "PASS",
@@ -4381,7 +4381,7 @@
       "branch": "factory/153-canvas-detail",
       "stage": "merged",
       "slice": "153c",
-      "base": "a17b968fb80215ebc8c5b885edfce7116b2fc474",
+      "base": "16b2c86fee4d970bebc055710e53d698ffea15b7",
       "reviews": {
         "slice": "153c",
         "gate": "PASS",
@@ -4429,7 +4429,7 @@
       "branch": "factory/154-review-notes",
       "stage": "merged",
       "slice": "154e",
-      "base": "12e58b9596a16031b10da51965aeba8996ec6c19",
+      "base": "f055000c309c1e8ab73631ebce167cedb86f533f",
       "reviews": {
         "slice": "154e",
         "gate": "PASS",
@@ -4497,7 +4497,7 @@
       "branch": "factory/155-management-summary",
       "stage": "merged",
       "slice": "155a",
-      "base": "5a3d5e6e039c184e9477e9e92b7b9e16166a6b2c",
+      "base": "e8d147db5482ead6962053af62ec865849abec8e",
       "reviews": {
         "slice": "155a",
         "gate": "PASS",
@@ -4525,7 +4525,7 @@
       "branch": "factory/156-glossary-documents",
       "stage": "merged",
       "slice": "156b",
-      "base": "a0c0206c36cc3e5e5ed76f413b28ba3d0f34d280",
+      "base": "c8a1a8bc65a538649842438b50c8a67aab827f6e",
       "reviews": {
         "slice": "156b",
         "gate": "PASS",
@@ -4563,7 +4563,7 @@
       "branch": "factory/148-misuse-cases",
       "stage": "merged",
       "slice": "148c",
-      "base": "8433b986dbb165386521608a96e57056e282fa45",
+      "base": "6c4ef18bddd2d062cfe2903b8aeb4d0c2683eb30",
       "reviews": {
         "slice": "148c",
         "gate": "PASS",
@@ -4611,7 +4611,7 @@
       "branch": "factory/076-external-refs-and-trace-links",
       "stage": "merged",
       "slice": "076c",
-      "base": "abc27571ff92ff4c6ae637c6f943b2f70943a21f",
+      "base": "573fd27c91fe258b84597eeb819242a68e5cdfd6",
       "reviews": {
         "slice": "076c",
         "gate": "PASS",
@@ -4650,7 +4650,7 @@
           "lines": 535
         }
       ],
-      "decision": "Integrated into local master at 910e8cf after 169 combined Traceability and requirements tests passed.",
+      "decision": "Integrated into local master at abf787b after 169 combined Traceability and requirements tests passed.",
       "updated": "2026-12-05T23:01:21Z"
     },
     {
@@ -4707,7 +4707,7 @@
       "branch": "factory/087-company-library",
       "stage": "merged",
       "slice": "087f",
-      "base": "d11104cd199634f4733c4aa32d28b44858f127e1",
+      "base": "7466e54664b513cec7b0ba29c4d9412b0f29f871",
       "reviews": {
         "slice": "087f",
         "gate": "pending",
@@ -4775,7 +4775,7 @@
       "branch": "factory/075-architecture-diagram",
       "stage": "merged",
       "slice": "075a",
-      "base": "20f0f7c187e320c2b955b92657f438e59c07550a",
+      "base": "7f4064b5ef7b74912c75078c41cdf370d429303c",
       "reviews": {
         "slice": "075a",
         "gate": "pending",
@@ -4792,7 +4792,7 @@
       "branch": "factory/079-reqif",
       "stage": "merged",
       "slice": "079a",
-      "base": "20f0f7c187e320c2b955b92657f438e59c07550a",
+      "base": "7f4064b5ef7b74912c75078c41cdf370d429303c",
       "reviews": {
         "slice": "079a",
         "gate": "PASS",
@@ -4809,7 +4809,7 @@
       "branch": "factory/103-manual-and-samples",
       "stage": "needs-human",
       "slice": "103a",
-      "base": "20f0f7c187e320c2b955b92657f438e59c07550a",
+      "base": "7f4064b5ef7b74912c75078c41cdf370d429303c",
       "reviews": {
         "slice": "103a",
         "gate": "pending",
@@ -4826,7 +4826,7 @@
       "branch": "factory/105-tool-qualification-kit",
       "stage": "merged",
       "slice": "105a",
-      "base": "20f0f7c187e320c2b955b92657f438e59c07550a",
+      "base": "7f4064b5ef7b74912c75078c41cdf370d429303c",
       "reviews": {
         "slice": "105a",
         "gate": "PASS",
@@ -4845,7 +4845,7 @@
           "lines": 0
         }
       ],
-      "decision": "Integrated into local master at 0262d04.",
+      "decision": "Integrated into local master at cf0465b.",
       "updated": "2026-12-05T23:01:21Z"
     },
     {
@@ -4854,13 +4854,13 @@
       "branch": "factory/242-missing-screens",
       "stage": "merged",
       "slice": null,
-      "base": "942fd9188d3699f92eca494929d369369b29a730",
+      "base": "7ecd0712ee8b3437b9bacc64a25646f095dc2c60",
       "reviews": {
         "gate": "PASS",
         "owner": "auto"
       },
       "history": [],
-      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 31f68ad.",
+      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 7b374c0.",
       "updated": "2026-12-19T00:00:00Z"
     },
     {
@@ -4869,13 +4869,13 @@
       "branch": "factory/252-sketch",
       "stage": "merged",
       "slice": null,
-      "base": "942fd9188d3699f92eca494929d369369b29a730",
+      "base": "7ecd0712ee8b3437b9bacc64a25646f095dc2c60",
       "reviews": {
         "gate": "PASS",
         "owner": "auto"
       },
       "history": [],
-      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 31f68ad.",
+      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 7b374c0.",
       "updated": "2026-12-19T00:00:00Z"
     },
     {
@@ -4884,13 +4884,13 @@
       "branch": "factory/25y-ui-motion-kbd",
       "stage": "merged",
       "slice": null,
-      "base": "942fd9188d3699f92eca494929d369369b29a730",
+      "base": "7ecd0712ee8b3437b9bacc64a25646f095dc2c60",
       "reviews": {
         "gate": "PASS",
         "owner": "auto"
       },
       "history": [],
-      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 31f68ad.",
+      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 7b374c0.",
       "updated": "2026-12-19T00:00:00Z"
     },
     {
@@ -4899,13 +4899,13 @@
       "branch": "factory/253-gpui-upgrade",
       "stage": "merged",
       "slice": null,
-      "base": "942fd9188d3699f92eca494929d369369b29a730",
+      "base": "7ecd0712ee8b3437b9bacc64a25646f095dc2c60",
       "reviews": {
         "gate": "PASS",
         "owner": "auto"
       },
       "history": [],
-      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 31f68ad.",
+      "decision": "Built outside the factory pipeline (no reviewer step); scripts/ci.sh green on 2026-12-19, integrated into local master at 7b374c0.",
       "updated": "2026-12-19T00:00:00Z"
     }
   ],
