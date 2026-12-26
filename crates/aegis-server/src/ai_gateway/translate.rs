@@ -4,14 +4,10 @@
 use std::sync::Arc;
 
 use aegis_auth::http::HttpClient;
-use aegis_model::{ElementRef, Op, Project, Provenance};
+use aegis_model::{ElementRef, Op, Provenance};
 
-use crate::access::Access;
-use crate::auth::Principal;
-use crate::ids::ProjectId;
-
-use super::context::{FieldType, OutputSchema};
-use super::{AiFeature, AiGateway, AiGatewayError, ProjectClassification};
+use super::prompt::{Field, Language, Prompt, codes, spelled};
+use super::{AiFeature, AiGateway, AiGatewayError, AiRequest, AiResponse};
 
 /// A proposed translation ready for human review before applying to the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,30 +20,23 @@ pub struct TranslationProposal {
     pub translated_text: String,
     /// Ready-to-apply `Op::SetDescriptionTranslation` with `Provenance::ai`.
     pub op: Op,
-    /// Audit log entry ID for recording human accept/reject.
-    pub audit_id: u64,
 }
 
 /// Translates `target`'s description into `target_lang` through `gateway`,
 /// returning a [`TranslationProposal`] for human review without modifying
-/// `project`.
+/// the project. A translation has the numbers, the IDs and the paragraphs of
+/// its source.
 ///
 /// # Errors
 ///
 /// Returns [`AiGatewayError::InvalidInput`] if `target_lang` is empty/invalid
-/// or `target` has no source description, or any gateway/schema error.
-#[allow(clippy::too_many_arguments)]
+/// or `target` has no source description, or any gateway error.
 pub async fn translate_element_description<H: HttpClient>(
     gateway: &AiGateway<H>,
-    principal: &Principal,
-    project_id: ProjectId,
-    classification: ProjectClassification,
-    project: &Project,
-    access: &Access,
+    request: AiRequest<'_>,
     target: ElementRef,
     target_lang: &str,
-    now_ms: u64,
-) -> Result<TranslationProposal, AiGatewayError> {
+) -> Result<AiResponse<TranslationProposal>, AiGatewayError> {
     let lang = target_lang.trim();
     if lang.is_empty()
         || lang.len() > 16
@@ -55,49 +44,54 @@ pub async fn translate_element_description<H: HttpClient>(
     {
         return Err(AiGatewayError::InvalidInput("invalid target language tag"));
     }
-    let source_text = project
+    let project = request.project;
+    let source = project
         .description(target)
         .filter(|s| !s.trim().is_empty())
         .ok_or(AiGatewayError::InvalidInput(
             "element has no source description to translate",
         ))?;
-
-    let schema = OutputSchema {
-        required_fields: vec![("translated_text".into(), FieldType::NonEmptyString)],
-        require_citations: false,
+    let language = Language::of_tag(lang);
+    let prompt = Prompt {
+        feature: AiFeature::Translation,
+        data: format!("Language: {}\nText:\n{source}", language.name),
+        fields: vec![Field::new("translated_text")],
+        language,
+        quotable: source.to_owned(),
+        citations: project.visual_id(target).into_iter().collect(),
     };
-    let prompt = format!(
-        "Translate the following automotive cybersecurity TARA text into language '{lang}'. Preserve technical terms and IDs verbatim. Return JSON with field: translated_text.\n\n{source_text}"
-    );
-    let resp = gateway
-        .invoke_with_prompt_version(
-            principal,
-            project_id,
-            classification,
-            AiFeature::Translation,
-            project,
-            access,
-            &prompt,
-            "translate-v1",
-            &schema,
-            now_ms,
-        )
-        .await?;
-    let translated_text = resp.output["translated_text"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    let op = Op::SetDescriptionTranslation {
-        target,
-        lang: Arc::from(lang),
-        text: Arc::from(translated_text.as_str()),
-        provenance: Provenance::ai(Arc::clone(&principal.subject), now_ms),
-    };
-    Ok(TranslationProposal {
-        target,
-        lang: lang.to_owned(),
-        translated_text,
-        op,
-        audit_id: resp.audit_id,
-    })
+    gateway
+        .invoke(request, &prompt, |texts| {
+            let translated_text = texts["translated_text"].clone();
+            // `prompt::check` already refused every number the source lacks.
+            let mut kept = codes(&translated_text);
+            kept.extend(spelled(&translated_text));
+            if let Some(lost) = codes(source).difference(&kept).next() {
+                return Err(AiGatewayError::LostInTranslation(lost.clone()));
+            }
+            // ponytail: finds a dropped paragraph, not a dropped sentence;
+            // that is for the reviewer, who sees both texts.
+            let filled = |s: &&str| !s.trim().is_empty();
+            let wanted = source.split("\n\n").filter(filled).count();
+            let got = translated_text.lines().filter(filled).count();
+            if got < wanted {
+                return Err(AiGatewayError::LostInTranslation(format!(
+                    "{} of {wanted} paragraphs",
+                    wanted - got
+                )));
+            }
+            let op = Op::SetDescriptionTranslation {
+                target,
+                lang: Arc::from(lang),
+                text: Arc::from(translated_text.as_str()),
+                provenance: Provenance::ai(Arc::clone(&request.principal.subject), request.now_ms),
+            };
+            Ok(TranslationProposal {
+                target,
+                lang: lang.to_owned(),
+                translated_text,
+                op,
+            })
+        })
+        .await
 }

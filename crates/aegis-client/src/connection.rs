@@ -47,6 +47,8 @@ pub struct ServerInfo {
     pub lease: Duration,
     /// The server's license summary, if it has one.
     pub license: Option<pb::LicenseInfo>,
+    /// An administrator has switched the AI features on.
+    pub ai_enabled: bool,
 }
 
 impl ServerInfo {
@@ -168,6 +170,7 @@ impl<P: CredentialProvider> Connection<P> {
             methodologies: r.methodologies,
             lease: Duration::from_millis(r.lease_ms),
             license: r.license,
+            ai_enabled: r.ai_enabled,
         })
     }
 
@@ -1368,7 +1371,8 @@ impl<P: CredentialProvider> Connection<P> {
             .into_inner())
     }
 
-    /// Suggests threat scenarios with STRIDE categories and catalog citations.
+    /// Suggests a threat scenario for each asset property nothing threatens
+    /// yet, with the ops that add it.
     ///
     /// # Errors
     ///
@@ -1386,6 +1390,33 @@ impl<P: CredentialProvider> Connection<P> {
                 project_id: project_id.to_owned(),
                 classification: classification.to_owned(),
                 scope_hint: scope_hint.to_owned(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    /// Proposes what the analysis may have missed: `"threats"`, `"damages"`,
+    /// the reasons of those that are there (`"threat_reasons"`, `"damage_reasons"`),
+    /// or `"paths"` through the attack tree of `threat_id`.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn propose_ai_missed(
+        &self,
+        project_id: &str,
+        classification: &str,
+        kind: &str,
+        threat_id: &str,
+    ) -> Result<pb::ProposeAiMissedResponse, ClientError> {
+        Ok(self
+            .client
+            .clone()
+            .propose_ai_missed(pb::ProposeAiMissedRequest {
+                project_id: project_id.to_owned(),
+                classification: classification.to_owned(),
+                kind: kind.to_owned(),
+                threat_id: threat_id.to_owned(),
             })
             .await?
             .into_inner())

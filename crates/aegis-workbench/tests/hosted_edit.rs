@@ -10,8 +10,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use aegis_auth::http::HyperClient;
 use aegis_client::commands::{Command, Edit};
 use aegis_client::connection::{PasswordLogin, Public};
+use aegis_client::explorer::{ExplorerKey, Folder, Owner};
 use aegis_client::hosted::HostedStatus;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::provider::memory_secrets;
@@ -22,6 +24,7 @@ use aegis_client::session::{Session, SessionConfig};
 use aegis_client::settings::Appearance;
 use aegis_client::signin::{LoginForm, SignInView, Stage};
 use aegis_client::state::{Mode, NumbersCheck, ViewModel};
+use aegis_client::suggest::suggestion_rows;
 use aegis_client::transport::TransportKind;
 use aegis_client::view::Selection;
 use aegis_client::workspace::Workspace;
@@ -29,8 +32,15 @@ use aegis_license::TrustedKeys;
 use aegis_model::{AssetId, ElementRef, GhostPreview, NodeId, Project, ReviewTarget, TreeId};
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
 use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
+use aegis_server::ai_gateway::audit::AiAuditRetention;
+use aegis_server::ai_gateway::{
+    AiFeature, AiGateway, GatewayKey, PolicyRule, ProjectClassification, ProviderAdapter,
+    ProviderInput, prompt,
+};
+use aegis_server::auth::Principal;
 use aegis_server::auth_layer::{AuthLayer, PasswordAuthn};
 use aegis_server::config::ServerConfig;
+use aegis_server::golden::Version;
 use aegis_server::methodologies::Methodologies;
 use aegis_server::{AegisService, MemoryStore, Registry, server};
 use aegis_workbench::app::{
@@ -38,6 +48,7 @@ use aegis_workbench::app::{
     bind_all,
 };
 use gpui::{App, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinHandle;
@@ -54,6 +65,13 @@ fn runtime() -> Runtime {
 /// An in-process password server ("Test server") with two admins: `admin`
 /// and `bob`.
 async fn password_server() -> (String, tokio::sync::oneshot::Sender<()>, JoinHandle<()>) {
+    server_with(None).await
+}
+
+/// The same, with a language model behind `gateway`.
+async fn server_with(
+    gateway: Option<AiGateway<HyperClient>>,
+) -> (String, tokio::sync::oneshot::Sender<()>, JoinHandle<()>) {
     let registry = Arc::new(Registry::new(
         Arc::new(MemoryStore::new()),
         Arc::new(Methodologies::builtin().expect("builtin")),
@@ -77,7 +95,10 @@ async fn password_server() -> (String, tokio::sync::oneshot::Sender<()>, JoinHan
         .expect("bob");
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
-    let service = AegisService::new(Arc::clone(&registry)).with_accounts(Arc::clone(&accounts));
+    let mut service = AegisService::new(Arc::clone(&registry)).with_accounts(Arc::clone(&accounts));
+    if let Some(gateway) = gateway {
+        service = service.with_ai_gateway(Arc::new(gateway));
+    }
     let public = AccountsService::new(
         Some(Arc::clone(&accounts)),
         LoginOptions::password("Test server"),
@@ -94,6 +115,59 @@ async fn password_server() -> (String, tokio::sync::oneshot::Sender<()>, JoinHan
             .expect("serve");
     });
     (url, stop, task)
+}
+
+/// A gateway whose model, on this machine, always gives `answer`.
+async fn gateway_saying(answer: serde_json::Value) -> AiGateway<HyperClient> {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let base_url = format!("http://{}", listener.local_addr().expect("addr"));
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let message = serde_json::json!({ "message": { "content": answer.to_string() } });
+            let body = serde_json::json!({ "choices": [message] }).to_string();
+            let _ = sock.read(&mut vec![0; 64 * 1024]).await;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = sock.write_all((head + &body).as_bytes()).await;
+            let _ = sock.shutdown().await;
+        }
+    });
+    let gate = AiFeature::ALL.into_iter().map(|feature| Version {
+        feature: feature.as_str().into(),
+        prompt: prompt::version(feature),
+        model: "own/tuned".into(),
+    });
+    let gateway = AiGateway::new(
+        HyperClient::new(),
+        GatewayKey::generate().expect("key"),
+        AiAuditRetention::default(),
+    )
+    .with_golden_gate(gate.collect());
+    let admin = Principal::admin("admin");
+    gateway.set_enabled(&admin, true).expect("on");
+    let provider = ProviderInput {
+        id: "own".into(),
+        adapter: ProviderAdapter::OpenAiCompatible,
+        base_url,
+        model: "tuned".into(),
+        data_leaves_company: false,
+        model_license: "Apache-2.0".into(),
+        api_key: "unused".into(),
+    };
+    gateway.set_provider(&admin, &provider).expect("provider");
+    for feature in AiFeature::ALL {
+        let rule = PolicyRule {
+            enabled: true,
+            provider_id: "own".into(),
+            allow_external_data: false,
+        };
+        gateway
+            .set_policy(&admin, feature, ProjectClassification::Restricted, rule)
+            .expect("policy");
+    }
+    gateway
 }
 
 /// A second session, logged in as `bob`, outside any window.
@@ -447,6 +521,103 @@ fn has_tree_node(project: &Project, tree: TreeId, node: NodeId) -> bool {
         .is_some_and(|tree| tree.idx_of(&node).is_some())
 }
 
+/// The tables of threats and damage scenarios ask the company's model.
+#[gpui::test]
+fn a_missed_threat_is_shown_with_its_reason_and_accepted(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(async {
+        let answer = serde_json::json!({ "threats": [{
+            "key": "Telematics control unit / tampering",
+            "name": "Command changed on the way",
+            "story": "A thief changes the command between the server and the car.",
+            "damage": "new",
+            "why": "The unit does not check who sent it.",
+        }] });
+        server_with(Some(gateway_saying(answer).await)).await
+    });
+    let mut w = open(cx, &rt, "missed-threats");
+    w.admin(&url);
+    w.create("Missed threats");
+    w.begin_edit();
+    w.run("add-sample");
+    w.until("sample saved", |w| {
+        w.status().saved()
+            && w.wb(|w, _| w.workspace().project().threat_scenarios().next().is_some())
+    });
+    let wb = w.workbench().expect("workbench");
+    let threats = ExplorerKey::Folder(Owner::Project, Folder::Threats);
+    w.cx.update(|window, cx| wb.update(cx, |w, cx| w.open(threats, window, cx)));
+    w.cx.run_until_parked();
+    click_tree_control(&mut w, "table-suggest-missed");
+    w.until("idea mirrored", |w| {
+        w.wb(|w, _| w.workspace().suggestions().is_some())
+    });
+    let row = w.wb(|w, _| suggestion_rows(w.workspace()).remove(0));
+    assert_eq!(row.label, "Command changed on the way");
+    assert_eq!(
+        row.detail,
+        "Telematics control unit / Tampering · A thief changes the command between the server and the car."
+    );
+    assert_eq!(row.reason, "The unit does not check who sent it.");
+
+    let before = w.status().confirmed_seq;
+    click_tree_control(&mut w, &format!("tree-suggestion-accept-{}", row.id));
+    w.until("threat saved", |w| {
+        let status = w.status();
+        status.saved()
+            && status.confirmed_seq > before
+            && w.wb(|w, _| {
+                let ws = w.workspace();
+                let mut threats = ws.project().threat_scenarios();
+                ws.suggestions().is_none()
+                    && threats.any(|(_, _, t)| t.name() == "Command changed on the way")
+            })
+    });
+    let _ = stop.send(());
+}
+
+/// A damage scenario the analyst wrote gets a reason: it is shown with what it
+/// explains and goes into its rationale.
+#[gpui::test]
+fn a_reason_for_an_existing_damage_scenario_is_accepted(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let why = "The car reports a wrong state, so the owner leaves it open.";
+    let (url, stop, _task) = rt.block_on(async {
+        let damage = "Unauthorized remote command reaches the vehicle";
+        let answer = serde_json::json!({ "reasons": [{ "key": damage, "why": why }] });
+        server_with(Some(gateway_saying(answer).await)).await
+    });
+    let mut w = open(cx, &rt, "reasons");
+    w.admin(&url);
+    w.create("Reasons");
+    w.begin_edit();
+    w.run("add-sample");
+    w.until("sample saved", |w| {
+        w.status().saved()
+            && w.wb(|w, _| w.workspace().project().damage_scenarios().next().is_some())
+    });
+    let wb = w.workbench().expect("workbench");
+    let damages = ExplorerKey::Folder(Owner::Project, Folder::Damage);
+    w.cx.update(|window, cx| wb.update(cx, |w, cx| w.open(damages, window, cx)));
+    w.cx.run_until_parked();
+    click_tree_control(&mut w, "table-suggest-reasons");
+    w.until("reason mirrored", |w| {
+        w.wb(|w, _| w.workspace().suggestions().is_some())
+    });
+    let row = w.wb(|w, _| suggestion_rows(w.workspace()).remove(0));
+    assert_eq!(row.reason, why);
+    click_tree_control(&mut w, &format!("tree-suggestion-accept-{}", row.id));
+    w.until("reason saved", |w| {
+        w.status().saved()
+            && w.wb(|w, _| {
+                let ws = w.workspace();
+                let mut damages = ws.project().damage_scenarios();
+                ws.suggestions().is_none() && damages.any(|(_, _, d)| d.impact_rationale() == why)
+            })
+    });
+    let _ = stop.send(());
+}
+
 #[gpui::test]
 fn hosted_tree_review(cx: &mut TestAppContext) {
     let rt = runtime();
@@ -459,6 +630,13 @@ fn hosted_tree_review(cx: &mut TestAppContext) {
     w.until("sample saved", |w| {
         w.status().saved() && w.wb(|w, _| w.workspace().project().attack_trees().next().is_some())
     });
+    // This server has no model, so the tables offer none.
+    let wb = w.workbench().expect("workbench");
+    let threats = ExplorerKey::Folder(Owner::Project, Folder::Threats);
+    w.cx.update(|window, cx| wb.update(cx, |w, cx| w.open(threats, window, cx)));
+    w.cx.run_until_parked();
+    w.cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(w.cx.debug_bounds("table-suggest-missed").is_none());
     let session = w.session();
     let before = session.view();
     let before = before.project.as_ref().expect("project");

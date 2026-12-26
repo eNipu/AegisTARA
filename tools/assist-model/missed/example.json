@@ -1,0 +1,886 @@
+{
+ "lang": "en",
+ "methodology": "stride-services-cloud",
+ "item": "Forge is a self-hosted source code hosting and build service sold to mid-sized software companies and to the internal engineering groups of banks, hospitals and car makers. Around 400 developers, 30 release engineers and 5 operators use it, plus 60 build agents that run in the same data centre. Developers push code over HTTPS or SSH, the Git service stores repositories and pull requests, and a scheduler hands build jobs to a queue that build agents pick up over a private network. The service also signs release artifacts and publishes them to an internal registry that the operators' deployment tools pull from. The product ships as a single customer-installed appliance with its own database, its own object store and its own TLS certificates.",
+ "scope": "In scope: the Git and pull request service, the web dashboard, the build scheduler and queue, the build agents and their caches, the signing and release publication service, the credentials store, the audit log and the operator console. Out of scope: the customer's laptops, the shared corporate network, the domain controllers and directory service that Forge trusts for login, the customer's production servers that consume the published releases, and the physical protection of the data centre.",
+ "components": [
+  {
+   "name": "Web dashboard",
+   "about": "The browser interface developers and operators use: repository pages, pull requests, build logs, job cancel buttons, admin settings.",
+   "key": "Web dashboard"
+  },
+  {
+   "name": "Git service",
+   "about": "Stores repositories, branches, tags and pull request records in the object store and answers push and fetch requests.",
+   "key": "Git service"
+  },
+  {
+   "name": "Build scheduler and queue",
+   "about": "Decides which build job runs where, holds jobs in a queue and hands them to agents.",
+   "key": "Build scheduler and queue"
+  },
+  {
+   "name": "Build agents",
+   "about": "Machines that check out code, run the build, write artifacts and report results back.",
+   "key": "Build agents"
+  },
+  {
+   "name": "Signing and release service",
+   "about": "Verifies what the agent produced, signs it with the release key and publishes it to the internal registry.",
+   "key": "Signing and release service"
+  },
+  {
+   "name": "Credential store",
+   "about": "Holds the SSH keys, deploy keys, registry tokens and signing key material, encrypted at rest.",
+   "key": "Credential store"
+  },
+  {
+   "name": "Audit log store",
+   "about": "Append-only record of logins, pushes, approvals, releases and administrative changes.",
+   "key": "Audit log store"
+  },
+  {
+   "name": "Operator console",
+   "about": "The maintenance path used by administrators: service configuration, certificate rotation, agent enrolment, emergency revocation.",
+   "key": "Operator console"
+  }
+ ],
+ "interfaces": [
+  {
+   "name": "HTTPS dashboard login page",
+   "component": "Web dashboard",
+   "about": "Port 443 in the browser, where developers and operators authenticate, often with a password plus a one-time code.",
+   "key": "HTTPS dashboard login page"
+  },
+  {
+   "name": "SSH git endpoint",
+   "component": "Git service",
+   "about": "Port 22, where developers push and fetch using their SSH keys.",
+   "key": "SSH git endpoint"
+  },
+  {
+   "name": "Agent enrolment screen",
+   "component": "Build agents",
+   "about": "A one-time token typed into a new agent so it can introduce itself to the scheduler.",
+   "key": "Agent enrolment screen"
+  },
+  {
+   "name": "Private queue network port",
+   "component": "Build scheduler and queue",
+   "about": "Port 9000 on an internal address, where agents pull jobs and report status.",
+   "key": "Private queue network port"
+  },
+  {
+   "name": "Internal registry read endpoint",
+   "component": "Signing and release service",
+   "about": "Port 5000 used by the customer's deployment tools to pull signed releases.",
+   "key": "Internal registry read endpoint"
+  },
+  {
+   "name": "Operator console terminal",
+   "component": "Operator console",
+   "about": "A maintenance shell reached from the operations bastion, with the ability to revoke keys and change policies.",
+   "key": "Operator console terminal"
+  },
+  {
+   "name": "Directory service login trust",
+   "component": "Web dashboard",
+   "about": "Forge accepts group and role claims from the company's directory service, so a domain group can gain admin rights.",
+   "key": "Directory service login trust"
+  },
+  {
+   "name": "Credential store admin file interface",
+   "component": "Credential store",
+   "about": "A local configuration file and a mounted key directory used to unseal the stored secrets.",
+   "key": "Credential store admin file interface"
+  }
+ ],
+ "flows": [
+  {
+   "name": "Developer push",
+   "from": "Web dashboard",
+   "to": "Git service"
+  },
+  {
+   "name": "Build job dispatch",
+   "from": "Build scheduler and queue",
+   "to": "Build agents"
+  },
+  {
+   "name": "Artifact submission",
+   "from": "Build agents",
+   "to": "Signing and release service"
+  },
+  {
+   "name": "Release publication",
+   "from": "Signing and release service",
+   "to": "Web dashboard"
+  },
+  {
+   "name": "Secret fetch for build",
+   "from": "Credential store",
+   "to": "Build agents"
+  },
+  {
+   "name": "Event logging",
+   "from": "Git service",
+   "to": "Audit log store"
+  }
+ ],
+ "assumptions": [
+  {
+   "name": "Forge runs on a customer-managed server in a data centre the company controls, so a malicious insider with physical access can plug in a device and take over the machine."
+  },
+  {
+   "name": "Developers work from company-managed laptops on a corporate network with a normal user account, so malware and a stolen laptop are realistic."
+  }
+ ],
+ "assets": [
+  {
+   "name": "Source code of all repositories",
+   "about": "The company's product logic, often carrying trade secrets and customer data structures.",
+   "properties": [
+    "confidentiality",
+    "integrity"
+   ],
+   "key": "Source code of all repositories"
+  },
+  {
+   "name": "Release signing key",
+   "about": "Used to sign every published artifact that customers deploy.",
+   "properties": [
+    "authenticity",
+    "integrity"
+   ],
+   "key": "Release signing key"
+  },
+  {
+   "name": "Deploy keys and registry tokens",
+   "about": "Credentials the build agents use to reach the customer's production systems.",
+   "properties": [
+    "confidentiality"
+   ],
+   "key": "Deploy keys and registry tokens"
+  },
+  {
+   "name": "Build job definitions and secrets",
+   "about": "The commands a build runs and the passwords embedded in them.",
+   "properties": [
+    "confidentiality",
+    "integrity"
+   ],
+   "key": "Build job definitions and secrets"
+  },
+  {
+   "name": "Audit log records",
+   "about": "The only evidence of who released what and when.",
+   "properties": [
+    "integrity",
+    "non-repudiation"
+   ],
+   "key": "Audit log records"
+  },
+  {
+   "name": "Pull request approval records",
+   "about": "Who approved a change, used to show that review actually happened.",
+   "properties": [
+    "integrity"
+   ],
+   "key": "Pull request approval records"
+  }
+ ],
+ "damages": [
+  {
+   "asset": "Release signing key",
+   "name": "Poisoned release ships to every bank server",
+   "impacts": [
+    [
+     "service-impact",
+     "severe"
+    ]
+   ],
+   "why": "The signing key is the only thing that proves a build is Forge's, so a stolen key lets an outsider sign malicious code that operators deploy to the customer's production servers. That turns a hosting incident into a production compromise across the whole estate, which is why service impact is rated severe rather than moderate.",
+   "key": "Poisoned release ships to every bank server"
+  },
+  {
+   "asset": "Deploy keys and registry tokens",
+   "name": "Build agents walk into the customer's production",
+   "impacts": [
+    [
+     "service-impact",
+     "severe"
+    ]
+   ],
+   "why": "The deploy keys and registry tokens reach production systems that are outside Forge's scope, so their theft is an attack on the customer's own environment, not on the appliance. A careless technician who copies the credential store to a spare machine causes the same harm, which is why this is a serious, not marginal, damage.",
+   "key": "Build agents walk into the customer's production"
+  },
+  {
+   "asset": "Source code of all repositories",
+   "name": "Trade secrets and customer data leave with an ex-employee",
+   "impacts": [
+    [
+     "service-impact",
+     "moderate"
+    ]
+   ],
+   "why": "A departing engineer who keeps a clone of the repositories can take product logic and customer data structures to a competitor, and the company may owe notification duties under its own data-protection rules. Confidentiality loss is broad but the service keeps running, so it is rated moderate.",
+   "key": "Trade secrets and customer data leave with an ex-employee"
+  },
+  {
+   "asset": "Build job definitions and secrets",
+   "name": "A hidden backdoor command in a build recipe",
+   "impacts": [
+    [
+     "service-impact",
+     "severe"
+    ]
+   ],
+   "why": "An attacker who edits one build definition can make every agent run a command that exfiltrates or breaks things, and the change looks legitimate because it sits in a normal file. The harm lands on the customer's fleet and on the operator's reputation, so service impact is severe.",
+   "key": "A hidden backdoor command in a build recipe"
+  },
+  {
+   "asset": "Audit log records",
+   "name": "The operator cannot prove who released what",
+   "impacts": [
+    [
+     "service-impact",
+     "moderate"
+    ]
+   ],
+   "why": "If a malicious administrator deletes or rewrites the log, the company loses its only evidence that a release was approved by a real reviewer. That defeats the whole point of the audit trail during an incident enquiry, but it does not itself break the build service, so it is rated moderate.",
+   "key": "The operator cannot prove who released what"
+  },
+  {
+   "asset": "Pull request approval records",
+   "name": "Unreviewed code reaches production unnoticed",
+   "impacts": [
+    [
+     "service-impact",
+     "moderate"
+    ]
+   ],
+   "why": "A prankster or a careless engineer who forges approvals gets a change through review, and the team then believes a real person checked it. The damage is to the engineering process and to trust inside the company rather than to running systems, so it is rated moderate.",
+   "key": "Unreviewed code reaches production unnoticed"
+  },
+  {
+   "asset": "Build job definitions and secrets",
+   "name": "Build queue starved and releases delayed",
+   "impacts": [
+    [
+     "service-impact",
+     "moderate"
+    ]
+   ],
+   "why": "An attacker who floods the queue or keeps agents busy can block every release for hours, and the operator is then blamed for the delay. The service is degraded rather than broken, so this is rated moderate.",
+   "key": "Build queue starved and releases delayed"
+  },
+  {
+   "asset": "Release signing key",
+   "name": "The company has to pull every release back",
+   "impacts": [
+    [
+     "service-impact",
+     "severe"
+    ]
+   ],
+   "why": "If the signing key must be retired, the operator has to revoke it, re-issue it and roll back every artifact already published. That is a weekend of emergency work for operators and a visible loss of confidence from the customers who deploy those artifacts, so service impact is severe.",
+   "key": "The company has to pull every release back"
+  }
+ ],
+ "threats": [
+  {
+   "asset": "Release signing key",
+   "category": "spoofing",
+   "damage": "Poisoned release ships to every bank server",
+   "name": "Signing key theft through the unsealed credential store",
+   "story": "A careless technician on the maintenance shift leaves the unsealing key file mounted and the appliance logged in, or a thief with physical access to the data centre plugs a laptop into the management port and reads the release key out of memory. The attacker then signs his own release artifact with the genuine key and publishes it to the internal registry.",
+   "why": "The signing key is the single object that makes an artifact trusted by the customer's deployment tools, and Forge unseals it on the same box that any operator can sit at.",
+   "key": "t0",
+   "damages": [
+    "Poisoned release ships to every bank server"
+   ],
+   "root": "Read the release signing key and use it to sign a release the customer's servers will deploy.",
+   "paths": [
+    {
+     "goal": "Walk out with the mounted unsealing key",
+     "steps": [
+      {
+       "do": "Join the maintenance shift and leave the appliance logged in with the unsealing key still mounted",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Read the signing key out of the process memory of the signing service",
+       "via": "Credential store"
+      },
+      {
+       "do": "Sign a release of your choice and push it to the registry",
+       "via": "Signing and release service"
+      }
+     ],
+     "why": "Nightly maintenance is done from the bastion with a long-lived admin account, and nobody checks whether the key mount was removed at the end of the shift."
+    },
+    {
+     "goal": "Plug in at the management port",
+     "steps": [
+      {
+       "do": "Plug a laptop into the out-of-band management port and take the console",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Boot the appliance into maintenance mode and read the unsealed key from the mounted key directory",
+       "via": "Credential store admin file interface"
+      },
+      {
+       "do": "Export the release key onto your own machine",
+       "via": "Operator console terminal"
+      }
+     ],
+     "why": "The assumption says a data centre insider can plug a device into the machine, and the appliance ships with a console shell that can change configuration."
+    },
+    {
+     "goal": "Coerce an operator into handing over the key",
+     "steps": [
+      {
+       "do": "Pretend to be a vendor on the support line for a broken signing service",
+       "via": "Operator console"
+      },
+      {
+       "do": "Ask the operator to run the emergency revocation script that exports the key material",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Publish a release signed with the exported key",
+       "via": "Internal registry read endpoint"
+      }
+     ],
+     "why": "The operator console advertises emergency revocation and certificate rotation, so a convincing request for key material looks like routine recovery work."
+    },
+    {
+     "goal": "Buy the key material from a disposal site",
+     "steps": [
+      {
+       "do": "Acquire a decommissioned appliance from a reseller or a refurbishing shop",
+       "via": "Credential store admin file interface"
+      },
+      {
+       "do": "Read the leftover key directory and any backups that were never wiped",
+       "via": "Credential store"
+      },
+      {
+       "do": "Sign releases with the recovered key and publish them",
+       "via": "Signing and release service"
+      }
+     ],
+     "why": "The appliance is a single customer-installed box with its own disk and object store, and second-hand servers often arrive with old data still on them."
+    }
+   ]
+  },
+  {
+   "asset": "Build job definitions and secrets",
+   "category": "tampering",
+   "damage": "A hidden backdoor command in a build recipe",
+   "name": "Silent recipe edit through a compromised developer account",
+   "story": "An ex-employee whose corporate account is still live, or a developer who picked up malware on his laptop, pushes a one-line change to a build recipe that exfiltrates deploy keys or opens a reverse shell during every build. The change passes review because it looks like a harmless version bump.",
+   "why": "Build recipes are executed with the build agent's production credentials, so a single unreviewed line is worth more than any repository.",
+   "key": "t1",
+   "damages": [
+    "A hidden backdoor command in a build recipe"
+   ],
+   "root": "Get a malicious line of build code signed and published as a trusted release.",
+   "paths": [
+    {
+     "goal": "Steal the laptop and drive the change from a home machine",
+     "steps": [
+      {
+       "do": "Steal the developer's company laptop from a car park or hotel room.",
+       "via": "Web dashboard"
+      },
+      {
+       "do": "Sign in with the still-live account and the one-time code the malware has been copying.",
+       "via": "HTTPS dashboard login page"
+      },
+      {
+       "do": "Push a one-line change to a build recipe that reads deploy keys and sends them out.",
+       "via": "HTTPS dashboard login page"
+      },
+      {
+       "do": "Approve your own pull request from a second account you opened months ago.",
+       "via": "Web dashboard"
+      }
+     ],
+     "why": "Developers work on company laptops with a normal user account, so stolen laptops and malware are the normal way in, not an exception."
+    },
+    {
+     "goal": "Buy a departing engineer's old account and keep pushing",
+     "steps": [
+      {
+       "do": "Keep the account alive after the leaving date, because nobody switched the directory group.",
+       "via": "Directory service login trust"
+      },
+      {
+       "do": "Sign in with the password plus a code sent to a phone number that is now dead.",
+       "via": "HTTPS dashboard login page"
+      },
+      {
+       "do": "Push a version-bump-looking change to a build recipe used by the release pipeline.",
+       "via": "SSH git endpoint"
+      },
+      {
+       "do": "Wait for the nightly build to run the recipe and hand the keys to your drop server.",
+       "via": "Build agents"
+      }
+     ],
+     "why": "Mid-sized companies do not deprovision quickly, and Forge trusts whatever role claims the directory service sends, so a stale account keeps admin rights."
+    },
+    {
+     "goal": "Edit the recipe from inside a build agent's own container",
+     "steps": [
+      {
+       "do": "Get a malicious build tool or plugin into the agent image the operators use.",
+       "via": "Build agents"
+      },
+      {
+       "do": "Run the agent's checkout step and rewrite the recipe file in the working tree.",
+       "via": "Build agents"
+      },
+      {
+       "do": "Report a clean build result so the scheduler never looks closer.",
+       "via": "Private queue network port"
+      },
+      {
+       "do": "Keep the change inside the agent cache so the next job reuses the poisoned file.",
+       "via": "Build agents"
+      }
+     ],
+     "why": "Agents run in the same data centre and cache checkouts, so a compromised agent can edit what it builds without ever touching the dashboard."
+    }
+   ]
+  },
+  {
+   "asset": "Source code of all repositories",
+   "category": "information-disclosure",
+   "damage": "Trade secrets and customer data leave with an ex-employee",
+   "name": "Bulk clone before offboarding",
+   "story": "A departing engineer keeps his SSH key valid for a week after the departure request, clones every repository to a personal machine, and later resells the code to a competitor or a buyer of the product's logic.",
+   "why": "Forge grants SSH access from a personal key with no expiry tied to the directory account, so the last person to leave still holds the whole product.",
+   "key": "t2",
+   "damages": [
+    "Trade secrets and customer data leave with an ex-employee"
+   ],
+   "root": "Take the whole code base out before the account is switched off",
+   "paths": [
+    {
+     "goal": "Keep the departing key working long enough to mirror everything",
+     "steps": [
+      {
+       "do": "Submit the resignation and ask HR to leave the SSH key in place for a week while the handover finishes",
+       "via": "Directory service login trust"
+      },
+      {
+       "do": "Fetch every repository with a plain clone script, no pull requests, no web dashboard use",
+       "via": "SSH git endpoint"
+      },
+      {
+       "do": "Push nothing back, so the Git service shows only reads",
+       "via": "SSH git endpoint"
+      }
+     ],
+     "why": "Forge trusts the company directory for login and group claims, so a key that is still valid in the directory keeps working on the Git endpoint even after the engineer has stopped attending."
+    },
+    {
+     "goal": "Read the code from a build agent that is supposed to be harmless",
+     "steps": [
+      {
+       "do": "Ask a release engineer to run a throwaway test build on a spare agent for a debugging session",
+       "via": "Agent enrolment screen"
+      },
+      {
+       "do": "Use the shell that build already gives you to clone the repositories the job checked out",
+       "via": "Build agents"
+      },
+      {
+       "do": "Copy the checkouts into the agent's cache directory so they survive the job",
+       "via": "Build agents"
+      }
+     ],
+     "why": "Build agents are given working copies of real code as a normal part of their job, so an engineer who is allowed to run a build is also allowed to hold the whole tree on disk."
+    },
+    {
+     "goal": "Ask a colleague to open the door for you",
+     "steps": [
+      {
+       "do": "Tell the team you need a full copy to write the handover notes and the onboarding document",
+       "via": "Web dashboard"
+      },
+      {
+       "do": "Get a team lead to grant you read access to all repositories instead of just your own",
+       "via": "Operator console"
+      },
+      {
+       "do": "Clone while the extra access is still open and before the offboarding ticket is closed",
+       "via": "SSH git endpoint"
+      }
+     ],
+     "why": "Mid-sized companies run Forge with a small team, and a lead who wants to help a departing colleague will often widen access rather than argue about the process."
+    },
+    {
+     "goal": "Keep a copy alive after the account is dead",
+     "steps": [
+      {
+       "do": "Before the departure date, copy the repositories and the build recipes you have been using into a location outside the company",
+       "via": "Build agents"
+      },
+      {
+       "do": "Rebuild and rerun the same build locally, so the code still compiles and still makes sense to you",
+       "via": "Build agents"
+      },
+      {
+       "do": "Hold back the deploy keys and registry tokens, which the company will revoke, so only the code survives",
+       "via": "Credential store"
+      }
+     ],
+     "why": "An engineer who has spent years on this codebase does not need the account to keep working, only a copy that still builds, and the code is the part that is not revoked."
+    }
+   ]
+  },
+  {
+   "asset": "Pull request approval records",
+   "category": "tampering",
+   "damage": "Unreviewed code reaches production unnoticed",
+   "name": "Approval forged from the operator console",
+   "story": "A rogue administrator uses the emergency functions in the operator console to mark his own pull request as approved and merge it, then relies on the fact that nobody looks at approval records after the release is out.",
+   "why": "The console exists so operators can fix things in an emergency, and that same path can mark a change as reviewed without going through the review flow.",
+   "key": "t3",
+   "damages": [
+    "Unreviewed code reaches production unnoticed"
+   ],
+   "root": "Get your own pull request marked as reviewed and merged without a real reviewer.",
+   "paths": [
+    {
+     "goal": "Abuse the emergency override you already hold",
+     "steps": [
+      {
+       "do": "Log into the operator console terminal from the operations bastion with your own admin account.",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Use the emergency approval function to mark your pull request approved and merge it.",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Point at the approval record and stay quiet until the release ships.",
+       "via": "Web dashboard"
+      }
+     ],
+     "why": "The console exists precisely so an administrator can force things through during an incident, and that same door lets a rogue admin do it for his own change."
+    },
+    {
+     "goal": "Inherit admin rights from a directory group",
+     "steps": [
+      {
+       "do": "Get added to a domain group that Forge maps to admin.",
+       "via": "Directory service login trust"
+      },
+      {
+       "do": "Sign in to the dashboard and let the group claim grant console access.",
+       "via": "Web dashboard"
+      },
+      {
+       "do": "Approve and merge your pull request through the console.",
+       "via": "Operator console terminal"
+      }
+     ],
+     "why": "Forge trusts group claims from the company directory, and mid-sized companies often have loose or stale group memberships that an insider can quietly exploit."
+    },
+    {
+     "goal": "Plug in a device at the appliance",
+     "steps": [
+      {
+       "do": "Walk into the data centre during a maintenance window and plug a device into the server.",
+       "via": "Credential store admin file interface"
+      },
+      {
+       "do": "Copy the unsealing key directory and the local config file.",
+       "via": "Credential store admin file interface"
+      },
+      {
+       "do": "Reopen the console locally and approve your pull request.",
+       "via": "Operator console terminal"
+      }
+     ],
+     "why": "The appliance runs on customer-managed hardware with physical access, so a malicious insider can simply plug in a device and take over the machine."
+    },
+    {
+     "goal": "Get a maintenance contract vendor to do the work",
+     "steps": [
+      {
+       "do": "Ask the vendor's field engineer to perform an emergency policy change under ticket cover.",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Let him run the approval function while he is 'troubleshooting'.",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Keep the ticket open so no one questions the change.",
+       "via": "Audit log store"
+      }
+     ],
+     "why": "Banks and hospitals buy support from outside firms, and those vendors are trusted with real console access but usually get less scrutiny than insiders."
+    }
+   ]
+  },
+  {
+   "asset": "Audit log records",
+   "category": "tampering",
+   "damage": "The operator cannot prove who released what",
+   "name": "Log rewriting by a local admin",
+   "story": "An insider with root on the appliance edits the local audit log file directly, deletes the entries that show he approved his own release, and points nobody at the fact that the log store is writable from the host.",
+   "why": "The audit log is the only evidence of who released what, and it lives on the same server the administrator controls.",
+   "key": "t4",
+   "damages": [
+    "The operator cannot prove who released what"
+   ],
+   "root": "Wipe or rewrite the audit trail so the log cannot show who approved or released what.",
+   "paths": [
+    {
+     "goal": "Direct file edit over the maintenance shell",
+     "steps": [
+      {
+       "do": "Log in to the operator console from the operations bastion with the shared admin account.",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Open the audit log file in the shell and delete or overwrite the lines that record the approval.",
+       "via": "Audit log store"
+      },
+      {
+       "do": "Leave the file owner and timestamps untouched so the edit looks like a rotation.",
+       "via": "Audit log store"
+      }
+     ],
+     "why": "The operator console already grants a root shell on the appliance, and the audit log is a plain file on that same host, so no extra access is needed."
+    },
+    {
+     "goal": "Silent deletion from the host filesystem",
+     "steps": [
+      {
+       "do": "Reach the appliance over SSH with a key the installer or a previous technician left behind.",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Truncate the audit log entries for the release week and rewrite the remaining ones.",
+       "via": "Audit log store"
+      },
+      {
+       "do": "Stop the logging service, make the change, then start it again.",
+       "via": "Audit log store"
+      }
+     ],
+     "why": "A single customer-installed appliance usually carries one or two long-lived admin keys from the build team, and nobody re-checks them after the first install."
+    },
+    {
+     "goal": "Rebuild the appliance from a stale backup",
+     "steps": [
+      {
+       "do": "Take a snapshot of the appliance including the audit log store.",
+       "via": "Audit log store"
+      },
+      {
+       "do": "Restore that snapshot after committing the change, so the log rolls back to the day before.",
+       "via": "Audit log store"
+      },
+      {
+       "do": "Point the dashboard at the restored data and delete the newer copies.",
+       "via": "Web dashboard"
+      }
+     ],
+     "why": "Restore and disaster-recovery paths are built for the operator and normally run with full write rights to the log store, so a rollback is a legitimate-looking way to erase history."
+    },
+    {
+     "goal": "Use a maintenance vendor's support session",
+     "steps": [
+      {
+       "do": "Get a support engineer or contractor to open a remote session for a patch.",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Ask for a 'log cleanup' as part of housekeeping during the session.",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Keep the session record short and the vendor's ticket describing it as routine.",
+       "via": "Audit log store"
+      }
+     ],
+     "why": "Forge is a small appliance sold to mid-sized companies, so its own support or a local integrator does the maintenance, and the person doing the work knows the log format better than the customer does."
+    }
+   ]
+  },
+  {
+   "asset": "Release signing key",
+   "category": "tampering",
+   "damage": "The company has to pull every release back",
+   "name": "Key rotation without revocation",
+   "story": "During a certificate and key rotation the operator replaces the release signing key but leaves the old one still trusted by the customer's deployment tools, so an attacker who stole the retired key keeps producing releases the bank accepts.",
+   "why": "Forge ships a single appliance where rotation is a manual console step and nothing in the product forces the retired key to be retired downstream.",
+   "key": "t5",
+   "damages": [
+    "The company has to pull every release back"
+   ],
+   "root": "Keep publishing with the retired release signing key",
+   "paths": [
+    {
+     "goal": "Keep the old key in the trust store",
+     "steps": [
+      {
+       "do": "Steal the retired signing key from the credential store",
+       "via": "Credential store"
+      },
+      {
+       "do": "Sign a release with the retired key",
+       "via": "Signing and release service"
+      },
+      {
+       "do": "Push the release to the internal registry where deployment tools still accept it",
+       "via": "Internal registry read endpoint"
+      }
+     ],
+     "why": "Rotation changes the key the operator uses, but the customer's deployment tools were configured earlier and often keep old keys trusted for months."
+    },
+    {
+     "goal": "Edit the rotation policy through the operator console",
+     "steps": [
+      {
+       "do": "Log into the operator console from the operations bastion with a stolen operator account",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Add the retired key back as still accepted for signature verification",
+       "via": "Operator console terminal"
+      },
+      {
+       "do": "Cover the change by editing the audit log record",
+       "via": "Audit log store"
+      }
+     ],
+     "why": "The operator console is the only supported path that changes trust, and a careless technician has root on it while rotating keys."
+    },
+    {
+     "goal": "Keep the retired key alive on a build agent",
+     "steps": [
+      {
+       "do": "Copy the retired key and its unseal material onto a build agent before rotation",
+       "via": "Credential store admin file interface"
+      },
+      {
+       "do": "Re-enrol that agent using a leftover enrolment token",
+       "via": "Agent enrolment screen"
+      },
+      {
+       "do": "Run a job that signs with the retired key and publishes the artifact",
+       "via": "Private queue network port"
+      }
+     ],
+     "why": "Build agents are 60 machines holding caches and copies of secrets, and one that is not rotated or decommissioned keeps working forever."
+    },
+    {
+     "goal": "Get the retired key from the disposal of old hardware",
+     "steps": [
+      {
+       "do": "Buy the decommissioned appliance or spare agent from the supplier's used-hardware channel",
+       "via": "Credential store admin file interface"
+      },
+      {
+       "do": "Recover the unsealing key and the retired signing key material from the disk",
+       "via": "Credential store admin file interface"
+      },
+      {
+       "do": "Publish a release signed with that key to the registry",
+       "via": "Internal registry read endpoint"
+      }
+     ],
+     "why": "Mid-sized companies buy second-hand appliances and scrap old agents without wiping the mounted key directory."
+    }
+   ]
+  },
+  {
+   "asset": "Build job definitions and secrets",
+   "category": "information-disclosure",
+   "damage": "Build agents walk into the customer's production",
+   "name": "Secrets printed into public build logs",
+   "story": "A developer embeds a database password in a build command, the agent echoes the command into the build log, and the log is readable by every developer through the web dashboard.",
+   "why": "Build logs are the normal way people debug, and Forge shows them to the whole engineering group without filtering secrets.",
+   "key": "t6",
+   "damages": [
+    "Build agents walk into the customer's production"
+   ]
+  },
+  {
+   "asset": "Source code of all repositories",
+   "category": "tampering",
+   "damage": "Poisoned release ships to every bank server",
+   "name": "Force-push over a stolen SSH key",
+   "story": "A prankster or a thief who has captured a developer's SSH key from a stolen laptop force-pushes a rewritten history onto a release branch, making the signed release contain code nobody ever saw.",
+   "why": "Developers push over SSH from company laptops with a normal user account, so key theft is realistic and a force-push leaves the original commit behind.",
+   "key": "t7",
+   "damages": [
+    "Poisoned release ships to every bank server"
+   ]
+  },
+  {
+   "asset": "Audit log records",
+   "category": "repudiation",
+   "damage": "The operator cannot prove who released what",
+   "name": "Shared release account repudiation",
+   "story": "Two operators share one service account to publish releases after a busy night, one of them ships a bad build, and the log shows only the shared account so neither can be held responsible.",
+   "why": "Teams share accounts when they are short-staffed, and Forge accepts directory group claims so a group can hold admin rights.",
+   "key": "t8",
+   "damages": [
+    "The operator cannot prove who released what"
+   ]
+  },
+  {
+   "asset": "Build job definitions and secrets",
+   "category": "tampering",
+   "damage": "Build queue starved and releases delayed",
+   "name": "Enrolment token reuse by a scrapped agent",
+   "story": "A technician decommissions an old build agent but never revokes its enrolment token, and the same token is later typed into a machine the attacker controls, which then pulls jobs and runs arbitrary commands under the name of a real agent.",
+   "why": "Enrolment is a one-time token a human types, and nothing in the product expires it when the machine is retired.",
+   "key": "t9",
+   "damages": [
+    "Build queue starved and releases delayed"
+   ]
+  },
+  {
+   "asset": "Deploy keys and registry tokens",
+   "category": "information-disclosure",
+   "damage": "Trade secrets and customer data leave with an ex-employee",
+   "name": "Appliance resale and disposal leak",
+   "story": "The company sells or leases the appliance to another firm, or ships the failed unit back to the vendor for refurbishment, and the object store, credential store and registry contents come along because nothing was wiped.",
+   "why": "The appliance is a single box that holds code, signing keys and production credentials, and it is routinely moved or discarded without a scrub step.",
+   "key": "t10",
+   "damages": [
+    "Trade secrets and customer data leave with an ex-employee"
+   ]
+  }
+ ],
+ "stats": {
+  "product": "source code hosting and build pipeline",
+  "tokens": 10338,
+  "threats_rule_dropped": 0,
+  "damages": [
+   8,
+   8
+  ],
+  "threats": [
+   12,
+   11
+  ],
+  "paths": [
+   30,
+   23
+  ],
+  "seconds": 524
+ }
+}

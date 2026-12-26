@@ -127,13 +127,19 @@ impl AiAuditLog {
         id
     }
 
-    /// Updates the human decision (`Accepted` / `Rejected`) on an existing entry.
-    pub fn set_decision(&self, entry_id: u64, decision: AiDecision) -> bool {
+    /// Updates the human decision (`Accepted` / `Rejected`) on a proposal,
+    /// only if it was made to `user` when one is given.
+    pub fn set_decision(&self, entry_id: u64, user: Option<&str>, decision: AiDecision) -> bool {
         let mut g = self
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(entry) = g.entries.iter_mut().find(|e| e.id == entry_id) {
+        // `Denied` and `Failed` entries showed the user nothing to decide on.
+        if let Some(entry) = g.entries.iter_mut().find(|e| {
+            e.id == entry_id
+                && user.is_none_or(|u| e.user == truncate(u, 128))
+                && !matches!(e.decision, AiDecision::Denied | AiDecision::Failed)
+        }) {
             entry.decision = decision;
             true
         } else {

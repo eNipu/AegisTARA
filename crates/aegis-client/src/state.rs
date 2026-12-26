@@ -29,6 +29,8 @@ pub enum ConnectionView {
         engine_ok: bool,
         /// The server's license, if it reports one.
         license: Option<LicenseView>,
+        /// An administrator has switched the AI features on.
+        ai_enabled: bool,
     },
     /// Not reachable; the session keeps retrying.
     Offline {

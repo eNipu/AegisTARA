@@ -48,6 +48,8 @@ pub struct SftExample {
     pub lang: String,
     /// Source item or scenario identifier.
     pub source_id: String,
+    /// The attack tree it was cut from; decides the split (see `split_of`).
+    pub tree: String,
     /// Input prompt ending with the task control token.
     pub prompt: String,
     /// Target DSL completion ending with `<|end|>` or `<|out_of_domain|>`.
@@ -68,6 +70,8 @@ pub struct MlxRow<'a> {
 pub struct Gear1Example {
     /// Deterministic ID.
     pub id: String,
+    /// The attack tree it was cut from; decides the split (see `split_of`).
+    pub tree: String,
     /// Language (`en` or `ja`).
     pub lang: String,
     /// Asset interfaces (`can`, `obd`, `cellular`, `ethernet`, `debug-port`, ...).
@@ -195,6 +199,7 @@ impl CompiledDataset {
                     &mut embedded_sft,
                     &mut gear1,
                 )?;
+                tag(&item.id, &mut embedded_sft, &mut gear1);
             }
 
             // 2. Expand curated embedded seed scenarios (`src/corpus.rs`).
@@ -203,11 +208,13 @@ impl CompiledDataset {
                 .filter(|s| include_japanese || s.lang == "en")
             {
                 compile_seed_scenario(&verifier, scen, &mut embedded_sft, &mut gear1)?;
+                tag(scen.id, &mut embedded_sft, &mut gear1);
             }
 
             // 3. Expand MITRE EMB3D + MITRE CAPEC open-catalog scenarios (`packs/open_cyber_en.json`).
             for open_scen in &open_scenarios {
                 compile_open_catalog_scenario(&verifier, open_scen, &mut embedded_sft, &mut gear1)?;
+                tag(&open_scen.tree.label, &mut embedded_sft, &mut gear1);
             }
             compile_open_catalog_threat_groups(&verifier, &open_scenarios, &mut embedded_sft)?;
 
@@ -227,6 +234,7 @@ impl CompiledDataset {
                         &mut embedded_sft,
                     )?;
                 }
+                tag(&item.id, &mut embedded_sft, &mut gear1);
             }
 
             let mut seen_embedded = std::collections::BTreeSet::new();
@@ -250,11 +258,13 @@ impl CompiledDataset {
                 .filter(|s| include_japanese || s.lang == "en")
             {
                 compile_seed_scenario(&verifier, scen, &mut web_sft, &mut gear1)?;
+                tag(scen.id, &mut web_sft, &mut gear1);
             }
 
             // 2. Expand MITRE CAPEC Web/API open-catalog scenarios (`packs/open_cyber_web_api_en.json`).
             for open_scen in &open_scenarios {
                 compile_open_catalog_scenario(&verifier, open_scen, &mut web_sft, &mut gear1)?;
+                tag(&open_scen.tree.label, &mut web_sft, &mut gear1);
             }
             compile_open_catalog_threat_groups(&verifier, &open_scenarios, &mut web_sft)?;
 
@@ -334,7 +344,7 @@ impl CompiledDataset {
                 completion: &ex.completion,
             };
             let mlx_line = serde_json::to_string(&row).map_err(std::io::Error::other)?;
-            match split_bucket(&ex.id) {
+            match split_of(tree_of(ex)) {
                 Split::Train => {
                     mlx_train.push_str(&mlx_line);
                     mlx_train.push('\n');
@@ -368,7 +378,7 @@ impl CompiledDataset {
         let mut g1_test = String::new();
         for ex in &self.gear1_examples {
             let line = serde_json::to_string(ex).map_err(std::io::Error::other)?;
-            match split_bucket(&ex.id) {
+            match split_of(&ex.tree) {
                 Split::Train => {
                     g1_train.push_str(&line);
                     g1_train.push('\n');
@@ -390,9 +400,16 @@ impl CompiledDataset {
         let mut dpo_train = String::new();
         let mut dpo_valid = String::new();
         let mut dpo_test = String::new();
+        let trees: BTreeMap<&str, &str> = self
+            .sft_examples
+            .iter()
+            .map(|ex| (&*ex.id, tree_of(ex)))
+            .collect();
         for pair in &self.dpo_pairs {
+            // A pair's ID starts with the ID of the example it was made from.
+            let from = pair.id.split('-').next().unwrap_or_default();
             let line = serde_json::to_string(pair).map_err(std::io::Error::other)?;
-            match split_bucket(&pair.id) {
+            match split_of(trees.get(from).copied().unwrap_or(from)) {
                 Split::Train => {
                     dpo_train.push_str(&line);
                     dpo_train.push('\n');
@@ -426,9 +443,10 @@ enum Split {
     Test,
 }
 
-/// Deterministic 80% train / 10% valid / 10% test split based on hash byte.
-fn split_bucket(id_hex: &str) -> Split {
-    let byte = u8::from_str_radix(id_hex.get(0..2).unwrap_or("00"), 16).unwrap_or(0);
+/// 80% train, 10% valid, 10% test, by whole attack tree: the rows of one tree
+/// repeat its labels, so a split by row would test on what was learned.
+fn split_of(tree: &str) -> Split {
+    let byte = Sha256::digest(tree.as_bytes())[0];
     if byte < 204 {
         Split::Train
     } else if byte < 230 {
@@ -436,6 +454,26 @@ fn split_bucket(id_hex: &str) -> Split {
     } else {
         Split::Test
     }
+}
+
+/// Names the tree the rows added last came from.
+fn tag(tree: &str, sft: &mut [SftExample], gear1: &mut [Gear1Example]) {
+    // A tree and its translation are the same tree. (A catalog tree goes by
+    // its root label: both packs have some of them.)
+    let tree = tree.trim_end_matches("-en").trim_end_matches("-ja");
+    for slot in sft
+        .iter_mut()
+        .map(|e| &mut e.tree)
+        .chain(gear1.iter_mut().map(|e| &mut e.tree))
+        .filter(|slot| slot.is_empty())
+    {
+        tree.clone_into(slot);
+    }
+}
+
+/// The tree of `ex`. A threat list has none and is split by itself.
+fn tree_of(ex: &SftExample) -> &str {
+    if ex.tree.is_empty() { &ex.id } else { &ex.tree }
 }
 
 fn compile_library_item(
@@ -1004,6 +1042,7 @@ fn push_sft(
         task,
         lang: lang.to_owned(),
         source_id: source_id.to_owned(),
+        tree: String::new(),
         prompt,
         completion,
     });
@@ -1036,6 +1075,7 @@ fn push_gear1(
     ));
     out.push(Gear1Example {
         id,
+        tree: String::new(),
         lang: lang.to_owned(),
         interfaces: interfaces.to_vec(),
         stride: stride.to_owned(),
@@ -1067,7 +1107,7 @@ fn compute_stats(sft: &[SftExample], gear1: &[Gear1Example], dpo: &[DpoPair]) ->
         ..DatasetStats::default()
     };
     for ex in sft {
-        match split_bucket(&ex.id) {
+        match split_of(tree_of(ex)) {
             Split::Train => stats.train_count += 1,
             Split::Valid => stats.valid_count += 1,
             Split::Test => stats.test_count += 1,
@@ -1109,6 +1149,26 @@ mod tests {
         let bilingual = CompiledDataset::build_verified_with_options(true)
             .expect("bilingual dataset must also pass verification");
         assert!(bilingual.stats.by_lang.contains_key("ja"));
+    }
+
+    #[test]
+    fn no_tree_is_in_two_splits() {
+        let ds = CompiledDataset::build_verified_for_domain(DomainProfile::All, true)
+            .expect("dataset builds");
+        // The path in `context_text` starts with the label of the root.
+        let mut split_of_root = BTreeMap::new();
+        for ex in &ds.gear1_examples {
+            assert_ne!(ex.tree, "");
+            let root = ex.context_text.split(" [").next().unwrap_or_default();
+            let split = split_of(&ex.tree);
+            let first = *split_of_root.entry(root).or_insert(split);
+            assert_eq!(first, split, "{root}");
+        }
+        let held_out = split_of_root
+            .values()
+            .filter(|s| **s != Split::Train)
+            .count();
+        assert!(held_out * 10 > split_of_root.len(), "{held_out}");
     }
 
     #[test]

@@ -1,20 +1,66 @@
-# `aegis-ai`: In-House Compact TARA & Attack Tree Model Subproject
+# `aegis-ai`: research kit for attack-tree models
 
-This subproject builds **Aegis-Core**, an in-house, domain-restricted AI engine for `AegisTARA` designed to:
+**Nothing here runs in the product.** The app's step suggestions come from a small table
+(`crates/aegis-client/src/suggest.rs`), and the server's AI features use a general language
+model through the gateway (`tools/assist-model/README.md`). This kit is kept because its
+data builder and its verifier are useful for the next attempt.
 
-1. **Autocompiler / Predictive Attack Tree Completion:** Predict missing sibling steps, expand leaf steps into `AND` / `OR` / `SEQ_AND` subtrees, draft candidate attack trees from threat scenarios, and bind template slots (`{ecu}`, `{bus}`, `{function}`).
-2. **Related TARA Components:** Propose threat scenarios (with STRIDE categories and UN R155 Annex 5 / MITRE CAPEC / MITRE EMB3D / CWE citations) and damage scenarios from assets, security properties, and interfaces.
-3. **Strict Domain Purity:** Hold **only** cybersecurity and TARA knowledge and immediately refuse out-of-domain prompts with `<|out_of_domain|>`.
-4. **CPU-First Speed & Compact Size:** Run in **~93 µs (0.093 ms) on CPU** for structural/catalog/ghost-node predictions (Gear 1, **~4.8 MB**) and **~120 ms on CPU** for open-ended prose/subtree drafting (Gear 2, **~95–210 MB** 4-bit quantized), trained locally on an **Apple M2 Max (32 GB unified memory)**.
-5. **Deterministic Engine Guarantee (`D6`, `D12`):** Every training example and runtime output is validated through `crates/aegis-model` (`AttackTree`, `Methodology`, `evaluate`, `Project::lint`). The AI never computes risk or feasibility scores; the deterministic engine does.
+## What is in it
 
-See [docs/ai-model-playbook.md](../../docs/ai-model-playbook.md) for the end-to-end data evaluation, engineering, public-source dataset creation, training, review, and verification guidelines.
+| Part | Files | State |
+|---|---|---|
+| Text form of attack trees and threats, both ways | `src/dsl.rs` | works, tested |
+| Verifier: a candidate must be a valid tree of the methodology and pass the linter | `src/verifier.rs` | works, tested |
+| Source trees: 18 written by us, 166 made by a script from MITRE EMB3D and CAPEC; Web/API set with `--domain web-api` | `src/corpus.rs`, `packs/`, `scripts/fetch_open_cyber_catalogs.py` | works |
+| Data builder: cuts trees into training rows and splits them **by whole tree** | `src/dataset.rs`, `src/dpo.rs` | works, tested |
+| Gear 1: a small linear model that predicts the next step | `scripts/train_gear1_scratch.py`, `src/predictor.rs` | measured, **not good enough** (below) |
+| Gear 2: fine-tuning a 135M–500M language model on the tree text | `scripts/train_gear2_mlx.sh`, `scripts/prune_vocab.py` | frozen; it was never measured |
 
----
+## Gear 1, measured on 2026-12-25
 
-## Subproject Task Breakdown (Backlog & Status)
+Rows of trees that were not in training (`scripts/eval_unseen_trees.py`). "Guess" always
+gives the most common answers of the training rows.
 
-The roadmap is broken down into **12 verifiable tasks** across 5 milestones:
+| | Catalog trees: 559 rows of 38 trees | Trees written by people: 192 rows of 18 trees |
+|---|---|---|
+| Step label in the top 3 | 535 (95.7%), guess 142 (25.4%) | **33 (17.2%)**, guess 0 |
+| Step label first | 488 (87.3%), guess 51 (9.1%) | 27 (14.1%), guess 0 |
+| Feasibility first | 481 (86.0%), guess 262 (46.9%) | 117 (60.9%), guess 77 (40.1%) |
+| Catalog reference first | 512 (91.6%), guess 201 (36.0%) | 63 (32.8%), guess 75 (39.1%) |
+
+How to read it:
+
+- The 95.7% is real but says little. The catalog trees come from one script and share one
+  template, so an unseen one repeats what was learned. 93% of all rows are of this kind.
+- On trees that people wrote, the model names the right step about one time in six, and its
+  catalog reference is worse than a guess. A label counts only if it is the same text, so a
+  good step in other words is counted as wrong; the ratings and references have no such excuse.
+- Earlier versions of this file reported about 95% from a split by row: the rows of one tree
+  were in training and in the test.
+- The "100% verifier pass rate" of `aegis-ai eval` is measured after the verifier removed
+  what it refuses. It says the filter works, not that the model is right.
+
+**Decided (ADR 0081):** the model is not shipped, and the app no longer looks for a model
+file. The next attempt needs trees written by people, for example accepted and edited
+suggestions of customers who agreed to it, not more generated rows.
+
+## Use
+
+```sh
+cargo test --manifest-path tools/aegis-ai/Cargo.toml
+cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- generate --out-dir tools/aegis-ai/data
+python3 tools/aegis-ai/scripts/eval_unseen_trees.py          # the table above
+python3 tools/aegis-ai/scripts/train_gear1_scratch.py        # writes artifacts/gear1_model.json
+cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- eval
+```
+
+`generate`, `stats` take `--domain embedded|web-api|all`. `verify-dsl <text>` checks one
+candidate, `predict` shows what Gear 1 suggests for a context.
+
+## Task history
+
+The tasks as they were planned and closed. The accuracy figures in AI-06 and the pass rate in
+AI-11 come from the split by row and from after the filter; the table at the top replaces them.
 
 | ID | Task | Deliverable | Status |
 |---|---|---|---|
@@ -31,55 +77,6 @@ The roadmap is broken down into **12 verifiable tasks** across 5 milestones:
 | **AI-11** | **Pure-Rust Gear 1 CPU Inference Engine** | `src/predictor.rs`: Loads `artifacts/gear1_model.json` in pure Rust and executes multi-head prediction + Best-of-N verifier filtering in **93.2 µs/query** on CPU with a **100.0% verifier pass rate**. | **Done** |
 | **AI-12** | **End-to-End Evaluation & Prediction CLI** | `src/main.rs` (`predict`, `eval`): Evaluates held-out test splits and emits verifier-approved ghost-node completions ready for `Provenance::ai` insertion. | **Done** |
 
----
-
-## Future Model Iteration Backlog
-
 | ID | Task | Scope | Status |
 |---|---|---|---|
 | **AI-13** | **Web / API / Cloud Application TARA Corpus & Model Head** | `src/corpus.rs` (`DomainProfile`, `web_api_seed_scenarios`, `open_catalog_web_api_scenarios`), `src/dataset.rs` (`build_verified_for_domain`), `src/verifier.rs` (`Verifier::stride_services_cloud`), `src/main.rs` (`--domain embedded\|web-api\|all`), `scripts/fetch_open_cyber_catalogs.py` (`--domain web-api` -> `packs/open_cyber_web_api_en.json`): Opt-in Web/API/Cloud profile covering BOLA/IDOR, OAuth2/OIDC JWT bypass, Cloud IMDSv1 SSRF, SQL/GraphQL/OS command injection, API rate-limit/GraphQL batching DoS, Cloud IAM role assumption & cross-tenant storage misconfiguration, and 60 MITRE CAPEC Web/API execution-flow trees verified against `stride-services-cloud` (aligned with `factory/backlog.md` job `112-catalog-packs`), while keeping `--domain embedded` 100% isolated by default. | **Done** |
-
----
-
-## Quick Start on Your MacBook Pro (Apple M2 Max, 32 GB)
-
-### 1. Fetch Open-Source MITRE Catalogs & Generate Verified Datasets
-
-From the repository root:
-
-```sh
-python3 tools/aegis-ai/scripts/fetch_open_cyber_catalogs.py
-cargo test --manifest-path tools/aegis-ai/Cargo.toml
-cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- generate --out-dir tools/aegis-ai/data
-cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- stats
-```
-
-For the opt-in **Web / API / Cloud** domain (`stride-services-cloud`, Task AI-13 / E6), pass `--domain web-api` (or `--domain all` for a combined corpus):
-
-```sh
-python3 tools/aegis-ai/scripts/fetch_open_cyber_catalogs.py --domain web-api
-cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- generate --domain web-api --out-dir tools/aegis-ai/data-web-api
-cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- stats --domain web-api
-```
-
-### 2. Prune Domain Vocabulary & Train Gear 1 From Scratch
-
-```sh
-python3 tools/aegis-ai/scripts/prune_vocab.py
-python3 tools/aegis-ai/scripts/train_gear1_scratch.py --epochs 20
-```
-
-### 3. Benchmark & Run Pure-Rust CPU Inference (`eval` & `predict`)
-
-```sh
-cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- eval
-cargo run --release --manifest-path tools/aegis-ai/Cargo.toml -- predict \
-  --interfaces "debug-port,jtag" --stride "tampering" --parent-gate "or" --depth 2 --sibling-index 1 \
-  "Execute Power Consumption Analysis Side Channel (TID-101) [SEQ_AND] -> Exploit Power Consumption Analysis Side Channel weakness (TID-101) [OR] :: Trigger Power Consumption Analysis Side Channel condition on Zone Controller & HSM Hardware Module"
-```
-
-### 4. Fine-Tune & Fuse Gear 2 (`SmolLM2-135M/360M` or `Qwen2.5-0.5B`) with Apple `MLX`
-
-```sh
-sh tools/aegis-ai/scripts/train_gear2_mlx.sh
-```

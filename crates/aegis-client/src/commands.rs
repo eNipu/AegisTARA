@@ -5467,13 +5467,13 @@ pub enum Command {
     /// its size and SHA-256 against the signed manifest, and say where it is
     /// (the answer is a notice). Nothing is run.
     DownloadUpdate,
-    /// Synthesizes predictive ghost attack-tree steps for the shown tree (or
-    /// selected node) using the local Aegis-Core Gear 1 engine (job 089).
+    /// Proposes attack steps for the shown tree (or the selected node), see
+    /// [`crate::suggest`] (job 089).
     SuggestTreeNodes,
-    /// Reviews suggestions for an explicitly identified tree.
-    ReviewTreeSuggestions {
-        tree: aegis_model::TreeId,
-        action: crate::suggest::TreeSuggestionAction,
+    /// Asks for suggestions in one place of the project, or reviews them.
+    ReviewSuggestions {
+        place: crate::suggest::SuggestionPlace,
+        action: crate::suggest::SuggestionAction,
     },
     /// Accepts one pending suggestion by its position in
     /// [`crate::state::ProjectView::suggestions`].

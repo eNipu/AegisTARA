@@ -2,18 +2,25 @@
 //! calling Connectors, Service Accounts, and AI Gateway RPCs on `aegis-server`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use aegis_auth::http::HyperClient;
+use aegis_client::commands::Command;
 use aegis_client::connection::{Connection, DevLogin};
-use aegis_model::{AssetId, ElementRef, Methodology, Op, OpCodec, Project, Provenance};
+use aegis_client::sample::sample_ops;
+use aegis_client::session::{Session, SessionConfig};
+use aegis_client::state::{ConnectionView, Mode, SyncView, ViewModel};
+use aegis_client::suggest::{SuggestionAction, SuggestionPlace};
+use aegis_model::{AssetId, ComponentId, ElementRef, Methodology, Op, OpCodec, Provenance};
 use aegis_proto as pb;
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
-use aegis_server::ai_gateway::audit::AiAuditRetention;
-use aegis_server::ai_gateway::{AiGateway, GatewayKey};
+use aegis_server::ai_gateway::audit::{AiAuditRetention, AiDecision};
+use aegis_server::ai_gateway::{AiFeature, AiGateway, GatewayKey, prompt};
 use aegis_server::auth_layer::{AuthLayer, DevAuthn, WithServiceTokens};
 use aegis_server::config::ServerConfig;
 use aegis_server::connector::ConnectorRegistry;
 use aegis_server::connector::secret::SecretKey;
+use aegis_server::golden::Version;
 use aegis_server::methodologies::Methodologies;
 use aegis_server::service_accounts::ServiceAccountStore;
 use aegis_server::{AegisService, MemoryStore, Registry, server};
@@ -34,7 +41,7 @@ impl Drop for MockLlm {
 }
 
 impl MockLlm {
-    async fn start(asset_cite: String) -> Self {
+    async fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
         let handle = tokio::spawn(async move {
@@ -42,7 +49,6 @@ impl MockLlm {
                 let Ok((mut sock, _)) = listener.accept().await else {
                     break;
                 };
-                let asset_cite = asset_cite.clone();
                 tokio::spawn(async move {
                     let mut buf = vec![0_u8; 64 * 1024];
                     let Ok(n) = sock.read(&mut buf).await else {
@@ -51,25 +57,23 @@ impl MockLlm {
                     if n == 0 {
                         return;
                     }
-                    let req = String::from_utf8_lossy(&buf[..n]);
-                    let content = if req.contains("Translate the following") {
-                        json!({
-                            "translated_text": "ECUブートローダー署名鍵"
-                        })
-                    } else {
-                        json!({
-                            "summary": "Executive summary covering 1 asset.",
-                            "citations": [asset_cite],
-                            "counts": {
-                                "components": 0,
-                                "assets": 1,
-                                "damage_scenarios": 0,
-                                "threat_scenarios": 0,
-                                "controls": 0,
-                                "requirements": 0
-                            }
-                        })
-                    };
+                    // Every text the request's schema asks for.
+                    let content = json!({
+                        "overview": "The item keeps the key of a bootloader.",
+                        "translated_text": "ECUブートローダー署名鍵",
+                        "threats": [{
+                            "key": "Bootloader Key / information-disclosure",
+                            "name": "Key read from the flash",
+                            "story": "A workshop thief reads the flash with a debugger.",
+                            "damage": "new",
+                            "why": "The key is in every unit."
+                        }],
+                        "paths": [{
+                            "goal": "Clone a stolen key",
+                            "steps": [{ "do": "Borrow the key", "via": "Main board" }, { "do": "Copy it", "via": "Main board" }],
+                            "why": "Nobody notices a copy."
+                        }]
+                    });
                     let body = json!({
                         "choices": [{
                             "message": {
@@ -95,7 +99,9 @@ impl MockLlm {
     }
 }
 
-async fn start_test_server() -> (String, tokio::task::JoinHandle<()>) {
+type Gateway = Arc<AiGateway<HyperClient>>;
+
+async fn start_test_server() -> (String, Gateway, tokio::task::JoinHandle<()>) {
     let store = Arc::new(MemoryStore::new());
     let meths = Arc::new(Methodologies::builtin().expect("builtin"));
     let registry = Arc::new(Registry::new(
@@ -105,15 +111,26 @@ async fn start_test_server() -> (String, tokio::task::JoinHandle<()>) {
     ));
     let connectors = ConnectorRegistry::new(SecretKey::generate().expect("key"), None);
     let service_accounts = ServiceAccountStore::new(None);
-    let gateway = Arc::new(AiGateway::new(
-        HyperClient::new(),
-        GatewayKey::generate().expect("key"),
-        AiAuditRetention::default(),
-    ));
+    let gate = AiFeature::ALL
+        .into_iter()
+        .map(|feature| Version {
+            feature: feature.as_str().into(),
+            prompt: prompt::version(feature),
+            model: "local-mock/local-model".into(),
+        })
+        .collect();
+    let gateway = Arc::new(
+        AiGateway::new(
+            HyperClient::new(),
+            GatewayKey::generate().expect("key"),
+            AiAuditRetention::default(),
+        )
+        .with_golden_gate(gate),
+    );
     let service = AegisService::new(registry)
         .with_connectors(connectors)
         .with_service_accounts(service_accounts.clone())
-        .with_ai_gateway(gateway);
+        .with_ai_gateway(Arc::clone(&gateway));
     let public = AccountsService::new(None, LoginOptions::development("Test"));
     let layer = AuthLayer::new(
         Arc::new(WithServiceTokens {
@@ -129,12 +146,12 @@ async fn start_test_server() -> (String, tokio::task::JoinHandle<()>) {
             .serve_with_incoming(TcpListenerStream::new(listener))
             .await;
     });
-    (format!("http://{addr}"), handle)
+    (format!("http://{addr}"), gateway, handle)
 }
 
 #[tokio::test]
 async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
-    let (url, server_handle) = start_test_server().await;
+    let (url, _, server_handle) = start_test_server().await;
 
     let admin = Connection::connect(&url, Arc::new(DevLogin::new("admin", true)))
         .await
@@ -191,10 +208,6 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
         properties: meth.all_properties(),
         provenance: Provenance::human(Arc::from("alice"), 1),
     };
-    let mut local = Project::new(Arc::clone(&meth));
-    local.apply(add_op.clone()).expect("apply");
-    let (asset_idx, _, _) = local.assets().next().expect("asset");
-    let asset_cite = local.asset_visual_id(asset_idx).expect("vid");
 
     let codec = OpCodec::new(meth);
     let ops = vec![
@@ -213,7 +226,7 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
         .await
         .expect("submit");
 
-    let mock = MockLlm::start(asset_cite.clone()).await;
+    let mock = MockLlm::start().await;
     assert!(
         admin
             .set_ai_gateway_enabled(true)
@@ -236,7 +249,7 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
     assert!(listed.enabled);
     assert_eq!(listed.providers.len(), 1);
 
-    for feature in ["report_summary", "translation"] {
+    for feature in ["report_summary", "translation", "missed_threats"] {
         admin
             .set_ai_policy(pb::SetAiPolicyRequest {
                 classification: "internal".into(),
@@ -253,7 +266,11 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
         .draft_ai_report_summary(&proj.project_id, "internal")
         .await
         .expect("draft_ai_report_summary");
-    assert_eq!(summary.citations, vec![asset_cite]);
+    assert!(
+        summary
+            .summary
+            .starts_with("The item keeps the key of a bootloader.")
+    );
     assert_eq!(summary.engine_counts.expect("counts").assets, 1);
 
     let tr = author
@@ -270,10 +287,174 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
     assert_eq!(tr.translated_text, "ECUブートローダー署名鍵");
     assert!(!tr.encoded_op.is_empty());
 
+    let missed = author
+        .propose_ai_missed(&proj.project_id, "internal", "threats", "")
+        .await
+        .expect("propose_ai_missed");
+    let [idea] = &missed.ideas[..] else {
+        panic!("one idea: {:?}", missed.ideas)
+    };
+    assert_eq!(idea.title, "Key read from the flash");
+    assert_eq!(idea.reason, "The key is in every unit.");
+    author
+        .submit(&proj.project_id, &lease.token, 2, idea.encoded_ops.clone())
+        .await
+        .expect("the idea can be submitted as it is");
+    for (kind, threat) in [("everything", ""), ("paths", "no-id")] {
+        let refused = author
+            .propose_ai_missed(&proj.project_id, "internal", kind, threat)
+            .await;
+        assert!(refused.is_err(), "{kind}");
+    }
+
     author
         .record_ai_decision(tr.audit_id, true)
         .await
         .expect("record_ai_decision");
 
     server_handle.abort();
+}
+
+/// The button of the attack tree shows the model's paths with their reasons.
+#[tokio::test]
+async fn an_open_tree_gets_the_paths_of_the_model_or_the_built_in_steps() {
+    let (url, gateway, server_handle) = start_test_server().await;
+    let login = |name: &str, admin| Arc::new(DevLogin::new(name, admin));
+    let admin = Connection::connect(&url, login("admin", true))
+        .await
+        .expect("admin");
+    let alice = Connection::connect(&url, login("alice", false))
+        .await
+        .expect("alice");
+    let meth = Arc::new(Methodology::iso21434_r155().expect("iso21434"));
+    let id = alice
+        .create_project("Tree", meth.key())
+        .await
+        .expect("project")
+        .project_id;
+    let lease = alice.acquire(&id).await.expect("lease");
+    let codec = OpCodec::new(Arc::clone(&meth));
+    let mut ops = sample_ops(&meth, "alice", 1).expect("sample");
+    ops.push(Op::AddComponent {
+        id: ComponentId::new_v7(),
+        name: "Main board".into(),
+        parent: None,
+        provenance: Provenance::human("alice", 2),
+    });
+    let ops = ops
+        .iter()
+        .map(|op| codec.encode(op).expect("encode").into())
+        .collect();
+    alice.submit(&id, &lease.token, 0, ops).await.expect("sent");
+    alice.release(&id, &lease.token).await.expect("released");
+
+    let (session, _) = Session::start(&url, login("alice", false), SessionConfig::new("alice"));
+    until(&session, |vm| {
+        matches!(vm.connection, ConnectionView::Online { .. })
+    })
+    .await;
+    session.send(Command::OpenProject { id }).expect("sent");
+    until(&session, |vm| vm.project.is_some()).await;
+    session.send(Command::BeginEdit).expect("sent");
+    let open = until(&session, |vm| {
+        vm.project.as_ref().is_some_and(|p| p.mode == Mode::Editing)
+    })
+    .await;
+    let tree = {
+        let project = &open.project.as_ref().expect("open").snapshot;
+        let (_, _, threat) = project
+            .threat_scenarios()
+            .find(|(_, _, t)| t.attack_tree().is_some())
+            .expect("a threat with a tree");
+        let idx = threat.attack_tree().expect("tree");
+        project
+            .attack_trees()
+            .find(|(i, _, _)| *i == idx)
+            .expect("tree")
+            .1
+    };
+    let generate = || {
+        session
+            .send(Command::ReviewSuggestions {
+                place: SuggestionPlace::Tree(tree),
+                action: SuggestionAction::Generate {
+                    selected_node: None,
+                },
+            })
+            .expect("sent");
+    };
+    let rows = |vm: &ViewModel| vm.project.as_ref().expect("open").suggestions.clone();
+
+    // The gateway is off: the built-in steps.
+    generate();
+    let vm = until(&session, |vm| !rows(vm).is_empty()).await;
+    assert!(rows(&vm).iter().all(|r| r.kind == "Step"));
+
+    let mock = MockLlm::start().await;
+    admin.set_ai_gateway_enabled(true).await.expect("on");
+    admin
+        .set_ai_provider(pb::SetAiProviderRequest {
+            id: "local-mock".into(),
+            adapter: "openai_compatible".into(),
+            base_url: mock.base_url.clone(),
+            model: "local-model".into(),
+            data_leaves_company: false,
+            model_license: "Apache-2.0".into(),
+            api_key: "sk-local".into(),
+        })
+        .await
+        .expect("provider");
+    admin
+        .set_ai_policy(pb::SetAiPolicyRequest {
+            classification: "restricted".into(),
+            feature: "missed_paths".into(),
+            allowed: true,
+            provider_id: "local-mock".into(),
+            allow_external_data: false,
+        })
+        .await
+        .expect("policy");
+    generate();
+    let vm = until(&session, |vm| {
+        rows(vm).iter().any(|r| r.label == "Clone a stolen key")
+    })
+    .await;
+    let [row] = &rows(&vm)[..] else {
+        panic!("one path: {:?}", rows(&vm))
+    };
+    assert_eq!(row.kind, "SEQ gate");
+    assert!(row.detail.contains("Borrow the key"), "{}", row.detail);
+    assert_eq!(row.reason, "Nobody notices a copy.");
+
+    session
+        .send(Command::ReviewSuggestions {
+            place: SuggestionPlace::Tree(tree),
+            action: SuggestionAction::Accept(row.id),
+        })
+        .expect("sent");
+    until(&session, |vm| {
+        let project = vm.project.as_ref().expect("open");
+        project.suggestions.is_empty() && project.sync == SyncView::Synced
+    })
+    .await;
+    // The decision is on its way in a call of its own.
+    for _ in 0..50 {
+        let log = gateway.audit_log().recent(5);
+        if log.iter().any(|e| e.decision == AiDecision::Accepted) {
+            server_handle.abort();
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the decision is not in the log");
+}
+
+/// Waits until the view satisfies `ready`, or fails after five seconds.
+async fn until(session: &Session, ready: impl Fn(&ViewModel) -> bool) -> Arc<ViewModel> {
+    let mut rx = session.subscribe();
+    tokio::time::timeout(Duration::from_secs(5), rx.wait_for(|vm| ready(vm)))
+        .await
+        .expect("in time")
+        .expect("open")
+        .clone()
 }

@@ -363,6 +363,7 @@ fn license_lines_prefer_the_server_then_the_file() {
     let no_license = ConnectionView::Online {
         server_version: "1".into(),
         engine_ok: true,
+        ai_enabled: false,
         license: None,
     };
     assert_eq!(
@@ -400,6 +401,7 @@ fn license_lines_prefer_the_server_then_the_file() {
     let server = ConnectionView::Online {
         server_version: "1".into(),
         engine_ok: true,
+        ai_enabled: false,
         license: view,
     };
     let lines = license_lines(Some(&server), None, &c);

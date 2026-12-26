@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use tonic::transport::Server;
 
-/// Longest a unary call may run before the transport cancels it (R6).
-/// Streaming bodies (`OpenProject`) are not limited by it.
-pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest a unary call may run before the transport cancels it (R6), see
+/// [`call_limit`](aegis_proto::call_limit). Streaming bodies (`OpenProject`)
+/// are not limited by it.
+pub use aegis_proto::{AI_CALL_TIMEOUT, CALL_TIMEOUT};
 
 /// Most requests in flight on one connection.
 pub const MAX_CONCURRENT_PER_CONNECTION: usize = 64;
@@ -48,7 +49,8 @@ pub const TCP_KEEPALIVE: Duration = Duration::from_secs(60);
 pub fn builder() -> Server {
     Server::builder()
         .accept_http1(true)
-        .timeout(CALL_TIMEOUT)
+        // The longest of all; `router` limits each call by its path.
+        .timeout(AI_CALL_TIMEOUT)
         .concurrency_limit_per_connection(MAX_CONCURRENT_PER_CONNECTION)
         .max_concurrent_streams(Some(MAX_CONCURRENT_STREAMS))
         .initial_stream_window_size(Some(INITIAL_STREAM_WINDOW_SIZE))
@@ -60,13 +62,19 @@ pub fn builder() -> Server {
         .tcp_nodelay(true)
 }
 
-/// The layers every request passes, outermost first: the health probe,
-/// gRPC-Web translation, then authentication.
+/// The layers every request passes, outermost first: the call limit, the
+/// health probe, gRPC-Web translation, then authentication.
 pub type Layers<A> = tower::layer::util::Stack<
     crate::auth_layer::AuthLayer<A>,
     tower::layer::util::Stack<
         tonic_web::GrpcWebLayer,
-        tower::layer::util::Stack<crate::health::HealthLayer, tower::layer::util::Identity>,
+        tower::layer::util::Stack<
+            crate::health::HealthLayer,
+            tower::layer::util::Stack<
+                crate::call_limit::CallLimitLayer,
+                tower::layer::util::Identity,
+            >,
+        >,
     >,
 >;
 
@@ -80,6 +88,7 @@ pub fn router<S: crate::ProjectStore, A: crate::auth_layer::Authn>(
     auth: crate::auth_layer::AuthLayer<A>,
 ) -> tonic::transport::server::Router<Layers<A>> {
     builder()
+        .layer(crate::call_limit::CallLimitLayer)
         .layer(crate::health::HealthLayer)
         .layer(tonic_web::GrpcWebLayer::new())
         .layer(auth)

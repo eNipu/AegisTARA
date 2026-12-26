@@ -8,7 +8,8 @@
 //! addresses unless told otherwise (`allow_insecure_http`). Tokens never go
 //! over cleartext to another host.
 //!
-//! Limits (R6): 10 s per request, 1 MiB per response body, no redirects.
+//! Limits (R6): 10 s per request unless [`HyperClient::with_timeout`] says
+//! otherwise, 1 MiB per response body, no redirects.
 
 use std::future::Future;
 use std::time::Duration;
@@ -189,6 +190,14 @@ impl HyperClient {
             timeout: Duration::from_secs(10),
             allow_insecure_http: false,
         }
+    }
+
+    /// Waits up to `timeout` for a whole answer instead of 10 s, for a server
+    /// that works on it (a language model).
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     /// Also allows cleartext `http://` to non-loopback hosts. For a lab
