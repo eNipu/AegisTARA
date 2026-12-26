@@ -1,6 +1,8 @@
 //! The `aegis-workbench` binary: opens the workbench window.
 
 #![forbid(unsafe_code)]
+// A release build on Windows opens no console window behind the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn main() {

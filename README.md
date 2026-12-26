@@ -83,8 +83,14 @@ reasons** says why an entry belongs there.
 
 Download the app for macOS or Windows from the
 [releases page](https://github.com/eNipu/AegisTARA/releases). It is not signed by Apple or
-Microsoft yet, so your system warns the first time you open it. If the page has no
-release yet, or to build it yourself, use [Rust](https://rustup.rs) 1.100.1 or newer:
+Microsoft yet, so your system stops it the first time:
+
+- **Mac** (Apple Silicon): open the app once, then choose **Open Anyway** in System
+  Settings, Privacy & Security.
+- **Windows**: choose **More info**, then **Run anyway**.
+
+If the page has no release yet, or to build the app yourself, use
+[Rust](https://rustup.rs) 1.100.1 or newer:
 
 ```sh
 git clone https://github.com/eNipu/AegisTARA.git
