@@ -332,7 +332,7 @@ Later:
 - [x] Translation of element text through the gateway into the content language fields, reviewed by the user before it is kept (AI-09) (093-ai-translation)
 - [x] Workspace files on the `large` reference project: build a 100,000-node placeholder project in the benchmark kit, measure workspace write, read and peak memory against the 1.0 s open budget, and add the figures to ADR 0065 (follow-up to 162d)
 - [x] Project creation: choose the methodology once when the project is created; no control to change it afterwards (D42)
-- [ ] GPUI spike on Windows: set up a Windows VM or laptop, build `spikes/gpui-shell` from branch `factory/181-shell-spike`, run `measure.ps1` at the machine and over RDP, fill the Windows rows of `RESULTS.md`, and turn the provisional result in ADR 0066 and D37 into a final pass or fail (follow-up to 181; does not block 182 per owner 2026-11-18; required evidence before claiming Windows/RDP support)
+- [ ] GPUI spike on Windows: set up a Windows VM or laptop, get the prototype back with `git checkout 20b5154 -- spikes/gpui-shell`, run `measure.ps1` at the machine and over RDP, fill the Windows rows of `RESULTS.md`, and turn the provisional result in ADR 0066 and D37 into a final pass or fail (follow-up to 181; does not block 182 per owner 2026-11-18; required evidence before claiming Windows/RDP support)
 
 ### Documentation (after implementation)
 
@@ -363,12 +363,11 @@ Lines here are marked `[waiting]`, so `/factory next` never takes them. Move a l
 
 ## Owner tasks (not factory jobs)
 
-Lines here are marked `[owner]`. They need a person, money or a contract, not code. Sources: `docs/brainstorm-product-v2.md` sections 9 and 11, `docs/decisions.md` Open.
+Lines here are marked `[owner]`. They need a person, money or a contract, not code. Business tasks (company, partners, insurance, events) are kept outside the public repository.
 
 - [owner] One real TARA from start to report in the current app (architecture review 2026-11-11): note every point where the work stops or needs a workaround, and reorder this backlog from that list before more features are built
-- [owner] Editions and pricing (Professional, Project, Team) mapped to license token features: proposed in `COMMERCIAL.md` on 2026-12-23, to be confirmed before the page is published
 - [owner] Professional translator for the UI, manuals and website in Japanese, with the glossary from job 068
-- [owner] Website: `site/` is written in English and Japanese; confirm the prices in `COMMERCIAL.md`, then turn on GitHub Pages (`docs/release-checklist.md`, Website). Sample videos in both languages
+- [owner] Website: `site/` is written in English and Japanese; turn on GitHub Pages (`docs/release-checklist.md`, Website). Sample videos in both languages
 - [owner] Export control classification (the product contains cryptography) with a trade lawyer before the first export sale
 - [owner] Buy code signing certificates (Windows EV, Apple developer) for job 099
 - [x] User manual and sample projects in English and Japanese (an ECU, a gateway, a telematics unit), built from the app's own screenshots (NFR-07). built 2026-12-23: `scripts/pictures.sh` draws the window without a screen and writes the manual's and the website's pictures in both languages; `manual_screenshot_pngs` checks them on every run (103-manual-and-samples)
@@ -380,6 +379,5 @@ Lines here are marked `[owner]`. They need a person, money or a contract, not co
 The items below require a human decision, physical hardware, or commercial action. Engineering work still open for the release is in the Release 1.0 queue at the top.
 
 - [review] **Multi-TARA defaults (`158-external-results` & `159-composite-projects`)**: review and confirm the defaults implemented in `crates/aegis-model/src/multi_tara.rs` against `docs/design/reference-ui-review.md` section 4 (strict same-methodology pin matching vs cross-pack mapping, `ALIAS:ID` cross-member naming, `NdaScope::SummaryOnly` factor redaction, explicit diff-before-update pin policy, and who may update member pins).
-- [review] **GPUI Windows/RDP spike**: run `measure.ps1` on a physical Windows machine and over RDP from branch `factory/181-shell-spike` to finalize ADR 0066 and D37 before claiming Windows/RDP support.
-- [review] **Custom small model (`098-assist-model`)**: MLX QLoRA training, held-out `aegis-golden` benchmark (`tools/assist-model/RESULTS.md`), and optional serving image (`deploy/Dockerfile.assist-model`, `deploy/compose.assist.yaml`) are complete; both `qwen3-1.7b-base` and `qwen3-1.7b-tara-lora` had 0 unresolved citations but failed exact-key `aegis-golden` recall/precision (`0.000`) — review before enabling on live deployments or expanding the SFT corpus/key alignment.
+- [review] **GPUI Windows/RDP spike**: run `measure.ps1` on a physical Windows machine and over RDP (`git checkout 20b5154 -- spikes/gpui-shell`) to finalize ADR 0066 and D37 before claiming Windows/RDP support.
 - [review] **Production release & compliance sign-off (`docs/release-checklist.md`)**: keep the two private signing keys offline (made 2026-12-26), purchase Windows EV / Apple Developer code-signing certificates (`099-signed-installers`), enable GitHub branch protection, and address `[waiting]` customer-order / `[owner]` business tasks above.

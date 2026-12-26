@@ -2,6 +2,7 @@
 
 - Date: 2026-10-11
 - Question: which native Rust UI toolkit lets a user **right-click an attack node and change its feasibility values**, and still meets the rest of [SPEC.md](SPEC.md)?
+- The code: removed from the current tree on 2026-12-26. Get it back with `git checkout 20b5154 -- spikes`.
 - Method: five toolkits built the same app on the same shared model and data. Each one was then **re-tested by a separate agent** that tried to refute the builder's claims. All tests ran headless on Linux (Xvfb, Mesa software rendering).
 
 ## TLDR
@@ -34,7 +35,6 @@
 | Code clarity (verifier score) | 4 | 4 | 3.5 | 3 | 3.5 |
 | License | Royalty-free 2.0 with attribution, or GPL-3, or commercial | Apache-2.0 | MIT | MIT | MIT/Apache (plus OFL fonts) |
 
-Side by side: [menus](compare_03_submenu.png) and [edit popover](compare_07_popover_edited.png).
 
 ## Why Slint
 

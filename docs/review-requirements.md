@@ -5,7 +5,7 @@
 > app describe branch `slint-shell`.
 
 This page lists what must be reviewed before the work on this branch is
-accepted. The owner asked for the build first and the review after. All completed jobs (`027`–`041`, `045`–`057`, `060`–`068`, `070`–`074`, `080`, `089`, `107`–`111`) have now been reviewed; see `factory/jobs/<job-id>/` and `docs/security-and-architecture-review.md` for full architectural and security findings.
+accepted. The owner asked for the build first and the review after. All completed jobs (`027`–`041`, `045`–`057`, `060`–`068`, `070`–`074`, `080`, `089`, `107`–`111`) have now been reviewed; see `factory/jobs/<job-id>/` in the git history (`git show 20b5154:factory/jobs/`) and `docs/security-and-architecture-review.md` for full architectural and security findings.
 
 ## Pending reviews
 

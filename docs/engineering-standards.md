@@ -92,7 +92,7 @@ A budget may change only through a decision record that explains why.
 
 ### Lesson from our own spike
 
-`spikes/spike-model` was written for speed of building, not for production. It breaks several rules on purpose, and is a good study case:
+`spikes/spike-model` (in the git history: `git show 20b5154:spikes/spike-model/src/lib.rs`) was written for speed of building, not for production. It breaks several rules on purpose, and is a good study case:
 
 | Spike code | Cost | Production rule |
 |---|---|---|

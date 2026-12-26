@@ -116,4 +116,4 @@ or see the window.
 - Job 182 (the `aegis-workbench` crate) waits for the Windows follow-up unless the owner says otherwise.
 - If the follow-up passes: `aegis-workbench` pins these exact three versions (`gpui-pre` =0.3.12, `gpui-pre-platform` =0.3.12, `gpui-component` =0.9.1), `deny.toml` must allow them in job 182, and Zed's GPL crates are still not copied (D5).
 - If the follow-up fails: Slint keeps shipping, and a follow-up job spikes iced (the tested fallback in D7). That iced spike reuses `measure.sh`, `measure.ps1` and `RESULTS.md`.
-- `spikes/gpui-shell` stays in place until the follow-up is done, and moves to an archive branch when job 182 starts.
+- `spikes/gpui-shell` stays in place until the follow-up is done, and moves to an archive branch when job 182 starts. Update 2026-12-26: only its `RESULTS.md` is left in the tree; `git checkout 20b5154 -- spikes/gpui-shell` brings the code back.
