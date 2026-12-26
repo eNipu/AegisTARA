@@ -23,7 +23,9 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Enter, InputEvent, Textarea, TextareaState};
+use gpui_component::input::{
+    Enter, InputEvent, MoveDown, MoveUp, Redo, Textarea, TextareaState, Undo,
+};
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 
@@ -135,6 +137,12 @@ struct SuggestionPopup {
     at: usize,
 }
 
+/// Every block of a draft, and which one the text box held.
+type BlockStep = (Vec<String>, usize);
+
+/// Oldest undo steps past this are dropped.
+const MAX_BLOCK_STEPS: usize = 200;
+
 fn system_dictionary() -> Result<WordList, SpellError> {
     #[cfg(target_os = "macos")]
     {
@@ -153,6 +161,13 @@ fn system_dictionary() -> Result<WordList, SpellError> {
     Err(SpellError::Unavailable)
 }
 
+fn push_step(steps: &mut Vec<BlockStep>, step: BlockStep) {
+    if steps.len() == MAX_BLOCK_STEPS {
+        steps.remove(0);
+    }
+    steps.push(step);
+}
+
 /// A Logseq-style live-block Markdown editor: formatted blocks until clicked,
 /// then seamless in-place inline editing with `#` header and `/` slash
 /// suggestions.
@@ -168,6 +183,11 @@ pub struct MarkdownEditor {
     source_default: bool,
     blocks: Vec<String>,
     active_block: usize,
+    /// The blocks when the text box last took one over. The text box forgets
+    /// its own history then, so the editor keeps whole-document steps.
+    entered: BlockStep,
+    undo_steps: Vec<BlockStep>,
+    redo_steps: Vec<BlockStep>,
     spell_check: bool,
     draft_generation: u64,
     spell_task: Option<(u64, Task<()>)>,
@@ -206,6 +226,9 @@ impl MarkdownEditor {
             source_default: false,
             blocks: Vec::new(),
             active_block: 0,
+            entered: BlockStep::default(),
+            undo_steps: Vec::new(),
+            redo_steps: Vec::new(),
             spell_check: false,
             draft_generation: 0,
             spell_task: None,
@@ -386,6 +409,7 @@ impl MarkdownEditor {
         if !matches!(ev, InputEvent::Change) {
             return;
         }
+        self.redo_steps.clear();
         self.invalidate_spelling();
         self.refresh_popups(cx);
         cx.notify();
@@ -602,6 +626,7 @@ impl MarkdownEditor {
         self.suggestions = None;
         self.md_lints = lint_markdown_text(&self.text);
         self.error = None;
+        self.entered = (self.blocks.clone(), self.active_block);
         self.editing = true;
         cx.emit(MarkdownEditorEvent::Began);
         cx.notify();
@@ -619,22 +644,32 @@ impl MarkdownEditor {
         if !self.editing || self.source || self.blocks.is_empty() {
             return;
         }
-        if let Some((input, _)) = &self.input {
-            let current = input.read(cx).value().to_string();
-            if let Some(slot) = self.blocks.get_mut(self.active_block) {
-                *slot = current;
-            }
-        }
+        self.store_active(cx);
         let target = idx.min(self.blocks.len().saturating_sub(1));
+        let caret = if caret_at_start {
+            0
+        } else {
+            self.blocks[target].len()
+        };
+        self.show_block(target, caret, window, cx);
+    }
+
+    /// Loads block `target` into the text box with the caret at `caret`.
+    fn show_block(
+        &mut self,
+        target: usize,
+        caret: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.active_block = target;
-        let text = self.blocks[target].clone();
-        let caret = if caret_at_start { 0 } else { text.len() };
+        self.entered = (self.blocks.clone(), target);
         self.popup = None;
         self.suggestions = None;
         if let Some((input, _)) = &self.input {
-            let input = input.clone();
+            let text = SharedString::from(self.blocks[target].clone());
             input.update(cx, |s, cx| {
-                s.set_value(SharedString::from(text), window, cx);
+                s.set_value(text, window, cx);
                 s.set_selected_range(caret..caret, cx);
                 s.focus(window, cx);
             });
@@ -642,20 +677,77 @@ impl MarkdownEditor {
         cx.notify();
     }
 
+    /// Puts the text box's value in its block. What was typed since the block
+    /// was entered becomes one undo step.
+    fn store_active(&mut self, cx: &App) {
+        if let Some((input, _)) = &self.input
+            && let Some(slot) = self.blocks.get_mut(self.active_block)
+        {
+            *slot = input.read(cx).value().to_string();
+        }
+        self.note_change();
+    }
+
+    /// Makes the last entered state an undo step if the blocks differ from it.
+    fn note_change(&mut self) {
+        if self.blocks != self.entered.0 {
+            let now = (self.blocks.clone(), self.active_block);
+            let before = std::mem::replace(&mut self.entered, now);
+            // Plain Markdown has no blocks, so there is nothing to go back to.
+            if !before.0.is_empty() {
+                push_step(&mut self.undo_steps, before);
+            }
+        }
+    }
+
+    /// Undo or redo past what the text box itself remembers. An open draft
+    /// keeps the key to itself: it never undoes the project behind it.
+    fn step_history(&mut self, undo: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editing {
+            cx.propagate();
+            return;
+        }
+        if self.source {
+            return;
+        }
+        let step = if undo {
+            self.undo_steps.pop()
+        } else {
+            self.redo_steps.pop()
+        };
+        let Some((blocks, active)) = step else {
+            return;
+        };
+        if let Some((input, _)) = &self.input
+            && let Some(slot) = self.blocks.get_mut(self.active_block)
+        {
+            *slot = input.read(cx).value().to_string();
+        }
+        let now = (
+            std::mem::replace(&mut self.blocks, blocks),
+            self.active_block,
+        );
+        push_step(
+            if undo {
+                &mut self.redo_steps
+            } else {
+                &mut self.undo_steps
+            },
+            now,
+        );
+        let caret = self.blocks[active].len();
+        self.show_block(active, caret, window, cx);
+    }
+
     /// Appends a new empty block at the end of the document and focuses it.
     fn append_block(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.editing || self.source {
             return;
         }
-        if let Some((input, _)) = &self.input {
-            let current = input.read(cx).value().to_string();
-            if let Some(slot) = self.blocks.get_mut(self.active_block) {
-                *slot = current;
-            }
-        }
+        self.store_active(cx);
+        push_step(&mut self.undo_steps, self.entered.clone());
         self.blocks.push(String::new());
-        let last = self.blocks.len().saturating_sub(1);
-        self.focus_block(last, true, window, cx);
+        self.show_block(self.blocks.len() - 1, 0, window, cx);
     }
 
     /// Splits the active block at `before_text` / `after_text` and focuses the
@@ -670,24 +762,12 @@ impl MarkdownEditor {
         if !self.editing || self.source || self.blocks.is_empty() {
             return;
         }
-        if let Some(slot) = self.blocks.get_mut(self.active_block) {
-            *slot = before_text;
-        }
+        self.store_active(cx);
+        push_step(&mut self.undo_steps, self.entered.clone());
+        self.blocks[self.active_block] = before_text;
         let next = self.active_block + 1;
         self.blocks.insert(next, after_text);
-        self.active_block = next;
-        let text = self.blocks[next].clone();
-        self.popup = None;
-        self.suggestions = None;
-        if let Some((input, _)) = &self.input {
-            let input = input.clone();
-            input.update(cx, |s, cx| {
-                s.set_value(SharedString::from(text), window, cx);
-                s.set_selected_range(0..0, cx);
-                s.focus(window, cx);
-            });
-        }
-        cx.notify();
+        self.show_block(next, 0, window, cx);
     }
 
     /// Merges the active block back into the end of the previous block.
@@ -695,35 +775,17 @@ impl MarkdownEditor {
         if !self.editing || self.source || self.active_block == 0 {
             return;
         }
-        let current = self
-            .input
-            .as_ref()
-            .map(|(i, _)| i.read(cx).value().to_string())
-            .unwrap_or_default();
-        let prev_idx = self.active_block - 1;
-        let prev_len = self.blocks[prev_idx].len();
-        let (merged, caret) = if current.is_empty() {
-            (self.blocks[prev_idx].clone(), prev_len)
-        } else if self.blocks[prev_idx].is_empty() {
-            (current, 0)
-        } else {
-            let joined = format!("{}\n{}", self.blocks[prev_idx], current);
-            (joined, prev_len + 1)
-        };
-        self.blocks.remove(self.active_block);
-        self.blocks[prev_idx] = merged.clone();
-        self.active_block = prev_idx;
-        self.popup = None;
-        self.suggestions = None;
-        if let Some((input, _)) = &self.input {
-            let input = input.clone();
-            input.update(cx, |s, cx| {
-                s.set_value(SharedString::from(merged), window, cx);
-                s.set_selected_range(caret..caret, cx);
-                s.focus(window, cx);
-            });
+        self.store_active(cx);
+        push_step(&mut self.undo_steps, self.entered.clone());
+        let current = self.blocks.remove(self.active_block);
+        let prev = self.active_block - 1;
+        let slot = &mut self.blocks[prev];
+        if !slot.is_empty() && !current.is_empty() {
+            slot.push('\n');
         }
-        cx.notify();
+        let caret = slot.len();
+        slot.push_str(&current);
+        self.show_block(prev, caret, window, cx);
     }
 
     /// Formats the active Markdown draft using Weavon's AST-verified formatter (D45).
@@ -741,20 +803,16 @@ impl MarkdownEditor {
                 if self.source || self.blocks.is_empty() {
                     let end = formatted.len();
                     input.update(cx, |s, cx| {
-                        s.set_value(SharedString::from(formatted), window, cx);
+                        s.replace_all(formatted, window, cx);
                         s.set_selected_range(end..end, cx);
                         s.focus(window, cx);
                     });
                 } else {
+                    self.store_active(cx);
                     self.blocks = split_markdown_blocks(&formatted);
-                    self.active_block = self.active_block.min(self.blocks.len().saturating_sub(1));
-                    let active_text = self.blocks[self.active_block].clone();
-                    let end = active_text.len();
-                    input.update(cx, |s, cx| {
-                        s.set_value(SharedString::from(active_text), window, cx);
-                        s.set_selected_range(end..end, cx);
-                        s.focus(window, cx);
-                    });
+                    self.note_change();
+                    let active = self.active_block.min(self.blocks.len() - 1);
+                    self.show_block(active, self.blocks[active].len(), window, cx);
                 }
                 cx.notify();
             }
@@ -856,7 +914,12 @@ impl MarkdownEditor {
             return false;
         }
         self.error = None;
-        if draft != self.text {
+        // Blocks are joined with one blank line, so a text with other spacing
+        // comes back different although nobody changed it.
+        let untouched = draft == self.text
+            || (!self.blocks.is_empty()
+                && draft == join_markdown_blocks(&split_markdown_blocks(&self.text)));
+        if !untouched {
             self.text.clone_from(&draft);
             cx.emit(MarkdownEditorEvent::Commit(draft));
         }
@@ -882,6 +945,9 @@ impl MarkdownEditor {
         self.source = false;
         self.blocks.clear();
         self.active_block = 0;
+        self.entered = BlockStep::default();
+        self.undo_steps.clear();
+        self.redo_steps.clear();
         self.input = None;
         self.popup = None;
         self.suggestions = None;
@@ -896,7 +962,8 @@ impl MarkdownEditor {
                 return;
             }
             if self.editing && !self.source {
-                let full = self.draft(cx).unwrap_or_else(|| self.text.clone());
+                self.store_active(cx);
+                let full = join_markdown_blocks(&self.blocks);
                 let end = full.len();
                 self.source = true;
                 self.blocks.clear();
@@ -926,7 +993,7 @@ impl MarkdownEditor {
 
     /// Toggles between Logseq live-block mode and full-document source mode
     /// while staying in edit mode.
-    fn toggle_mode_in_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn toggle_mode_in_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.editing {
             return;
         }
@@ -937,6 +1004,7 @@ impl MarkdownEditor {
             self.source = false;
             self.blocks = split_markdown_blocks(&full);
             self.active_block = 0;
+            self.note_change();
             let text = self.blocks[0].clone();
             let end = text.len();
             let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 20));
@@ -960,12 +1028,9 @@ impl MarkdownEditor {
         let m = ev.keystroke.modifiers;
         let key = ev.keystroke.key.as_str();
 
-        // 1. Mention popup keyboard navigation.
-        if let Some(p) = &mut self.popup {
-            let last = p.items.len().saturating_sub(1);
+        // 1. Mention popup keys (the arrows are in `on_vertical`).
+        if let Some(p) = &self.popup {
             match key {
-                "down" => p.at = (p.at + 1).min(last),
-                "up" => p.at = p.at.saturating_sub(1),
                 "enter" | "tab" => {
                     let at = p.at;
                     self.pick_mention(at, window, cx);
@@ -978,12 +1043,9 @@ impl MarkdownEditor {
             return;
         }
 
-        // 2. `#` header / `/` slash-command suggestion popup keyboard navigation.
-        if let Some(p) = &mut self.suggestions {
-            let last = p.items.len().saturating_sub(1);
+        // 2. `#` header / `/` slash-command suggestion popup keys.
+        if let Some(p) = &self.suggestions {
             match key {
-                "down" => p.at = (p.at + 1).min(last),
-                "up" => p.at = p.at.saturating_sub(1),
                 "enter" | "tab" => {
                     let at = p.at;
                     self.pick_suggestion(at, window, cx);
@@ -1040,41 +1102,17 @@ impl MarkdownEditor {
             }
         }
 
-        // 5. Logseq-style smooth block gliding (Up / Down / Backspace at boundary).
-        if !self.source
-            && !m.platform
-            && !m.control
-            && !m.alt
-            && !m.shift
+        // 5. Backspace at the start of a block joins it to the one above.
+        if key == "backspace"
+            && !self.source
+            && !m.modified()
+            && self.active_block > 0
             && let Some((input, _)) = &self.input
+            && input.read(cx).selected_range() == (0..0)
         {
-            let (value, range) = {
-                let s = input.read(cx);
-                (s.value().to_string(), s.selected_range())
-            };
-            if range.start == range.end {
-                let cursor = range.start.min(value.len());
-                if key == "backspace" && cursor == 0 && self.active_block > 0 {
-                    self.merge_with_previous_block(window, cx);
-                    cx.stop_propagation();
-                    return;
-                }
-                if key == "up" && self.active_block > 0 && !value[..cursor].contains('\n') {
-                    let prev = self.active_block - 1;
-                    self.focus_block(prev, false, window, cx);
-                    cx.stop_propagation();
-                    return;
-                }
-                if key == "down"
-                    && self.active_block + 1 < self.blocks.len()
-                    && !value[cursor..].contains('\n')
-                {
-                    let next = self.active_block + 1;
-                    self.focus_block(next, true, window, cx);
-                    cx.stop_propagation();
-                    return;
-                }
-            }
+            self.merge_with_previous_block(window, cx);
+            cx.stop_propagation();
+            return;
         }
 
         // 6. Tab / Shift-Tab list indentation.
@@ -1096,6 +1134,51 @@ impl MarkdownEditor {
                 });
                 cx.stop_propagation();
             }
+        }
+    }
+
+    /// The text box binds Up and Down to its own actions, like Enter below:
+    /// they move the marker of an open list, or glide to the next block from
+    /// the first or last row of this one.
+    fn on_vertical(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editing {
+            return;
+        }
+        let list = match (&mut self.popup, &mut self.suggestions) {
+            (Some(p), _) => Some((&mut p.at, p.items.len())),
+            (_, Some(p)) => Some((&mut p.at, p.items.len())),
+            _ => None,
+        };
+        if let Some((at, len)) = list {
+            *at = if down {
+                (*at + 1).min(len.saturating_sub(1))
+            } else {
+                at.saturating_sub(1)
+            };
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if self.source {
+            return;
+        }
+        let Some((input, _)) = &self.input else {
+            return;
+        };
+        let at_edge = {
+            let s = input.read(cx);
+            let row = |offset| s.display_map().offset_to_display_row(offset, false);
+            let edge = if down { row(s.value().len()) } else { 0 };
+            s.selected_range().is_empty() && row(s.cursor()) == edge
+        };
+        let target = if down {
+            Some(self.active_block + 1).filter(|n| *n < self.blocks.len())
+        } else {
+            self.active_block.checked_sub(1)
+        };
+        if at_edge && let Some(target) = target {
+            self.focus_block(target, down, window, cx);
+            cx.stop_propagation();
         }
     }
 
@@ -1690,6 +1773,10 @@ impl Render for MarkdownEditor {
             .id(SharedString::from(format!("md-{}", self.id)))
             .capture_key_down(cx.listener(Self::on_key))
             .capture_action(cx.listener(Self::on_enter))
+            .capture_action(cx.listener(|s, _: &MoveUp, w, cx| s.on_vertical(false, w, cx)))
+            .capture_action(cx.listener(|s, _: &MoveDown, w, cx| s.on_vertical(true, w, cx)))
+            .on_action(cx.listener(|s, _: &Undo, w, cx| s.step_history(true, w, cx)))
+            .on_action(cx.listener(|s, _: &Redo, w, cx| s.step_history(false, w, cx)))
             .w_full()
             .text_color(color(&t.ink))
             .child(body)
