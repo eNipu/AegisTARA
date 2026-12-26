@@ -297,6 +297,7 @@ fn context() -> aegis_client::report::ReportContext {
         now_ms: 1_700_000_000_000,
         seq: 20,
         unsaved: false,
+        community: false,
     }
 }
 

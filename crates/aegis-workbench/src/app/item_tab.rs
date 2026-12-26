@@ -494,6 +494,7 @@ impl ItemTab {
                 pack: Arc::clone(w.library()),
                 system,
                 take_base,
+                language: w.catalog.language(),
             };
             let ok = w.apply_edit_skipping(&edit, Some(me), cx);
             (ok, w.item_view(self.owner))
@@ -757,7 +758,7 @@ impl ItemTab {
                 .p_3()
                 .text_sm()
                 .text_color(color(&t.error))
-                .child(err.clone())
+                .child(err.text_in(&self.catalog))
                 .into_any_element(),
         };
 
@@ -780,7 +781,7 @@ impl ItemTab {
         };
         let me = cx.entity_id();
         let edits = wb.read_with(cx, |w, _| {
-            diagram::set_item_diagram_edits(w.workspace().project(), &value)
+            diagram::set_item_diagram_edits(w.workspace().project(), &value, &w.catalog)
         });
         for edit in edits {
             wb.update(cx, |w, cx| {
@@ -961,12 +962,13 @@ impl Render for ItemTab {
                         .p_3()
                         .text_sm()
                         .text_color(muted)
-                        .child("No components yet."),
+                        .child(self.catalog.tr("item-no-components")),
                 )
                 .into_any_element();
         };
         let z = self.painted_zoom();
         let zoom_pct = self.zoom_percent();
+        let count = |id: &str, n: usize| self.catalog.tr_with(id, &[("n", &n.to_string())]);
         let header = h_flex()
             .gap_3()
             .px_3()
@@ -977,9 +979,9 @@ impl Render for ItemTab {
             .border_color(line)
             .text_xs()
             .text_color(muted)
-            .child(format!("{} components", d.components))
-            .child(format!("{} trust boundaries", d.boundaries))
-            .child(format!("{} data flows", d.flows))
+            .child(count("item-count-components", d.components))
+            .child(count("item-count-boundaries", d.boundaries))
+            .child(count("item-count-flows", d.flows))
             .child(div().flex_1())
             .child(
                 h_flex()
@@ -1256,10 +1258,10 @@ impl Render for ItemTab {
                 .border_color(line)
                 .child(label)
                 .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("{} threats", b.threats.len())),
+                    div().text_xs().text_color(muted).child(
+                        self.catalog
+                            .tr_with("overview-threats", &[("n", &b.threats.len().to_string())]),
+                    ),
                 )
                 .children(rows)
                 .child(edit)

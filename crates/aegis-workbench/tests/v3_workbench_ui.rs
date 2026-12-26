@@ -38,6 +38,10 @@ fn open_workbench(
     })
 }
 
+fn english() -> Catalog {
+    Catalog::load(Language::En)
+}
+
 #[gpui::test]
 fn status_bar_tracks_risks_diagnostics_read_only_and_attacker_filter_without_note_clobber(
     cx: &mut TestAppContext,
@@ -836,17 +840,19 @@ fn tree_tab_library_drawer_searches_and_inserts_with_undo(cx: &mut TestAppContex
         .expect("tab");
     assert!(vcx.read_entity(&tab, |t, _| t.library().is_none()));
     tab.update(vcx, |t, cx| t.toggle_library(cx));
-    let all = vcx.read_entity(&tab, |t, _| t.library().expect("open").rows().len());
+    let all = vcx.read_entity(&tab, |t, _| {
+        t.library().expect("open").rows(&english()).len()
+    });
     assert!(all > 1, "the demo pack lists items");
 
     tab.update(vcx, |t, cx| t.library_search("zzz-no-such-item", cx));
     assert_eq!(
-        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows().len()),
+        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows(&english()).len()),
         0
     );
     tab.update(vcx, |t, cx| t.library_search("", cx));
     assert_eq!(
-        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows().len()),
+        vcx.read_entity(&tab, |t, _| t.library().unwrap().rows(&english()).len()),
         all
     );
 
@@ -1550,7 +1556,11 @@ fn typing_in_the_library_search_filters_and_leaves_the_tree_alone(cx: &mut TestA
     vcx.simulate_keystrokes("backspace");
     vcx.run_until_parked();
     assert_eq!(
-        vcx.read_entity(&tab, |t, _| t.library().expect("open").rows().len()),
+        vcx.read_entity(&tab, |t, _| t
+            .library()
+            .expect("open")
+            .rows(&english())
+            .len()),
         0
     );
     assert_eq!(vcx.read_entity(&tab, |t, _| t.node_count()), nodes);
@@ -2149,6 +2159,77 @@ fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut
     let ja_cover = ja_rows("レポートの既定値");
     assert_eq!(ja_cover[0], "組み込みプロファイル：Default");
     assert!(ja_cover.contains(&"ロゴ：未記録".to_owned()));
+}
+
+/// A Japanese window shows the pack's Japanese labels, follows every edit and
+/// undo, and still writes an English report with the pack's English labels.
+#[gpui::test]
+fn a_japanese_window_shows_the_packs_japanese_labels(cx: &mut TestAppContext) {
+    use aegis_client::report::{ExportKind, ReportOptions};
+
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        bind_all(cx);
+    });
+    let (wb, vcx) = cx.add_window_view(|window, cx| {
+        apply_appearance(Appearance::Light, window, cx);
+        Workbench::new(
+            Rc::new(Catalog::load(Language::Ja)),
+            Appearance::Light,
+            None,
+            window,
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    let levels = |w: &Workbench| -> Vec<String> {
+        w.workspace()
+            .project()
+            .methodology()
+            .risk_levels()
+            .map(|(_, _, label)| label.to_owned())
+            .collect()
+    };
+    let shown = vcx.read_entity(&wb, |w, _| levels(w));
+    assert!(shown.contains(&"リスク 5".to_owned()), "{shown:?}");
+    let pills = vcx.read_entity(&wb, |w, cx| w.status_snapshot(cx).risk_pills);
+    assert!(pills.iter().any(|p| p.label == "リスク 5"), "{pills:?}");
+
+    let (asset, before) = vcx.read_entity(&wb, |w, _| {
+        let (_, id, asset) = w.workspace().project().assets().next().expect("an asset");
+        (id, asset.name().to_owned())
+    });
+    let name = |w: &Workbench| {
+        let project = w.workspace().project();
+        let idx = project.asset_idx(&asset).expect("the asset");
+        project.asset(idx).expect("the asset").name().to_owned()
+    };
+    wb.update(vcx, |w, cx| {
+        let edit = Edit::RenameAsset {
+            asset,
+            name: "改名した資産".into(),
+        };
+        assert!(w.apply_edit(&edit, cx));
+        assert_eq!(name(w), "改名した資産");
+        assert_eq!(levels(w), shown);
+    });
+    vcx.update(|window, cx| wb.update(cx, |w, cx| w.run("undo", window, cx)));
+    assert_eq!(vcx.read_entity(&wb, |w, _| name(w)), before);
+
+    let dir = std::env::temp_dir().join(format!("aegis-ja-window-{}", AssetId::new_v7()));
+    let out = dir.join("report.html");
+    vcx.update(|window, cx| {
+        wb.update(cx, |w, cx| {
+            w.save_as(&dir, window, cx).expect("save the sample");
+            w.export_report_to_path(ExportKind::Report, &ReportOptions::default(), &out)
+                .expect("an English report");
+            assert_eq!(levels(w), shown, "saving keeps the window Japanese");
+        })
+    });
+    let report = std::fs::read_to_string(&out).expect("the report");
+    assert!(report.contains("Risk 5"), "English labels in the report");
+    assert!(!report.contains("リスク 5"), "no Japanese risk level in it");
+    std::fs::remove_dir_all(&dir).expect("clean up");
 }
 
 #[gpui::test]
@@ -3511,4 +3592,84 @@ fn tree_tab_supports_pinch_zoom(cx: &mut TestAppContext) {
 
     tab.update(vcx, |t, cx| t.zoom_reset(cx));
     assert_eq!(vcx.read_entity(&tab, |t, _| t.zoom_percent()), 100);
+}
+
+/// Parties and conditions could once only come from an import: this adds
+/// both from the window, starting at the explorer.
+#[gpui::test]
+fn parties_and_conditions_are_added_from_the_window(cx: &mut TestAppContext) {
+    use aegis_client::pages::ProjectListKind;
+    use gpui::Modifiers;
+
+    let (wb, vcx) = open_workbench(cx, Appearance::Light);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let click = |vcx: &mut VisualTestContext, selector: String| {
+        let bounds = vcx
+            .debug_bounds(Box::leak(selector.clone().into_boxed_str()))
+            .unwrap_or_else(|| panic!("missing {selector}"));
+        vcx.simulate_click(bounds.center(), Modifiers::default());
+        draw(vcx);
+    };
+    draw(vcx);
+    wb.update_in(vcx, |w, window, cx| {
+        w.open(
+            ExplorerKey::Folder(Owner::Project, Folder::Parties),
+            window,
+            cx,
+        );
+    });
+    draw(vcx);
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.glossary_documents_tab().cloned())
+        .expect("the parties open in the project lists");
+
+    for (switch, list, name, column, value) in [
+        (
+            "glossary-documents-tab-parties",
+            ProjectListKind::Parties,
+            "Bosch",
+            1,
+            "supplier",
+        ),
+        (
+            "glossary-documents-tab-conditions",
+            ProjectListKind::Conditions,
+            "OBD port fitted",
+            1,
+            "false",
+        ),
+    ] {
+        click(vcx, switch.into());
+        let count = vcx.read_entity(&tab, |t, _| {
+            assert_eq!(t.active(), list);
+            t.active_rows().len()
+        });
+        click(vcx, "glossary-documents-add".into());
+        vcx.simulate_input(name);
+        click(vcx, "glossary-documents-apply".into());
+        let row = vcx.read_entity(&tab, |t, _| {
+            assert_eq!(t.active_rows().len(), count + 1);
+            t.active_rows()
+                .iter()
+                .position(|(_, cells)| cells[0] == name)
+                .expect("the new row")
+        });
+        click(
+            vcx,
+            format!("glossary-documents-choice-{}-{value}", row * 4 + column),
+        );
+        assert_eq!(
+            vcx.read_entity(&tab, |t, _| t.active_rows()[row].1[column].clone()),
+            value
+        );
+        click(vcx, format!("glossary-documents-remove-{row}"));
+        assert_eq!(
+            vcx.read_entity(&tab, |t, _| t.active_rows().len()),
+            count,
+            "{list:?} row is gone again"
+        );
+    }
 }

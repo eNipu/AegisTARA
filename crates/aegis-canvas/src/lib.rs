@@ -62,7 +62,7 @@ pub use diagram::{DiagramConfig, Flow, Part, data_flow_diagram, data_flow_diagra
 pub use display::{Align, DisplayList, Item};
 pub use geometry::{Point, Rect, Size};
 pub use minimap::Minimap;
-pub use render::{RenderOptions, render, render_detail};
+pub use render::{NodeWords, RenderOptions, render, render_detail};
 pub use scene::{Direction, Edge, LayoutConfig, NodeKind, NodeStyle, Scene};
 pub use style::{Paint, Stroke, Tone};
 pub use svg::{SvgOptions, SvgTheme, scene_to_svg, to_svg};

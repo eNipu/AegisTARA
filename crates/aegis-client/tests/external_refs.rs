@@ -188,6 +188,7 @@ fn trace_owners_round_trip_and_keep_their_report_labels() {
             now_ms: 1,
             seq: 1,
             unsaved: false,
+            community: false,
         },
     );
     let book = read_workbook(&report_workbook_xlsx(&ws)).expect("reads");
@@ -505,6 +506,7 @@ fn references_are_saved_loaded_reported_and_undone() {
         now_ms: 1,
         seq: 1,
         unsaved: false,
+        community: false,
     };
     let doc = report_doc(&ws, &context);
     assert!(doc.blocks.iter().any(|b| matches!(

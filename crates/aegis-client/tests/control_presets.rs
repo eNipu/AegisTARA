@@ -114,12 +114,7 @@ fn wrong_fits_are_refused_with_their_sentence() {
     let id = ControlId::new_v7();
     let before = fx.ws.project().clone();
     let e = err(&fx, &preset(id, 5, "x", ItemRef::Component(fx.ecu)));
-    assert_eq!(
-        e,
-        EditError::PresetDoesNotFit(
-            "\"Debug port locked\" is a setting for Debug interfaces; it cannot be applied to a component".into()
-        )
-    );
+    assert!(matches!(e, EditError::PresetDoesNotFit(_)), "{e:?}");
     assert_eq!(
         e.to_string(),
         "\"Debug port locked\" is a setting for Debug interfaces; it cannot be applied to a component"

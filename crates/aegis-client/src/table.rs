@@ -246,6 +246,7 @@ fn exclusion_state(
     p: &Project,
     app: &Applicability,
     target: Option<Selection>,
+    catalog: &Catalog,
 ) -> (bool, Option<String>) {
     let reasons = match target {
         Some(Selection::TreeNode(tree, node)) if app.is_node_excluded(tree, node) => {
@@ -257,14 +258,21 @@ fn exclusion_state(
         },
         None => return (false, None),
     };
-    (true, Some(crate::exclusion::reasons_text(p, reasons)))
+    (
+        true,
+        Some(crate::exclusion::reasons_text_in(p, reasons, catalog)),
+    )
 }
 
 /// Whether `sel` is excluded by an off condition in `p`, with its human-readable
 /// reason when excluded. Time O(project applicability).
 #[must_use]
-pub fn selection_exclusion(p: &Project, sel: Selection) -> (bool, Option<String>) {
-    exclusion_state(p, &p.applicability(), Some(sel))
+pub fn selection_exclusion(
+    p: &Project,
+    sel: Selection,
+    catalog: &Catalog,
+) -> (bool, Option<String>) {
+    exclusion_state(p, &p.applicability(), Some(sel), catalog)
 }
 
 pub(crate) fn selection_system_set(
@@ -431,7 +439,7 @@ pub fn tree_table_rows(
             {
                 return None;
             }
-            let (excluded, excluded_reason) = exclusion_state(project, &app, target);
+            let (excluded, excluded_reason) = exclusion_state(project, &app, target, catalog);
             let initial = tree_stage(ws, idx, id, tree, false);
             let residual = tree_stage(ws, idx, id, tree, true);
             let element = ElementRef::Tree(id);
@@ -634,7 +642,7 @@ pub fn table_rows_for_owner(
         }
         TableId::Risks => build(
             table,
-            &pages::risk_rows(ws),
+            &pages::risk_rows_in(ws, catalog),
             |r| Some(Selection::Threat(r.id)),
             |r, key| match key {
                 "id" => text(&r.visual_id),
@@ -695,7 +703,7 @@ pub fn table_rows_for_owner(
         ),
         TableId::Problems => build(
             table,
-            &pages::problems(ws),
+            &pages::problems_in(ws, catalog),
             |r| r.target,
             |r, key| match key {
                 "id" => text(&r.visual_id),
@@ -813,7 +821,7 @@ pub fn table_rows_for_owner(
                 }
             }
         }
-        (row.excluded, row.excluded_reason) = exclusion_state(project, &app, row.target);
+        (row.excluded, row.excluded_reason) = exclusion_state(project, &app, row.target, catalog);
     }
     rows
 }

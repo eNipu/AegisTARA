@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use aegis_client::commands::Edit;
+use aegis_client::i18n::{Catalog, Language};
 use aegis_client::pages::{
     self, control_rows, lowers_label, reduced_by_cell, reduced_by_text, risk_rows,
 };
@@ -216,7 +217,7 @@ fn settings_on_the_deciding_step_come_deciding_first() {
     assert!(r.lowered);
     assert_eq!(reduced_by_cell(&r), "Secure boot +1");
     assert_eq!(
-        reduced_by_text(&r).as_deref(),
+        reduced_by_text(&r, &Catalog::load(Language::En)).as_deref(),
         Some("Secure boot (ADAS ECU); Signed updates")
     );
 }
@@ -256,7 +257,7 @@ fn an_uncapped_deciding_step_is_named() {
         "Inject on CAN"
     );
     assert_eq!(reduced_by_cell(&r), "\u{2014} (Inject on CAN)");
-    assert_eq!(reduced_by_text(&r), None);
+    assert_eq!(reduced_by_text(&r, &Catalog::load(Language::En)), None);
     let sb = control_rows(&f.ws)
         .into_iter()
         .find(|c| c.name == "Secure boot")

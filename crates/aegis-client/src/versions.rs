@@ -17,6 +17,9 @@ use aegis_model::{
 use gix::bstr::ByteSlice;
 use gix::objs::tree::EntryKind;
 
+use crate::explain::{at_path, too_many, too_many_bytes};
+use crate::phrase::Phrase;
+
 /// The history folder inside a workspace folder.
 pub const HISTORY_DIR: &str = ".aegis-history";
 /// Most versions listed.
@@ -135,7 +138,7 @@ pub enum VersionError {
     },
     /// The version is over a size, depth or count limit.
     #[error("version {} is over a limit: {what}", short(.id))]
-    TooLarge { id: String, what: String },
+    TooLarge { id: String, what: Phrase },
     /// The version holds something other than a project file.
     #[error("version {} holds {path}, which is not a project file", short(.id))]
     NotProjectFile { id: String, path: String },
@@ -231,7 +234,7 @@ impl VersionStore {
         if files.len() > MAX_WORKSPACE_FILES {
             return Err(VersionError::TooLarge {
                 id: String::new(),
-                what: format!("more than {MAX_WORKSPACE_FILES} files"),
+                what: too_many("many-files", MAX_WORKSPACE_FILES),
             });
         }
         let mut editor = self
@@ -444,7 +447,7 @@ impl VersionStore {
         if self.repo.find_header(oid).map_err(git)?.size() > MAX_OBJECT_BYTES {
             return Err(VersionError::TooLarge {
                 id: oid.to_string(),
-                what: format!("a version record over {MAX_OBJECT_BYTES} bytes"),
+                what: too_many_bytes("size-version-record", MAX_OBJECT_BYTES),
             });
         }
         self.repo.find_commit(oid).map_err(git)
@@ -461,7 +464,7 @@ impl VersionStore {
         out: &mut Vec<(String, Vec<u8>)>,
         seen: &mut (u64, usize),
     ) -> Result<(), VersionError> {
-        let too_large = |what: String| VersionError::TooLarge {
+        let too_large = |what: Phrase| VersionError::TooLarge {
             id: id.to_owned(),
             what,
         };
@@ -470,7 +473,9 @@ impl VersionStore {
             path: cut(path, MAX_FIELD_CHARS),
         };
         if depth > MAX_DEPTH {
-            return Err(too_large(format!("folders more than {MAX_DEPTH} deep")));
+            return Err(too_large(
+                Phrase::new("version-limit-depth").with("max", MAX_DEPTH),
+            ));
         }
         if let Some(what) = count(seen, self.repo.find_header(tree).map_err(git)?.size()) {
             return Err(too_large(what));
@@ -488,16 +493,16 @@ impl VersionStore {
                 EntryKind::Blob => {
                     let size = self.repo.find_header(oid).map_err(git)?.size();
                     if size > MAX_WORKSPACE_FILE_BYTES {
-                        return Err(too_large(format!(
-                            "{} is over {MAX_WORKSPACE_FILE_BYTES} bytes",
-                            cut(&path, MAX_FIELD_CHARS)
+                        return Err(too_large(at_path(
+                            &cut(&path, MAX_FIELD_CHARS),
+                            too_many_bytes("size-file", MAX_WORKSPACE_FILE_BYTES),
                         )));
                     }
                     if let Some(what) = count(seen, size) {
                         return Err(too_large(what));
                     }
                     if out.len() >= MAX_WORKSPACE_FILES {
-                        return Err(too_large(format!("more than {MAX_WORKSPACE_FILES} files")));
+                        return Err(too_large(too_many("many-files", MAX_WORKSPACE_FILES)));
                     }
                     out.push((path, self.repo.find_blob(oid).map_err(git)?.take_data()));
                 }
@@ -574,13 +579,12 @@ fn parse_identity(message: &str) -> Option<VersionIdentity> {
 }
 
 /// Adds one entry of `size` bytes to `seen` (bytes, entries); the limit passed, if any.
-fn count(seen: &mut (u64, usize), size: u64) -> Option<String> {
+fn count(seen: &mut (u64, usize), size: u64) -> Option<Phrase> {
     *seen = (seen.0.saturating_add(size), seen.1 + 1);
     if seen.0 > MAX_PROJECT_FILE_BYTES {
-        return Some(format!("files over {MAX_PROJECT_FILE_BYTES} bytes in all"));
+        return Some(too_many_bytes("size-all-files", MAX_PROJECT_FILE_BYTES));
     }
-    (seen.1 > 2 * MAX_WORKSPACE_FILES)
-        .then(|| format!("more than {} entries", 2 * MAX_WORKSPACE_FILES))
+    (seen.1 > 2 * MAX_WORKSPACE_FILES).then(|| too_many("many-entries", 2 * MAX_WORKSPACE_FILES))
 }
 
 /// The first line of `text`, trimmed and cut to `max` characters.

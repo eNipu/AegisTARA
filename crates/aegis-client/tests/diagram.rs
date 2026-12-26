@@ -102,15 +102,17 @@ fn svg_output_contains_labels_and_is_standalone() {
 #[test]
 fn item_diagram_source_roundtrips_through_the_document_row() {
     use aegis_client::commands::Edit;
+    use aegis_client::i18n::{Catalog, Language};
     use aegis_client::workspace::{Origin, Workspace};
     use aegis_model::Methodology;
     use std::sync::Arc;
 
+    let words = Catalog::load(Language::En);
     let m = Arc::new(Methodology::iso21434_r155().expect("builtin"));
     let mut ws = Workspace::empty(Arc::clone(&m));
     assert_eq!(diagram::item_diagram_source(ws.project()), "");
 
-    for edit in diagram::set_item_diagram_edits(ws.project(), "graph TD\n  A --> B\n") {
+    for edit in diagram::set_item_diagram_edits(ws.project(), "graph TD\n  A --> B\n", &words) {
         let ops = edit.to_ops(ws.project(), "tester", 1).expect("ops");
         ws.apply(ops, Origin::Edit).expect("apply");
     }
@@ -120,7 +122,7 @@ fn item_diagram_source_roundtrips_through_the_document_row() {
     );
 
     // A second edit reuses the same row instead of adding another.
-    let edits = diagram::set_item_diagram_edits(ws.project(), "graph LR\n  X --> Y\n");
+    let edits = diagram::set_item_diagram_edits(ws.project(), "graph LR\n  X --> Y\n", &words);
     assert_eq!(edits.len(), 1, "existing row is updated in place");
     assert!(matches!(edits[0], Edit::SetDescription { .. }));
     for edit in edits {

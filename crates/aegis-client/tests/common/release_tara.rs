@@ -10,6 +10,7 @@
 
 use aegis_client::commands::{Edit, TREATMENTS};
 use aegis_client::diagram::{item_diagram_source, set_item_diagram_edits};
+use aegis_client::i18n::{Catalog, Language};
 use aegis_model::{
     AssetId, AssumptionId, ClaimId, ComponentId, ControlId, ControlStatus, DamageId, DataFlowId,
     ElementId, ElementKind, ElementRef, GateKind, GoalId, InterfaceId, ItemRef, NodeId, Project,
@@ -146,7 +147,7 @@ pub fn build(d: &mut impl Driver) -> Tara {
             text: ja.into(),
         });
     }
-    for edit in set_item_diagram_edits(&d.project(), SKETCH) {
+    for edit in set_item_diagram_edits(&d.project(), SKETCH, &Catalog::load(Language::En)) {
         d.edit(edit);
     }
     let system = ElementId::new_v7();
@@ -652,6 +653,13 @@ pub fn check_reports(en: (&[u8], &[u8]), ja: (&[u8], &[u8]), need_text: bool) {
             "the Japanese PDF has the item text in Japanese"
         );
         assert!(ja.contains(SCOPE_JA), "and the scope in Japanese");
+        for wording in ["Risk before controls", "The worst of", "Methodology pack"] {
+            assert!(en.contains(&squeeze(wording)), "the English PDF explains");
+            assert!(
+                !ja.contains(&squeeze(wording)),
+                "the Japanese PDF still says {wording:?}"
+            );
+        }
     }
     let (en, ja) = (cells(en_xlsx), cells(ja_xlsx));
     for name in [UNLOCK, SPOOF, FLASH, SECOC, GOAL, CLAIM] {
@@ -659,11 +667,8 @@ pub fn check_reports(en: (&[u8], &[u8]), ja: (&[u8], &[u8]), need_text: bool) {
         assert!(ja.contains(name), "the Japanese workbook lists {name}");
     }
     assert!(!has_japanese(&en), "the English workbook is in English");
-    // Known gap, backlog 241b-xlsx-japanese: the workbook ignores the
-    // report language and is always English. When it is fixed, this
-    // becomes `assert!(has_japanese(&ja))`.
-    assert!(
-        !has_japanese(&ja),
-        "the Japanese workbook is Japanese now: turn this check round and tick the backlog line"
-    );
+    assert!(has_japanese(&ja), "the Japanese workbook is in Japanese");
+    for heading in ["対策前リスク", "リスクレジスタ"] {
+        assert!(ja.contains(heading), "the Japanese workbook has {heading}");
+    }
 }

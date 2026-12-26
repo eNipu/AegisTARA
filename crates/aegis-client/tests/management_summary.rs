@@ -18,6 +18,7 @@ fn fixture() -> (Workspace, ReportContext) {
             now_ms: 0,
             seq: 0,
             unsaved: false,
+            community: false,
         },
     )
 }

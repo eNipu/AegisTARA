@@ -15,6 +15,8 @@ use aegis_model::{
     RiskTreatment, ThreatId,
 };
 
+use crate::phrase::{Explain as _, Phrase};
+
 /// Maximum `.xlsx` archive size in bytes (16 MiB).
 pub const MAX_XLSX_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum number of ZIP entries in a `.xlsx` archive.
@@ -147,7 +149,9 @@ impl ExcelMapping {
                 | "損害シナリオ"
                 | "ダメージシナリオ"
                 | "決定する損害"
-                | "決定するダメージシナリオ" => {
+                | "決定するダメージシナリオ"
+                | "被害"
+                | "決定する被害" => {
                     m.damage_col.get_or_insert(idx);
                 }
                 "impact" | "impacts" | "影響" | "影響度" => {
@@ -161,8 +165,13 @@ impl ExcelMapping {
                 {
                     m.category_col.get_or_insert(idx);
                 }
-                "feasibility" | "attack feasibility" | "likelihood" | "attack likelihood"
-                | "攻撃可能性" | "発生可能性" => {
+                "feasibility"
+                | "attack feasibility"
+                | "likelihood"
+                | "attack likelihood"
+                | "攻撃可能性"
+                | "発生可能性"
+                | "攻撃実現可能性" => {
                     m.feasibility_col.get_or_insert(idx);
                 }
                 "treatment" | "risk treatment" | "対応" | "リスク対応" => {
@@ -185,6 +194,7 @@ impl ExcelMapping {
                 | "goal or claim"
                 | "目標"
                 | "サイバーセキュリティ目標"
+                | "セキュリティ要件"
                 | "目標または主張" => {
                     m.goal_col.get_or_insert(idx);
                 }
@@ -196,8 +206,12 @@ impl ExcelMapping {
                 | "サイバーセキュリティ主張" => {
                     m.claim_col.get_or_insert(idx);
                 }
-                "scales" | "scalable" | "scalability" | "スケーラビリティ" | "拡張可能" =>
-                {
+                "scales"
+                | "scalable"
+                | "scalability"
+                | "スケーラビリティ"
+                | "スケール"
+                | "拡張可能" => {
                     m.scales_col.get_or_insert(idx);
                 }
                 "scaling reason"
@@ -245,7 +259,7 @@ pub struct UnmappedRow {
     /// 1-based row number in the worksheet.
     pub row_number: usize,
     /// Human-readable reason why the row was skipped or partially unmapped.
-    pub reason: String,
+    pub reason: Phrase,
     /// Raw cell values of the row.
     pub values: Vec<String>,
 }
@@ -289,23 +303,27 @@ pub struct ExcelPreview {
 }
 
 impl ExcelPreview {
-    /// Summary sentence for the UI and notices.
+    /// Summary sentence for the UI and notices, in English.
     #[must_use]
     pub fn summary(&self) -> String {
-        format!(
-            "{} row(s) mapped ({} component(s), {} system(s), {} asset(s), {} damage(s), {} threat(s), {} control(s), {} goal(s), {} claim(s), {} link/update operation(s)); {} unmapped row(s).",
-            self.mapped_rows,
-            self.components_to_add,
-            self.systems_to_add,
-            self.assets_to_add,
-            self.damages_to_add,
-            self.threats_to_add,
-            self.controls_to_add,
-            self.goals_to_add,
-            self.claims_to_add,
-            self.updates_and_links,
-            self.unmapped_rows.len()
-        )
+        self.summary_phrase().to_string()
+    }
+
+    /// Summary sentence for the UI and notices.
+    #[must_use]
+    pub fn summary_phrase(&self) -> Phrase {
+        Phrase::new("excel-summary")
+            .with("rows", self.mapped_rows)
+            .with("components", self.components_to_add)
+            .with("systems", self.systems_to_add)
+            .with("assets", self.assets_to_add)
+            .with("damages", self.damages_to_add)
+            .with("threats", self.threats_to_add)
+            .with("controls", self.controls_to_add)
+            .with("goals", self.goals_to_add)
+            .with("claims", self.claims_to_add)
+            .with("links", self.updates_and_links)
+            .with("unmapped", self.unmapped_rows.len())
     }
 }
 
@@ -965,7 +983,7 @@ fn parse_treatment(text: &str) -> Option<RiskTreatment> {
         "avoid" | "回避" => Some(RiskTreatment::Avoid),
         "reduce" | "低減" => Some(RiskTreatment::Reduce),
         "share" | "移転" | "共有" => Some(RiskTreatment::Share),
-        "retain" | "保有" | "受容" => Some(RiskTreatment::Retain),
+        "retain" | "保持" | "保有" | "受容" => Some(RiskTreatment::Retain),
         _ => None,
     }
 }
@@ -1089,22 +1107,31 @@ pub fn preview_import(
         let scaling_reason = cell_at(row, effective_mapping.scaling_reason_col);
         let responsible_text = cell_at(row, effective_mapping.responsible_col);
 
-        // Allow `Goal: ...` or `Claim: ...` in the goal column (as exported by
-        // the Risk register sheet).
-        let (goal_name, claim_name) = if let Some(rest) = raw_goal.strip_prefix("Claim:") {
-            ("", rest.trim())
-        } else if let Some(rest) = raw_goal.strip_prefix("Goal:") {
-            (rest.trim(), raw_claim)
-        } else {
-            (raw_goal, raw_claim)
-        };
+        // Allow `Goal: ...` or `Claim: ...` in the goal column, one per line
+        // (as exported by the Risk register sheet, in either language).
+        let mut goal_names: Vec<&str> = Vec::new();
+        let mut claim_name = raw_claim;
+        for line in raw_goal.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let after = |prefixes: [&str; 2]| {
+                let rest = prefixes.iter().find_map(|p| line.strip_prefix(p))?;
+                Some(rest.trim())
+            };
+            if let Some(claim) = after(["Claim:", "主張:"]) {
+                claim_name = claim;
+            } else {
+                let goal = after(["Goal:", "目標:"]).unwrap_or(line);
+                if !goal.is_empty() && !goal_names.contains(&goal) {
+                    goal_names.push(goal);
+                }
+            }
+        }
 
         if comp_name.is_empty()
             && asset_name.is_empty()
             && damage_name.is_empty()
             && threat_name.is_empty()
             && control_name.is_empty()
-            && goal_name.is_empty()
+            && goal_names.is_empty()
             && claim_name.is_empty()
             && props_text.is_empty()
             && impact_text.is_empty()
@@ -1115,7 +1142,7 @@ pub fn preview_import(
             preview.unmapped_rows.push(UnmappedRow {
                 sheet: sheet.name.clone(),
                 row_number: *row_num,
-                reason: "no mapped element columns have values in this row".to_owned(),
+                reason: "no mapped element columns have values in this row".into(),
                 values: row.clone(),
             });
             continue;
@@ -1125,9 +1152,7 @@ pub fn preview_import(
             preview.unmapped_rows.push(UnmappedRow {
                 sheet: sheet.name.clone(),
                 row_number: *row_num,
-                reason: format!(
-                    "threat \"{threat_name}\" requires an asset name in the mapped asset column"
-                ),
+                reason: "a threat scenario needs an asset name in the mapped asset column".into(),
                 values: row.clone(),
             });
             continue;
@@ -1242,7 +1267,7 @@ pub fn preview_import(
             preview.unmapped_rows.push(UnmappedRow {
                 sheet: sheet.name.clone(),
                 row_number: *row_num,
-                reason: reason.to_owned(),
+                reason: reason.into(),
                 values: row.clone(),
             });
             continue;
@@ -1343,31 +1368,37 @@ pub fn preview_import(
             None
         };
 
-        let goal_id = if !goal_name.is_empty() {
+        let mut goal_ids: Vec<GoalId> = Vec::with_capacity(goal_names.len());
+        for goal_name in &goal_names {
             let id = if let Some(&existing) = goals.get(&goal_name.to_lowercase()) {
                 existing
             } else {
                 let id = GoalId::new_v7();
                 row_ops.push(Op::AddCybersecurityGoal {
                     id,
-                    name: goal_name.into(),
+                    name: (*goal_name).into(),
                     controls: Vec::new(),
                     provenance: prov.clone(),
                 });
                 goal_added += 1;
                 id
             };
-            if let Some(cid) = control_id {
+            let has = |c: &ControlId| {
+                let goal = sim
+                    .cybersecurity_goal_idx(&id)
+                    .and_then(|i| sim.cybersecurity_goal(i));
+                goal.zip(sim.security_control_idx(c))
+                    .is_some_and(|(g, c)| g.controls().contains(&c))
+            };
+            if let Some(cid) = control_id.filter(|c| !has(c)) {
                 row_ops.push(Op::LinkGoalControl {
                     goal: id,
                     control: cid,
                     provenance: prov.clone(),
                 });
             }
-            Some(id)
-        } else {
-            None
-        };
+            goal_ids.push(id);
+        }
 
         let claim_id = if !claim_name.is_empty() {
             if let Some(&existing) = claims.get(&claim_name.to_lowercase()) {
@@ -1418,19 +1449,19 @@ pub fn preview_import(
             // An earlier row or import may already have made this link; the
             // model refuses a duplicate, which would drop the whole row.
             let party_idx = sim.party_idx(&party_id);
-            let goal_has = goal_id.is_some_and(|g| {
-                sim.cybersecurity_goal_idx(&g)
+            let goal_has = |g: &GoalId| {
+                sim.cybersecurity_goal_idx(g)
                     .and_then(|i| sim.cybersecurity_goal(i))
                     .zip(party_idx)
                     .is_some_and(|(goal, p)| goal.responsible().contains(&p))
-            });
+            };
             let claim_has = claim_id.is_some_and(|c| {
                 sim.cybersecurity_claim_idx(&c)
                     .and_then(|i| sim.cybersecurity_claim(i))
                     .zip(party_idx)
                     .is_some_and(|(claim, p)| claim.responsible().contains(&p))
             });
-            if let Some(gid) = goal_id.filter(|_| !goal_has) {
+            for &gid in goal_ids.iter().filter(|g| !goal_has(g)) {
                 row_ops.push(Op::LinkGoalParty {
                     goal: gid,
                     party: party_id,
@@ -1452,7 +1483,17 @@ pub fn preview_import(
         {
             let key = (aid, threat_name.to_lowercase());
             let tid = if let Some(&existing) = threats.get(&key) {
-                if let Some(did) = damage_id {
+                // The model refuses a link that is already there, and with it
+                // the row: a file imported again would change nothing.
+                let has = |d: &DamageId| {
+                    let threat = sim
+                        .threat_scenario_idx(&existing)
+                        .and_then(|i| sim.threat_scenario(i));
+                    threat
+                        .zip(sim.damage_scenario_idx(d))
+                        .is_some_and(|(t, d)| t.damages().contains(&d))
+                };
+                if let Some(did) = damage_id.filter(|d| !has(d)) {
                     row_ops.push(Op::LinkDamage {
                         threat: existing,
                         damage: did,
@@ -1477,7 +1518,7 @@ pub fn preview_import(
                 preview.unmapped_rows.push(UnmappedRow {
                     sheet: sheet.name.clone(),
                     row_number: *row_num,
-                    reason: "methodology has no threat categories".to_owned(),
+                    reason: "methodology has no threat categories".into(),
                     values: row.clone(),
                 });
                 continue;
@@ -1497,12 +1538,28 @@ pub fn preview_import(
                     provenance: prov.clone(),
                 });
             }
-            if let Some(gid) = goal_id {
+            // One goal replaces the one the threat has; several join them.
+            let linked: Vec<GoalId> = sim
+                .threat_scenario_idx(&tid)
+                .and_then(|i| sim.threat_scenario(i))
+                .into_iter()
+                .flat_map(|t| t.goals())
+                .filter_map(|&g| sim.cybersecurity_goal_id(g))
+                .collect();
+            if let ([goal], true) = (goal_ids.as_slice(), linked.len() < 2) {
                 row_ops.push(Op::SetThreatGoal {
                     threat: tid,
-                    goal: Some(gid),
+                    goal: Some(*goal),
                     provenance: prov.clone(),
                 });
+            } else {
+                for &goal in goal_ids.iter().filter(|g| !linked.contains(g)) {
+                    row_ops.push(Op::LinkThreatGoal {
+                        threat: tid,
+                        goal,
+                        provenance: prov.clone(),
+                    });
+                }
             }
             if let Some(cid) = claim_id {
                 row_ops.push(Op::SetThreatClaim {
@@ -1534,7 +1591,7 @@ pub fn preview_import(
             match sim.apply(op.clone()) {
                 Ok(inverse) => inverses.push(inverse),
                 Err(error) => {
-                    failed = Some(error.to_string());
+                    failed = Some(error.phrase());
                     break;
                 }
             }
@@ -1577,8 +1634,8 @@ pub fn preview_import(
         if let Some(cid) = control_id {
             controls.insert(control_name.to_lowercase(), cid);
         }
-        if let Some(gid) = goal_id {
-            goals.insert(goal_name.to_lowercase(), gid);
+        for (name, gid) in goal_names.iter().zip(goal_ids) {
+            goals.insert(name.to_lowercase(), gid);
         }
         if let Some(cid) = claim_id {
             claims.insert(claim_name.to_lowercase(), cid);
@@ -1738,7 +1795,12 @@ mod tests {
         );
         assert_eq!(preview.unmapped_rows.len(), 1);
         assert_eq!(preview.unmapped_rows[0].row_number, 5);
-        assert!(preview.unmapped_rows[0].reason.contains("scaling"));
+        assert!(
+            preview.unmapped_rows[0]
+                .reason
+                .to_string()
+                .contains("scaling")
+        );
     }
 
     /// Two rows naming the same goal, claim and party, then the same

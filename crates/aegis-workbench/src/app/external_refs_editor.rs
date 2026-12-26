@@ -49,15 +49,17 @@ pub struct ExternalRefsEditor {
     _subscriptions: Vec<Subscription>,
 }
 
-const fn system_label(system: ExternalSystem) -> &'static str {
-    match system {
+fn system_label(system: ExternalSystem, words: &Catalog) -> String {
+    let name = match system {
+        ExternalSystem::Finding => return words.tr("external-finding"),
         ExternalSystem::Jira => "Jira",
         ExternalSystem::Polarion => "Polarion",
         ExternalSystem::Jama => "JAMA",
         ExternalSystem::ReqIf => "ReqIF",
         ExternalSystem::Url => "URL",
         _ => system.key(),
-    }
+    };
+    name.to_owned()
 }
 
 fn build_next_refs(
@@ -408,7 +410,7 @@ impl ExternalRefsEditor {
                 styled_chip(bg, bd)
                     .id(("external-ref-system", i))
                     .cursor_pointer()
-                    .child(system_label(sys))
+                    .child(system_label(sys, &self.catalog))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(dr) = &mut this.draft {
                             dr.system = sys;
@@ -503,7 +505,7 @@ impl Render for ExternalRefsEditor {
                     .px_2()
                     .py_1()
                     .text_xs()
-                    .child(system_label(r.system))
+                    .child(system_label(r.system, &self.catalog))
                     .child(r.key.to_string())
                     .child(r.title.to_string())
                     .child(r.url.to_string())

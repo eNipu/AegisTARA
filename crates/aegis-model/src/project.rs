@@ -978,6 +978,27 @@ impl Project {
         &self.methodology
     }
 
+    /// A copy of the project for a document in `lang`: the same content, with
+    /// the methodology's labels in that language
+    /// ([`Methodology::in_language`]). `None` when the pack has no labels for
+    /// `lang`. Time O(project size).
+    #[must_use]
+    pub fn in_language(&self, lang: &str) -> Option<Project> {
+        self.labelled(&Arc::new(self.methodology.in_language(lang)?))
+    }
+
+    /// A copy of the project with the labels of `methodology`, the same pack
+    /// in another language. Making that pack once and calling this for every
+    /// change is cheaper than [`in_language`](Self::in_language). `None` when
+    /// `methodology` is another pack. Time O(project size).
+    #[must_use]
+    pub fn labelled(&self, methodology: &Arc<Methodology>) -> Option<Project> {
+        (methodology.pack_digest() == self.methodology.pack_digest()).then(|| Project {
+            methodology: Arc::clone(methodology),
+            ..self.clone()
+        })
+    }
+
     /// The pinned methodology pack digest (`sha256:<hex>`), or `None` for an
     /// unpinned legacy project loaded without a digest.
     #[must_use]
@@ -7063,6 +7084,14 @@ impl Project {
             });
             if undeclared {
                 findings.push(LintFinding::new(LintCode::UndeclaredVerificationValue {
+                    verification: id,
+                }));
+            }
+            if verification.attribute("result").is_some_and(|value| {
+                let (V::Text(v) | V::Choice(v) | V::Level(v)) = value;
+                v.eq_ignore_ascii_case(crate::element::RESULT_FAILED)
+            }) {
+                findings.push(LintFinding::new(LintCode::VerificationFailed {
                     verification: id,
                 }));
             }

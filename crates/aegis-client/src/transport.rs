@@ -28,6 +28,7 @@ use tonic_web::{GrpcWebCall, GrpcWebClientService};
 use tower::Service;
 
 use crate::error::ClientError;
+use crate::phrase::Explain as _;
 
 /// Longest wait to establish a connection (R6).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -131,7 +132,7 @@ impl Transport {
         match kind {
             TransportKind::Grpc => {
                 let mut endpoint = Endpoint::from_shared(url.to_owned())
-                    .map_err(|e| ClientError::Transport(e.to_string()))?
+                    .map_err(|e| ClientError::transport(&e))?
                     .connect_timeout(CONNECT_TIMEOUT)
                     // The longest of all; `call` limits each by its path.
                     .timeout(AI_CALL_TIMEOUT)
@@ -141,7 +142,7 @@ impl Transport {
                 if tls {
                     endpoint = endpoint
                         .tls_config(ClientTlsConfig::new().with_native_roots())
-                        .map_err(|e| ClientError::Transport(e.to_string()))?;
+                        .map_err(|e| ClientError::transport(&e))?;
                 }
                 Ok(Transport::Grpc(endpoint.connect().await?))
             }
@@ -150,7 +151,7 @@ impl Transport {
                 http.set_connect_timeout(Some(CONNECT_TIMEOUT));
                 http.set_nodelay(true);
                 let connector = aegis_auth::tls::https_connector(http, true, false)
-                    .map_err(|e| ClientError::Transport(e.to_string()))?;
+                    .map_err(|e| ClientError::Transport(e.phrase()))?;
                 let client = Client::builder(TokioExecutor::new())
                     .pool_idle_timeout(Duration::from_secs(60))
                     .build(connector);

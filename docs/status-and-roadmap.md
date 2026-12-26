@@ -1,6 +1,6 @@
 # AegisTARA — Status and Roadmap
 
-- **Date:** 2026-12-19
+- **Date:** 2026-12-24
 - **Baseline:** `master`, release 1.0 candidate. The Slint app was removed on 2026-11-29 (D44, ADR 0077); it survives only on branch `slint-shell`.
 - **Audience:** the next maintainer or agent picking up this repository.
 - **Where the details are:** [current-architecture.md](current-architecture.md) (entry point), [architecture.md](architecture.md) (struct-level detail), [decisions.md](decisions.md) and [adr/](adr/) (why), [engineering-standards.md](engineering-standards.md) (binding rules), [`factory/backlog.md`](../factory/backlog.md) (every job, done and open, in priority order).
@@ -11,11 +11,11 @@
 
 A first release a customer can install and that we can support:
 
-- **The desktop app** (`aegis-workbench`, GPUI) on macOS and Windows, working on a workspace folder on the computer (no server needed, offline license file) or on projects on a company server.
+- **The desktop app** (`aegis-workbench`, GPUI) on macOS and Windows, working on a workspace folder on the computer (no server needed; without a license file it is the free Community edition, ADR 0079) or on projects on a company server.
 - **Reports:** HTML, PDF, Word (DOCX) and Excel (XLSX) in English and Japanese, plus a CSV risk register and SVG attack trees.
 - **The server image:** one customer-hosted server with PostgreSQL, password or company (OIDC) sign-in, an offline license, an event log and a hash-chained audit trail; also as an offline bundle for air-gapped sites.
 
-Not in 1.0, although code exists: the AI assistants and gateway, Jira and other server-side connectors, service tokens, composite projects. No menu, setting or manual page offers them (job 243).
+Not in 1.0, although code exists: the AI assistants and gateway, Jira and other server-side connectors, service tokens, composite projects. No menu, setting or manual page offers them (job 243); the AI buttons appear only when an administrator has switched AI on at the server.
 
 ---
 
@@ -26,28 +26,29 @@ Not in 1.0, although code exists: the AI assistants and gateway, Jira and other 
 | Domain model and risk engine (`aegis-model`) | Built: arena attack trees, gates, explain-why, attack potential, risk matrix, controls and residual risk, conditions and assumptions, shared steps, goals and claims, lint, diff, methodology pins, compatibility contract |
 | Methodologies | ISO/SAE 21434 + UN R155, EU CRA and STRIDE as data packs; the CRA and STRIDE packs at 0.2.0, the 0.1.0 packs still open old projects |
 | Server (`aegis-server`) | Built and hardened (jobs 214–224): one actor per project, edit lease, submit reconciliation, PostgreSQL store, event log retention, qualified identities, production auth guard |
-| Desktop app (`aegis-workbench`) | Built: start screen, project explorer with systems and templates, tables, inspector, attack-tree canvas with library, item definition (text, schematic, sketch), traceability matrix and graph, what-if, summary, versions, reviews, figures, Excel and document import, reports, app and project settings, administration, update check, legacy-folder conversion. GUI tests run on macOS and Windows on every push (239) |
+| Desktop app (`aegis-workbench`) | Built: start screen, project explorer with systems and templates, tables, inspector, attack-tree canvas with library, item definition (text, schematic, sketch), traceability matrix and graph, what-if, summary, versions, reviews, figures, Excel and document import, reports, penetration test findings as evidence (ADR 0080), app and project settings, administration, update check, legacy-folder conversion. GUI tests run on macOS and Windows on every push (239) |
 | Reports | One document model feeds HTML, PDF (Inter + Noto Sans JP), DOCX and XLSX; report profiles pick sections, systems, filters, language and branding; exports are recorded in the event log |
-| Languages | English and Japanese catalogs with a pseudo-locale check. Some workbench labels are still English literals (254, a 1.0 line) |
-| Licensing and updates | Ed25519 license files with seats and grace period; signed update manifests checked on request, the installer downloaded but never run (ADR 0048) |
+| Languages | English and Japanese catalogs with a pseudo-locale check; the window, its errors and undo names, the reports and the workbooks are Japanese throughout, checked by tests (254, 241b, 241c, 266). No native speaker has reviewed the texts of 266 yet |
+| Licensing and updates | Ed25519 license files with seats and grace period; without one, the free Community edition for noncommercial use, named on its reports; a team server always needs a license (ADR 0079); signed update manifests checked on request, the installer downloaded but never run (ADR 0048) |
 | Release tooling | Release workflow on a `v*` tag (244), `scripts/release-check.sh` (246), SBOM per release, offline bundle |
 | Security documents | `SECURITY.md` (five-year support period) and the product security pack in English and Japanese (`docs/security-pack/`, checked by `scripts/check-security-pack.sh`) |
+| Website | `site/`, English and Japanese, with pictures made by `scripts/pictures.sh`; published to GitHub Pages by `pages.yml` once the owner turns it on |
 | Test server | None runs today; `docs/railway.md` says how to set one up |
 
 ---
 
 ## 3. What is left before 1.0
 
-The Release 1.0 queue at the top of [`factory/backlog.md`](../factory/backlog.md) is the source of truth. On 2026-12-19:
+The Release 1.0 queue at the top of [`factory/backlog.md`](../factory/backlog.md) is the source of truth. On 2026-12-24:
 
-1. **Gate 1, nothing known is broken:** GUI CI needs its first green run on GitHub (239); Japanese for the remaining English workbench labels (254).
-2. **Gate 2, one real TARA start to finish:** the end-to-end release test is built (241); the gaps it found: project members added on the project screen get no access (241a), the Japanese Excel report is the English one (241b), the Japanese PDF still prints English labels (241c), and no command adds a party (241d).
-3. **Gate 3, a release we can repeat and recover:** a dry run of the release workflow on GitHub (244); the upgrade, backup and restore test (245, `scripts/upgrade-restore-test.sh`) is built and needs its first green run in CI.
-4. **The owner's steps** (`scripts/release-check.sh` prints them): fill `vendor.keys` and `update.keys` with the production keys, provide the signing secrets, turn on private vulnerability reporting on GitHub, tag the release, and publish the draft release.
+1. **Gate 1, nothing known is broken:** done; the last line, Japanese for the sentences the client library writes itself (266), is built.
+2. **Gate 2, one real TARA start to finish:** the end-to-end release test is built (241) and the gaps it found are closed (241a to 241d). A person still has to do one real TARA in the app and note where it stops them.
+3. **Gate 3, a release we can repeat and recover:** the dry run of the release workflow makes every file (244), and the upgrade, backup and restore test runs in CI (245).
+4. **The owner's steps** (`scripts/release-check.sh` prints them): fill `vendor.keys` and `update.keys` with the production keys, provide the signing secrets, turn on private vulnerability reporting and GitHub Pages, tag the release, and publish the draft release.
 
 ## 4. After 1.0
 
-In backlog order: find in page, back and forward, and smaller screen gaps (255–259); the honest Gear-1 evaluation and the assistant golden suite before any AI feature is switched on (248, 249); then the Phase 6 and 7 lines further down the backlog. Company SSO for a specific provider, Polarion and JAMA connectors, and signed installers wait for a customer order or a certificate (`[waiting]` lines).
+In backlog order: find in page, back and forward, and smaller screen gaps (255–259); a test plan for the penetration tester (268); before the AI features are announced, ideas rated by a security analyst, a stored classification for each project and a settings screen (271 to 273; the model and why it was chosen: [`ai-model-history.md`](ai-model-history.md)); then the Phase 6 and 7 lines further down the backlog. Company SSO for a specific provider, Polarion and JAMA connectors, and signed installers wait for a customer order or a certificate (`[waiting]` lines).
 
 ---
 

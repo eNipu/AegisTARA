@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use aegis_canvas::access::{describe, sentence};
+use aegis_canvas::access::describe;
 use aegis_canvas::{Item, Paint, Point, Rect, RenderOptions, Scene, Size, Viewport, render};
+use aegis_client::canvas_words::node_sentence;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::view::{detailed_tree_scene_with_ghosts, tree_scene};
 use aegis_client::workspace::{Origin, Workspace};
@@ -11,6 +12,10 @@ use aegis_model::{
     AssetId, AttackTree, ConditionId, DamageId, GateKind, Methodology, Node, NodeId, Op,
     Provenance, ThreatId, TreeId,
 };
+
+fn english() -> Catalog {
+    Catalog::load(Language::En)
+}
 
 fn prov() -> Provenance {
     Provenance::human("tester", 1_792_956_600_000)
@@ -219,7 +224,7 @@ fn excluded_steps_and_fully_excluded_trees_hatch_and_speak_reasons() {
         "excluded step A must render 'excluded' text"
     );
     let access_a = describe(&scene1, pos_a).expect("access A");
-    let spoken_a = sentence(&access_a, false);
+    let spoken_a = node_sentence(&access_a, false, &english());
     assert!(
         spoken_a.contains(" Excluded: Needs CF00 Ethernet (off)."),
         "{spoken_a}"
@@ -260,7 +265,7 @@ fn excluded_steps_and_fully_excluded_trees_hatch_and_speak_reasons() {
         "fully excluded tree root must have hatch segments"
     );
     let access_root2 = describe(&scene2, pos_root2).expect("access root2");
-    let spoken_root2 = sentence(&access_root2, false);
+    let spoken_root2 = node_sentence(&access_root2, false, &english());
     assert!(
         spoken_root2.contains(" Excluded: Every attack path is excluded."),
         "{spoken_root2}"

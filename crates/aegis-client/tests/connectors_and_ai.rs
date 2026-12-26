@@ -422,7 +422,7 @@ async fn an_open_tree_gets_the_paths_of_the_model_or_the_built_in_steps() {
     let [row] = &rows(&vm)[..] else {
         panic!("one path: {:?}", rows(&vm))
     };
-    assert_eq!(row.kind, "SEQ gate");
+    assert_eq!(row.kind, "Sequential AND gate");
     assert!(row.detail.contains("Borrow the key"), "{}", row.detail);
     assert_eq!(row.reason, "Nobody notices a copy.");
 

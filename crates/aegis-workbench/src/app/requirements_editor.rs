@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use aegis_client::commands::{Edit, VerificationField};
+use aegis_client::findings::result_label;
 use aegis_client::i18n::Catalog;
 use aegis_client::{pages::selection_visual_id, table::selection_label, view::Selection};
 use aegis_model::{
@@ -32,6 +33,25 @@ const LISTS: [(ElementKind, &str, &str); 2] = [
     ),
 ];
 
+/// What a verification is about.
+const VERIFICATION_GROUPS: [(TargetKind, &str, &str); 3] = [
+    (
+        TargetKind::Requirement,
+        "trace-target-requirements",
+        "requirements",
+    ),
+    (
+        TargetKind::Threat,
+        "trace-target-threats",
+        "workbench-trace-threats",
+    ),
+    (
+        TargetKind::Control,
+        "trace-target-controls",
+        "workbench-trace-controls",
+    ),
+];
+
 const REQUIREMENT_GROUPS: [(TargetKind, &str, &str); 3] = [
     (
         TargetKind::Goal,
@@ -55,6 +75,7 @@ fn target_label(project: &Project, target: LinkTarget) -> Option<String> {
         LinkTarget::Goal(id) => Selection::Goal(id),
         LinkTarget::Control(id) => Selection::Control(id),
         LinkTarget::Component(id) => Selection::Component(id),
+        LinkTarget::Threat(id) => Selection::Threat(id),
         LinkTarget::Requirement(id) => {
             let record = project.element(id)?;
             return Some(format!(
@@ -81,6 +102,10 @@ fn candidates(project: &Project, group: TargetKind) -> Vec<LinkTarget> {
         TargetKind::Control => project
             .security_controls()
             .map(|(_, id, _)| LinkTarget::Control(id))
+            .collect(),
+        TargetKind::Threat => project
+            .threat_scenarios()
+            .map(|(_, id, _)| LinkTarget::Threat(id))
             .collect(),
         TargetKind::Component => project
             .components()
@@ -389,11 +414,17 @@ impl RequirementsEditor {
         writable: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let group = if source.0 == ElementKind::Requirement {
-            self.target_group
+        let groups = if source.0 == ElementKind::Requirement {
+            REQUIREMENT_GROUPS
         } else {
-            TargetKind::Requirement
+            VERIFICATION_GROUPS
         };
+        // The other list may not have the group chosen last.
+        let group = groups
+            .iter()
+            .map(|(group, ..)| *group)
+            .find(|group| *group == self.target_group)
+            .unwrap_or(groups[0].0);
         let mut panel = v_flex()
             .gap_1()
             .child(self.catalog.tr("section-trace-links"));
@@ -404,21 +435,16 @@ impl RequirementsEditor {
                 Some(self.link_row(source, target, title, true, writable, cx))
             }));
         if writable && let Some((filter, _)) = &self.target_filter {
-            if source.0 == ElementKind::Requirement {
-                panel = panel.child(
-                    h_flex()
-                        .gap_1()
-                        .flex_wrap()
-                        .children(REQUIREMENT_GROUPS.map(|(group, id, label)| {
-                            self.action(id, label)
-                                .selected(self.target_group == group)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.target_group = group;
-                                    cx.notify();
-                                }))
-                        })),
-                );
-            }
+            panel = panel.child(h_flex().gap_1().flex_wrap().children(groups.map(
+                |(choice, id, label)| {
+                    self.action(id, label)
+                        .selected(choice == group)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.target_group = choice;
+                            cx.notify();
+                        }))
+                },
+            )));
             panel = panel.child(
                 div()
                     .id("trace-target-filter")
@@ -539,37 +565,35 @@ impl RequirementsEditor {
                         )),
                 );
             }
+            let text = project
+                .description(ElementRef::Element(id))
+                .unwrap_or_default()
+                .to_owned();
+            detail = detail.child(self.catalog.tr("description")).child(text);
+            let describe = self.edit_button(
+                "trace-description",
+                "trace-edit-description",
+                Field::Description,
+                cx,
+            );
             if kind == ElementKind::Requirement {
-                let text = project
-                    .description(ElementRef::Element(id))
-                    .unwrap_or_default()
-                    .to_owned();
                 let allocated = attribute(record, "allocated-item") == "yes";
-                detail = detail.child(self.catalog.tr("description")).child(text);
                 if writable {
                     detail = detail.child(
-                        h_flex()
-                            .gap_1()
-                            .child(self.edit_button(
-                                "trace-description",
-                                "trace-edit-description",
-                                Field::Description,
-                                cx,
-                            ))
-                            .child(
-                                self.action("trace-allocate", "trace-allocated-to-item")
-                                    .selected(allocated)
-                                    .toggled(allocated)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.submit(
-                                            Edit::SetRequirementItemAllocation {
-                                                id,
-                                                allocated: !allocated,
-                                            },
-                                            cx,
-                                        );
-                                    })),
-                            ),
+                        h_flex().gap_1().child(describe).child(
+                            self.action("trace-allocate", "trace-allocated-to-item")
+                                .selected(allocated)
+                                .toggled(allocated)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.submit(
+                                        Edit::SetRequirementItemAllocation {
+                                            id,
+                                            allocated: !allocated,
+                                        },
+                                        cx,
+                                    );
+                                })),
+                        ),
                     );
                 } else if allocated {
                     detail = detail.child(
@@ -580,18 +604,26 @@ impl RequirementsEditor {
                     );
                 }
             } else {
+                if writable {
+                    detail = detail.child(h_flex().child(describe));
+                }
                 for field in [VerificationField::Method, VerificationField::Result] {
                     let (key, vocabulary, label) = verification(field);
                     let raw = attribute(record, key);
-                    let current = project
-                        .methodology()
-                        .vocabulary_label(vocabulary, raw, self.catalog.language().code())
-                        .unwrap_or(raw);
+                    let current = if matches!(field, VerificationField::Result) {
+                        result_label(project, raw, &self.catalog)
+                    } else {
+                        project
+                            .methodology()
+                            .vocabulary_label(vocabulary, raw, self.catalog.language().code())
+                            .unwrap_or(raw)
+                            .to_owned()
+                    };
                     detail = detail.child(
                         h_flex()
                             .gap_2()
                             .child(self.catalog.tr(label))
-                            .child(current.to_owned()),
+                            .child(current),
                     );
                     if !writable {
                         continue;

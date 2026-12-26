@@ -354,6 +354,7 @@ fn local(editing: bool, grace: bool, days_left: Option<u64>) -> LocalLicense {
         editing,
         grace,
         days_left,
+        community: false,
     }
 }
 
@@ -373,6 +374,10 @@ fn license_lines_prefer_the_server_then_the_file() {
     assert_eq!(
         license_lines(None, None, &c),
         vec!["No license file is open."]
+    );
+    assert_eq!(
+        license_lines(None, Some(&LocalLicense::community()), &c)[0],
+        "Community edition"
     );
     assert_eq!(
         license_lines(None, Some(&local(true, false, Some(12))), &c),

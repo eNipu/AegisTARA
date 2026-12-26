@@ -9,7 +9,7 @@ use aegis_client::company_library::{
     CompanySuggestion, decode_company_pack, draft_item, filled_company_pack, rank_suggestions,
     selection_facets,
 };
-use aegis_client::library::{InsertMode, InsertOptions};
+use aegis_client::library::{InsertMode, InsertOptions, is_origin_note};
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::library::company::{MAX_COMPANY_ITEM_BYTES, make_pack};
 use aegis_model::library::{Facet, FacetFilter, ItemKind, ItemNode, LibraryError, LibraryItem};
@@ -630,7 +630,7 @@ fn server_envelopes_must_be_the_canonical_requested_company_item() {
     }
     assert!(matches!(
         decode_company_pack(b"not json", ID),
-        Err(LibraryError::Decode(_))
+        Err(LibraryError::Decode { .. })
     ));
 }
 
@@ -708,6 +708,7 @@ fn filled_templates_insert_as_plain_text_with_attribution_and_one_undo() {
          Suggested attack types were filled in on 1 step(s); check them in the step inspector. Sources: Team wiki page 4"
     );
     assert_eq!(p.description(ElementRef::Tree(tree)), Some(note.as_str()));
+    assert!(is_origin_note(&note));
     assert_eq!(
         p.attack_tree_provenance(idx).expect("provenance").source(),
         ProvenanceSource::Catalog

@@ -30,6 +30,7 @@ fn derive(ws: &mut Workspace, name: &str) -> (ElementId, AssetId) {
             pack,
             id,
             name: name.into(),
+            language: aegis_client::i18n::Language::En,
         },
     );
     let firmware = ws
@@ -133,6 +134,7 @@ fn exports_show_exact_live_marks_in_their_scope() {
         now_ms: 0,
         seq: 0,
         unsaved: false,
+        community: false,
     };
     let mut opts = ReportOptions::default();
     opts.profile.filters.systems = vec!["Gateway".into()];

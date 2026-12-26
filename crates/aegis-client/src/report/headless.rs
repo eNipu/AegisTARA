@@ -244,7 +244,8 @@ async fn write(
             .map_err(text)?;
             if profile.review_notes {
                 let answer = conn.review_entries(id).await.map_err(text)?;
-                profile.review = crate::review::checked_threads(&answer)?;
+                profile.review =
+                    crate::review::checked_threads(&answer).map_err(|e| e.to_string())?;
             }
             // Figures belong to the current project, not to a baseline.
             if profile.figures.is_empty() {
@@ -275,6 +276,7 @@ async fn write(
         now_ms: now_ms(),
         seq,
         unsaved: false,
+        community: false,
     };
     tokio::task::spawn_blocking(move || {
         let ws = Workspace::new(model, seq);
@@ -282,7 +284,8 @@ async fn write(
             profile,
             baseline_project,
         };
-        let bytes = super::export_bytes(&ws, kind, &ctx, &opts, None, false)?;
+        let bytes =
+            super::export_bytes(&ws, kind, &ctx, &opts, None, false).map_err(|e| e.to_string())?;
         crate::settings::write_private_file(&out, &bytes)
             .map_err(|e| format!("cannot write {}: {e}", out.display()))
     })

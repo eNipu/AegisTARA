@@ -41,11 +41,18 @@ fn other_folder(name: &str) -> PathBuf {
 }
 
 fn open(cx: &mut TestAppContext) -> (Entity<Workbench>, &mut VisualTestContext) {
+    open_in(cx, Language::En)
+}
+
+fn open_in(
+    cx: &mut TestAppContext,
+    language: Language,
+) -> (Entity<Workbench>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         bind_all(cx);
     });
-    let catalog = Rc::new(Catalog::load(Language::En));
+    let catalog = Rc::new(Catalog::load(language));
     let (view, cx) = cx.add_window_view(|window, cx| {
         apply_appearance(Appearance::Light, window, cx);
         Workbench::new(catalog, Appearance::Light, None, window, cx)
@@ -336,8 +343,17 @@ fn close_tab_closes_versions(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn traceability_graph_follows_baseline_comparison(cx: &mut TestAppContext) {
-    let (view, cx) = open(cx);
-    let dir = other_folder("trace-comparison");
+    graph_follows_comparison(cx, Language::En);
+}
+
+#[gpui::test]
+fn the_graph_follows_the_comparison_in_a_japanese_window_too(cx: &mut TestAppContext) {
+    graph_follows_comparison(cx, Language::Ja);
+}
+
+fn graph_follows_comparison(cx: &mut TestAppContext, language: Language) {
+    let (view, cx) = open_in(cx, language);
+    let dir = other_folder(&format!("trace-comparison-{language:?}"));
     open_folder(&view, cx, &dir).expect("open");
     let system = ElementId::new_v7();
     let other = ElementId::new_v7();
@@ -430,6 +446,14 @@ fn traceability_graph_follows_baseline_comparison(cx: &mut TestAppContext) {
         t.light_box(u32::try_from(index).expect("box index"), cx);
     });
     assert!(compare(&view, cx, &id));
+    let versions = tab(&view, cx).expect("versions tab");
+    cx.read_entity(&versions, |t, _| {
+        let lines = &t.comparison().expect("comparison").lines;
+        assert!(!lines.is_empty());
+        for line in lines {
+            assert_eq!(line.kind.is_ascii(), language == Language::En, "{line:?}");
+        }
+    });
     cx.read_entity(&graph, |t, _| {
         assert_eq!(t.baseline_name(), Some("Release A"));
         assert!(t.lit_box().is_some());

@@ -33,6 +33,7 @@ fn derived() -> (Workspace, Arc<LibraryPack>, ElementId) {
             pack: Arc::clone(&pack),
             id: system,
             name: "Gateway".into(),
+            language: aegis_client::i18n::Language::En,
         },
     );
     (ws, pack, system)
@@ -67,7 +68,7 @@ fn assert_undo(ws: &mut Workspace, before: &[u8]) {
 fn refusal(ws: &Workspace, edit: &Edit, reason: &str) {
     assert!(matches!(
         edit.to_ops(ws.project(), "mira", 1),
-        Err(EditError::Library(text)) if text.contains(reason)
+        Err(EditError::Library(text)) if text.to_string().contains(reason)
     ));
 }
 
@@ -98,11 +99,19 @@ fn restores_asset_to_its_linked_component_and_refuses_a_newer_pack() {
         &Edit::ReaddBasePart {
             pack: newer,
             link: old.id,
+            language: aegis_client::i18n::Language::En,
         },
         "exact pinned",
     );
     assert_eq!(saved(&ws), before);
-    run(&mut ws, &Edit::ReaddBasePart { pack, link: old.id });
+    run(
+        &mut ws,
+        &Edit::ReaddBasePart {
+            pack,
+            link: old.id,
+            language: aegis_client::i18n::Language::En,
+        },
+    );
     let after = Project::load(saved(&ws).as_slice(), methodology()).expect("reload");
     assert_eq!(template_of(&after, system), pin);
     let restored = link(&after, PartKind::Asset, &old.part);
@@ -149,7 +158,14 @@ fn restores_branch_and_its_links_beneath_the_inherited_gate() {
         missing_tree_parts(ws.project(), &pack, tree),
         std::slice::from_ref(&old)
     );
-    run(&mut ws, &Edit::ReaddBasePart { pack, link: old.id });
+    run(
+        &mut ws,
+        &Edit::ReaddBasePart {
+            pack,
+            link: old.id,
+            language: aegis_client::i18n::Language::En,
+        },
+    );
     let after = Project::load(saved(&ws).as_slice(), methodology()).expect("reload");
     let (restored_tree, restored) = node(&after, "diag");
     let (_, restored_child) = node(&after, "obd-port");
@@ -243,6 +259,7 @@ fn refuses_missing_dependencies_and_shared_inherited_descendants() {
         &Edit::ReaddBasePart {
             pack: Arc::clone(&pack),
             link: branch_link,
+            language: aegis_client::i18n::Language::En,
         },
         "live descendant",
     );
@@ -259,6 +276,7 @@ fn refuses_missing_dependencies_and_shared_inherited_descendants() {
         &Edit::ReaddBasePart {
             pack,
             link: interface.id,
+            language: aegis_client::i18n::Language::En,
         },
         "parent must be live",
     );
@@ -284,7 +302,14 @@ fn restores_a_threat_and_recreates_its_missing_tree() {
         std::slice::from_ref(&old)
     );
     assert!(missing_tree_parts(ws.project(), &pack, tree).is_empty());
-    run(&mut ws, &Edit::ReaddBasePart { pack, link: old.id });
+    run(
+        &mut ws,
+        &Edit::ReaddBasePart {
+            pack,
+            link: old.id,
+            language: aegis_client::i18n::Language::En,
+        },
+    );
     let after = Project::load(saved(&ws).as_slice(), methodology()).expect("reload");
     let Selection::Threat(id) = link(&after, PartKind::Threat, &old.part).target else {
         panic!("threat target");
@@ -319,7 +344,11 @@ fn refuses_a_missing_condition_answer() {
     let before = saved(&ws);
     refusal(
         &ws,
-        &Edit::ReaddBasePart { pack, link: old.id },
+        &Edit::ReaddBasePart {
+            pack,
+            link: old.id,
+            language: aegis_client::i18n::Language::En,
+        },
         "valid condition answers",
     );
     assert_eq!(saved(&ws), before);

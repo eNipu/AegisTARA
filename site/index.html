@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AegisTARA: threat analysis and risk assessment for connected products</title>
+<meta name="description" content="A desktop app for the cybersecurity risk assessment that the EU Cyber Resilience Act, ISO/SAE 21434 and UN R155 ask for. Works offline. Free for noncommercial use.">
+<meta property="og:title" content="How would they steal the crown?">
+<meta property="og:description" content="AegisTARA finds the ways into your product, shows what closes them, and writes the report that proves it.">
+<meta property="og:image" content="https://enipu.github.io/AegisTARA/img/en/tree.png">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#10161d">
+<link rel="icon" href="img/icon.png">
+<link rel="alternate" hreflang="ja" href="ja/">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="night">
+  <div class="wrap">
+    <nav class="top" aria-label="Main">
+      <strong>AegisTARA</strong>
+      <a href="#prices">Prices</a>
+      <a href="https://github.com/eNipu/AegisTARA/blob/master/docs/manual/en.md">Manual</a>
+      <a href="https://github.com/eNipu/AegisTARA">Source</a>
+      <a href="ja/" lang="ja" hreflang="ja">日本語</a>
+    </nav>
+    <header class="hero">
+      <h1>How would they steal the crown?</h1>
+      <p>The Comet Crown is 400 years old, on loan, and about to be shown in a connected display case. A crew has three weeks to get it. AegisTARA finds their ways in, shows what closes them, and writes the report that proves it.</p>
+      <div class="act">
+        <a class="button" href="#try">Open the demo</a>
+        <a href="#rules">Assess your own product</a>
+      </div>
+    </header>
+  </div>
+  <div class="stage"><div class="wrap">
+    <picture class="shot" style="display:block">
+      <source media="(max-width: 40rem)" srcset="img/en/tree-small.png" width="1000" height="736">
+      <img src="img/en/tree.png" width="1800" height="1157" alt="AegisTARA with the attack tree “Open the case with a forged unlock command”. Three ways lead to it; each step is rated, and the panel on the right shows the risk before and after controls.">
+    </picture>
+  </div></div>
+</div>
+
+<main>
+<section class="path"><div class="wrap">
+  <div class="lead">
+    <h2>One analysis, four awkward moments</h2>
+    <p>The museum, the crown and the crew are invented. The analysis is complete, comes with the app, and works the way yours will: a threat analysis and risk assessment, or TARA, from the thing you protect to the test that shows it is protected.</p>
+  </div>
+
+  <article class="step">
+    <div>
+      <div class="node">They send a forged unlock command<span>Risk: <b class="bad">Critical</b> to <b class="good">Medium</b></span></div>
+      <h2>See why a risk is what it is</h2>
+      <p>Every risk comes from an attack tree and a published set of rules. Click it, and AegisTARA names the step that decides it and the control that holds it down. The same input always gives the same result, on any computer.</p>
+    </div>
+    <div class="shot"><img src="img/en/explain.png" width="1600" height="987" loading="lazy" alt="The steps of the attack tree next to the panel that explains the result: the step that decides, and the control that caps it."></div>
+  </article>
+
+  <article class="step">
+    <div>
+      <div class="node">They pay a guard’s debts<span>If the guards cannot be trusted: two risks turn <b class="bad">Critical</b></span></div>
+      <h2>Ask “what if” before it happens</h2>
+      <p>Every analysis stands on assumptions. Switch one off, or try another control, and see which risks move. Nothing is changed until you say so.</p>
+    </div>
+    <div class="shot"><img src="img/en/what-if.png" width="1600" height="763" loading="lazy" alt="The what-if page with the assumption about the night guards switched off and the list of risks that change."></div>
+  </article>
+
+  <article class="step">
+    <div>
+      <div class="node">They replay this morning’s command<span>Tester: <b class="bad">Still there</b> Retest: <b class="good">Fixed</b></span></div>
+      <h2>Turn the penetration test into evidence</h2>
+      <p>Import the tester’s Excel, CSV, SARIF or JSON file. Each finding is linked to the threats and controls it is about and stays a warning until it is fixed. The retest updates the same record, with the date and the fingerprint of the file.</p>
+    </div>
+    <div class="shot"><img src="img/en/findings.png" width="1600" height="1050" loading="lazy" alt="The import of a penetration test: the finding “Old unlock command opens the case”, linked to a threat and a control."></div>
+  </article>
+
+  <article class="step">
+    <div>
+      <div class="node" style="border-left-color:#005a40">The assessor asks how you know<span>Answer: <b class="good">page and reason</b></span></div>
+      <h2>Hand over a report that explains itself</h2>
+      <p>PDF, Word, Excel or HTML, in English, Japanese or both, with your logo. It has the reasons in it, not only the colours.</p>
+    </div>
+    <div class="shot"><img src="img/en/report.png" width="1600" height="1050" loading="lazy" alt="The report page with the sections to print, the language and the export buttons."></div>
+  </article>
+</div></section>
+
+<section class="day" id="rules"><div class="wrap two">
+  <div>
+    <h2>Your product is not a crown. The question is the same.</h2>
+    <p>Whoever sells a product with digital elements in the EU must assess its cybersecurity risks, write the assessment down, and keep it up to date. Car makers have asked their suppliers for the same under UN R155 for years.</p>
+    <p>AegisTARA brings the EU Cyber Resilience Act (Annex I), ISO/SAE 21434 with UN R155, and STRIDE as sets of rules. Complete examples show what a finished analysis looks like: EV charging, a solar inverter, a factory gateway, a smart lock, a payment platform and remote patient monitoring.</p>
+    <p>No tool makes a product compliant, and this one does not claim to. It keeps your argument complete, consistent and traceable. The judgement stays with you and your assessor.</p>
+  </div>
+  <div>
+    <dl class="dates">
+      <div><dt>Since 11 September 2026</dt><dd>Makers must report actively exploited vulnerabilities and severe incidents.</dd></div>
+      <div><dt>From 11 December 2027</dt><dd>Everything else applies, the documented risk assessment included. Without it there is no CE mark for a product with digital elements.</dd></div>
+    </dl>
+    <ul class="plain">
+      <li><b>Your analysis stays with you.</b> The app works offline. For a team, you run the server on your own machines; we do not run one.</li>
+      <li><b>You can always leave.</b> A project is a folder of readable files, and every report format is included.</li>
+      <li><b>Purchasing will ask.</b> The security pack answers, in English and Japanese. <a href="https://github.com/eNipu/AegisTARA/tree/master/docs/security-pack">Read it</a></li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="prices" id="prices"><div class="wrap">
+  <div class="lead">
+    <h2>Free to learn with, fair to work with</h2>
+    <p>The source is public. The Community edition has every feature of the desktop app, for noncommercial use. Work for a company or a client needs a license.</p>
+  </div>
+  <div class="scroll"><table>
+    <tbody>
+      <tr><th scope="row">Community</th><td>Study, research, teaching, hobby, charities and public institutions. Reports say that they were made with it.</td><td>Free</td></tr>
+      <tr><th scope="row">Professional</th><td>One named user, any number of products.</td><td>€ 1,490 a year</td></tr>
+      <tr><th scope="row">Project</th><td>One product from start to report, up to three people.</td><td>€ 2,900 for 12 months</td></tr>
+      <tr><th scope="row">Team</th><td>Five named users and your own server, with company sign-in, roles, reviews and an audit trail.</td><td>€ 9,900 a year</td></tr>
+      <tr><th scope="row">We do it with you</th><td>The complete analysis of one product at a price fixed before we start: with your engineers, with the report, and with the project to carry on with.</td><td>from € 4,900</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Introductory prices without VAT. <a href="https://github.com/eNipu/AegisTARA/blob/master/COMMERCIAL.md">What is included</a></p>
+  <p class="mail">Tell us what your product does: <a href="mailto:tokhandaker@outlook.com?subject=AegisTARA">tokhandaker@outlook.com</a></p>
+</div></section>
+</main>
+
+<div class="night">
+  <section class="try" id="try"><div class="wrap two">
+    <div>
+      <h2>Meet the crew</h2>
+      <p>There is no installer yet; the first release is being prepared. Until then, build the app on macOS or Windows with <a href="https://rustup.rs">Rust</a>, and choose “Open the demo”. No account, no license file, nothing is sent anywhere.</p>
+      <p><a href="https://github.com/eNipu/AegisTARA/blob/master/docs/demo-script.md">The demo in 15 minutes</a></p>
+    </div>
+    <pre><code>git clone https://github.com/eNipu/AegisTARA.git
+cd AegisTARA
+cargo run --release --locked -p aegis-workbench</code></pre>
+  </div></section>
+  <footer class="wrap">
+    <span>AegisTARA</span>
+    <a href="https://github.com/eNipu/AegisTARA/blob/master/LICENSE">PolyForm Noncommercial 1.0.0</a>
+    <a href="https://github.com/eNipu/AegisTARA/blob/master/SECURITY.md">Security policy</a>
+    <a href="https://github.com/eNipu/AegisTARA/issues">Questions and bugs</a>
+  </footer>
+</div>
+</body>
+</html>

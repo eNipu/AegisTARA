@@ -251,6 +251,39 @@ impl Workspace {
         &self.project
     }
 
+    /// The same content for a document in `lang`, with the methodology's
+    /// labels in that language ([`Project::in_language`]) and no edit
+    /// history. `None` when the methodology has no labels for `lang`.
+    #[must_use]
+    pub fn in_language(&self, lang: &str) -> Option<Workspace> {
+        Some(Workspace::new(
+            self.project.in_language(lang)?,
+            self.confirmed_seq,
+        ))
+    }
+
+    /// The same content for a window that shows the labels of `methodology`,
+    /// the project's pack in another language: the same revision and
+    /// suggestions, but no pending edits and no edit history, so it is only
+    /// for reading. `None` when `methodology` is another pack. Costs
+    /// O(project size): the project and cache are cloned, nothing is
+    /// recomputed.
+    #[must_use]
+    pub fn labelled(&self, methodology: &Arc<Methodology>) -> Option<Workspace> {
+        Some(Workspace {
+            project: self.project.labelled(methodology)?,
+            cache: self.cache.clone(),
+            confirmed_seq: self.confirmed_seq,
+            pending: VecDeque::new(),
+            in_flight: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            cleared: 0,
+            suggestions: self.suggestions.clone(),
+            revision: self.revision,
+        })
+    }
+
     /// The evaluation cache, current with [`project`](Self::project).
     #[must_use]
     pub fn cache(&self) -> &ProjectEvalCache {

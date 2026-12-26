@@ -20,11 +20,11 @@ use crate::base::{BaseMark, base_marks};
 use crate::commands::TREATMENTS;
 use crate::i18n::{Catalog, Language};
 use crate::outline::to_outline_referenced;
-use crate::pages::{self, RiskRow, treatment_label};
+use crate::pages::{self, RiskRow, control_status_label, treatment_label};
 use crate::relations::{self, RelationKey};
 use crate::systems::Scope;
 use crate::time::format_ms_lang;
-use crate::view::{Selection, tree_scene};
+use crate::view::{Selection, tree_scene_in};
 use crate::workspace::Workspace;
 
 use super::ReportContext;
@@ -108,18 +108,30 @@ pub struct ReportDoc {
     pub blocks: Vec<Block>,
 }
 
+impl ReportDoc {
+    /// The words a renderer adds around the content, in the language of the
+    /// report.
+    pub(super) fn words(&self) -> std::rc::Rc<Catalog> {
+        crate::i18n::shared(Language::from_code(&self.language))
+    }
+}
+
 // ---- content helpers ------------------------------------------------------
 
 /// The panels for one attack tree (the inherent view, as the HTML report
 /// shows it). `None` if the tree is gone or has no nodes.
 fn tree_figure(ws: &Workspace, tree: TreeId, catalog: &Catalog) -> Option<Figure> {
-    let scene = tree_scene(ws, tree, false)?;
+    let scene = tree_scene_in(ws, tree, false, catalog)?;
     if scene.is_empty() {
         return None;
     }
     let area = CanvasSize::new(super::pdf::CONTENT_W, FIGURE_H);
     let plan = plan_tiles(&scene, area, &TileLimits::default());
-    let options = RenderOptions::default();
+    let words = crate::canvas_words::CanvasWords::new(catalog);
+    let options = RenderOptions {
+        selected: None,
+        words: words.node_words(),
+    };
     let panel = |caption: String, view: &aegis_canvas::Viewport| Panel {
         caption,
         size: (view.size.w, view.size.h),
@@ -208,7 +220,7 @@ fn risk_rows_block(catalog: &Catalog, rows: &[RiskRow]) -> Block {
                     r.rationale.clone(),
                     risk_cell_text(catalog, r.inherent.as_ref()),
                     risk_cell_text(catalog, r.residual.as_ref()),
-                    pages::reduced_by_text(r).unwrap_or_else(|| {
+                    pages::reduced_by_text(r, catalog).unwrap_or_else(|| {
                         r.deciding_step.as_ref().map_or_else(String::new, |s| {
                             catalog.tr_with("reduced-by-none", &[("step", &s.label)])
                         })
@@ -377,13 +389,15 @@ pub(crate) fn section_8_heading_lang(
     }
 }
 
-pub(crate) fn methodology_line_lang(project: &Project, lang: &str) -> String {
+pub(crate) fn methodology_line(project: &Project, catalog: &Catalog) -> String {
     let m = project.methodology();
-    format!(
-        "{} (pack {} {})",
-        m.label_for_lang(lang),
-        m.key(),
-        m.version()
+    catalog.tr_with(
+        "report-methodology-line",
+        &[
+            ("name", m.label_for_lang(catalog.language().code())),
+            ("key", m.key()),
+            ("version", m.version()),
+        ],
     )
 }
 
@@ -565,7 +579,8 @@ fn push_target_figures(b: &mut Vec<Block>, figures: &[FigureAttachment], target:
     }
 }
 
-/// The per-page footer: the classification mark (if any) and the exporter.
+/// The per-page footer: the classification mark (if any), the exporter and,
+/// in the Community edition, the noncommercial note.
 #[must_use]
 pub fn report_watermark(
     ctx: &ReportContext,
@@ -574,15 +589,20 @@ pub fn report_watermark(
     lang: Language,
 ) -> String {
     let when = format_ms_lang(ctx.now_ms, lang);
-    if classification == Classification::None {
-        format!("Exported by {} on {when}.", ctx.user)
-    } else {
-        format!(
-            "{}. Exported by {} on {when}.",
-            classification.label(catalog),
-            ctx.user
-        )
+    let mut out = catalog.tr_with(
+        "report-exported-by",
+        &[("user", &ctx.user), ("when", &when)],
+    );
+    if classification != Classification::None {
+        out = catalog.tr_with(
+            "report-classified",
+            &[("mark", &classification.label(catalog)), ("text", &out)],
+        );
     }
+    if ctx.community {
+        out = format!("{out} {}", catalog.tr("report-community"));
+    }
+    out
 }
 
 // ---- filtering ------------------------------------------------------------
@@ -778,7 +798,7 @@ fn summary_by_party(b: &mut Vec<Block>, ws: &Workspace, scope: &Scope, catalog: 
 /// reason removes. Counts the whole project, like the excluded list.
 fn summary_excluded(b: &mut Vec<Block>, project: &Project, catalog: &Catalog) {
     let mut by_reason = std::collections::BTreeMap::<String, usize>::new();
-    for (_, reason) in crate::exclusion::excluded_entries(project) {
+    for (_, reason) in crate::exclusion::excluded_entries_in(project, catalog) {
         *by_reason.entry(reason).or_default() += 1;
     }
     if !by_reason.is_empty() {
@@ -812,7 +832,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
     catalog.speak(m);
     let names = m.element_names_for_lang(lang.code());
     let vocab = pages::vocabulary_for_lang(m, lang.code());
-    let meth_line = methodology_line_lang(project, lang.code());
+    let meth_line = methodology_line(project, &catalog);
     let view = crate::systems::view_of_names(project, &profile.filters.systems);
     let scope = Scope::new(project, &view);
     let mut b: Vec<Block> = Vec::new();
@@ -854,17 +874,23 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             vec![catalog.tr("date"), format_ms_lang(ctx.now_ms, lang)],
             vec![catalog.tr("methodology"), meth_line],
             vec![
-                "Engine".to_owned(),
-                aegis_model::format_engine_identity(
-                    aegis_model::ENGINE_VERSION,
-                    aegis_model::ENGINE_SEMANTICS_VERSION,
+                catalog.tr("report-engine"),
+                catalog.tr_with(
+                    "report-engine-value",
+                    &[
+                        ("version", aegis_model::ENGINE_VERSION),
+                        (
+                            "semantics",
+                            &aegis_model::ENGINE_SEMANTICS_VERSION.to_string(),
+                        ),
+                    ],
                 ),
             ],
             vec![
-                "Methodology pack".to_owned(),
+                catalog.tr("report-pack"),
                 project
                     .methodology_pin()
-                    .map_or_else(|| "unpinned (legacy)".to_owned(), str::to_owned),
+                    .map_or_else(|| catalog.tr("report-pack-unpinned"), str::to_owned),
             ],
         ];
         if project.elements(ElementKind::System).next().is_some() {
@@ -1012,7 +1038,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
 
     // ---- executive summary ----
     if sections.executive_summary {
-        let ov = pages::overview_in(ws, &view);
+        let ov = pages::overview_words(ws, &view, &catalog);
         b.push(Heading(2, catalog.tr("section-executive-summary")));
         let above: usize = ov.residual.iter().take(2).map(|c| c.count).sum();
         let (threats, assets) = if scope.is_on() {
@@ -1369,7 +1395,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             if filter_on && !filtered.contains(&id) {
                 continue;
             }
-            let Some(t) = pages::threat_detail(ws, id) else {
+            let Some(t) = pages::threat_detail_in(ws, id, &catalog) else {
                 continue;
             };
             b.push(Heading(3, format!("{} · {}", t.visual_id, t.name)));
@@ -1422,17 +1448,17 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
                     vec![catalog.tr("scaling-reason"), t.scaling_reason.clone()],
                     vec![
                         catalog.tr("risk-before-controls"),
-                        risk_text(t.inherent.as_ref()),
+                        risk_cell_text(&catalog, t.inherent.as_ref()),
                     ],
                     vec![
                         catalog.tr("risk-after-controls"),
-                        risk_text(t.residual.as_ref()),
+                        risk_cell_text(&catalog, t.residual.as_ref()),
                     ],
                     vec![
                         catalog.tr("treatment"),
                         t.treatment
                             .and_then(|i| TREATMENTS.get(i))
-                            .map(|x| treatment_label(*x).to_owned())
+                            .map(|x| treatment_label(*x, &catalog))
                             .unwrap_or_default(),
                     ],
                 ],
@@ -1582,7 +1608,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
     // ---- risks ----
     if sections.risks {
         b.push(Heading(2, catalog.tr("section-risks")));
-        let rows: Vec<RiskRow> = pages::risk_rows(ws)
+        let rows: Vec<RiskRow> = pages::risk_rows_in(ws, &catalog)
             .into_iter()
             .filter(|r| {
                 !filter_on
@@ -1599,7 +1625,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         b.push(table(
             &[
                 catalog.tr("control"),
-                "Status".to_owned(),
+                catalog.tr("property-status"),
                 catalog.tr("attack-steps"),
                 catalog.tr("goals"),
                 catalog.tr("risks-lowered"),
@@ -1610,7 +1636,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
                 .map(|c| {
                     vec![
                         format!("{} · {}", c.visual_id, c.name),
-                        c.status.label().to_owned(),
+                        control_status_label(c.status, &catalog),
                         c.steps.to_string(),
                         c.goals.to_string(),
                         c.lowers.to_string(),
@@ -1698,6 +1724,23 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         }
     }
 
+    // ---- security tests (ADR 0080) ----
+    if sections.goals_claims {
+        let rows = crate::traceability::security_test_rows(
+            ws,
+            !scope.is_on(),
+            &|s| scope.shows(|u| crate::systems::selection_systems(project, u, s)),
+            &catalog,
+        );
+        if !rows.is_empty() {
+            b.push(Heading(2, catalog.tr("security-tests")));
+            b.push(table(
+                &crate::traceability::security_test_headers(&catalog),
+                rows,
+            ));
+        }
+    }
+
     // ---- traceability (TRC-04) ----
     if sections.goals_claims && project.threat_scenario_count() > 0 {
         let trace = crate::traceability::traceability(ws, &|s| {
@@ -1738,9 +1781,12 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
 
     // ---- external references (TRC-01) ----
     if sections.goals_claims {
-        let rows = crate::traceability::external_ref_rows(ws, !scope.is_on(), &|s| {
-            scope.shows(|u| crate::systems::selection_systems(project, u, s))
-        });
+        let rows = crate::traceability::external_ref_rows(
+            ws,
+            !scope.is_on(),
+            &|s| scope.shows(|u| crate::systems::selection_systems(project, u, s)),
+            &catalog,
+        );
         if !rows.is_empty() {
             b.push(Heading(2, catalog.tr("section-external-refs")));
             b.push(table(
@@ -1777,7 +1823,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         b.push(Heading(2, catalog.tr("section-problems")));
         b.push(table(
             &[catalog.tr("severity"), catalog.tr("problem")],
-            pages::problems(ws)
+            pages::problems_in(ws, &catalog)
                 .into_iter()
                 .filter(|p| {
                     p.target.is_none_or(|t| {
@@ -1829,7 +1875,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
                 catalog.tr("report-excluded-item"),
                 catalog.tr("report-excluded-reason"),
             ],
-            crate::exclusion::excluded_entries(project)
+            crate::exclusion::excluded_entries_in(project, &catalog)
                 .into_iter()
                 .map(|(item, reason)| vec![item, reason])
                 .collect(),
@@ -1862,14 +1908,14 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
     if !project.attack_filter().is_default() {
         b.push(Heading(2, catalog.tr("section-method")));
         b.push(Paragraph(
-            methodology_line_lang(project, lang.code()),
+            methodology_line(project, &catalog),
             Style::Normal,
         ));
         b.push(Heading(3, catalog.tr("report-attacker-profile")));
         let (headers, rows) = attacker_profile_table(project, &catalog);
         b.push(table(&headers, rows));
         if !has_conditions && !has_assumptions {
-            let excluded = crate::exclusion::excluded_entries(project);
+            let excluded = crate::exclusion::excluded_entries_in(project, &catalog);
             if !excluded.is_empty() {
                 b.push(Heading(3, catalog.tr("report-excluded")));
                 b.push(table(
@@ -1891,11 +1937,12 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         && profile.filters.baseline.is_some()
     {
         b.push(Heading(2, catalog.tr("section-comparison")));
-        if let Ok(cmp) = pages::comparison_in(
+        if let Ok(cmp) = pages::comparison_words(
             baseline,
             profile.filters.baseline.as_deref().unwrap_or("baseline"),
             project,
             &view,
+            &catalog,
         ) {
             b.push(Paragraph(cmp.summary, Style::Normal));
             b.push(table(
@@ -1960,20 +2007,42 @@ pub fn report_doc_with_options(
     build_document(ws, ctx, opts, Vec::new())
 }
 
+/// The options for the report in `lang`: a profile names risk levels by the
+/// methodology's default labels, so the filter is translated with the rows,
+/// and the baseline compared with speaks the same language.
+fn localized_options(ws: &Workspace, opts: &ReportOptions, lang: Language) -> ReportOptions {
+    let m = ws.project().methodology();
+    let mut opts = opts.clone();
+    for wanted in &mut opts.profile.filters.risk_levels {
+        let level = m
+            .risk_levels()
+            .map(|(l, _, _)| l)
+            .find(|l| m.risk_level_label(*l) == Some(wanted.as_str()));
+        if let Some(label) = level.and_then(|l| m.risk_level_label_for_lang(l, lang.code())) {
+            label.clone_into(wanted);
+        }
+    }
+    opts.baseline_project = opts
+        .baseline_project
+        .map(|b| b.in_language(lang.code()).map_or(b, Arc::new));
+    opts
+}
+
 pub(super) fn evidence_doc(
     ws: &Workspace,
     ctx: &ReportContext,
     opts: &ReportOptions,
     rows: Vec<Vec<String>>,
+    catalog: &Catalog,
 ) -> ReportDoc {
     build_document(
         ws,
         ctx,
         opts,
         vec![
-            Block::Heading(2, "Evidence identity".to_owned()),
+            Block::Heading(2, catalog.tr("evidence-identity")),
             Block::Table {
-                headers: vec!["Field".to_owned(), "Value".to_owned()],
+                headers: vec![catalog.tr("field"), catalog.tr("value")],
                 rows,
             },
         ],
@@ -1997,7 +2066,15 @@ fn build_document(
                 format!("{} — {}", ctx.project, lang.display_name()),
             ));
         }
-        blocks.extend(build(ws, ctx, opts, *lang));
+        // Every label the rows below ask the methodology for is then in the
+        // report's language.
+        match ws.in_language(lang.code()) {
+            Some(local) => {
+                let opts = localized_options(ws, opts, *lang);
+                blocks.extend(build(&local, ctx, &opts, *lang));
+            }
+            None => blocks.extend(build(ws, ctx, opts, *lang)),
+        }
     }
     let first = Catalog::load(languages[0]);
     ReportDoc {
@@ -2058,6 +2135,7 @@ mod tests {
             now_ms: 1_792_956_600_000,
             seq: 1,
             unsaved: false,
+            community: false,
         };
         for lang in [Language::En, Language::Ja, Language::Pseudo] {
             let cat = Catalog::load(lang);

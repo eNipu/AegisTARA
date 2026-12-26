@@ -68,7 +68,7 @@ fn a_moved_component_undoes_and_redoes_to_the_same_bytes() {
 fn undo_with_nothing_to_undo_is_an_error_text() {
     let mut ws = workbench_sample();
     let err = local::undo(&mut ws).expect_err("nothing to undo");
-    assert!(!err.is_empty());
+    assert_eq!(err.to_string(), "nothing to undo");
     assert!(local::redo(&mut ws).is_err());
     assert!(!local::actor().trim().is_empty());
 }

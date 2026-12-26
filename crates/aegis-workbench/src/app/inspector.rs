@@ -593,8 +593,12 @@ impl InspectorPanel {
     /// Restores the missing part identified by its base link.
     pub fn readd_base_part(&self, link: ElementId, cx: &mut Context<Self>) {
         if let Some(wb) = self.workbench.upgrade() {
-            let pack = wb.read(cx).library().clone();
-            self.apply_structural_reset(Edit::ReaddBasePart { pack, link }, cx);
+            let edit = Edit::ReaddBasePart {
+                pack: wb.read(cx).library().clone(),
+                link,
+                language: self.catalog.language(),
+            };
+            self.apply_structural_reset(edit, cx);
         }
     }
 
@@ -1002,8 +1006,11 @@ impl InspectorPanel {
                             .into_any()
                         })
                         .collect::<Vec<_>>();
+                    // Long labels wrap in a narrow inspector.
                     segments(tokens)
-                        .child(h_flex().flex_wrap().gap_1().children(chips))
+                        .flex_shrink(1.)
+                        .min_w_0()
+                        .child(h_flex().min_w_0().flex_wrap().gap_1().children(chips))
                         .into_any()
                 }
                 Value::Text { text, field, .. } => {

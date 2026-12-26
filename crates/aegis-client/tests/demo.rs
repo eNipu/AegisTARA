@@ -10,7 +10,7 @@ use aegis_client::i18n::Language;
 use aegis_client::report::profile::{ReportLanguage, ReportOptions, ReportProfile};
 use aegis_client::report::{ExportKind, ReportContext, esc, export_report_bytes};
 use aegis_client::workspace::Workspace;
-use aegis_model::{ControlStatus, Methodology, Node, Project, RiskTreatment, TreeRole};
+use aegis_model::{ControlStatus, LintCode, Methodology, Node, Project, RiskTreatment, TreeRole};
 
 const LANGUAGES: [Language; 2] = [Language::En, Language::Ja];
 
@@ -78,8 +78,17 @@ fn every_threat_has_a_complete_tree_and_nothing_is_left_open() {
             }
             assert!(steps >= 2, "{id:?} has {steps} steps");
         }
+        // One test got through and waits for the retest: it is part of the
+        // story, and the only thing the problems list shows.
         let findings: Vec<_> = p.lint().iter().map(|f| f.code()).collect();
-        assert_eq!(findings, [], "{lang:?}");
+        assert!(
+            matches!(findings[..], [LintCode::VerificationFailed { verification }]
+            if p.element(verification).is_some_and(|e| e.name().contains(match lang {
+                Language::Ja => "昨年",
+                _ => "last year",
+            }))),
+            "{lang:?}: {findings:?}"
+        );
     }
 }
 
@@ -248,6 +257,7 @@ fn both_languages_print_a_full_report() {
             now_ms: 1,
             seq: 0,
             unsaved: false,
+            community: false,
         };
         let opts = ReportOptions {
             profile: ReportProfile {

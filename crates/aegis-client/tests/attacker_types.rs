@@ -297,6 +297,7 @@ fn ctx() -> ReportContext {
         now_ms: 1_792_956_600_000,
         seq: 7,
         unsaved: false,
+        community: false,
     }
 }
 

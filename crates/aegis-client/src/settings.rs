@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::i18n::Language;
+use crate::phrase::Phrase;
 use crate::report::ReportProfile;
 use crate::systems::SystemView;
 use crate::table::table_key;
@@ -45,7 +46,7 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "refusing to overwrite a symbolic link",
+            Phrase::Fixed("refusing to overwrite a symbolic link"),
         ));
     }
     let stem = path.file_name().and_then(|n| n.to_str()).unwrap_or("aegis");
@@ -79,7 +80,7 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::AlreadyExists,
-        "could not allocate a unique temporary file",
+        Phrase::Fixed("could not allocate a unique temporary file"),
     ))
 }
 
@@ -329,7 +330,9 @@ impl Settings {
         let mut bytes = Vec::new();
         file.take(MAX_SETTINGS_BYTES + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
-            return Err(std::io::Error::other("settings exceed the size limit"));
+            return Err(std::io::Error::other(Phrase::Fixed(
+                "settings exceed the size limit",
+            )));
         }
         serde_json::from_slice(&bytes).map_err(std::io::Error::other)
     }

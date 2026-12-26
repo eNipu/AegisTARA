@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use aegis_client::commands::{Command, Edit};
 use aegis_client::connection::DevLogin;
+use aegis_client::i18n::Language;
 use aegis_client::library::{InsertMode, InsertOptions};
 use aegis_client::session::{DrainOutcome, Session, SessionConfig};
 use aegis_client::state::{CompanyLibraryLoad, ConnectionView, ProjectView, SyncView, ViewModel};
@@ -220,7 +221,11 @@ async fn company_lifecycle_and_confirmed_offers_through_hosted_session() {
             id: tree,
             threat: None,
         },
-        options: InsertOptions::default(),
+        // The server must find the item in the Japanese origin note too.
+        options: InsertOptions {
+            language: Language::Ja,
+            ..InsertOptions::default()
+        },
         slots,
     };
     let slots = || BTreeMap::from([("part".into(), "controller".into())]);

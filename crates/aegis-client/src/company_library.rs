@@ -13,9 +13,10 @@ use aegis_model::{AttackTree, ItemRef, NodeId, NodeIdx, Project, TreeId, TreeIdx
 use aegis_proto as pb;
 
 use crate::commands::EditError;
+use crate::phrase::Explain as _;
 
-fn err(text: &str) -> EditError {
-    EditError::Library(text.to_owned())
+fn err(text: &'static str) -> EditError {
+    EditError::Library(text.into())
 }
 
 fn normalize(text: &str) -> String {
@@ -186,7 +187,7 @@ pub fn draft_item(
     };
     if company::slot_keys(&item).is_err() {
         item.kind = base;
-        company::slot_keys(&item).map_err(|e| EditError::Library(e.to_string()))?;
+        company::slot_keys(&item).map_err(|e| EditError::Library(e.phrase()))?;
     }
     Ok(item)
 }

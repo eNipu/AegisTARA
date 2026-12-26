@@ -287,7 +287,7 @@ async fn a_server_error_is_a_download_error_and_leaves_nothing() {
         .await
         .expect_err("fails");
     assert!(
-        matches!(&err, UpdateError::Download(m) if m.contains("404")),
+        matches!(&err, UpdateError::Download(m) if m.to_string().contains("404")),
         "{err:?}"
     );
     assert!(files(&dir).is_empty());

@@ -16,6 +16,7 @@ use crate::excel::{
     read_workbook,
 };
 use crate::i18n::Catalog;
+use crate::phrase::Phrase;
 
 /// One importable column of a TARA worksheet, matching one column field of
 /// [`ExcelMapping`].
@@ -163,7 +164,7 @@ pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
     if bytes.len() > MAX_XLSX_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "the workbook is larger than 16 MiB",
+            Phrase::Fixed("the workbook is larger than 16 MiB"),
         ));
     }
     Ok(bytes)

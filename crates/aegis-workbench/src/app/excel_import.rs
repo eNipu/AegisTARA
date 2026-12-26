@@ -8,6 +8,7 @@ use std::rc::Rc;
 use aegis_client::commands::Command as SessionCommand;
 use aegis_client::excel_import::{ExcelField, ImportScreen, read_file};
 use aegis_client::i18n::Catalog;
+use aegis_client::phrase::Explain as _;
 use aegis_model::{ElementNamesDef, Project};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -291,7 +292,7 @@ impl Render for ExcelImportTab {
             Err(err) => {
                 let text = self.catalog.tr_with(
                     "excel-import-preview-failed",
-                    &[("error", &err.to_string())],
+                    &[("error", &err.text_in(&self.catalog))],
                 );
                 preview = preview.child(div().child(text));
             }
@@ -319,7 +320,12 @@ impl Render for ExcelImportTab {
                                 .flex_shrink_0()
                                 .child(self.catalog.tr_with("excel-import-row", &[("row", &n)])),
                         )
-                        .child(div().flex_1().text_color(muted).child(r.reason.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_color(muted)
+                                .child(r.reason.text_in(&self.catalog)),
+                        )
                 });
                 let hidden = p.unmapped_rows.len().saturating_sub(MAX_UNMAPPED_SHOWN);
                 preview = preview
@@ -413,7 +419,7 @@ impl Workbench {
             Err(err) => {
                 self.note = Some(self.catalog.tr_with(
                     "excel-import-read-failed",
-                    &[("file", file_name), ("error", &err.to_string())],
+                    &[("file", file_name), ("error", &err.text_in(&self.catalog))],
                 ));
                 cx.notify();
                 return false;
@@ -469,7 +475,8 @@ impl Workbench {
             res
         } else {
             self.capture_prev_risks();
-            let res = local::apply_ops(&mut self.workspace, screen.ops().to_vec());
+            let res = local::apply_ops(&mut self.workspace, screen.ops().to_vec())
+                .map_err(|e| e.text_in(&self.catalog));
             self.changed(res.clone(), cx);
             res
         };
@@ -514,7 +521,7 @@ impl Workbench {
                     Err(err) => {
                         let note = w.catalog.tr_with(
                             "excel-import-read-failed",
-                            &[("file", &name), ("error", &err.to_string())],
+                            &[("file", &name), ("error", &err.text_in(&w.catalog))],
                         );
                         w.set_note(Some(note), cx);
                     }

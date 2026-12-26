@@ -7,7 +7,8 @@
 use aegis_client::attacker_profile::attacker_profile_view;
 use aegis_client::command_table::shortcut_label;
 use aegis_client::i18n::Catalog;
-use aegis_client::pages::overview;
+use aegis_client::pages::overview_words;
+use aegis_client::systems::SystemView;
 use aegis_client::table::Tone;
 use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
@@ -107,7 +108,7 @@ impl StatusSnapshot {
                 format!("{path} · {}", catalog.tr(state))
             }
         };
-        let ov = overview(workspace);
+        let ov = overview_words(workspace, &SystemView::all(), catalog);
         let ap = attacker_profile_view(workspace, catalog);
         let risk_pills = ov
             .residual
@@ -147,6 +148,23 @@ impl StatusSnapshot {
     }
 }
 
+/// "Attacker filter: -n", or that it is on when it excludes nothing.
+fn attacker_text(snap: &StatusSnapshot, words: &Catalog) -> String {
+    if snap.attacker_excluded > 0 {
+        let n = snap.attacker_excluded.to_string();
+        words.tr_with("status-attacker-excluded", &[("n", &n)])
+    } else {
+        words.tr("status-attacker-active")
+    }
+}
+
+/// "2 errors · 3 warnings".
+pub(super) fn diagnostics_text(errors: usize, warnings: usize, words: &Catalog) -> String {
+    let (errors, warnings) = (errors.to_string(), warnings.to_string());
+    let args = [("errors", &*errors), ("warnings", &*warnings)];
+    words.tr_with("status-diagnostics", &args)
+}
+
 /// Renders the v3 single-row top bar: brand, project chip, methodology badge,
 /// persistent read-only pill (when locked), clickable `Go to anything` search
 /// pill, and toolbar action buttons.
@@ -154,6 +172,7 @@ pub(super) fn render_top_bar(
     name: &str,
     snap: &StatusSnapshot,
     tools: Vec<Button>,
+    words: &Catalog,
     tokens: &Tokens,
     dark_mode: bool,
     cx: &mut Context<Workbench>,
@@ -192,7 +211,7 @@ pub(super) fn render_top_bar(
         .text_color(muted)
         .cursor_pointer()
         .on_click(cx.listener(|w, _, window, cx| w.run("palette", window, cx)))
-        .child("Go to anything")
+        .child(words.tr("cmd-palette"))
         .when(!palette_keys.is_empty(), |d| {
             d.child(div().text_color(muted).child(palette_keys))
         });
@@ -243,20 +262,17 @@ pub(super) fn render_top_bar(
                 div()
                     .id("top-bar-read-only")
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(hazard_pill("Read-only", true, dark_mode)),
+                    .child(hazard_pill(words.tr("read-only"), true, dark_mode)),
             )
         })
         .when(snap.attacker_filtered, |d| {
-            let text = if snap.attacker_excluded > 0 {
-                format!("Attacker filter: -{}", snap.attacker_excluded)
-            } else {
-                "Attacker filter active".to_owned()
-            };
+            let text = attacker_text(snap, words);
+            let tip = SharedString::from(words.tr("status-open-attacker"));
             d.child(
                 div()
                     .id("top-bar-attacker-filter")
                     .cursor_pointer()
-                    .tooltip(|window, cx| Tooltip::new("Open Attacker profile").build(window, cx))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .on_click(cx.listener(|w, _, window, cx| w.open(ATTACKER_PROFILE, window, cx)))
                     .child(hazard_pill(text, false, dark_mode)),
             )
@@ -305,6 +321,7 @@ pub(super) fn render_notice_bar(
 /// Renders the slotted live operational status bar at the bottom of the window.
 pub(super) fn render_status_bar(
     snap: &StatusSnapshot,
+    words: &Catalog,
     tokens: &Tokens,
     dark_mode: bool,
     cx: &mut Context<Workbench>,
@@ -328,8 +345,10 @@ pub(super) fn render_status_bar(
             } else {
                 format!("{} {}", pill.label, pill.count)
             };
-            let tip =
-                SharedString::from(format!("Filter risks by {} ({})", pill.label, pill.count));
+            let tip = SharedString::from(words.tr_with(
+                "status-filter-risks",
+                &[("level", &pill.label), ("n", &pill.count.to_string())],
+            ));
             let level = pill.label.clone();
             div()
                 .id(("status-risk-pill", ix))
@@ -342,7 +361,8 @@ pub(super) fn render_status_bar(
         })
         .collect();
 
-    let diag_text = format!("{} errors · {} warnings", snap.errors, snap.warnings);
+    let diag_text = diagnostics_text(snap.errors, snap.warnings, words);
+    let diag_tip = SharedString::from(words.tr("status-open-problems"));
     let diag_color = if snap.errors > 0 {
         err_col
     } else if snap.warnings > 0 {
@@ -360,7 +380,7 @@ pub(super) fn render_status_bar(
         .rounded_sm()
         .cursor_pointer()
         .text_color(diag_color)
-        .tooltip(|window, cx| Tooltip::new("Open Problems in bottom dock").build(window, cx))
+        .tooltip(move |window, cx| Tooltip::new(diag_tip.clone()).build(window, cx))
         .on_click(cx.listener(|w, _, window, cx| w.open_bottom_problems(window, cx)))
         .child(
             Icon::new(if snap.errors > 0 {
@@ -376,12 +396,20 @@ pub(super) fn render_status_bar(
 
     let table_info = snap.table.map(|t| {
         let rows = if t.filtered {
-            format!("{}/{} rows", t.shown_rows, t.total_rows)
+            let (shown, total) = (t.shown_rows.to_string(), t.total_rows.to_string());
+            words.tr_with(
+                "status-rows-filtered",
+                &[("shown", &shown), ("total", &total)],
+            )
         } else {
-            format!("{} rows", t.total_rows)
+            words.tr_with("status-rows", &[("n", &t.total_rows.to_string())])
         };
         let label = if t.selected_rows > 0 {
-            format!("{} selected · {rows}", t.selected_rows)
+            let n = t.selected_rows.to_string();
+            format!(
+                "{} · {rows}",
+                words.tr_with("status-selected", &[("n", &n)])
+            )
         } else {
             rows
         };
@@ -391,7 +419,11 @@ pub(super) fn render_status_bar(
             .child(label)
     });
 
-    let theme_label = if dark_mode { "Dark" } else { "Light" };
+    let theme_label = words.tr(if dark_mode {
+        "status-dark"
+    } else {
+        "status-light"
+    });
 
     h_flex()
         .id("workbench-status-bar")
@@ -412,20 +444,17 @@ pub(super) fn render_status_bar(
                 div()
                     .id("status-read-only")
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                    .child(hazard_pill("Read-only", true, dark_mode)),
+                    .child(hazard_pill(words.tr("read-only"), true, dark_mode)),
             )
         })
         .when(snap.attacker_filtered, |d| {
-            let text = if snap.attacker_excluded > 0 {
-                format!("Attacker filter: -{}", snap.attacker_excluded)
-            } else {
-                "Attacker filter active".to_owned()
-            };
+            let text = attacker_text(snap, words);
+            let tip = SharedString::from(words.tr("status-open-attacker"));
             d.child(bar_sep(line)).child(
                 div()
                     .id("status-attacker-filter")
                     .cursor_pointer()
-                    .tooltip(|window, cx| Tooltip::new("Open Attacker profile").build(window, cx))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .on_click(cx.listener(|w, _, window, cx| w.open(ATTACKER_PROFILE, window, cx)))
                     .child(hazard_pill(text, false, dark_mode)),
             )
@@ -447,14 +476,15 @@ pub(super) fn render_status_bar(
         .children(table_info)
         .when(snap.table.is_some(), |d| d.child(bar_sep(line)))
         .when_some(snap.tree_zoom, |d, pct| {
+            let tip = SharedString::from(words.tr("status-zoom-reset"));
             d.child(
                 div()
                     .id("status-tree-zoom")
                     .cursor_pointer()
                     .text_color(muted)
-                    .tooltip(|window, cx| Tooltip::new("Reset zoom to 100%").build(window, cx))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .on_click(cx.listener(|w, _, _, cx| w.reset_active_tree_zoom(cx)))
-                    .child(format!("Zoom {pct}%")),
+                    .child(words.tr_with("status-zoom", &[("n", &pct.to_string())])),
             )
             .child(bar_sep(line))
         })
@@ -465,7 +495,7 @@ pub(super) fn render_status_bar(
                 .px_1()
                 .rounded_sm()
                 .on_click(cx.listener(|w, _, window, cx| w.run("toggle-bottom-dock", window, cx)))
-                .child("Dock"),
+                .child(words.tr("status-dock")),
         )
         .child(bar_sep(line))
         .child(

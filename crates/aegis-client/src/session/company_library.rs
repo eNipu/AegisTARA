@@ -5,9 +5,13 @@ use aegis_model::{ElementRef, Op, StepTarget};
 
 use crate::company_library::{decode_company_pack, filled_company_pack};
 use crate::library::{InsertMode, InsertOptions};
+use crate::phrase::{Explain as _, Phrase};
 use crate::state::{CompanyLibraryLoad, CompanyLibraryOffer, CompanyLibraryView};
 
 use super::{Actor, Arc, CredentialProvider, Edit, Internal, Mode, Severity, TreeId, pb};
+
+const OFFLINE: Phrase = Phrase::Fixed("The company library is offline.");
+const UNWRITABLE: Phrase = Phrase::Fixed("The library item cannot be written.");
 
 #[derive(Default)]
 pub(super) struct CompanyLibrary {
@@ -25,12 +29,13 @@ pub(super) enum CompanyEvent {
 
 impl<P: CredentialProvider> Actor<P> {
     pub(super) fn load_company_library(&mut self) {
+        let language = self.config.language;
         let Some(open) = self.open.as_mut().filter(|o| !o.resyncing) else {
             return;
         };
         open.company.list_generation += 1;
         if self.conn.is_none() {
-            open.company.view.list = offline();
+            open.company.view.list = CompanyLibraryLoad::Failed(OFFLINE.text_for(language));
             return;
         }
         open.company.view.list = CompanyLibraryLoad::Loading;
@@ -40,12 +45,13 @@ impl<P: CredentialProvider> Actor<P> {
                 .list_company_library(&id)
                 .await
                 .map(|r| Arc::new(r.items))
-                .map_err(|e| e.to_string());
+                .map_err(|e| e.text_for(language));
             Internal::Company(epoch, CompanyEvent::List(generation, result))
         });
     }
 
     pub(super) fn load_company_item(&mut self, item_id: String) {
+        let language = self.config.language;
         let Some(open) = self.open.as_mut().filter(|o| !o.resyncing) else {
             return;
         };
@@ -55,7 +61,7 @@ impl<P: CredentialProvider> Actor<P> {
             if self.conn.is_some() {
                 CompanyLibraryLoad::Loading
             } else {
-                offline()
+                CompanyLibraryLoad::Failed(OFFLINE.text_for(language))
             },
         ));
         let (epoch, id, generation) = (open.epoch, open.id.clone(), open.company.item_generation);
@@ -63,20 +69,21 @@ impl<P: CredentialProvider> Actor<P> {
             let result = match conn.get_company_library_item(&id, &item_id).await {
                 Ok(reply) => decode_company_pack(&reply.pack, &item_id)
                     .map(Arc::new)
-                    .map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
+                    .map_err(|e| e.text_for(language)),
+                Err(e) => Err(e.text_for(language)),
             };
             Internal::Company(epoch, CompanyEvent::Item(generation, result))
         });
     }
 
     fn begin_company_write(&mut self) -> Option<(u64, String)> {
+        let language = self.config.language;
         let open = self.open.as_mut().filter(|o| !o.resyncing && !o.ending)?;
         if self.company_writing || self.drain.is_some() {
             return None;
         }
         if self.conn.is_none() {
-            open.company.view.write_result = Some(Err("The company library is offline.".into()));
+            open.company.view.write_result = Some(Err(OFFLINE.text_for(language)));
             return None;
         }
         self.company_writing = true;
@@ -88,6 +95,7 @@ impl<P: CredentialProvider> Actor<P> {
         let Some((epoch, project_id)) = self.begin_company_write() else {
             return;
         };
+        let language = self.config.language;
         self.spawn(move |conn| async move {
             let result = match serde_json::to_vec(&item) {
                 Ok(bytes) => conn
@@ -98,8 +106,8 @@ impl<P: CredentialProvider> Actor<P> {
                         confirm_internal_sharing: confirm,
                     })
                     .await
-                    .map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
+                    .map_err(|e| e.text_for(language)),
+                Err(_) => Err(UNWRITABLE.text_for(language)),
             };
             Internal::Company(epoch, CompanyEvent::Write(result))
         });
@@ -109,6 +117,7 @@ impl<P: CredentialProvider> Actor<P> {
         let Some((epoch, project_id)) = self.begin_company_write() else {
             return;
         };
+        let language = self.config.language;
         let request = pb::SetCompanyLibraryStateRequest {
             project_id,
             item_id,
@@ -118,7 +127,7 @@ impl<P: CredentialProvider> Actor<P> {
             let result = conn
                 .set_company_library_state(request)
                 .await
-                .map_err(|e| e.to_string());
+                .map_err(|e| e.text_for(language));
             Internal::Company(epoch, CompanyEvent::Write(result))
         });
     }
@@ -169,7 +178,7 @@ impl<P: CredentialProvider> Actor<P> {
                         && self.drain.is_none()
                         && self.conn.is_some()
                 })
-                .ok_or_else(|| "The project is not accepting edits.".to_owned())?;
+                .ok_or(Phrase::Fixed("The project is not accepting edits."))?;
             let view = &open.company.view;
             if !matches!(&view.list, CompanyLibraryLoad::Ready(rows) if rows.iter().any(|r|
                 r.item_id == item_id && r.state() == pb::CompanyLibraryState::Approved))
@@ -181,7 +190,7 @@ impl<P: CredentialProvider> Actor<P> {
             else {
                 return Err("Load the selected company library item first.".into());
             };
-            filled_company_pack(pack, slots).map_err(|e| e.to_string())
+            filled_company_pack(pack, slots).map_err(|e| e.phrase())
         })();
         match result {
             Ok(pack) => {
@@ -198,10 +207,6 @@ impl<P: CredentialProvider> Actor<P> {
             Err(error) => self.notice(Severity::Error, error),
         }
     }
-}
-
-fn offline<T>() -> CompanyLibraryLoad<T> {
-    CompanyLibraryLoad::Failed("The company library is offline.".into())
 }
 
 fn load_result<T>(result: Result<T, String>) -> CompanyLibraryLoad<T> {

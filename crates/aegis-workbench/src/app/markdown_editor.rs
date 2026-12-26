@@ -13,6 +13,7 @@ use aegis_client::item_text::{
     indent_line_change, join_markdown_blocks, lint_markdown_text, mention_query, parse_mention,
     smart_enter_change, split_markdown_blocks, suggest_completions, suggestion_query,
 };
+use aegis_client::phrase::Explain as _;
 use aegis_client::spell_check::{MAX_DRAFT_BYTES, SpellError, WordList};
 use aegis_client::view::Selection;
 use gpui::prelude::FluentBuilder as _;
@@ -105,8 +106,8 @@ impl Tool {
             Tool::Heading => catalog.tr("md-heading"),
             Tool::Bullets => catalog.tr("md-bullets"),
             Tool::Numbers => catalog.tr("md-numbers"),
-            Tool::Checklist => "Checklist (Ctrl/Cmd+Shift+L)".to_owned(),
-            Tool::Code => "Inline code (Ctrl/Cmd+E)".to_owned(),
+            Tool::Checklist => format!("{} (Ctrl/Cmd+Shift+L)", catalog.tr("md-checklist")),
+            Tool::Code => format!("{} (Ctrl/Cmd+E)", catalog.tr("md-inline-code")),
             Tool::Link => format!("{} (Ctrl/Cmd+K)", catalog.tr("md-link")),
             Tool::Table => catalog.tr("md-table"),
             Tool::Mention => catalog.tr("md-mention"),
@@ -442,7 +443,7 @@ impl MarkdownEditor {
                     }
                 }
             }
-            let items = suggest_completions(trigger, query, &other_headings);
+            let items = suggest_completions(trigger, query, &other_headings, &self.catalog);
             self.suggestions = (!items.is_empty()).then_some(SuggestionPopup {
                 trigger,
                 range,
@@ -758,7 +759,7 @@ impl MarkdownEditor {
                 cx.notify();
             }
             Err(err) => {
-                self.error = Some(SharedString::from(err));
+                self.error = Some(SharedString::from(err.text_in(&self.catalog)));
                 cx.notify();
             }
         }
@@ -1302,7 +1303,7 @@ impl MarkdownEditor {
                                 .py_0p5()
                                 .text_xs()
                                 .text_color(color(&t.ink_muted))
-                                .child("Mentions")
+                                .child(self.catalog.tr("md-mentions"))
                                 .child("↑↓ · Enter/Tab · Esc"),
                         )
                         .children(rows),
@@ -1312,10 +1313,10 @@ impl MarkdownEditor {
         }
 
         if let Some(p) = &self.suggestions {
-            let heading = match p.trigger {
-                SuggestionTrigger::Heading => "Header suggestions",
-                SuggestionTrigger::Slash => "Insert block",
-            };
+            let heading = self.catalog.tr(match p.trigger {
+                SuggestionTrigger::Heading => "md-header-suggestions",
+                SuggestionTrigger::Slash => "md-insert-block",
+            });
             let rows = p.items.iter().enumerate().map(|(n, item)| {
                 div()
                     .id(SharedString::from(format!("md-suggest-{id}-{n}")))
@@ -1404,14 +1405,21 @@ impl MarkdownEditor {
             .ghost()
             .xsmall()
             .icon(lucide_icon("sparkles"))
-            .tooltip("Format Markdown with Weavon (Ctrl/Cmd+Shift+F)")
+            .tooltip(format!(
+                "{} (Ctrl/Cmd+Shift+F)",
+                self.catalog.tr("md-format")
+            ))
             .on_click(cx.listener(|s, _, window, cx| s.format_draft(window, cx)));
         let mode_btn = Button::new(SharedString::from(format!("md-mode-{id}")))
             .ghost()
             .xsmall()
             .icon(lucide_icon(if self.source { "pilcrow" } else { "code" }))
-            .label(if self.source { "Blocks" } else { "Source" })
-            .tooltip("Switch between live Logseq blocks and raw Markdown source")
+            .label(self.catalog.tr(if self.source {
+                "md-mode-blocks"
+            } else {
+                "md-mode-source"
+            }))
+            .tooltip(self.catalog.tr("md-mode-tip"))
             .on_click(cx.listener(|s, _, window, cx| s.toggle_mode_in_edit(window, cx)));
         left_tools = left_tools.child(format_btn).child(mode_btn);
         if self.source {
@@ -1419,7 +1427,10 @@ impl MarkdownEditor {
                 .ghost()
                 .xsmall()
                 .icon(lucide_icon("eye"))
-                .tooltip("Toggle live preview (Ctrl/Cmd+Shift+P)")
+                .tooltip(format!(
+                    "{} (Ctrl/Cmd+Shift+P)",
+                    self.catalog.tr("md-preview-toggle")
+                ))
                 .when(self.preview, |b| b.primary())
                 .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx)));
             left_tools = left_tools.child(preview_btn);
@@ -1446,7 +1457,7 @@ impl MarkdownEditor {
                 Button::new(SharedString::from(format!("md-cancel-{id}")))
                     .ghost()
                     .xsmall()
-                    .label("Cancel")
+                    .label(self.catalog.tr("workbench-leave-cancel"))
                     .on_click(cx.listener(|s, _, _, cx| {
                         s.cancel(cx);
                     })),
@@ -1505,7 +1516,7 @@ impl MarkdownEditor {
                                 div()
                                     .text_xs()
                                     .text_color(color(&t.ink_muted))
-                                    .child("Live preview"),
+                                    .child(self.catalog.tr("md-preview")),
                             )
                             .child(TextView::markdown(
                                 SharedString::from(format!("md-live-preview-{id}")),
@@ -1587,7 +1598,7 @@ impl MarkdownEditor {
                         div()
                             .text_xs()
                             .text_color(color(&t.ink_muted))
-                            .child("Empty block — click to type")
+                            .child(self.catalog.tr("md-empty-block"))
                             .into_any_element()
                     } else {
                         self.render_markdown_block(
@@ -1639,7 +1650,7 @@ impl MarkdownEditor {
                 .on_click(cx.listener(|s, _: &ClickEvent, window, cx| {
                     s.append_block(window, cx);
                 }))
-                .child("+ Add block · type '#' for headers or '/' for commands");
+                .child(self.catalog.tr("md-add-block"));
 
             col = col.child(block_list).child(add_block);
         }
@@ -1649,7 +1660,7 @@ impl MarkdownEditor {
                 .md_lints
                 .iter()
                 .take(3)
-                .map(|d| format!("{}: {}", d.code, d.message))
+                .map(|d| format!("{}: {}", d.code, d.text_in(&self.catalog)))
                 .collect::<Vec<_>>()
                 .join(" · ");
             col = col.child(div().text_xs().text_color(color(&t.warning)).child(summary));

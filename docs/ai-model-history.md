@@ -158,7 +158,7 @@ After this comparison the weaker models were deleted from the owner's machine. T
 | Removed | How to get it back |
 |---|---|
 | Qwen3-1.7B, 4B and 8B for training | `mlx-community/Qwen3-{1.7B,4B,8B}-4bit` on Hugging Face; downloaded again by the training script |
-| Qwen3-4B and 8B, untuned, for llama.cpp | `Qwen/Qwen3-4B-GGUF` and `Qwen/Qwen3-8B-GGUF` on Hugging Face |
+| Qwen3-1.7B, 4B and 8B, untuned, for llama.cpp | `Qwen/Qwen3-1.7B-GGUF`, `Qwen/Qwen3-4B-GGUF` and `Qwen/Qwen3-8B-GGUF` on Hugging Face |
 | The tuned 4B and 8B as complete models | Merge the kept adapters again: the last steps of `tools/assist-model/missed/train.sh` |
 
 Kept, but not in git: the 35B, the small adapters of rounds 4 and 5, and the practice data

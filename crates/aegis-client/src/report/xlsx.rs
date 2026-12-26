@@ -88,7 +88,7 @@ fn sheet_name(raw: &str) -> String {
 
 /// Makes sheet names unique by appending ` (2)`, ` (3)`, ... when a name
 /// repeats.
-fn unique_names(sheets: &mut [Sheet], reserved: &[&str]) {
+fn unique_names(sheets: &mut [Sheet], reserved: &[String]) {
     use std::collections::HashSet;
     let mut seen: HashSet<String> = HashSet::new();
     for sheet in sheets {
@@ -280,11 +280,11 @@ fn zip_stored(files: &[(String, Vec<u8>)]) -> Vec<u8> {
 // ---- the exports ----------------------------------------------------------
 
 /// What reduces a risk, or why nothing does. O(steps).
-fn reduced_by_cell(r: &pages::RiskRow) -> String {
-    if let Some(text) = pages::reduced_by_text(r) {
+fn reduced_by_cell(r: &pages::RiskRow, words: &Catalog) -> String {
+    if let Some(text) = pages::reduced_by_text(r, words) {
         text
     } else if let Some(step) = &r.deciding_step {
-        format!("Not reduced; deciding step: {}", step.label)
+        words.tr_with("reduced-by-none", &[("step", &step.label)])
     } else {
         String::new()
     }
@@ -296,11 +296,16 @@ struct Rows<'a> {
     has_systems: bool,
     usage: SystemUse,
     scope: crate::systems::Scope,
+    words: &'a Catalog,
 }
 
 impl<'a> Rows<'a> {
     /// Time O(project) when the project has systems, O(1) otherwise.
-    fn new(p: &'a aegis_model::Project, view: &crate::systems::SystemView) -> Self {
+    fn new(
+        p: &'a aegis_model::Project,
+        view: &crate::systems::SystemView,
+        words: &'a Catalog,
+    ) -> Self {
         let has_systems = p
             .elements(aegis_model::ElementKind::System)
             .next()
@@ -316,13 +321,14 @@ impl<'a> Rows<'a> {
             has_systems,
             usage,
             scope,
+            words,
         }
     }
 
     /// Puts "Systems" last in the header row when the project has systems. Time O(1).
     fn head(&self, rows: &mut [Vec<String>]) {
         match rows.first_mut() {
-            Some(h) if self.has_systems => h.push("Systems".to_owned()),
+            Some(h) if self.has_systems => h.push(self.words.tr("report-systems")),
             _ => {}
         }
     }
@@ -356,10 +362,15 @@ fn end_row(rows: &mut [Vec<String>], cell: Vec<String>) {
     }
 }
 
-fn excluded_cell(p: &Project, app: Option<&Applicability>, eref: ElementRef) -> Option<String> {
+fn excluded_cell(
+    p: &Project,
+    app: Option<&Applicability>,
+    eref: ElementRef,
+    words: &Catalog,
+) -> Option<String> {
     let app = app?;
     Some(if app.is_excluded(eref) {
-        crate::exclusion::reasons_text(p, app.reasons(eref))
+        crate::exclusion::reasons_text_in(p, app.reasons(eref), words)
     } else {
         String::new()
     })
@@ -371,44 +382,70 @@ fn risk_cell(
     threat: ThreatId,
     residual: bool,
     view: Option<&crate::view::RiskView>,
+    words: &Catalog,
 ) -> String {
     if has_applicability && crate::exclusion::threat_risk_not_applicable(ws, threat, residual) {
-        "not applicable".to_owned()
+        words.tr("risk-not-applicable")
     } else {
-        view.map_or_else(|| "not rated".to_owned(), |x| x.label.clone())
+        view.map_or_else(|| words.tr("not-rated"), |x| x.label.clone())
+    }
+}
+
+/// The goals or the claim of a threat, one per line, so that the import can
+/// tell two goals from one whose name holds a comma. O(goals).
+fn backing_cell(p: &Project, r: &pages::RiskRow, words: &Catalog) -> String {
+    let goals: Vec<String> = p
+        .threat_scenario_idx(&r.id)
+        .and_then(|i| p.threat_scenario(i))
+        .into_iter()
+        .flat_map(|t| t.goals())
+        .filter_map(|&g| p.cybersecurity_goal(g))
+        .map(|g| words.tr_with("backing-goal", &[("names", g.name())]))
+        .collect();
+    if goals.len() < 2 {
+        r.backing.clone()
+    } else {
+        goals.join("\n")
     }
 }
 
 fn risk_register_sheet(ws: &Workspace, sys: &Rows<'_>) -> Sheet {
+    let words = sys.words;
     let p = ws.project();
     let has_conditions = p.conditions().next().is_some();
     let has_assumptions = p.assumptions().next().is_some();
     let has_applicability = has_conditions || has_assumptions || !p.attack_filter().is_default();
     let app = has_applicability.then(|| p.applicability());
     let names = p.methodology().element_names();
+    // "Deciding damage scenario": the import reads this column by its name.
+    let deciding = match words.language() {
+        Language::Ja => format!("決定する{}", names.damage_scenario.singular),
+        _ => format!("Deciding {}", names.damage_scenario.singular.to_lowercase()),
+    };
     let mut header = vec![
         "ID".to_owned(),
         names.threat_scenario.singular.to_string(),
         names.asset.singular.to_string(),
-        format!("Deciding {}", names.damage_scenario.singular.to_lowercase()),
-        "Impact".to_owned(),
+        deciding,
+        words.tr("impact"),
         names.feasibility.to_string(),
-        "Risk before controls".to_owned(),
-        "Risk after controls".to_owned(),
-        "Reduced by".to_owned(),
-        "Treatment".to_owned(),
-        "Goal or claim".to_owned(),
+        words.tr("risk-before-controls"),
+        words.tr("risk-after-controls"),
+        words.tr("reduced-by"),
+        words.tr("treatment"),
+        words.tr("goal-or-claim"),
     ];
     if has_applicability {
-        header.push("Excluded".to_owned());
+        header.push(words.tr("excluded-other"));
     }
     let mut rows = vec![header];
     sys.head(&mut rows);
-    for r in pages::risk_rows(ws) {
+    for r in pages::risk_rows_in(ws, words) {
         let Some(cell) = sys.cell(|u| Some(u.threat(p.threat_scenario_idx(&r.id)?))) else {
             continue;
         };
-        let reduced = reduced_by_cell(&r);
+        let reduced = reduced_by_cell(&r, words);
+        let backing = backing_cell(p, &r, words);
         let mut row = vec![
             r.visual_id,
             r.threat,
@@ -416,20 +453,34 @@ fn risk_register_sheet(ws: &Workspace, sys: &Rows<'_>) -> Sheet {
             r.damage,
             r.impact,
             r.feasibility,
-            risk_cell(ws, has_applicability, r.id, false, r.inherent.as_ref()),
-            risk_cell(ws, has_applicability, r.id, true, r.residual.as_ref()),
+            risk_cell(
+                ws,
+                has_applicability,
+                r.id,
+                false,
+                r.inherent.as_ref(),
+                words,
+            ),
+            risk_cell(
+                ws,
+                has_applicability,
+                r.id,
+                true,
+                r.residual.as_ref(),
+                words,
+            ),
             reduced,
             r.treatment,
-            r.backing,
+            backing,
         ];
-        if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Threat(r.id)) {
+        if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Threat(r.id), words) {
             row.push(ex);
         }
         rows.push(row);
         end_row(&mut rows, cell);
     }
     Sheet {
-        name: "Risk register".to_owned(),
+        name: sheet_name(&words.tr("sheet-risk-register")),
         rows,
     }
 }
@@ -463,14 +514,32 @@ pub fn report_workbook_xlsx_in(
     figures: &[super::profile::FigureAttachment],
     view: &crate::systems::SystemView,
 ) -> Vec<u8> {
-    workbook_xlsx(ws, figures, view, None)
+    workbook_xlsx(ws, figures, view, &crate::i18n::english(), None, None)
 }
 
+fn party_kind(kind: aegis_model::PartyKind, words: &Catalog) -> String {
+    use aegis_model::PartyKind as K;
+    // The English workbook has always written the plain key.
+    if words.language() == Language::En {
+        return kind.as_str().to_owned();
+    }
+    words.tr(match kind {
+        K::Us => "party-us",
+        K::Customer => "party-customer",
+        K::Supplier => "party-supplier",
+        K::Other => "party-other",
+    })
+}
+
+/// The workbook in the language of `words`; `ws` must speak it too (see
+/// [`Workspace::in_language`]). `note` is written under the Overview.
 #[allow(clippy::too_many_lines)]
 pub(super) fn workbook_xlsx(
     ws: &Workspace,
     figures: &[super::profile::FigureAttachment],
     view: &crate::systems::SystemView,
+    words: &Catalog,
+    note: Option<&str>,
     evidence: Option<Vec<Vec<String>>>,
 ) -> Vec<u8> {
     let p = ws.project();
@@ -478,9 +547,9 @@ pub(super) fn workbook_xlsx(
     let has_assumptions = p.assumptions().next().is_some();
     let has_applicability = has_conditions || has_assumptions || !p.attack_filter().is_default();
     let app = has_applicability.then(|| p.applicability());
-    let sys = Rows::new(p, view);
+    let sys = Rows::new(p, view, words);
     let names = p.methodology().element_names();
-    let vocab = pages::vocabulary(p.methodology());
+    let vocab = pages::vocabulary_for_lang(p.methodology(), words.language().code());
     let mut sheets = Vec::new();
     // Data rows of each element sheet, in Overview order (121b).
     let mut counts: Vec<usize> = Vec::new();
@@ -490,7 +559,10 @@ pub(super) fn workbook_xlsx(
         || p.trust_boundary_count() > 0;
 
     // Overview: entity counts.
-    let mut overview = vec![vec!["Element".to_owned(), "Count".to_owned()]];
+    let mut overview = vec![vec![
+        words.tr("external-element"),
+        words.tr("report-excluded-count"),
+    ]];
     if has_item {
         for (label, count) in [
             (names.component.plural.to_string(), p.component_count()),
@@ -531,7 +603,7 @@ pub(super) fn workbook_xlsx(
         overview.push(vec![label, count.to_string()]);
     }
     sheets.push(Sheet {
-        name: "Overview".to_owned(),
+        name: sheet_name(&words.tr("sheet-overview")),
         rows: overview,
     });
 
@@ -541,12 +613,12 @@ pub(super) fn workbook_xlsx(
         let mut comps = vec![vec![
             "ID".to_owned(),
             names.component.singular.to_string(),
-            "Parent".to_owned(),
+            words.tr("parent"),
             names.interface.plural.to_string(),
             names.asset.plural.to_string(),
         ]];
         if has_applicability {
-            comps[0].push("Excluded".to_owned());
+            comps[0].push(words.tr("excluded-other"));
         }
         sys.head(&mut comps);
         for c in pages::component_rows(ws) {
@@ -560,7 +632,7 @@ pub(super) fn workbook_xlsx(
                 c.interfaces.to_string(),
                 c.assets.to_string(),
             ];
-            if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Component(c.id)) {
+            if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Component(c.id), words) {
                 row.push(ex);
             }
             comps.push(row);
@@ -576,11 +648,11 @@ pub(super) fn workbook_xlsx(
             "ID".to_owned(),
             names.interface.singular.to_string(),
             names.component.singular.to_string(),
-            "Kind".to_owned(),
+            words.tr("kind"),
             names.data_flow.plural.to_string(),
         ]];
         if has_applicability {
-            ifaces[0].push("Excluded".to_owned());
+            ifaces[0].push(words.tr("excluded-other"));
         }
         sys.head(&mut ifaces);
         for i in pages::interface_rows(ws) {
@@ -594,7 +666,7 @@ pub(super) fn workbook_xlsx(
                 i.kind,
                 i.flows.to_string(),
             ];
-            if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Interface(i.id)) {
+            if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Interface(i.id), words) {
                 row.push(ex);
             }
             ifaces.push(row);
@@ -609,8 +681,8 @@ pub(super) fn workbook_xlsx(
         let mut flows = vec![vec![
             "ID".to_owned(),
             names.data_flow.singular.to_string(),
-            "From component".to_owned(),
-            "To component".to_owned(),
+            words.tr("xlsx-from-component"),
+            words.tr("xlsx-to-component"),
             names.interface.singular.to_string(),
         ]];
         sys.head(&mut flows);
@@ -630,7 +702,7 @@ pub(super) fn workbook_xlsx(
         let mut bounds = vec![vec![
             "ID".to_owned(),
             names.trust_boundary.singular.to_string(),
-            "Members".to_owned(),
+            words.tr("members"),
         ]];
         sys.head(&mut bounds);
         for tb in pages::trust_boundary_rows(ws) {
@@ -649,12 +721,12 @@ pub(super) fn workbook_xlsx(
 
         let mut settings = vec![vec![
             "ID".to_owned(),
-            "Applied to".to_owned(),
-            "Setting ID".to_owned(),
-            "Setting".to_owned(),
-            "Rules".to_owned(),
+            words.tr("applied-to"),
+            words.tr("xlsx-setting-id"),
+            words.tr("setting"),
+            words.tr("rules"),
         ]];
-        for a in pages::applied_settings(ws, "en") {
+        for a in pages::applied_settings(ws, words.language().code()) {
             if !sys.shows(|u| match &a.target {
                 aegis_model::ItemRef::Component(id) => Some(u.component(p.component_idx(id)?)),
                 aegis_model::ItemRef::Interface(id) => Some(u.interface(p.interface_idx(id)?)),
@@ -670,7 +742,7 @@ pub(super) fn workbook_xlsx(
             ]);
         }
         sheets.push(Sheet {
-            name: "Security settings".to_owned(),
+            name: sheet_name(&words.tr("security-settings")),
             rows: settings,
         });
     }
@@ -678,9 +750,9 @@ pub(super) fn workbook_xlsx(
     // Assets.
     let mut assets = vec![vec!["ID".to_owned(), names.asset.singular.to_string()]];
     assets[0].extend(vocab.properties.iter().cloned());
-    assets[0].push("Threats".to_owned());
+    assets[0].push(words.tr("threats"));
     if has_applicability {
-        assets[0].push("Excluded".to_owned());
+        assets[0].push(words.tr("excluded-other"));
     }
     sys.head(&mut assets);
     for a in pages::asset_rows(ws) {
@@ -691,10 +763,10 @@ pub(super) fn workbook_xlsx(
         row.extend(
             a.properties
                 .iter()
-                .map(|p| if *p { "yes" } else { "" }.to_owned()),
+                .map(|p| if *p { words.tr("yes") } else { String::new() }),
         );
         row.push(a.threats.to_string());
-        if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Asset(a.id)) {
+        if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Asset(a.id), words) {
             row.push(ex);
         }
         assets.push(row);
@@ -712,8 +784,8 @@ pub(super) fn workbook_xlsx(
         names.damage_scenario.singular.to_string(),
     ]];
     damage[0].extend(vocab.impact_categories.iter().map(|c| c.label.clone()));
-    damage[0].push("Impact rationale".to_owned());
-    damage[0].push("Threats".to_owned());
+    damage[0].push(words.tr("xlsx-impact-rationale"));
+    damage[0].push(words.tr("threats"));
     sys.head(&mut damage);
     for d in pages::damage_rows(ws) {
         let Some(cell) = sys.cell(|u| Some(u.damage(p.damage_scenario_idx(&d.id)?))) else {
@@ -749,28 +821,28 @@ pub(super) fn workbook_xlsx(
         "ID".to_owned(),
         names.threat_scenario.singular.to_string(),
         names.asset.singular.to_string(),
-        "Category".to_owned(),
-        "Catalog references".to_owned(),
+        words.tr("category"),
+        words.tr("catalog-references"),
         names.damage_scenario.plural.to_string(),
         names.feasibility.to_string(),
-        "Feasibility rationale".to_owned(),
-        "Pair rationale".to_owned(),
-        "Scales".to_owned(),
-        "Scaling reason".to_owned(),
-        "Risk before controls".to_owned(),
-        "Risk after controls".to_owned(),
-        "Reduced by".to_owned(),
-        "Treatment".to_owned(),
+        words.tr("feasibility-rationale"),
+        words.tr("pair-rationale"),
+        words.tr("scales"),
+        words.tr("scaling-reason"),
+        words.tr("risk-before-controls"),
+        words.tr("risk-after-controls"),
+        words.tr("reduced-by"),
+        words.tr("treatment"),
     ]];
     if has_applicability {
-        threats[0].push("Excluded".to_owned());
+        threats[0].push(words.tr("excluded-other"));
     }
     sys.head(&mut threats);
-    for r in pages::risk_rows(ws) {
+    for r in pages::risk_rows_in(ws, words) {
         let Some(cell) = sys.cell(|u| Some(u.threat(p.threat_scenario_idx(&r.id)?))) else {
             continue;
         };
-        let t = pages::threat_detail(ws, r.id);
+        let t = pages::threat_detail_in(ws, r.id, words);
         let category = t
             .as_ref()
             .and_then(|t| vocab.threat_categories.get(t.category))
@@ -779,7 +851,7 @@ pub(super) fn workbook_xlsx(
         let refs = t
             .as_ref()
             .map_or(String::new(), |t| t.catalog_refs.join(", "));
-        let reduced = reduced_by_cell(&r);
+        let reduced = reduced_by_cell(&r, words);
         let mut row = vec![
             r.visual_id,
             r.threat,
@@ -792,19 +864,32 @@ pub(super) fn workbook_xlsx(
                 .map_or_else(String::new, |t| t.feasibility_rationale.clone()),
             r.rationale,
             match t.as_ref().and_then(|t| t.scales) {
-                Some(true) => "yes",
-                Some(false) => "no",
-                None => "",
-            }
-            .to_owned(),
+                Some(true) => words.tr("yes"),
+                Some(false) => words.tr("no"),
+                None => String::new(),
+            },
             t.as_ref()
                 .map_or_else(String::new, |t| t.scaling_reason.clone()),
-            risk_cell(ws, has_applicability, r.id, false, r.inherent.as_ref()),
-            risk_cell(ws, has_applicability, r.id, true, r.residual.as_ref()),
+            risk_cell(
+                ws,
+                has_applicability,
+                r.id,
+                false,
+                r.inherent.as_ref(),
+                words,
+            ),
+            risk_cell(
+                ws,
+                has_applicability,
+                r.id,
+                true,
+                r.residual.as_ref(),
+                words,
+            ),
             reduced,
             r.treatment,
         ];
-        if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Threat(r.id)) {
+        if let Some(ex) = excluded_cell(p, app.as_ref(), ElementRef::Threat(r.id), words) {
             row.push(ex);
         }
         threats.push(row);
@@ -819,8 +904,8 @@ pub(super) fn workbook_xlsx(
     // Attack trees.
     let mut trees = vec![vec![
         "ID".to_owned(),
-        "Attack tree".to_owned(),
-        "Nodes".to_owned(),
+        words.tr("tree-caption"),
+        words.tr("xlsx-nodes"),
         names.threat_scenario.plural.to_string(),
         names.feasibility.to_string(),
     ]];
@@ -848,8 +933,8 @@ pub(super) fn workbook_xlsx(
         let mut rows = vec![vec![
             "ID".to_owned(),
             name.to_owned(),
-            "Feasibility".to_owned(),
-            "Used in".to_owned(),
+            words.tr("feasibility"),
+            words.tr("xlsx-used-in"),
         ]];
         sys.head(&mut rows);
         rows
@@ -866,7 +951,7 @@ pub(super) fn workbook_xlsx(
     };
     let shared = pages::shared_step_blocks(ws);
     if !shared.is_empty() {
-        let mut rows = head("Shared step");
+        let mut rows = head(&words.tr("shared-step"));
         for s in shared {
             let Some(cell) = sys.cell(|u| Some(u.shared_step(s.idx))) else {
                 continue;
@@ -875,13 +960,13 @@ pub(super) fn workbook_xlsx(
             end_row(&mut rows, cell);
         }
         sheets.push(Sheet {
-            name: "Shared steps".to_owned(),
+            name: sheet_name(&words.tr("folder-shared-steps")),
             rows,
         });
     }
     let fragments = pages::fragment_blocks(ws);
     if !fragments.is_empty() {
-        let mut rows = head("Fragment");
+        let mut rows = head(&words.tr("fragment"));
         for f in fragments {
             let Some(cell) = sys.cell(|u| Some(u.tree(f.idx))) else {
                 continue;
@@ -890,19 +975,19 @@ pub(super) fn workbook_xlsx(
             end_row(&mut rows, cell);
         }
         sheets.push(Sheet {
-            name: "Fragments".to_owned(),
+            name: sheet_name(&words.tr("folder-fragments")),
             rows,
         });
     }
 
     // Attack steps, with what each goes through and its attack type (122c).
     let mut steps = vec![vec![
-        "Tree ID".to_owned(),
-        "Attack tree".to_owned(),
-        "Attack step".to_owned(),
+        words.tr("xlsx-tree-id"),
+        words.tr("tree-caption"),
+        words.tr("attack-step"),
         names.feasibility.to_string(),
-        "Through".to_owned(),
-        "Attack type".to_owned(),
+        words.tr("through"),
+        words.tr("attack-type"),
     ]];
     let project = ws.project();
     for t in pages::tree_rows(ws) {
@@ -924,7 +1009,7 @@ pub(super) fn workbook_xlsx(
         }
     }
     sheets.push(Sheet {
-        name: "Attack steps".to_owned(),
+        name: sheet_name(&words.tr("attack-steps")),
         rows: steps,
     });
 
@@ -932,10 +1017,10 @@ pub(super) fn workbook_xlsx(
     let mut controls = vec![vec![
         "ID".to_owned(),
         names.security_control.singular.to_string(),
-        "Status".to_owned(),
-        "Attack steps".to_owned(),
-        "Goals".to_owned(),
-        "Risks lowered".to_owned(),
+        words.tr("property-status"),
+        words.tr("attack-steps"),
+        words.tr("goals"),
+        words.tr("risks-lowered"),
     ]];
     sys.head(&mut controls);
     for c in pages::control_rows(ws) {
@@ -945,7 +1030,7 @@ pub(super) fn workbook_xlsx(
         controls.push(vec![
             c.visual_id,
             c.name,
-            c.status.label().to_owned(),
+            pages::control_status_label(c.status, words),
             c.steps.to_string(),
             c.goals.to_string(),
             c.lowers.to_string(),
@@ -962,9 +1047,9 @@ pub(super) fn workbook_xlsx(
     let mut goals = vec![vec![
         "ID".to_owned(),
         names.cybersecurity_goal.singular.to_string(),
-        "Controls".to_owned(),
+        words.tr("controls"),
         names.threat_scenario.plural.to_string(),
-        "Responsible".to_owned(),
+        words.tr("responsible"),
     ]];
     sys.head(&mut goals);
     for g in pages::goal_rows(ws) {
@@ -990,7 +1075,7 @@ pub(super) fn workbook_xlsx(
         "ID".to_owned(),
         names.cybersecurity_claim.singular.to_string(),
         names.threat_scenario.plural.to_string(),
-        "Responsible".to_owned(),
+        words.tr("responsible"),
     ]];
     sys.head(&mut claims);
     for c in pages::claim_rows(ws) {
@@ -1013,68 +1098,70 @@ pub(super) fn workbook_xlsx(
 
     // Parties (FND-08). Built from the whole project, not a system view, so
     // the count equals the rows of this sheet (L22).
-    let mut parties = vec![vec!["ID".to_owned(), "Name".to_owned(), "Kind".to_owned()]];
+    let mut parties = vec![vec![
+        "ID".to_owned(),
+        words.tr("property-name"),
+        words.tr("kind"),
+    ]];
     for (idx, _, party) in p.parties() {
         parties.push(vec![
             p.party_visual_id(idx).unwrap_or_default(),
             party.name().to_owned(),
-            party.kind().as_str().to_owned(),
+            party_kind(party.kind(), words),
         ]);
     }
     counts.push(parties.len().saturating_sub(1));
     sheets.push(Sheet {
-        name: "Parties".to_owned(),
+        name: sheet_name(&words.tr("xlsx-parties")),
         rows: parties,
     });
 
     // Problems.
-    let mut problems = vec![vec!["Severity".to_owned(), "Problem".to_owned()]];
-    for p in pages::problems(ws) {
+    let mut problems = vec![vec![words.tr("severity"), words.tr("problem")]];
+    for p in pages::problems_in(ws, words) {
         if !sys.shows(|u| crate::systems::selection_systems(ws.project(), u, p.target?)) {
             continue;
         }
         problems.push(vec![
-            if p.error { "Blocking" } else { "Warning" }.to_owned(),
+            words.tr(if p.error { "blocking" } else { "warning" }),
             p.text,
         ]);
     }
     sheets.push(Sheet {
-        name: "Problems".to_owned(),
+        name: sheet_name(&words.tr("sheet-problems")),
         rows: problems,
     });
 
     if has_conditions {
-        let catalog = crate::i18n::Catalog::load(crate::i18n::Language::En);
         let mut cond_rows = vec![vec![
             "ID".to_owned(),
-            "Name".to_owned(),
-            "Present".to_owned(),
-            "Needed by".to_owned(),
+            words.tr("property-name"),
+            words.tr("condition-present"),
+            words.tr("xlsx-needed-by"),
         ]];
-        for row in crate::configuration::configuration_view(ws, &catalog).rows {
+        for row in crate::configuration::configuration_view(ws, words).rows {
             cond_rows.push(vec![
                 row.visual_id,
                 row.name,
-                if row.present { "yes" } else { "no" }.to_owned(),
+                words.tr(if row.present { "yes" } else { "no" }),
                 (row.needed_by_elements + row.needed_by_steps).to_string(),
             ]);
         }
         sheets.push(Sheet {
-            name: "Conditions".to_owned(),
+            name: sheet_name(&words.tr("conditions")),
             rows: cond_rows,
         });
     }
     if has_assumptions {
-        let catalog = crate::i18n::Catalog::load(crate::i18n::Language::En);
         let mut rows = vec![vec![
-            catalog.tr("id"),
-            catalog.tr("assumption"),
-            catalog.tr("assumption-holds"),
-            catalog.tr("claims"),
-            catalog.tr("conditions"),
-            catalog.tr("relation-assumption-excludes"),
+            words.tr("id"),
+            words.tr("assumption"),
+            words.tr("assumption-holds"),
+            words.tr("claims"),
+            words.tr("conditions"),
+            words.tr("relation-assumption-excludes"),
         ]];
-        for r in super::doc::assumption_report_rows(p, &catalog) {
+        for r in super::doc::assumption_report_rows(p, words) {
             rows.push(vec![
                 r.visual_id,
                 r.name,
@@ -1085,18 +1172,17 @@ pub(super) fn workbook_xlsx(
             ]);
         }
         sheets.push(Sheet {
-            name: catalog.tr("assumptions"),
+            name: sheet_name(&words.tr("assumptions")),
             rows,
         });
     }
     if !p.attack_filter().is_default() {
-        let catalog = crate::i18n::Catalog::load(crate::i18n::Language::En);
-        let (headers, body) = super::doc::attacker_profile_table(p, &catalog);
+        let (headers, body) = super::doc::attacker_profile_table(p, words);
         let mut rows = Vec::with_capacity(1 + body.len());
         rows.push(headers);
         rows.extend(body);
         sheets.push(Sheet {
-            name: catalog.tr("report-attacker-profile"),
+            name: sheet_name(&words.tr("report-attacker-profile")),
             rows,
         });
     }
@@ -1105,90 +1191,103 @@ pub(super) fn workbook_xlsx(
         let trace = crate::traceability::traceability(ws, &|s| {
             sys.shows(|u| crate::systems::selection_systems(p, u, s))
         });
-        let english = crate::i18n::Catalog::load(crate::i18n::Language::En);
         for (name, (headers, body)) in [
             (
                 "section-traceability",
                 trace.matrix_table(
                     names,
                     (p.element_count(aegis_model::ElementKind::Requirement) > 0)
-                        .then(|| english.tr("requirements")),
+                        .then(|| words.tr("requirements")),
                 ),
             ),
-            ("trace-coverage", trace.coverage_table(&english)),
+            ("trace-coverage", trace.coverage_table(words)),
         ] {
             let mut rows = vec![headers];
             rows.extend(body);
             sheets.push(Sheet {
-                name: sheet_name(&english.tr(name)),
+                name: sheet_name(&words.tr(name)),
                 rows,
             });
         }
     }
 
-    let external = crate::traceability::external_ref_rows(ws, !sys.scope.is_on(), &|s| {
-        sys.shows(|u| crate::systems::selection_systems(p, u, s))
-    });
+    let external = crate::traceability::external_ref_rows(
+        ws,
+        !sys.scope.is_on(),
+        &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
+        words,
+    );
     if !external.is_empty() {
-        let english = crate::i18n::Catalog::load(crate::i18n::Language::En);
-        let mut rows = vec![crate::traceability::external_ref_headers(&english)];
+        let mut rows = vec![crate::traceability::external_ref_headers(words)];
         rows.extend(external);
         sheets.push(Sheet {
-            name: sheet_name(&english.tr("section-external-refs")),
+            name: sheet_name(&words.tr("section-external-refs")),
             rows,
         });
     }
 
     {
-        let english = crate::i18n::Catalog::load(crate::i18n::Language::En);
         let body = crate::traceability::requirement_rows(
             ws,
             !sys.scope.is_on(),
             &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
-            &english,
-            crate::i18n::Language::En,
+            words,
+            words.language(),
         );
         if !body.is_empty() {
-            let mut rows = vec![crate::traceability::requirement_headers(names, &english)];
+            let mut rows = vec![crate::traceability::requirement_headers(names, words)];
             rows.extend(body);
             sheets.push(Sheet {
-                name: sheet_name(&english.tr("requirements")),
+                name: sheet_name(&words.tr("requirements")),
                 rows,
             });
         }
     }
 
+    let tests = crate::traceability::security_test_rows(
+        ws,
+        !sys.scope.is_on(),
+        &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
+        words,
+    );
+    if !tests.is_empty() {
+        let mut rows = vec![crate::traceability::security_test_headers(words)];
+        rows.extend(tests);
+        sheets.push(Sheet {
+            name: sheet_name(&words.tr("security-tests")),
+            rows,
+        });
+    }
+
     {
-        let english = crate::i18n::Catalog::load(crate::i18n::Language::En);
         let body = crate::traceability::trace_link_rows(
             ws,
             !sys.scope.is_on(),
             &|s| sys.shows(|u| crate::systems::selection_systems(p, u, s)),
-            &english,
-            crate::i18n::Language::En,
+            words,
+            words.language(),
         );
         if !body.is_empty() {
-            let mut rows = vec![crate::traceability::trace_link_headers(&english)];
+            let mut rows = vec![crate::traceability::trace_link_headers(words)];
             rows.extend(body);
             sheets.push(Sheet {
-                name: sheet_name(&english.tr("section-trace-links")),
+                name: sheet_name(&words.tr("section-trace-links")),
                 rows,
             });
         }
     }
 
     // The glossary and related documents belong to the whole project.
-    let catalog = crate::i18n::Catalog::load(crate::i18n::Language::En);
     for (kind, name) in [
         (aegis_model::ElementKind::Term, "section-glossary"),
         (aegis_model::ElementKind::Document, "section-documents"),
     ] {
         let (headers, body) = pages::project_list(ws, kind);
         if !body.is_empty() {
-            let mut rows = vec![headers.map(|id| catalog.tr(id)).to_vec()];
+            let mut rows = vec![headers.map(|id| words.tr(id)).to_vec()];
             rows.extend(body);
             sheets.push(Sheet {
-                name: catalog.tr(name),
+                name: words.tr(name),
                 rows,
             });
         }
@@ -1197,7 +1296,7 @@ pub(super) fn workbook_xlsx(
     let shows =
         |t: aegis_model::ThreatId| sys.shows(|u| Some(u.threat(p.threat_scenario_idx(&t)?)));
     let mut misuse = vec![vec![
-        "Misuse case".to_owned(),
+        words.tr("misuse-case"),
         names.threat_scenario.plural.to_string(),
     ]];
     for (name, mut threats) in pages::misuse_rows(ws) {
@@ -1209,7 +1308,7 @@ pub(super) fn workbook_xlsx(
     }
     if misuse.len() > 1 {
         sheets.push(Sheet {
-            name: "Misuse cases".to_owned(),
+            name: sheet_name(&words.tr("misuse-cases")),
             rows: misuse,
         });
     }
@@ -1220,20 +1319,20 @@ pub(super) fn workbook_xlsx(
         .collect();
     if !figures.is_empty() {
         let mut fig_rows = vec![vec![
-            "Figure ID".to_owned(),
-            "Caption".to_owned(),
-            "Target".to_owned(),
-            "Format".to_owned(),
-            "Dimensions".to_owned(),
-            "Size (bytes)".to_owned(),
-            "Updated by".to_owned(),
+            words.tr("xlsx-figure-id"),
+            words.tr("caption"),
+            words.tr("target"),
+            words.tr("format"),
+            words.tr("dimensions"),
+            words.tr("size-bytes"),
+            words.tr("xlsx-updated-by"),
         ]];
         for f in figures {
             fig_rows.push(vec![
                 f.figure_id.clone(),
                 f.caption.clone(),
                 if f.target.is_empty() {
-                    "project".to_owned()
+                    words.tr("xlsx-project")
                 } else {
                     f.target.clone()
                 },
@@ -1244,7 +1343,7 @@ pub(super) fn workbook_xlsx(
             ]);
         }
         sheets.push(Sheet {
-            name: "Figures".to_owned(),
+            name: sheet_name(&words.tr("sheet-figures")),
             rows: fig_rows,
         });
     }
@@ -1260,30 +1359,37 @@ pub(super) fn workbook_xlsx(
             }
         }
     }
-    let catalog = Catalog::load(Language::En);
-    let mut inheritance = super::doc::base_inheritance_rows(p, &sys.scope, &catalog, |_, _| true);
+    if let (Some(note), Some(overview)) = (note, sheets.first_mut()) {
+        overview.rows.push(Vec::new());
+        overview.rows.push(vec![note.to_owned()]);
+    }
+    let mut inheritance = super::doc::base_inheritance_rows(p, &sys.scope, words, |_, _| true);
     let mut reserved = Vec::new();
     if !inheritance.is_empty() {
-        reserved.push("Base inheritance");
+        reserved.push(words.tr("report-base-inheritance"));
     }
     if evidence.is_some() {
-        reserved.push("Evidence");
+        reserved.push(words.tr("evidence"));
     }
     unique_names(&mut sheets, &reserved);
     if !inheritance.is_empty() {
         inheritance.insert(
             0,
-            vec!["ID".to_owned(), "Name".to_owned(), "Status".to_owned()],
+            vec![
+                "ID".to_owned(),
+                words.tr("property-name"),
+                words.tr("property-status"),
+            ],
         );
         sheets.push(Sheet {
-            name: "Base inheritance".to_owned(),
+            name: sheet_name(&words.tr("report-base-inheritance")),
             rows: inheritance,
         });
     }
     if let Some(mut rows) = evidence {
-        rows.insert(0, vec!["Field".to_owned(), "Value".to_owned()]);
+        rows.insert(0, vec![words.tr("field"), words.tr("value")]);
         sheets.push(Sheet {
-            name: "Evidence".to_owned(),
+            name: sheet_name(&words.tr("evidence")),
             rows,
         });
     }
@@ -1293,7 +1399,8 @@ pub(super) fn workbook_xlsx(
 /// The risk register alone, one sheet. Time O(threats log threats).
 #[must_use]
 pub fn risk_register_xlsx(ws: &Workspace, _ctx: &ReportContext) -> Vec<u8> {
-    let all = Rows::new(ws.project(), &crate::systems::SystemView::all());
+    let words = crate::i18n::english();
+    let all = Rows::new(ws.project(), &crate::systems::SystemView::all(), &words);
     workbook_bytes(&[risk_register_sheet(ws, &all)])
 }
 

@@ -27,10 +27,12 @@ on this computer, a look around without a license, and a company server:
 
 **On this computer**
 
-- **Project folder** and **License file**, each with **Browse…**, pick the
-  folder and the standalone license file.
-- **Open** opens the project folder with that license. The folder and license
-  are remembered, so the next start screen is prefilled.
+- **Project folder**, with **Browse…**, picks the folder of the project.
+- **License file** is for commercial work. Leave it empty to use the free
+  **Community edition**: it can do everything, it is for noncommercial use, and
+  every report it makes says so.
+- **Open** opens the project folder. The folder and license are remembered, so
+  the next start screen is prefilled.
 - **New workspace…** creates a new empty workspace in an empty folder you
   choose, and asks *Which rules apply to the product?* (for example ISO/SAE
   21434 with UN R155, or the EU Cyber Resilience Act).
@@ -63,20 +65,20 @@ The Workbench has three independent language settings:
 - **Report language:** chosen per report profile in **Reports** (*English*,
   *Japanese*, or *Bilingual*). It is independent of the UI language.
 
-## 3. Open a sample copy with a license
+## 3. Open a sample copy
 
 1. Copy an entire sample folder, for example
    [samples/en/ecu](samples/en/ecu/), to a working location (Finder/Explorer:
    copy the whole `ecu` folder, not just single files). A workspace is the
    whole folder: `aegis.json`, `systems/`, and `shared/`.
 2. On the start screen, enter the copied folder path (or use **Browse…**),
-   choose your **License file** with **Browse…**, and click **Open**.
+   leave **License file** empty or choose yours, and click **Open**.
 3. The project opens with the copied folder as its workspace; edits are
    written back into the copy when you **Save**.
 
-Without a license file you can still practice: click **Try the sample** to
-work in the built-in "Sample project" in memory, then use **Save As…** to
-store a copy in a folder of your choice.
+You can also start without a folder: click **Try the sample** to work in the
+built-in "Sample project" in memory, then use **Save As…** to store a copy in a
+folder of your choice.
 
 ## 4. The Explorer and a threat's relationships
 
@@ -120,6 +122,42 @@ is computed for unrated steps or unlinked trees.
    folder and license are prefilled, so **Open** reopens the same copy with the
    saved content.
 
+### Parties and conditions
+
+**Responsible parties** in the Explorer, or the command **Parties and
+conditions**, opens the lists a project shares: glossary, related documents,
+responsible parties and conditions. **Add row** adds a customer or supplier;
+click its role to set it. The parties can then be chosen as responsible for a
+cybersecurity goal or claim. Removing a party also takes it off the goals and
+claims that name it, as one undo step.
+
+### Findings of a security test
+
+When a penetration tester has looked at the product, **File** → **Import test
+findings…** reads the result: a CSV file, an Excel workbook, or the SARIF or
+JSON file of a scanner. Only a **Title** column is required; **ID**, **Status**,
+**Severity**, **Description**, **Recommendation**, **Evidence** and **TARA ID**
+are used when they are there.
+
+1. The tab lists each finding with what the import does. Click a finding to
+   read the tester's words and to choose what it is **About**: the threats,
+   controls and requirements it concerns. IDs in the **TARA ID** column, for
+   example `T02 SC08`, are chosen already.
+2. Clear the check mark of a finding you do not want, and choose **Import**.
+   Each finding becomes a verification record; the import is one undo step.
+3. A finding that is **Still there** is a warning in the problems list, at the
+   threat it is about. The import does not change the risk: rate it with the
+   finding in mind.
+4. After the fix, import the tester's second file. Findings with the same ID
+   update their records, and each record keeps its history with the date and
+   the fingerprint (SHA-256) of every file.
+
+Two testers can use the same numbers. The tab then says that the record has
+another title: clear that finding, or give it another ID in the file. The
+reports list all records under **Security tests**. To try it, open the demo and
+import [report-en.csv](samples/findings/report-en.csv), then
+[retest-en.csv](samples/findings/retest-en.csv).
+
 ## 7. Previewing and exporting a report
 
 Open **Reports**, choose the report language (*English*, *Japanese*, or
@@ -139,7 +177,7 @@ If your company runs an AegisTARA server, its administrator gives you its
 address and tells you how to sign in.
 
 1. On the start screen, under **Company server**, enter the **Server address**
-   and click **Connect**. Leave **Connection** on `auto` unless the
+   and click **Connect**. Leave **Connection** on **Automatic** unless the
    administrator says otherwise.
 2. Sign in with **Log in with company account**, or with a **User name** and
    **Password** if your company uses them. With a password, **Keep me logged

@@ -6,6 +6,7 @@ use std::{
 };
 
 use aegis_client::commands::Command;
+use aegis_client::phrase::Explain as _;
 use aegis_client::review::{ReviewAction, ReviewChange, ReviewSnapshot, ReviewThread};
 use aegis_client::{review_folder::FolderReviews, state::ProjectView};
 use aegis_model::ReviewTarget;
@@ -114,7 +115,7 @@ impl Workbench {
         let rec = self
             .folder
             .as_ref()
-            .map(|f| f.load_reviews().map_err(|e| e.to_string()));
+            .map(|f| f.load_reviews().map_err(|e| e.text_in(&self.catalog)));
         self.local_reviews.record = rec;
         self.update_local_review_cache();
     }
@@ -224,7 +225,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Result<u64, String> {
         if !self.can_add_review() {
-            return Err("Review submissions are unavailable for this project.".to_owned());
+            return Err(self.catalog.tr("review-unavailable"));
         }
         self.review_request_id += 1;
         let id = self.review_request_id;
@@ -235,15 +236,15 @@ impl Workbench {
             };
             link.session
                 .send_review_at(cmd, self.hosted_reviews.revision)
-                .map_err(|_| "Could not queue the review submission.".to_owned())?;
+                .map_err(|_| self.catalog.tr("review-not-queued"))?;
             self.hosted_reviews.pending = Some(id);
         } else {
             let (Some(f), Some(Ok(r))) = (&self.folder, &mut self.local_reviews.record) else {
-                return Err("No checked review record is open.".to_owned());
+                return Err(self.catalog.tr("review-no-record"));
             };
             let proj = self.workspace.project();
             f.append_review(proj, r, action, &self.actor, now_ms(), self.saved_seq)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.text_in(&self.catalog))?;
             self.local_reviews.write = Some((id, Ok(())));
             self.update_local_review_cache();
             self.refresh_summary(cx);

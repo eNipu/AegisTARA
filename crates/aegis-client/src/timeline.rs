@@ -7,7 +7,7 @@ use aegis_model::Methodology;
 
 use crate::i18n::Catalog;
 use crate::state::{BaselineRow, HistoryRow};
-use crate::time::format_ms;
+use crate::time::format_ms_lang;
 use crate::versions::{VersionIdentity, VersionInfo};
 
 /// Characters of a digest shown: `sha256:` and 12 hex.
@@ -142,7 +142,7 @@ pub fn local_rows(
                 id: v.id.clone(),
                 source: RowSource::Local,
                 name: v.name.clone(),
-                when: format_ms(v.saved_ms),
+                when: format_ms_lang(v.saved_ms, catalog.language()),
                 who: v.author.clone(),
                 baselines: v.baselines.clone(),
                 status: status.clone(),

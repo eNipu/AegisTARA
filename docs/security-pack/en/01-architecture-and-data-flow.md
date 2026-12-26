@@ -89,12 +89,16 @@ Besides company login, the only optional outbound flow is the update check
 a signed offline bundle. Company login
 (DF-03, DF-04) talks to the customer's own identity provider.
 
-Not part of release 1.0: the server also answers administrator-only calls for
-Jira connectors, service tokens and an AI gateway. The desktop app has no
-screen for them and the 1.0 documents do not offer them. The AI gateway
-(`crates/aegis-server/src/ai_gateway/mod.rs`) is off by default; when an
-administrator enables it, API keys are stored encrypted, restricted projects
-block external egress, and every call is recorded in a bounded audit log. The
+Not part of release 1.0: the server also has code for Jira connectors,
+service tokens and an AI gateway. Only an administrator can set them up, the
+desktop app has no settings for them, and the 1.0 documents do not offer them.
+The AI gateway (`crates/aegis-server/src/ai_gateway/mod.rs`) is off by
+default, and the app shows no button that asks a model. When an administrator
+enables it, a user who can open a project can send its content to the language
+model the administrator configured. The app marks every project as restricted,
+and for restricted projects the gateway refuses a provider that is configured
+as outside the company. API keys are stored encrypted, and every call is
+recorded in a bounded audit log. The
 MCP server (`crates/aegis-server/src/mcp.rs`) is a separate program that is
 not in the server image; it enforces caller permissions and never changes
 projects directly.

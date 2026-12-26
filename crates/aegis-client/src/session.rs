@@ -53,7 +53,10 @@ use tokio::time::Instant;
 use crate::commands::{Command, Edit};
 use crate::connection::{Connection, ServerInfo};
 use crate::error::{ClientError, ServerCode};
+use crate::exclusion::{plural_s, risk_changes};
+use crate::i18n::{Catalog, Language, shared};
 use crate::pages;
+use crate::phrase::{Explain as _, Phrase};
 use crate::report::{
     EvidenceRevision, ExportKind, FigureAttachment, ReportContext, ReportOptions, ReportProfile,
     export_bytes, export_evidence_bytes,
@@ -65,7 +68,7 @@ use crate::state::{
     ServerSettingsView, Severity, SyncView, UserRow, ViewModel,
 };
 use crate::suggest::{SuggestionAction, SuggestionPlace};
-use crate::time::format_ms;
+use crate::time::format_ms_lang;
 use crate::undo_label::Label;
 use crate::updates::{UpdateChecker, UpdateError, UpdateOffer, UpdateStatus};
 use crate::view::{
@@ -101,6 +104,8 @@ pub struct SessionConfig {
     /// Who the user is, for provenance and display. Replaced by the
     /// server's answer to `WhoAmI` once connected.
     pub user: String,
+    /// The language of the notices, dates and labels in the view model.
+    pub language: Language,
     /// Wall clock in milliseconds since the epoch.
     pub clock_ms: fn() -> u64,
     /// Wait before reconnecting or retrying a save.
@@ -131,6 +136,7 @@ impl SessionConfig {
     pub fn new(user: &str) -> Self {
         SessionConfig {
             user: user.to_owned(),
+            language: Language::default(),
             clock_ms: system_clock_ms,
             retry_delay: Duration::from_secs(2),
             transport: crate::transport::TransportKind::Grpc,
@@ -177,7 +183,7 @@ pub enum DrainOutcome {
     Incomplete {
         /// Number of uncommitted batches still queued when the drain ended.
         pending: usize,
-        /// Why the drain could not complete.
+        /// Why the drain could not complete, in the session's language.
         reason: String,
     },
 }
@@ -578,7 +584,7 @@ enum Internal<P> {
     Exported {
         epoch: u64,
         evidence: bool,
-        result: Result<String, String>,
+        result: Result<String, Phrase>,
     },
     Renamed {
         epoch: u64,
@@ -595,13 +601,13 @@ enum Internal<P> {
     Sessions(Result<Vec<pb::SessionInfo>, ClientError>),
     Memberships(Result<Vec<pb::MembershipInfo>, ClientError>),
     MembershipDone {
-        what: String,
+        what: Phrase,
         result: Result<(), ClientError>,
     },
     Settings(Result<pb::ServerSettings, ClientError>),
     SettingsSet(Result<pb::ServerSettings, ClientError>),
     AdminDone {
-        what: String,
+        what: Phrase,
         result: Result<(), ClientError>,
         reload_users: bool,
     },
@@ -761,16 +767,29 @@ impl<P: CredentialProvider> Actor<P> {
 
     // ---- plumbing --------------------------------------------------------
 
-    fn notice(&mut self, severity: Severity, text: impl Into<String>) {
+    /// `phrase` in the language of the window.
+    fn say(&self, phrase: &Phrase) -> String {
+        phrase.text_for(self.config.language)
+    }
+
+    /// A project role in words, or its key when only the server knows it.
+    fn role_name(&self, key: &str) -> String {
+        shared(self.config.language)
+            .find(&crate::app_settings::role_label_id(key))
+            .unwrap_or_else(|| key.to_owned())
+    }
+
+    fn notice(&mut self, severity: Severity, text: impl Into<Phrase>) {
         self.notice_with(severity, text, None);
     }
 
     fn notice_with(
         &mut self,
         severity: Severity,
-        text: impl Into<String>,
+        text: impl Into<Phrase>,
         action: Option<NoticeAction>,
     ) {
+        let text = self.say(&text.into());
         if self.notices.len() == MAX_NOTICES {
             self.notices.pop_front();
         }
@@ -783,17 +802,20 @@ impl<P: CredentialProvider> Actor<P> {
         self.notices.push_back(Notice {
             id,
             severity,
-            text: text.into(),
+            text,
             action,
         });
     }
 
     /// UI-10.7: says so when the undo history was dropped (a rejected edit,
     /// a reload, a lost lock).
-    fn history_cleared(&mut self, why: &str) {
+    fn history_cleared(&mut self, why: impl Into<Phrase>) {
         let steps = self.open.as_mut().map_or(0, |o| o.ws.take_cleared());
         if steps > 0 {
-            self.notice(Severity::Info, format!("Undo history cleared: {why}."));
+            self.notice(
+                Severity::Info,
+                Phrase::new("session-history-cleared").with_phrase("why", why.into()),
+            );
         }
     }
 
@@ -859,7 +881,7 @@ impl<P: CredentialProvider> Actor<P> {
                 );
                 let engine_ok = compat.is_ok();
                 if let Err(err) = compat {
-                    self.notice(Severity::Warning, err.actionable_reason());
+                    self.notice(Severity::Warning, err.phrase());
                 }
                 let license = info
                     .license
@@ -882,7 +904,7 @@ impl<P: CredentialProvider> Actor<P> {
             Err(ClientError::LoginRequired) => self.connection = ConnectionView::LoginRequired,
             Err(e) => {
                 self.connection = ConnectionView::Offline {
-                    reason: e.to_string(),
+                    reason: self.say(&e.phrase()),
                 };
                 let delay = self.config.retry_delay;
                 self.after(delay, Internal::Reconnect);
@@ -908,7 +930,7 @@ impl<P: CredentialProvider> Actor<P> {
     }
 
     /// A failed call tells us if the login is the problem.
-    fn on_failure(&mut self, what: &str, error: &ClientError) {
+    fn on_failure(&mut self, what: impl Into<Phrase>, error: &ClientError) {
         match error {
             ClientError::LoginRequired => {
                 self.connection = ConnectionView::LoginRequired;
@@ -920,10 +942,10 @@ impl<P: CredentialProvider> Actor<P> {
             ClientError::Transport(_) => {
                 self.notice(
                     Severity::Error,
-                    format!("{what}: the server cannot be reached."),
+                    Phrase::new("session-failed-offline").with_phrase("what", what.into()),
                 );
             }
-            other => self.notice(Severity::Error, format!("{what}: {other}")),
+            other => self.notice(Severity::Error, failed(what, other)),
         }
     }
 
@@ -967,6 +989,7 @@ impl<P: CredentialProvider> Actor<P> {
     /// history, exports, administration.
     #[allow(clippy::too_many_lines)]
     fn on_tool_event(&mut self, event: Internal<P>) {
+        let language = self.config.language;
         let current =
             |open: &Option<Open>, epoch: u64| open.as_ref().is_some_and(|o| o.epoch == epoch);
         match event {
@@ -1001,7 +1024,7 @@ impl<P: CredentialProvider> Actor<P> {
                                 name: b.name,
                                 seq: b.seq,
                                 created_by: b.created_by,
-                                created: format_ms(b.created_ms),
+                                created: format_ms_lang(b.created_ms, language),
                                 engine_version: b.engine_version,
                                 engine_semantics: b.engine_semantics_version,
                                 methodology_key: b.methodology_key,
@@ -1032,7 +1055,9 @@ impl<P: CredentialProvider> Actor<P> {
                 Ok(b) => {
                     self.notice(
                         Severity::Info,
-                        format!("Baseline \"{}\" saved at change {}.", b.name, b.seq),
+                        Phrase::new("session-baseline-saved")
+                            .with("name", &b.name)
+                            .with("seq", b.seq),
                     );
                     if current(&self.open, epoch) {
                         self.load_baselines();
@@ -1061,8 +1086,8 @@ impl<P: CredentialProvider> Actor<P> {
                             .map(|h| HistoryRow {
                                 seq: h.seq,
                                 actor: h.actor,
-                                when: format_ms(h.timestamp_ms),
-                                kind: kind_words(&h.kind),
+                                when: format_ms_lang(h.timestamp_ms, language),
+                                kind: change_name(&h.kind, &shared(language)),
                             })
                             .collect();
                     }
@@ -1093,10 +1118,12 @@ impl<P: CredentialProvider> Actor<P> {
                     open.reviews.refresh(result.is_ok() || open.epoch != epoch);
                     if open.epoch == epoch {
                         let outcome = result.map_err(|error| {
-                            format!("Could not confirm the review submission: {error}")
+                            Phrase::new("session-review-unconfirmed")
+                                .with_phrase("error", error.phrase())
                         });
                         if let Some(id) = request_id {
-                            open.reviews.write_result = Some((id, outcome.clone()));
+                            let shown = outcome.clone().map_err(|e| e.text_for(language));
+                            open.reviews.write_result = Some((id, shown));
                         }
                         if let Err(error) = outcome {
                             self.notice(Severity::Warning, error);
@@ -1117,13 +1144,13 @@ impl<P: CredentialProvider> Actor<P> {
                 Ok(fig) => {
                     self.notice(
                         Severity::Info,
-                        format!(
-                            "Saved figure \"{}\".",
+                        Phrase::new("session-figure-saved").with(
+                            "name",
                             if fig.caption.is_empty() {
                                 &fig.figure_id
                             } else {
                                 &fig.caption
-                            }
+                            },
                         ),
                     );
                     if current(&self.open, epoch)
@@ -1170,14 +1197,20 @@ impl<P: CredentialProvider> Actor<P> {
             } if !current(&self.open, epoch) => {}
             Internal::Exported { epoch, result, .. } => match result {
                 Ok(path) => {
-                    self.notice(Severity::Info, format!("Saved {path}"));
+                    self.notice(
+                        Severity::Info,
+                        Phrase::new("session-saved").with("path", &path),
+                    );
                     if current(&self.open, epoch)
                         && let Some(open) = self.open.as_mut()
                     {
                         open.last_export = Some(path);
                     }
                 }
-                Err(why) => self.notice(Severity::Error, format!("The export failed: {why}")),
+                Err(why) => self.notice(
+                    Severity::Error,
+                    Phrase::new("session-export-failed").with_phrase("error", why),
+                ),
             },
             Internal::Renamed { epoch, result } => match result {
                 Ok(summary) => {
@@ -1214,9 +1247,9 @@ impl<P: CredentialProvider> Actor<P> {
                             admin: u.admin,
                             disabled: u.disabled,
                             last_login: if u.last_login_ms == 0 {
-                                "never".to_owned()
+                                Phrase::Fixed("never").text_for(language)
                             } else {
-                                format_ms(u.last_login_ms)
+                                format_ms_lang(u.last_login_ms, language)
                             },
                             sessions: u.sessions,
                         })
@@ -1226,22 +1259,34 @@ impl<P: CredentialProvider> Actor<P> {
             },
             Internal::Events(result) => match result {
                 Ok(events) => {
-                    self.audit_rows = events.iter().map(crate::audit::event_row).collect();
+                    let words = shared(language);
+                    self.audit_rows = events
+                        .iter()
+                        .map(|e| crate::audit::event_row(e, &words))
+                        .collect();
                     self.events_error = None;
                 }
                 Err(e) => {
                     self.audit_rows.clear();
-                    self.events_error = Some(match e.code() {
-                        Some(ServerCode::Other(c)) if c == "no_event_log" => {
-                            "This server keeps no event log.".to_owned()
-                        }
-                        _ => format!("The event log could not be read: {e}"),
-                    });
+                    self.events_error =
+                        Some(
+                            self.say(&match e.code() {
+                                Some(ServerCode::Other(c)) if c == "no_event_log" => {
+                                    Phrase::Fixed("This server keeps no event log.")
+                                }
+                                _ => Phrase::new("session-events-failed")
+                                    .with_phrase("error", e.phrase()),
+                            }),
+                        );
                 }
             },
             Internal::Sessions(result) => match result {
                 Ok(list) => {
-                    self.session_rows = list.iter().map(crate::audit::session_row).collect()
+                    let words = shared(language);
+                    self.session_rows = list
+                        .iter()
+                        .map(|s| crate::audit::session_row(s, &words))
+                        .collect();
                 }
                 Err(e) => {
                     self.session_rows.clear();
@@ -1253,11 +1298,7 @@ impl<P: CredentialProvider> Actor<P> {
                     self.memberships = list
                         .into_iter()
                         .map(|m| MembershipRow {
-                            name: m
-                                .member
-                                .split_once(':')
-                                .map_or(m.member.as_str(), |(_, n)| n)
-                                .to_owned(),
+                            name: member_name(&m.member).to_owned(),
                             member: m.member,
                             role: m.role,
                         })
@@ -1267,19 +1308,20 @@ impl<P: CredentialProvider> Actor<P> {
                 }
                 Err(e) => {
                     self.memberships.clear();
-                    self.memberships_error =
-                        Some(format!("The membership list could not be read: {e}"));
+                    self.memberships_error = Some(self.say(
+                        &Phrase::new("session-members-failed").with_phrase("error", e.phrase()),
+                    ));
                 }
             },
             Internal::MembershipDone { what, result } => match result {
                 Ok(()) => {
-                    self.notice(Severity::Info, format!("{what}: done."));
+                    self.notice(Severity::Info, done(what));
                     self.membership_error = None;
                     self.load_memberships();
                 }
                 Err(e) => {
-                    self.membership_error = Some(e.to_string());
-                    self.notice(Severity::Error, format!("{what}: {e}"));
+                    self.membership_error = Some(self.say(&e.phrase()));
+                    self.notice(Severity::Error, failed(what, &e));
                 }
             },
             Internal::Updates(result) => match result {
@@ -1288,34 +1330,37 @@ impl<P: CredentialProvider> Actor<P> {
                 }
                 Ok(UpdateStatus::NoBuildForThisPlatform { release }) => self.notice(
                     Severity::Warning,
-                    format!("Release {release} exists, but not for this computer."),
+                    Phrase::new("session-update-not-here").with("release", release),
                 ),
                 Ok(UpdateStatus::Available(offer)) => {
                     let notes: String = offer.notes.chars().take(300).collect();
                     self.notice(
                         Severity::Info,
-                        format!(
-                            "AegisTARA {} is available ({} MB). Choose Help, Download update, or fetch it from {}. {notes}",
-                            offer.release,
-                            offer.bytes().div_ceil(1_000_000),
-                            offer.url(),
-                        ),
+                        Phrase::new("session-update-available")
+                            .with("release", &offer.release)
+                            .with("size", offer.bytes().div_ceil(1_000_000))
+                            .with("url", offer.url())
+                            .with("notes", notes),
                     );
                     self.offered = Some(offer);
                 }
-                Err(e) => self.notice(Severity::Error, format!("Could not check for updates: {e}")),
+                Err(e) => self.notice(
+                    Severity::Error,
+                    Phrase::new("session-update-check-failed").with_phrase("error", e.phrase()),
+                ),
             },
             Internal::Downloaded(result) => {
                 self.downloading = false;
                 match result {
                     Ok(path) => self.notice(
                         Severity::Info,
-                        format!(
-                            "The update was downloaded and checked against the signed manifest: {}. Close AegisTARA, then open that file to install it.",
-                            path.display()
-                        ),
+                        Phrase::new("session-update-downloaded").with("path", path.display()),
                     ),
-                    Err(e) => self.notice(Severity::Error, format!("Could not download the update: {e}")),
+                    Err(e) => self.notice(
+                        Severity::Error,
+                        Phrase::new("session-update-download-failed")
+                            .with_phrase("error", e.phrase()),
+                    ),
                 }
             }
             Internal::Settings(result) => match result {
@@ -1329,7 +1374,7 @@ impl<P: CredentialProvider> Actor<P> {
                     } else {
                         "Password login is off. Everyone logs in with the company account."
                     };
-                    self.admin_text = Some(text.to_owned());
+                    self.admin_text = Some(self.say(&text.into()));
                     self.notice(Severity::Info, text);
                     self.settings = Some(settings_view(&s));
                     // The server ended every password session, this one too.
@@ -1342,13 +1387,14 @@ impl<P: CredentialProvider> Actor<P> {
                 }
                 Err(e) => {
                     let text = match e.code() {
-                        Some(ServerCode::NoCompanyLogin) => {
-                            "Password login stays on: this server has no company login to use instead."
-                                .to_owned()
+                        Some(ServerCode::NoCompanyLogin) => Phrase::Fixed(
+                            "Password login stays on: this server has no company login to use instead.",
+                        ),
+                        _ => {
+                            Phrase::new("session-login-unchanged").with_phrase("error", e.phrase())
                         }
-                        _ => format!("The login setting was not changed: {e}"),
                     };
-                    self.admin_text = Some(text.clone());
+                    self.admin_text = Some(self.say(&text));
                     self.notice(Severity::Error, text);
                 }
             },
@@ -1359,12 +1405,13 @@ impl<P: CredentialProvider> Actor<P> {
             } => {
                 match result {
                     Ok(()) => {
-                        self.admin_text = Some(format!("{what}: done."));
-                        self.notice(Severity::Info, format!("{what}: done."));
+                        let text = done(what);
+                        self.admin_text = Some(self.say(&text));
+                        self.notice(Severity::Info, text);
                     }
                     Err(e) => {
-                        self.admin_text = Some(format!("{what}: {e}"));
-                        self.on_failure(&what, &e);
+                        self.admin_text = Some(self.say(&failed(what.clone(), &e)));
+                        self.on_failure(what, &e);
                     }
                 }
                 if reload_users {
@@ -1373,24 +1420,22 @@ impl<P: CredentialProvider> Actor<P> {
                 }
             }
             Internal::Audit(result) => {
-                let text = match result {
-                    Ok(r) if r.intact => format!(
-                        "The audit chain is intact: {} change(s) checked.",
-                        r.verified_ops
+                let (severity, text) = match result {
+                    Ok(r) if r.intact => (
+                        Severity::Info,
+                        Phrase::new("session-audit-intact").with("n", r.verified_ops),
                     ),
-                    Ok(r) => format!(
-                        "The audit chain is broken at change {}. The stored history was changed outside AegisTARA.",
-                        r.first_bad_seq
+                    Ok(r) => (
+                        Severity::Error,
+                        Phrase::new("session-audit-broken").with("seq", r.first_bad_seq),
                     ),
-                    Err(e) => format!("The audit check failed: {e}"),
+                    Err(e) => (
+                        Severity::Error,
+                        Phrase::new("session-audit-failed").with_phrase("error", e.phrase()),
+                    ),
                 };
-                let severity = if text.contains("intact") {
-                    Severity::Info
-                } else {
-                    Severity::Error
-                };
-                self.notice(severity, text.clone());
-                self.admin_text = Some(text);
+                self.admin_text = Some(self.say(&text));
+                self.notice(severity, text);
             }
             Internal::PasswordChanged(result) => match result {
                 Ok(()) => self.notice(
@@ -1399,7 +1444,7 @@ impl<P: CredentialProvider> Actor<P> {
                 ),
                 Err(e) => self.notice(
                     Severity::Error,
-                    format!("The password was not changed: {e}"),
+                    Phrase::new("session-password-unchanged").with_phrase("error", e.phrase()),
                 ),
             },
             Internal::LoggedOut => {
@@ -1461,13 +1506,15 @@ impl<P: CredentialProvider> Actor<P> {
         open.reviews.loading = true;
         open.reviews.current = true;
         let (epoch, generation, id) = (open.epoch, open.reviews.generation, open.id.clone());
+        let language = self.config.language;
         self.spawn(move |conn| async move {
             let result = conn
                 .review_entries_with_changes(&id)
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.phrase())
                 .and_then(crate::review::ReviewSnapshot::checked)
-                .map(Arc::new);
+                .map(Arc::new)
+                .map_err(|error| error.text_for(language));
             Internal::ReviewsLoaded(epoch, generation, result)
         });
     }
@@ -1501,7 +1548,8 @@ impl<P: CredentialProvider> Actor<P> {
         };
         if let Some(reason) = reason {
             if let Some(id) = request_id {
-                open.reviews.write_result = Some((id, Err(reason.to_owned())));
+                let shown = Phrase::Fixed(reason).text_for(self.config.language);
+                open.reviews.write_result = Some((id, Err(shown)));
             }
             self.notice(Severity::Warning, reason);
             return;
@@ -1588,11 +1636,9 @@ impl<P: CredentialProvider> Actor<P> {
         self.downloading = true;
         self.notice(
             Severity::Info,
-            format!(
-                "Downloading AegisTARA {} ({} MB)...",
-                offer.release,
-                offer.bytes().div_ceil(1_000_000)
-            ),
+            Phrase::new("session-update-downloading")
+                .with("release", &offer.release)
+                .with("size", offer.bytes().div_ceil(1_000_000)),
         );
         let (target, events, http) = (
             self.config.update_dir.clone(),
@@ -1643,31 +1689,30 @@ impl<P: CredentialProvider> Actor<P> {
             });
             return;
         }
-        let (what, reload) = match &action {
-            AdminAction::CreateUser { username, .. } => (format!("Create user {username}"), true),
+        let (id, username) = match &action {
+            AdminAction::CreateUser { username, .. } => ("session-user-create", username),
             AdminAction::SetAdmin { username, admin } => (
-                format!(
-                    "{} administrator rights for {username}",
-                    if *admin { "Grant" } else { "Remove" }
-                ),
-                true,
+                if *admin {
+                    "session-user-grant"
+                } else {
+                    "session-user-revoke"
+                },
+                username,
             ),
             AdminAction::SetDisabled { username, disabled } => (
-                format!(
-                    "{} {username}",
-                    if *disabled { "Disable" } else { "Enable" }
-                ),
-                true,
+                if *disabled {
+                    "session-user-disable"
+                } else {
+                    "session-user-enable"
+                },
+                username,
             ),
-            AdminAction::ResetPassword { username, .. } => {
-                (format!("Set a new password for {username}"), true)
-            }
-            AdminAction::DeleteUser { username } => (format!("Delete user {username}"), true),
-            AdminAction::RevokeSession { username, .. } => {
-                (format!("End the session of {username}"), true)
-            }
+            AdminAction::ResetPassword { username, .. } => ("session-user-password", username),
+            AdminAction::DeleteUser { username } => ("session-user-delete", username),
+            AdminAction::RevokeSession { username, .. } => ("session-user-end-session", username),
             AdminAction::SetPasswordLogin { .. } => return,
         };
+        let what = Phrase::new(id).with("user", username);
         self.spawn(move |conn| async move {
             let result = match action {
                 AdminAction::CreateUser {
@@ -1716,7 +1761,7 @@ impl<P: CredentialProvider> Actor<P> {
             Internal::AdminDone {
                 what,
                 result,
-                reload_users: reload,
+                reload_users: true,
             }
         });
     }
@@ -1769,6 +1814,7 @@ impl<P: CredentialProvider> Actor<P> {
             now_ms: (self.config.clock_ms)(),
             seq: open.ws.confirmed_seq(),
             unsaved: open.ws.pending_batches() > 0,
+            community: false,
         };
         let tree = shown_tree(&open.ws, &open.ui);
         let residual = open.ui.show_residual;
@@ -1790,14 +1836,12 @@ impl<P: CredentialProvider> Actor<P> {
             if !missing.is_empty() {
                 let names = missing
                     .iter()
-                    .map(|n| format!("\"{n}\""))
+                    .map(|n| self.say(&Phrase::new("session-quoted").with("name", n)))
                     .collect::<Vec<_>>()
                     .join(", ");
                 self.notice(
                     Severity::Warning,
-                    format!(
-                        "Nothing was exported: no system of this project is named {names}. Change the systems in the report profile."
-                    ),
+                    Phrase::new("session-export-no-system").with("names", names),
                 );
                 return;
             }
@@ -1819,7 +1863,7 @@ impl<P: CredentialProvider> Actor<P> {
             {
                 let read = match conn.review_entries(&id).await {
                     Ok(answer) => crate::review::checked_threads(&answer),
-                    Err(e) => Err(e.to_string()),
+                    Err(e) => Err(e.phrase()),
                 };
                 match read {
                     Ok(threads) => profile.review = threads,
@@ -1847,12 +1891,15 @@ impl<P: CredentialProvider> Actor<P> {
                     Some(rev) => export_evidence_bytes(&ws, kind, &ctx, &opts, rev)?,
                     None => export_bytes(&ws, kind, &ctx, &opts, tree, residual)?,
                 };
-                crate::settings::write_private_file(&path, &bytes)
-                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-                Ok::<_, String>(path.display().to_string())
+                crate::settings::write_private_file(&path, &bytes).map_err(|e| {
+                    Phrase::new("session-cannot-write")
+                        .with("path", path.display())
+                        .with_phrase("error", e.phrase())
+                })?;
+                Ok::<_, Phrase>(path.display().to_string())
             })
             .await
-            .unwrap_or_else(|_| Err("the export was interrupted".to_owned()));
+            .unwrap_or_else(|_| Err("the export was interrupted".into()));
             let mut result = written;
             if let (Ok(path), Some(conn)) = (&result, &conn)
                 && let Err(e) = conn.record_export(&id, kind.audit_name(), &detail).await
@@ -1860,9 +1907,9 @@ impl<P: CredentialProvider> Actor<P> {
                 // The file is written either way; a failed audit call is logged.
                 tracing::warn!(error = %e, "the export was not recorded on the server");
                 if evidence {
-                    result = Err(format!(
-                        "The file was written to {path}, but its server event could not be recorded: {e}"
-                    ));
+                    result = Err(Phrase::new("session-export-unrecorded")
+                        .with("path", path)
+                        .with_phrase("error", e.phrase()));
                 }
             }
             let _ = events
@@ -2043,10 +2090,8 @@ impl<P: CredentialProvider> Actor<P> {
             .filter(|(epoch, _)| *epoch == open.epoch)
             .and_then(|(_, id)| *id)
             .map(|id| {
-                (
-                    id,
-                    Err("Reload interrupted the review submission.".to_owned()),
-                )
+                let why = Phrase::Fixed("Reload interrupted the review submission.");
+                (id, Err(why.text_for(self.config.language)))
             });
         open.status_pending = false;
         open.risks_pending = false;
@@ -2069,7 +2114,8 @@ impl<P: CredentialProvider> Actor<P> {
         if steps > 0 {
             self.notice(
                 Severity::Info,
-                "Undo history cleared: the project was reloaded from the server.",
+                Phrase::new("session-history-cleared")
+                    .with_phrase("why", "the project was reloaded from the server".into()),
             );
         }
         self.start_open(epoch, id);
@@ -2215,8 +2261,12 @@ impl<P: CredentialProvider> Actor<P> {
     fn begin_edit(&mut self) {
         if !self.engine_ok() {
             let reason = self.engine_incompatibility().map_or_else(
-                || "Editing is off because this app is incompatible with the server.".to_owned(),
-                |e| e.actionable_reason(),
+                || {
+                    Phrase::Fixed(
+                        "Editing is off because this app is incompatible with the server.",
+                    )
+                },
+                |e| e.phrase(),
             );
             self.notice(Severity::Warning, reason);
             return;
@@ -2256,14 +2306,14 @@ impl<P: CredentialProvider> Actor<P> {
                 );
             }
             Err(e) if matches!(e.code(), Some(ServerCode::IncompatibleClient)) => {
-                self.notice(Severity::Warning, e.to_string());
+                self.notice(Severity::Warning, e.phrase());
             }
             Err(e) => {
                 let held = matches!(e.code(), Some(ServerCode::LockHeld));
                 if held {
                     self.notice(
                         Severity::Warning,
-                        format!("{e}. You can look, but not change anything."),
+                        Phrase::new("session-look-only").with_phrase("error", e.phrase()),
                     );
                 } else {
                     self.on_failure("Could not take the edit lock", &e);
@@ -2342,7 +2392,7 @@ impl<P: CredentialProvider> Actor<P> {
         {
             let _ = tx.send(DrainOutcome::Incomplete {
                 pending: self.open.as_ref().map_or(0, |o| o.ws.pending_batches()),
-                reason: "superseded by another drain".to_owned(),
+                reason: self.say(&"superseded by another drain".into()),
             });
         }
         let has_pending = self
@@ -2414,10 +2464,11 @@ impl<P: CredentialProvider> Actor<P> {
         leaving
     }
 
-    fn abort_drain(&mut self, reason: &str) {
+    fn abort_drain(&mut self, reason: impl Into<Phrase>) {
         let Some(drain) = self.drain.take() else {
             return;
         };
+        let reason = self.say(&reason.into());
         let pending = self.open.as_ref().map_or(0, |o| o.ws.pending_batches());
         if let Some(open) = self.open.as_mut() {
             open.ending = false;
@@ -2425,21 +2476,16 @@ impl<P: CredentialProvider> Actor<P> {
         match drain.action {
             DrainAction::Shutdown => {
                 if let Some(tx) = drain.reply {
-                    let _ = tx.send(DrainOutcome::Incomplete {
-                        pending,
-                        reason: reason.to_owned(),
-                    });
+                    let _ = tx.send(DrainOutcome::Incomplete { pending, reason });
                 }
                 self.exiting = true;
             }
             DrainAction::CloseProject | DrainAction::OpenProject(_) => {
-                self.leave_failed = Some(reason.to_owned());
                 self.notice(
                     Severity::Warning,
-                    format!(
-                        "Pending changes could not be saved ({reason}); stayed on the current project."
-                    ),
+                    Phrase::new("session-leave-failed").with("reason", &reason),
                 );
+                self.leave_failed = Some(reason);
             }
             DrainAction::EndEdit => {}
         }
@@ -2522,19 +2568,22 @@ impl<P: CredentialProvider> Actor<P> {
 
     /// The lease is gone: unsaved edits cannot be saved. Roll them back,
     /// go read-only, and reload so the user sees the server's truth.
-    fn lose_lease(&mut self, why: &str) {
+    fn lose_lease(&mut self, why: &'static str) {
         self.abort_drain(why);
         let Some(open) = self.open.as_mut() else {
             return;
         };
         let lost = open.ws.on_rejected();
-        let text = if lost > 0 {
-            format!("{why} {lost} unsaved change(s) were discarded.")
+        let text = Phrase::new(if lost > 0 {
+            "session-lost-changes"
         } else {
-            format!("{why} You are now in read-only mode.")
-        };
-        self.notice(Severity::Warning, text);
-        self.history_cleared("the edit lock was lost");
+            "session-lost-read-only"
+        });
+        self.notice(
+            Severity::Warning,
+            text.with_phrase("why", why.into()).with("n", lost),
+        );
+        self.history_cleared(Phrase::new("session-why-lock-lost"));
         self.resync("lease lost");
     }
 
@@ -2657,13 +2706,15 @@ impl<P: CredentialProvider> Actor<P> {
                 self.lose_lease("The edit lock was lost.");
             }
             Some(ServerCode::MalformedOp | ServerCode::RejectedOp) => {
-                self.abort_drain(&format!("the server refused the change: {error}"));
+                self.abort_drain(
+                    Phrase::new("session-refused-reason").with_phrase("error", error.phrase()),
+                );
                 if let Some(open) = self.open.as_mut() {
                     open.ws.on_rejected();
                 }
                 self.notice(
                     Severity::Error,
-                    format!("The server refused the change: {error}. It was undone."),
+                    Phrase::new("session-refused").with_phrase("error", error.phrase()),
                 );
                 self.history_cleared("the server refused a change");
             }
@@ -2677,7 +2728,9 @@ impl<P: CredentialProvider> Actor<P> {
                 );
             }
             _ => {
-                self.abort_drain(&format!("could not save the change: {error}"));
+                self.abort_drain(
+                    Phrase::new("session-unsaved-reason").with_phrase("error", error.phrase()),
+                );
                 if let Some(open) = self.open.as_mut() {
                     open.ws.on_rejected();
                 }
@@ -2782,7 +2835,7 @@ impl<P: CredentialProvider> Actor<P> {
                     if lost > 0 {
                         self.notice(
                             Severity::Warning,
-                            format!("{lost} unsaved change(s) were discarded."),
+                            Phrase::new("session-discarded").with("n", lost),
                         );
                     }
                 }
@@ -3047,7 +3100,9 @@ impl<P: CredentialProvider> Actor<P> {
                 let Some(id) = self.open.as_ref().map(|o| o.id.clone()) else {
                     return;
                 };
-                let what = format!("Set {member} to {role}");
+                let what = Phrase::new("session-member-set")
+                    .with("member", member_name(&member))
+                    .with("role", self.role_name(&role));
                 self.spawn(move |conn| async move {
                     let result = conn.set_membership(&id, &member, &role).await.map(|_| ());
                     Internal::MembershipDone { what, result }
@@ -3057,7 +3112,8 @@ impl<P: CredentialProvider> Actor<P> {
                 let Some(id) = self.open.as_ref().map(|o| o.id.clone()) else {
                     return;
                 };
-                let what = format!("Remove {member}");
+                let what =
+                    Phrase::new("session-member-remove").with("member", member_name(&member));
                 self.spawn(move |conn| async move {
                     let result = conn.remove_membership(&id, &member).await;
                     Internal::MembershipDone { what, result }
@@ -3075,7 +3131,7 @@ impl<P: CredentialProvider> Actor<P> {
                 let id = open.id.clone();
                 self.spawn(move |conn| async move {
                     Internal::AdminDone {
-                        what: "Break the edit lock".to_owned(),
+                        what: "Break the edit lock".into(),
                         result: conn.break_lock(&id).await,
                         reload_users: false,
                     }
@@ -3122,10 +3178,10 @@ impl<P: CredentialProvider> Actor<P> {
                 let _ = self.apply_edit(
                     |project| {
                         if project.asset_count() > 0 {
-                            return Err("the project already has content".to_owned());
+                            return Err("the project already has content".into());
                         }
                         sample_ops(project.methodology(), &user, now)
-                            .ok_or_else(|| "this methodology has no sample".to_owned())
+                            .ok_or_else(|| "this methodology has no sample".into())
                     },
                     Origin::Edit,
                 );
@@ -3258,12 +3314,12 @@ impl<P: CredentialProvider> Actor<P> {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let shown = result.map_err(|e| e.to_string()).and_then(|answer| {
+        let shown = result.map_err(|e| e.phrase()).and_then(|answer| {
             let branch = crate::suggest::branch_of(&answer, open.ws.project())?;
             let asked = (branch.id(), answer.audit_id);
             open.ws
                 .set_suggestions(Some(branch))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.phrase())?;
             Ok(asked)
         });
         match shown {
@@ -3274,13 +3330,13 @@ impl<P: CredentialProvider> Actor<P> {
             Err(reason) if matches!(place, SuggestionPlace::Tree(_)) => {
                 self.notice(
                     Severity::Info,
-                    format!("Showing the built-in steps, without the model: {reason}"),
+                    Phrase::new("session-suggest-built-in").with_phrase("error", reason),
                 );
                 self.review_here(place, SuggestionAction::Generate { selected_node });
             }
             Err(reason) => self.notice(
                 Severity::Warning,
-                format!("The model has no suggestion: {reason}"),
+                Phrase::new("session-suggest-none").with_phrase("error", reason),
             ),
         }
     }
@@ -3322,7 +3378,10 @@ impl<P: CredentialProvider> Actor<P> {
                     self.pump();
                 }
             }
-            Err(e) => self.notice(Severity::Warning, format!("Suggestions were refused: {e}.")),
+            Err(e) => self.notice(
+                Severity::Warning,
+                Phrase::new("session-suggestions-refused").with_phrase("error", e),
+            ),
         }
     }
 
@@ -3336,7 +3395,10 @@ impl<P: CredentialProvider> Actor<P> {
         let branch = match crate::suggest::suggest_tree_nodes(&open.ws, &open.ui) {
             Ok(branch) => branch,
             Err(e) => {
-                self.notice(Severity::Warning, format!("No steps were suggested: {e}."));
+                self.notice(
+                    Severity::Warning,
+                    Phrase::new("session-suggest-failed").with_phrase("error", e.phrase()),
+                );
                 return;
             }
         };
@@ -3344,14 +3406,14 @@ impl<P: CredentialProvider> Actor<P> {
         if let Err(e) = open.ws.set_suggestions(Some(branch)) {
             self.notice(
                 Severity::Warning,
-                format!("Could not stage suggestions: {e}."),
+                Phrase::new("session-suggest-unstaged").with_phrase("error", e.phrase()),
             );
             return;
         }
         open.cached_scene = None;
         self.notice(
             Severity::Info,
-            format!("{count} suggested step(s) to review."),
+            Phrase::new("session-suggested").with("n", count),
         );
     }
 
@@ -3363,9 +3425,11 @@ impl<P: CredentialProvider> Actor<P> {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let Some(id) = crate::suggest::suggestion_rows(&open.ws)
-            .get(index)
-            .map(|r| r.id)
+        let Some(id) = open
+            .ws
+            .suggestions()
+            .and_then(|branch| branch.items().get(index))
+            .map(aegis_model::SuggestionItem::id)
         else {
             return;
         };
@@ -3378,7 +3442,7 @@ impl<P: CredentialProvider> Actor<P> {
             Err(e) => {
                 self.notice(
                     Severity::Warning,
-                    format!("That suggestion was refused: {e}."),
+                    Phrase::new("session-suggestion-refused").with_phrase("error", e.phrase()),
                 );
             }
         }
@@ -3400,7 +3464,10 @@ impl<P: CredentialProvider> Actor<P> {
             }
             Ok(_) => {}
             Err(e) => {
-                self.notice(Severity::Warning, format!("Suggestions were refused: {e}."));
+                self.notice(
+                    Severity::Warning,
+                    Phrase::new("session-suggestions-refused").with_phrase("error", e.phrase()),
+                );
             }
         }
     }
@@ -3409,9 +3476,11 @@ impl<P: CredentialProvider> Actor<P> {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let Some(id) = crate::suggest::suggestion_rows(&open.ws)
-            .get(index)
-            .map(|r| r.id)
+        let Some(id) = open
+            .ws
+            .suggestions()
+            .and_then(|branch| branch.items().get(index))
+            .map(aegis_model::SuggestionItem::id)
         else {
             return;
         };
@@ -3439,25 +3508,23 @@ impl<P: CredentialProvider> Actor<P> {
             Err(e) => {
                 self.notice(
                     Severity::Warning,
-                    format!("Could not read the Excel workbook: {e}."),
+                    Phrase::new("session-excel-unreadable").with_phrase("error", e.phrase()),
                 );
                 return;
             }
         };
         match crate::excel::preview_import(open.ws.project(), &wb, mapping, &user, now) {
             Ok(preview) => {
-                let summary = format!(
-                    "Excel dry-run preview ({}): {}",
-                    preview.active_sheet,
-                    preview.summary(),
-                );
+                let summary = Phrase::new("session-excel-preview")
+                    .with("sheet", &preview.active_sheet)
+                    .with_phrase("summary", preview.summary_phrase());
                 open.excel_preview = Some(preview);
                 self.notice(Severity::Info, summary);
             }
             Err(e) => {
                 self.notice(
                     Severity::Warning,
-                    format!("Excel import preview failed: {e}."),
+                    Phrase::new("session-excel-preview-failed").with_phrase("error", e.phrase()),
                 );
             }
         }
@@ -3491,7 +3558,7 @@ impl<P: CredentialProvider> Actor<P> {
         if self.apply_edit(|_| Ok(ops), Origin::Edit) {
             self.notice(
                 Severity::Info,
-                format!("Imported {count} change(s) from the Excel workbook."),
+                Phrase::new("session-excel-imported").with("n", count),
             );
         }
     }
@@ -3519,7 +3586,7 @@ impl<P: CredentialProvider> Actor<P> {
     /// Applies an edit locally and queues it. Returns whether it was applied.
     fn apply_edit(
         &mut self,
-        build: impl FnOnce(&Project) -> Result<Vec<aegis_model::Op>, String>,
+        build: impl FnOnce(&Project) -> Result<Vec<aegis_model::Op>, Phrase>,
         origin: Origin,
     ) -> bool {
         self.apply_edit_as(build, origin, None, None)
@@ -3528,7 +3595,7 @@ impl<P: CredentialProvider> Actor<P> {
     /// [`apply_edit`](Self::apply_edit) with the label the undo step gets.
     fn apply_edit_as(
         &mut self,
-        build: impl FnOnce(&Project) -> Result<Vec<aegis_model::Op>, String>,
+        build: impl FnOnce(&Project) -> Result<Vec<aegis_model::Op>, Phrase>,
         origin: Origin,
         label: Option<Label>,
         mut metadata: Option<BatchMetadata>,
@@ -3545,7 +3612,7 @@ impl<P: CredentialProvider> Actor<P> {
                 // UI-10.11: an action error is a sticky error toast.
                 self.notice(
                     Severity::Error,
-                    format!("That change is not possible: {why}."),
+                    Phrase::new("session-change-impossible").with_phrase("error", why),
                 );
                 return false;
             }
@@ -3554,7 +3621,7 @@ impl<P: CredentialProvider> Actor<P> {
             return true;
         }
         let setting_snap = (origin == Origin::Edit)
-            .then(|| setting_toast_before(&open.ws, &ops))
+            .then(|| setting_toast_before(&open.ws, &ops, &shared(self.config.language)))
             .flatten();
         let condition_snap = (origin == Origin::Edit)
             .then(|| crate::exclusion::ConditionSnapshot::capture(&open.ws, &ops))
@@ -3573,10 +3640,11 @@ impl<P: CredentialProvider> Actor<P> {
             Ok(()) => {
                 open.cached_scene = None;
                 open.cached_lint_count = None;
+                let words = shared(self.config.language);
                 let toast = if let Some(snap) = setting_snap {
-                    Some(setting_toast_after(&open.ws, snap))
+                    Some(setting_toast_after(&open.ws, snap, &words))
                 } else if let Some(snap) = condition_snap {
-                    Some(snap.toast(&open.ws))
+                    Some(snap.toast_in(&open.ws, &words))
                 } else {
                     // UI-10.9: a removal happens at once; the toast says what was
                     // removed and offers the way back.
@@ -3585,18 +3653,21 @@ impl<P: CredentialProvider> Actor<P> {
                             open.ws
                                 .undo_label()
                                 .filter(|l| l.is_removal() || l.is_bulk())
-                                .map(Label::past)
+                                .map(|l| l.past_in(&words))
                         })
                         .flatten()
                 };
                 if let Some(text) = toast {
-                    self.notice_with(Severity::Info, text, Some(NoticeAction::Undo));
+                    self.notice_with(Severity::Info, Phrase::Text(text), Some(NoticeAction::Undo));
                 }
                 self.pump();
                 true
             }
             Err(e) => {
-                self.notice(Severity::Error, format!("That change was refused: {e}."));
+                self.notice(
+                    Severity::Error,
+                    Phrase::new("session-change-refused").with_phrase("error", e.phrase()),
+                );
                 false
             }
         }
@@ -3633,7 +3704,7 @@ impl<P: CredentialProvider> Actor<P> {
             });
         let created = edit.created();
         let applied = self.apply_edit_as(
-            |project| edit.to_ops(project, &user, now).map_err(|e| e.to_string()),
+            |project| edit.to_ops(project, &user, now).map_err(|e| e.phrase()),
             Origin::Edit,
             edit.bulk_label(),
             metadata,
@@ -3866,9 +3937,9 @@ impl<P: CredentialProvider> Actor<P> {
             } else {
                 None
             };
+            let reason = reason.unwrap_or_else(|| self.say(&"That could not be created.".into()));
             if let Some(open) = self.open.as_mut() {
-                open.ui.draft_error =
-                    Some(reason.unwrap_or_else(|| "That could not be created.".to_owned()));
+                open.ui.draft_error = Some(reason);
             }
             self.pump();
         }
@@ -3923,7 +3994,7 @@ impl<P: CredentialProvider> Actor<P> {
             return;
         };
         let row = open.baselines.iter().find(|b| b.id == baseline);
-        let name = row.map_or_else(|| "baseline".to_owned(), |b| b.name.clone());
+        let name = row.map(|b| b.name.clone()).unwrap_or_default();
         let methodology = Arc::clone(open.ws.project().methodology());
         let refusal = match row.and_then(crate::timeline::baseline_identity) {
             None => Some(
@@ -3945,9 +4016,7 @@ impl<P: CredentialProvider> Actor<P> {
                 tokio::task::spawn_blocking(move || Project::load(bytes.as_slice(), methodology))
                     .await
                     .map_err(|_| ClientError::Protocol("loading was interrupted".into()))?
-                    .map_err(|e| {
-                        ClientError::Protocol(format!("the baseline could not be read: {e}"))
-                    })
+                    .map_err(|e| ClientError::Protocol(e.phrase()))
             }
             .await;
             Internal::Compared {
@@ -3991,15 +4060,16 @@ impl<P: CredentialProvider> Actor<P> {
                 open.cached_scene = None;
                 open.cached_lint_count = None;
                 // UI-10.5: say what changed and offer the way back.
-                let (done, action) = if undo {
-                    ("Undone", NoticeAction::Redo)
+                let (bare, named, action) = if undo {
+                    ("session-undone", "session-undone-what", NoticeAction::Redo)
                 } else {
-                    ("Redone", NoticeAction::Undo)
+                    ("session-redone", "session-redone-what", NoticeAction::Undo)
                 };
+                let words = shared(self.config.language);
                 let shown = label.as_ref().and_then(|l| l.selection(open.ws.project()));
                 let mut text = label.map_or_else(
-                    || format!("{done}."),
-                    |l| format!("{done}: {}", l.imperative()),
+                    || words.tr(bare),
+                    |l| words.tr_with(named, &[("what", &l.imperative_in(&words))]),
                 );
                 // The view is a display choice: grow it, add no op.
                 if let Some(sel) = shown
@@ -4008,9 +4078,10 @@ impl<P: CredentialProvider> Actor<P> {
                         crate::systems::reveal(open.ws.project(), &open.ui.system_view, sel)
                 {
                     open.ui.system_view = view;
-                    text.push_str(&format!(" View now includes {name}."));
+                    text =
+                        words.tr_with("session-view-includes", &[("text", &text), ("name", &name)]);
                 }
-                self.notice_with(Severity::Info, text, Some(action));
+                self.notice_with(Severity::Info, Phrase::Text(text), Some(action));
                 // Open the page of the element and select it.
                 if let Some(sel) = shown
                     && let Some(open) = self.open.as_mut()
@@ -4021,9 +4092,15 @@ impl<P: CredentialProvider> Actor<P> {
                 self.pump();
             }
             Err(e @ (WorkspaceError::NothingToUndo | WorkspaceError::NothingToRedo)) => {
-                self.notice(Severity::Info, format!("{e}."));
+                self.notice(
+                    Severity::Info,
+                    Phrase::new("session-sentence").with_phrase("text", e.phrase()),
+                );
             }
-            Err(e) => self.notice(Severity::Warning, format!("That change was refused: {e}.")),
+            Err(e) => self.notice(
+                Severity::Warning,
+                Phrase::new("session-change-refused").with_phrase("error", e.phrase()),
+            ),
         }
     }
 
@@ -4051,6 +4128,7 @@ impl<P: CredentialProvider> Actor<P> {
         self.load_reviews();
         self.ensure_selection();
         let engine_ok = self.engine_ok();
+        let words = shared(self.config.language);
         self.revision += 1;
         let Some(open) = self.open.as_mut() else {
             self.view_tx.send_replace(Arc::new(ViewModel {
@@ -4135,7 +4213,7 @@ impl<P: CredentialProvider> Actor<P> {
             }
             open.had_pending = pending;
             let selected_node = tree.as_ref().and_then(|t| t.selected);
-            let suggestions = crate::suggest::suggestion_rows(&open.ws);
+            let suggestions = crate::suggest::suggestion_rows(&open.ws, &words);
             let selected_suggestion = open.ui.selected_node.and_then(|nid| {
                 let branch = open.ws.suggestions()?;
                 let t = shown_tree(&open.ws, &open.ui)?;
@@ -4143,7 +4221,7 @@ impl<P: CredentialProvider> Actor<P> {
                 let sid = ghosts.iter().find(|g| g.node_id == nid)?.suggestion_id;
                 suggestions.iter().position(|r| r.id == sid)
             });
-            let mut data = page_data(open);
+            let mut data = page_data(open, &words);
             let find = open.find.as_ref().map(|f| {
                 let (shown, total) = threat_counts
                     .unwrap_or_else(|| find_rows(f, open.ws.project(), open.ui.page, &mut data));
@@ -4158,8 +4236,14 @@ impl<P: CredentialProvider> Actor<P> {
             let comparison = (open.ui.page == Page::Versions)
                 .then(|| {
                     open.compare.as_ref().and_then(|(name, base)| {
-                        pages::comparison_in(base, name, open.ws.project(), &open.ui.system_view)
-                            .ok()
+                        pages::comparison_words(
+                            base,
+                            name,
+                            open.ws.project(),
+                            &open.ui.system_view,
+                            &words,
+                        )
+                        .ok()
                     })
                 })
                 .flatten();
@@ -4258,12 +4342,12 @@ impl<P: CredentialProvider> Actor<P> {
                     .ws
                     .edits()
                     .map(|(label, at)| EditRow {
-                        what: label.imperative(),
-                        when: format_ms(at),
+                        what: label.imperative_in(&words),
+                        when: format_ms_lang(at, words.language()),
                     })
                     .collect(),
-                undo_label: open.ws.undo_label().map(Label::imperative),
-                redo_label: open.ws.redo_label().map(Label::imperative),
+                undo_label: open.ws.undo_label().map(|l| l.imperative_in(&words)),
+                redo_label: open.ws.redo_label().map(|l| l.imperative_in(&words)),
                 draft: open.ui.draft,
                 draft_seq: open.ui.draft_seq,
                 draft_error: open.ui.draft_error.clone(),
@@ -4275,10 +4359,15 @@ impl<P: CredentialProvider> Actor<P> {
                 draft_assumption: open.ui.draft_assumption,
                 draft_incomplete: open.ui.draft_incomplete(),
                 show_residual: open.ui.show_residual,
-                view_menu: crate::systems::view_menu(open.ws.project(), &open.ui.system_view),
+                view_menu: crate::systems::view_menu(
+                    open.ws.project(),
+                    &open.ui.system_view,
+                    &words,
+                ),
                 view_commands: crate::systems::view_commands(
                     open.ws.project(),
                     &open.ui.system_view,
+                    &words,
                 ),
                 confirmed_seq: open.ws.confirmed_seq(),
                 snapshot: Arc::clone(&open.snapshot),
@@ -4321,7 +4410,7 @@ impl<P: CredentialProvider> Actor<P> {
 }
 
 /// The rows of the page on screen. Time O(entities of that page).
-fn page_data(open: &Open) -> PageData {
+fn page_data(open: &Open, words: &Catalog) -> PageData {
     let ws = &open.ws;
     let ui = &open.ui;
     let mut d = PageData::default();
@@ -4329,10 +4418,10 @@ fn page_data(open: &Open) -> PageData {
         Page::Overview => d.overview = Some(pages::overview_in(ws, &ui.system_view)),
         Page::Item => {
             d.components = pages::component_rows(ws);
-            d.systems = crate::systems::system_rows(ws);
+            d.systems = crate::systems::system_rows_in(ws, words);
             d.component = ui
                 .selected_component
-                .and_then(|id| pages::component_detail(ws, id));
+                .and_then(|id| pages::component_detail_in(ws, id, words));
             d.interfaces = pages::interface_rows(ws);
             d.interface = ui
                 .selected_interface
@@ -4390,12 +4479,10 @@ fn page_data(open: &Open) -> PageData {
             d.claim = ui.selected_claim.and_then(|id| pages::claim_detail(ws, id));
         }
         Page::Assumptions => {
-            let catalog = crate::i18n::Catalog::load(crate::i18n::Language::En);
-            d.assumptions = Some(crate::assumptions::assumptions_view(ws, ui, &catalog));
+            d.assumptions = Some(crate::assumptions::assumptions_view(ws, ui, words));
         }
         Page::AttackerProfile => {
-            let catalog = crate::i18n::Catalog::load(crate::i18n::Language::En);
-            d.attacker_profile = Some(crate::attacker_profile::attacker_profile_view(ws, &catalog));
+            d.attacker_profile = Some(crate::attacker_profile::attacker_profile_view(ws, words));
         }
         Page::Problems => d.problems = pages::problems(ws),
         Page::Versions
@@ -4588,7 +4675,7 @@ pub(crate) async fn load_snapshot<P: CredentialProvider>(
     let project = tokio::task::spawn_blocking(move || Project::load(snapshot.as_slice(), m))
         .await
         .map_err(|_| ClientError::Protocol("loading was interrupted".into()))?
-        .map_err(|e| ClientError::Protocol(format!("the project could not be read: {e}")))?;
+        .map_err(|e| ClientError::Protocol(e.phrase()))?;
     Ok((methodology, project))
 }
 
@@ -4607,6 +4694,26 @@ pub(crate) fn figure_from_pb(info: pb::FigureInfo, data: Vec<u8>) -> FigureAttac
     }
 }
 
+/// "`what`: `error`".
+fn failed(what: impl Into<Phrase>, error: &ClientError) -> Phrase {
+    Phrase::new("session-failed")
+        .with_phrase("what", what.into())
+        .with_phrase("error", error.phrase())
+}
+
+/// "`what`: done."
+fn done(what: Phrase) -> Phrase {
+    Phrase::new("session-done").with_phrase("what", what)
+}
+
+/// The stored change `kind`, such as `AddAsset`, in words. A kind that only a
+/// newer server knows is spelled out in English.
+fn change_name(kind: &str, words: &Catalog) -> String {
+    let english = kind_words(kind);
+    let id = format!("change-{}", english.to_ascii_lowercase().replace(' ', "-"));
+    words.find(&id).unwrap_or(english)
+}
+
 /// `AddAsset` as "Add asset".
 fn kind_words(kind: &str) -> String {
     let mut out = String::with_capacity(kind.len() + 4);
@@ -4619,6 +4726,16 @@ fn kind_words(kind: &str) -> String {
         }
     }
     out
+}
+
+/// The name shown for a stored member key: the user or group name, or the
+/// company user ID without the issuer in front of it.
+fn member_name(key: &str) -> &str {
+    match key.split_once(':') {
+        Some(("oidc", rest)) => rest.rsplit_once(':').map_or(rest, |(_, id)| id),
+        Some((_, name)) => name,
+        None => key,
+    }
 }
 
 fn entry_of(summary: pb::ProjectSummary) -> ProjectEntry {
@@ -4642,7 +4759,11 @@ struct SettingSnapshot {
     risks: Vec<(aegis_model::ThreatId, Option<aegis_model::RiskLevel>)>,
 }
 
-fn setting_toast_before(ws: &Workspace, ops: &[aegis_model::Op]) -> Option<SettingSnapshot> {
+fn setting_toast_before(
+    ws: &Workspace,
+    ops: &[aegis_model::Op],
+    words: &Catalog,
+) -> Option<SettingSnapshot> {
     use aegis_model::Op;
     if ops.iter().any(|op| {
         matches!(
@@ -4674,10 +4795,12 @@ fn setting_toast_before(ws: &Workspace, ops: &[aegis_model::Op]) -> Option<Setti
     }) = ops.iter().find(|op| matches!(op, Op::ApplyControl { .. }))
     {
         (
-            format!(
-                "Applied '{}' to {}",
-                cname_of(*control)?,
-                crate::view::through_label(project, *target)
+            words.tr_with(
+                "toast-control-applied",
+                &[
+                    ("control", &cname_of(*control)?),
+                    ("target", &crate::view::through_label(project, *target)),
+                ],
             ),
             *control,
         )
@@ -4688,10 +4811,12 @@ fn setting_toast_before(ws: &Workspace, ops: &[aegis_model::Op]) -> Option<Setti
         .find(|op| matches!(op, Op::UnapplyControl { .. }))
     {
         (
-            format!(
-                "Removed '{}' from {}",
-                cname_of(*control)?,
-                crate::view::through_label(project, *target)
+            words.tr_with(
+                "toast-control-removed",
+                &[
+                    ("control", &cname_of(*control)?),
+                    ("target", &crate::view::through_label(project, *target)),
+                ],
             ),
             *control,
         )
@@ -4700,7 +4825,7 @@ fn setting_toast_before(ws: &Workspace, ops: &[aegis_model::Op]) -> Option<Setti
         .find(|op| matches!(op, Op::SetControlRule { .. }))
     {
         (
-            format!("Updated rules of '{}'", cname_of(*control)?),
+            words.tr_with("toast-control-rules", &[("control", &cname_of(*control)?)]),
             *control,
         )
     } else {
@@ -4725,10 +4850,7 @@ fn setting_toast_before(ws: &Workspace, ops: &[aegis_model::Op]) -> Option<Setti
     })
 }
 
-/// Risks named one by one in a settings toast; the rest are counted.
-const MAX_TOAST_RISKS: usize = 3;
-
-fn setting_toast_after(ws: &Workspace, snap: SettingSnapshot) -> String {
+fn setting_toast_after(ws: &Workspace, snap: SettingSnapshot, words: &Catalog) -> String {
     let project = ws.project();
     let m = project.methodology();
     let c_idx = project.security_control_idx(&snap.control);
@@ -4750,7 +4872,7 @@ fn setting_toast_after(ws: &Workspace, snap: SettingSnapshot) -> String {
             }
         }
     }
-    let mut moved = Vec::new();
+    let (mut moved, mut lowered) = (Vec::new(), Vec::new());
     for (tid, before_r) in snap.risks {
         let after_r = ws
             .cache()
@@ -4764,44 +4886,42 @@ fn setting_toast_after(ws: &Workspace, snap: SettingSnapshot) -> String {
                 .unwrap_or_default();
             let name = idx
                 .and_then(|i| project.threat_scenario(i))
-                .map_or("", aegis_model::ThreatScenario::name)
-                .to_owned();
-            let b_txt = before_r
-                .and_then(|l| m.risk_level_label(l))
-                .unwrap_or("unrated");
-            let a_txt = after_r
-                .and_then(|l| m.risk_level_label(l))
-                .unwrap_or("unrated");
-            let lowered = before_r.zip(after_r).is_some_and(|(b, a)| a < b);
-            moved.push((format!("{vis} '{name}'"), b_txt, a_txt, lowered));
+                .map_or("", aegis_model::ThreatScenario::name);
+            let label = |level: Option<aegis_model::RiskLevel>| {
+                level
+                    .and_then(|l| m.risk_level_label_for_lang(l, words.language().code()))
+                    .map_or_else(|| words.tr("toast-unrated"), str::to_owned)
+            };
+            lowered.push(before_r.zip(after_r).is_some_and(|(b, a)| a < b));
+            moved.push((vis, name, label(before_r), label(after_r)));
         }
     }
-    let step_word = if capped == 1 { "step" } else { "steps" };
+    let steps = capped.to_string();
+    let mut args = vec![
+        ("lead", snap.lead.as_str()),
+        ("steps", steps.as_str()),
+        ("s", plural_s(&steps)),
+    ];
     if moved.is_empty() {
-        format!("{}: {capped} {step_word} capped, no risk moved", snap.lead)
-    } else {
-        let n = moved.len();
-        let risk_word = if n == 1 { "risk" } else { "risks" };
-        let dir = if moved.iter().all(|m| m.3) {
-            "lowered"
-        } else if moved.iter().all(|m| !m.3) {
-            "raised"
-        } else {
-            "moved"
-        };
-        // A big change can move many risks: name the first few.
-        let mut details = moved
-            .iter()
-            .take(MAX_TOAST_RISKS)
-            .map(|(who, b, a, _)| format!("{who} {b} \u{2192} {a}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        if n > MAX_TOAST_RISKS {
-            details.push_str(&format!(", and {} more", n - MAX_TOAST_RISKS));
-        }
-        format!(
-            "{}: {capped} {step_word} capped, {n} {risk_word} {dir} ({details})",
-            snap.lead
-        )
+        return words.tr_with("toast-capped", &args);
     }
+    let changes: Vec<_> = moved
+        .iter()
+        .map(|(id, name, before, after)| (id.as_str(), *name, before.clone(), after.clone()))
+        .collect();
+    let risks = moved.len().to_string();
+    let details = risk_changes(&changes, words);
+    args.extend([
+        ("risks", risks.as_str()),
+        ("r", plural_s(&risks)),
+        ("details", details.as_str()),
+    ]);
+    let id = if lowered.iter().all(|l| *l) {
+        "toast-capped-lowered"
+    } else if lowered.iter().all(|l| !l) {
+        "toast-capped-raised"
+    } else {
+        "toast-capped-moved"
+    };
+    words.tr_with(id, &args)
 }

@@ -789,7 +789,7 @@ fn sessions_event_log_and_project_access(cx: &mut TestAppContext) {
     assert_eq!(error.as_deref(), Some("Type a user or group name."));
     let member = |w: &mut Window| -> Option<MembershipRow> {
         let members = w.with_settings(|v, _, _| v.members());
-        members.into_iter().find(|m| m.member == "user:bob")
+        members.into_iter().find(|m| m.member == "local:bob")
     };
     w.with_settings(|v, window, cx| {
         v.set_member_fields("bob", false, 1, window, cx);
@@ -798,16 +798,16 @@ fn sessions_event_log_and_project_access(cx: &mut TestAppContext) {
     w.until("bob a reviewer", |w| {
         member(w)
             == Some(MembershipRow {
-                member: "user:bob".into(),
+                member: "local:bob".into(),
                 name: "bob".into(),
                 role: "reviewer".into(),
             })
     });
-    w.with_settings(|v, _, cx| v.set_member_role("user:bob", "analyst", cx));
+    w.with_settings(|v, _, cx| v.set_member_role("local:bob", "analyst", cx));
     w.until("bob an analyst", |w| {
         member(w).is_some_and(|m| m.role == "analyst")
     });
-    w.with_settings(|v, _, cx| v.remove_member("user:bob", cx));
+    w.with_settings(|v, _, cx| v.remove_member("local:bob", cx));
     w.until("bob no member", |w| member(w).is_none());
     w.with_settings(|v, _, cx| v.check_audit(cx));
     w.until("audit intact", |w| {
@@ -1080,8 +1080,10 @@ fn editor_preferences_apply_to_existing_tabs_and_save_only_accepted_commits(
     assert_eq!(disk_text().as_deref(), Some("**Autosaved Markdown**"));
     assert!(w.cx.read_entity(&wb, |w, _| w.has_unsaved_changes()));
     assert!(w.cx.read_entity(&wb, |w, _| {
-        w.note()
-            .is_some_and(|note| note.contains(&format!("asset {missing} is not in the project")))
+        w.note().is_some_and(|note| {
+            note.contains("the asset is not in the project any more")
+                && !note.contains(&missing.to_string())
+        })
     }));
     w.with_settings(|v, _, cx| {
         v.set_editor_source_default(Some(true), cx);

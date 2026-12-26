@@ -5,13 +5,15 @@ use std::sync::Arc;
 use aegis_canvas::Scene;
 use aegis_model::NodeIdx;
 
+use crate::i18n::Catalog;
 use crate::pages::{
     AssetDetail, AssetRow, ClaimRow, Comparison, ComponentDetail, ComponentRow, ControlDetail,
     ControlRow, DamageDetail, DamageRow, DataFlowDetail, DataFlowRow, GoalDetail, GoalRowOf,
     InterfaceDetail, InterfaceRow, Overview, ProblemRow, RiskRow, ThreatDetail, TreeRow,
     TrustBoundaryDetail, TrustBoundaryRow, Vocabulary,
 };
-use crate::time::format_ms;
+use crate::phrase::Phrase;
+use crate::time::format_ms_lang;
 use crate::view::{Inspector, Page, SuggestionRow, ThreatRow, TreeView};
 
 /// How the client stands with the server.
@@ -66,10 +68,10 @@ pub struct LicenseView {
     /// Whole days until the paid period ends (active) or the grace period
     /// ends (grace). `None` once expired.
     pub days_left: Option<u64>,
-    /// When the paid period ends, in UTC.
-    pub valid_until: String,
-    /// When the grace period ends, in UTC.
-    pub grace_until: String,
+    /// When the paid period ends, in milliseconds since the epoch.
+    pub valid_until_ms: u64,
+    /// When the grace period ends, in milliseconds since the epoch.
+    pub grace_until_ms: u64,
     /// Licensed features, sorted.
     pub features: Vec<String>,
 }
@@ -97,8 +99,8 @@ impl LicenseView {
             seats_used: info.seats_used,
             days_left: (kind != LicenseKind::Expired)
                 .then(|| end.saturating_sub(now_secs) / 86_400),
-            valid_until: format_ms(info.expires_at.saturating_mul(1000)),
-            grace_until: format_ms(info.grace_ends_at.saturating_mul(1000)),
+            valid_until_ms: info.expires_at.saturating_mul(1000),
+            grace_until_ms: info.grace_ends_at.saturating_mul(1000),
             features: {
                 let mut f = info.features.clone();
                 f.sort();
@@ -109,49 +111,47 @@ impl LicenseView {
 
     /// The license page, one fact per line.
     #[must_use]
-    pub fn lines(&self) -> Vec<String> {
+    pub fn lines(&self, catalog: &Catalog) -> Vec<String> {
+        let date = format_ms_lang(self.valid_until_ms, catalog.language());
+        let grace = format_ms_lang(self.grace_until_ms, catalog.language());
         let mut lines = vec![
-            format!("Licensed to {}", self.customer),
-            format!("{} of {} seats in use", self.seats_used, self.seats),
+            catalog.tr_with("license-customer", &[("customer", &self.customer)]),
+            catalog.tr_with(
+                "license-seats",
+                &[
+                    ("used", &self.seats_used.to_string()),
+                    ("seats", &self.seats.to_string()),
+                ],
+            ),
         ];
-        lines.push(match self.kind {
-            LicenseKind::Active => format!("Valid until {}", self.valid_until),
-            LicenseKind::Grace => format!(
-                "The paid period ended on {}. Everything works until {}.",
-                self.valid_until, self.grace_until
-            ),
-            LicenseKind::Expired => format!(
-                "The license expired on {} (grace ended {}). Projects can be read, not changed.",
-                self.valid_until, self.grace_until
-            ),
-        });
+        lines.push(catalog.tr_with(
+            match self.kind {
+                LicenseKind::Active => "license-valid-until",
+                LicenseKind::Grace => "license-grace-until",
+                LicenseKind::Expired => "license-expired-on",
+            },
+            &[("date", &date), ("grace", &grace)],
+        ));
         if !self.features.is_empty() {
-            lines.push(format!("Features: {}", self.features.join(", ")));
+            let features = self.features.join(", ");
+            lines.push(catalog.tr_with("license-features", &[("features", &features)]));
         }
         lines
     }
 
     /// A sentence to show when the license needs attention, with how bad it is.
     #[must_use]
-    pub fn reminder(&self) -> Option<(Severity, String)> {
-        match (self.kind, self.days_left) {
-            (LicenseKind::Expired, _) => Some((
-                Severity::Error,
-                "The license has expired. You can read projects but not change them. Ask your administrator to renew it.".to_owned(),
-            )),
-            (LicenseKind::Grace, days) => Some((
-                Severity::Warning,
-                format!(
-                    "The license has expired. Everything works for {} more days. Ask your administrator to renew it.",
-                    days.unwrap_or(0)
-                ),
-            )),
-            (LicenseKind::Active, Some(days)) if days <= Self::REMIND_DAYS => Some((
-                Severity::Info,
-                format!("The license ends in {days} days. Ask your administrator to renew it."),
-            )),
-            (LicenseKind::Active, _) => None,
-        }
+    pub fn reminder(&self) -> Option<(Severity, Phrase)> {
+        let days = self.days_left.unwrap_or(0);
+        let (severity, id) = match self.kind {
+            LicenseKind::Expired => (Severity::Error, "license-reminder-expired"),
+            LicenseKind::Grace => (Severity::Warning, "license-reminder-grace"),
+            LicenseKind::Active if self.days_left.is_some() && days <= Self::REMIND_DAYS => {
+                (Severity::Info, "license-reminder-ends")
+            }
+            LicenseKind::Active => return None,
+        };
+        Some((severity, Phrase::new(id).with("days", days)))
     }
 }
 
@@ -668,14 +668,13 @@ mod tests {
 
     #[test]
     fn the_license_page_has_dates_and_features() {
+        let english = crate::i18n::english;
         let day = 86_400;
         let mut i = info(State::Active, 20_000 * day, 20_030 * day);
         i.features = vec!["pdf".into(), "baselines".into()];
         let v = LicenseView::from_info(&i, 19_000 * day).expect("view");
-        assert_eq!(v.valid_until, "4 Oct 2024 00:00 UTC");
-        assert_eq!(v.grace_until, "3 Nov 2024 00:00 UTC");
         assert_eq!(v.features, ["baselines", "pdf"]);
-        let lines = v.lines();
+        let lines = v.lines(&english());
         assert!(lines.iter().any(|l| l.contains("Example")), "{lines:?}");
         assert!(
             lines.iter().any(|l| l.contains("1 of 4 seats")),
@@ -686,6 +685,11 @@ mod tests {
             lines.iter().any(|l| l.contains("baselines, pdf")),
             "features are sorted: {lines:?}"
         );
+        let lines = v.lines(&crate::i18n::shared(crate::i18n::Language::Ja));
+        assert!(
+            lines.iter().any(|l| l.contains("2024年10月4日")),
+            "{lines:?}"
+        );
         // Expired: the page says so and still shows when it ended.
         let over = LicenseView::from_info(
             &info(State::Expired, 20_000 * day, 20_030 * day),
@@ -693,9 +697,9 @@ mod tests {
         )
         .expect("view");
         assert!(
-            over.lines().iter().any(|l| l.contains("expired")),
+            over.lines(&english()).iter().any(|l| l.contains("expired")),
             "{:?}",
-            over.lines()
+            over.lines(&english())
         );
     }
 
@@ -728,7 +732,7 @@ mod tests {
         assert_eq!(at(10, State::Active), None);
         assert_eq!(at(70, State::Active).map(|r| r.0), Some(Severity::Info));
         assert_eq!(
-            at(70, State::Active).expect("reminder").1,
+            at(70, State::Active).expect("reminder").1.to_string(),
             "The license ends in 30 days. Ask your administrator to renew it."
         );
         assert_eq!(at(69, State::Active), None);

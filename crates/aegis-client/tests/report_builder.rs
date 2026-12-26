@@ -20,6 +20,7 @@ fn context() -> ReportContext {
         now_ms: 1_792_956_600_000,
         seq: 42,
         unsaved: false,
+        community: false,
     }
 }
 

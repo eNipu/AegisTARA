@@ -445,13 +445,19 @@ pub fn license_lines(
 ) -> Vec<String> {
     if let Some(ConnectionView::Online { license, .. }) = connection {
         return match license {
-            Some(l) => l.lines(),
+            Some(l) => l.lines(catalog),
             None => vec![catalog.tr("app-settings-no-server-license")],
         };
     }
     let Some(l) = local else {
         return vec![catalog.tr("app-settings-no-license")];
     };
+    if l.community {
+        return vec![
+            catalog.tr("app-settings-local-community"),
+            catalog.tr("app-settings-local-community-about"),
+        ];
+    }
     let days = l.days_left.unwrap_or(0).to_string();
     let second = if !l.editing {
         catalog.tr("app-settings-local-expired")

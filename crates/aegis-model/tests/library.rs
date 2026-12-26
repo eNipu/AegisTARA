@@ -108,15 +108,15 @@ fn what_is_not_a_library_pack_is_refused() {
     let unknown_field = good.replacen("{", "{\"surprise\":1,", 1);
     assert!(matches!(
         LibraryPack::from_bytes(unknown_field.as_bytes()),
-        Err(LibraryError::Decode(_))
+        Err(LibraryError::Decode { .. })
     ));
     assert!(matches!(
         LibraryPack::from_bytes(b"not json"),
-        Err(LibraryError::Decode(_))
+        Err(LibraryError::Decode { .. })
     ));
     assert!(matches!(
         LibraryPack::from_bytes(b""),
-        Err(LibraryError::Decode(_))
+        Err(LibraryError::Decode { .. })
     ));
 }
 

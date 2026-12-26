@@ -383,15 +383,10 @@ impl ServerPane {
     }
 
     fn render_choose(&self, view: &SignInView, cx: &mut Context<Self>) -> Div {
-        let transports = choice(
-            "server-transport",
-            &TRANSPORTS,
-            self.transport,
-            cx,
-            |s, i| {
-                s.transport = i;
-            },
-        );
+        let labels = TRANSPORTS.map(|t| self.tr(&format!("server-transport-{t}")));
+        let transports = choice("server-transport", &labels, self.transport, cx, |s, i| {
+            s.transport = i;
+        });
         let connect = self.btn("server-connect", cx, |s, _, cx| s.connect(cx));
         col()
             .child(field(self.tr("server-address"), Input::new(&self.address)))

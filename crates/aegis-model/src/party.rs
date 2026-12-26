@@ -40,6 +40,13 @@ pub enum PartyKind {
 }
 
 impl PartyKind {
+    /// Every kind, in the order pickers show them.
+    ///
+    /// ```
+    /// assert_eq!(aegis_model::PartyKind::ALL.len(), 4);
+    /// ```
+    pub const ALL: [Self; 4] = [Self::Us, Self::Customer, Self::Supplier, Self::Other];
+
     /// The lowercase key of this kind. Time O(1).
     ///
     /// ```

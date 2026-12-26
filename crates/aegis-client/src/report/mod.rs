@@ -41,6 +41,7 @@ pub use xlsx::{
     risk_register_xlsx,
 };
 
+use crate::phrase::{Explain, Phrase};
 use crate::time::format_ms;
 use crate::versions::VersionIdentity;
 use crate::workspace::Workspace;
@@ -110,19 +111,19 @@ pub fn export_evidence_bytes(
     ctx: &ReportContext,
     opts: &ReportOptions,
     revision: EvidenceRevision,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Phrase> {
     use crate::systems::{missing_system_names, view_names, view_of_names};
 
     if ctx.unsaved {
-        return Err("Evidence requires a saved or confirmed revision".to_owned());
+        return Err("Evidence requires a saved or confirmed revision".into());
     }
     if kind == ExportKind::TreeSvg {
-        return Err("Tree SVG does not support evidence exports".to_owned());
+        return Err("Tree SVG does not support evidence exports".into());
     }
     if let EvidenceRevision::ServerConfirmed(seq) = revision
         && (seq != ws.confirmed_seq() || seq != ctx.seq || ws.pending_batches() != 0)
     {
-        return Err("Evidence requires the workspace's confirmed server sequence".to_owned());
+        return Err("Evidence requires the workspace's confirmed server sequence".into());
     }
 
     let project = ws.project();
@@ -130,71 +131,101 @@ pub fn export_evidence_bytes(
     let view = view_of_names(project, requested);
     let missing = missing_system_names(project, requested);
     if !requested.is_empty() && (view.is_all() || !missing.is_empty()) {
-        let names = if missing.is_empty() {
-            requested
-        } else {
-            &missing
-        };
-        let shown: String = format!("{names:?}").chars().take(240).collect();
-        return Err(format!("Unknown evidence systems: {shown}"));
+        // The names themselves stay out of the error (rule R6).
+        return Err("The project has no system with a name the evidence asks for".into());
     }
 
+    // The register is a data file and stays English.
+    let lang = match kind {
+        ExportKind::RiskRegister => crate::i18n::Language::En,
+        _ => opts.languages().first().copied().unwrap_or_default(),
+    };
+    let words = crate::i18n::shared(lang);
     let (label, value) = match revision {
         EvidenceRevision::LocalSaved => (
-            "Saved snapshot",
-            project.snapshot_digest().map_err(|e| e.to_string())?,
+            "evidence-saved",
+            project.snapshot_digest().map_err(|e| e.phrase())?,
         ),
-        EvidenceRevision::ServerConfirmed(seq) => ("Confirmed server sequence", seq.to_string()),
+        EvidenceRevision::ServerConfirmed(seq) => ("evidence-confirmed", seq.to_string()),
     };
     let identity = VersionIdentity::of(project.methodology());
     let mut rows = vec![
-        vec![label.to_owned(), value],
-        vec!["Methodology key".to_owned(), identity.methodology_key],
+        vec![words.tr(label), value],
         vec![
-            "Methodology version".to_owned(),
+            words.tr("evidence-methodology-key"),
+            identity.methodology_key,
+        ],
+        vec![
+            words.tr("evidence-methodology-version"),
             identity.methodology_version,
         ],
-        vec!["Methodology digest".to_owned(), identity.methodology_digest],
         vec![
-            "Methodology pin".to_owned(),
+            words.tr("evidence-methodology-digest"),
+            identity.methodology_digest,
+        ],
+        vec![
+            words.tr("evidence-methodology-pin"),
             project
                 .methodology_pin()
-                .unwrap_or("unpinned (legacy)")
-                .to_owned(),
+                .map_or_else(|| words.tr("report-pack-unpinned"), str::to_owned),
         ],
-        vec!["Engine version".to_owned(), identity.engine_version],
+        vec![words.tr("evidence-engine-version"), identity.engine_version],
         vec![
-            "Engine semantics".to_owned(),
+            words.tr("evidence-engine-semantics"),
             identity.engine_semantics.to_string(),
         ],
     ];
     if view.is_all() {
-        rows.push(vec!["Scope".to_owned(), "Whole project".to_owned()]);
+        rows.push(vec![
+            words.tr("evidence-scope"),
+            words.tr("evidence-whole-project"),
+        ]);
     } else {
         rows.extend(
             view_names(project, &view)
                 .into_iter()
-                .map(|name| vec!["System".to_owned(), name]),
+                .map(|name| vec![words.tr("evidence-system"), name]),
         );
     }
 
     match kind {
         ExportKind::Report => {
-            Ok(html::render_html(&doc::evidence_doc(ws, ctx, opts, rows)).into_bytes())
+            Ok(html::render_html(&doc::evidence_doc(ws, ctx, opts, rows, &words)).into_bytes())
         }
         ExportKind::ReportPdf => {
-            pdf::render_pdf(&doc::evidence_doc(ws, ctx, opts, rows), ctx).map_err(|e| e.to_string())
+            pdf::render_pdf(&doc::evidence_doc(ws, ctx, opts, rows, &words), ctx)
+                .map_err(|e| e.phrase())
         }
-        ExportKind::ReportDocx => Ok(docx::report_docx(&doc::evidence_doc(ws, ctx, opts, rows))?),
-        ExportKind::ReportXlsx => Ok(xlsx::workbook_xlsx(
-            ws,
-            &opts.profile.figures,
-            &view,
-            Some(rows),
-        )),
+        ExportKind::ReportDocx => Ok(docx::report_docx(&doc::evidence_doc(
+            ws, ctx, opts, rows, &words,
+        ))?),
+        ExportKind::ReportXlsx => Ok(workbook(ws, ctx, opts, &view, Some(rows))),
         ExportKind::RiskRegister => Ok(csv::evidence_csv(ws, ctx, &view, &rows).into_bytes()),
-        ExportKind::TreeSvg => Err("Tree SVG does not support evidence exports".to_owned()),
+        ExportKind::TreeSvg => Err("Tree SVG does not support evidence exports".into()),
     }
+}
+
+/// The workbook in the profile's language. A bilingual profile gets the
+/// English one: a workbook has one header row, and the import reads both.
+fn workbook(
+    ws: &Workspace,
+    ctx: &ReportContext,
+    opts: &ReportOptions,
+    view: &crate::systems::SystemView,
+    evidence: Option<Vec<Vec<String>>>,
+) -> Vec<u8> {
+    let lang = opts.languages().first().copied().unwrap_or_default();
+    let words = crate::i18n::shared(lang);
+    let note = ctx.community.then(|| words.tr("report-community"));
+    let local = ws.in_language(lang.code());
+    xlsx::workbook_xlsx(
+        local.as_ref().unwrap_or(ws),
+        &opts.profile.figures,
+        view,
+        &words,
+        note.as_deref(),
+        evidence,
+    )
 }
 
 /// Builds the file of one export. `tree` and `residual` pick what
@@ -212,7 +243,7 @@ pub fn export_report_bytes(
     opts: &ReportOptions,
     tree: Option<aegis_model::TreeId>,
     residual: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Phrase> {
     export_bytes(ws, kind, ctx, opts, tree, residual)
 }
 
@@ -231,24 +262,24 @@ pub(crate) fn export_bytes(
     opts: &ReportOptions,
     tree: Option<aegis_model::TreeId>,
     residual: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Phrase> {
     match kind {
         ExportKind::Report => Some(report_html_with_options(ws, ctx, opts).into_bytes()),
         ExportKind::ReportPdf => {
-            Some(report_pdf_with_options(ws, ctx, opts).map_err(|e| e.to_string())?)
+            Some(report_pdf_with_options(ws, ctx, opts).map_err(|e| e.phrase())?)
         }
         ExportKind::ReportDocx => Some(report_docx(&doc::report_doc_with_options(ws, ctx, opts))?),
-        ExportKind::ReportXlsx => Some(report_workbook_xlsx_in(
-            ws,
-            &opts.profile.figures,
-            &crate::systems::view_of_names(ws.project(), &opts.profile.filters.systems),
-        )),
+        ExportKind::ReportXlsx => {
+            let systems = &opts.profile.filters.systems;
+            let view = crate::systems::view_of_names(ws.project(), systems);
+            Some(workbook(ws, ctx, opts, &view, None))
+        }
         ExportKind::RiskRegister => Some(risk_register_csv(ws, ctx).into_bytes()),
         ExportKind::TreeSvg => tree
             .and_then(|t| tree_svg(ws, t, residual))
             .map(String::into_bytes),
     }
-    .ok_or_else(|| "there is nothing to export".to_owned())
+    .ok_or(Phrase::Fixed("there is nothing to export"))
 }
 
 /// Who exports what, for the watermark and the title page.
@@ -264,6 +295,9 @@ pub struct ReportContext {
     pub seq: u64,
     /// Whether unsaved edits are included (marked "Draft").
     pub unsaved: bool,
+    /// Whether the app runs without a license file (ADR 0079): every report
+    /// then says it was made for noncommercial use.
+    pub community: bool,
 }
 
 impl ReportContext {
@@ -271,8 +305,13 @@ impl ReportContext {
     /// the time, marked confidential as the reports always were (job 050).
     #[must_use]
     pub fn watermark(&self) -> String {
+        let note = if self.community {
+            " Made with AegisTARA Community, for noncommercial use only."
+        } else {
+            ""
+        };
         format!(
-            "Confidential. Exported by {} on {}.",
+            "Confidential. Exported by {} on {}.{note}",
             self.user,
             format_ms(self.now_ms)
         )

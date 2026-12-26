@@ -199,32 +199,52 @@ fn exclusion_reasons_match_expected_phrases_and_agree_across_table_and_inspector
 
     // 1. Component directly needing an off condition.
     assert_eq!(
-        selection_exclusion(project, Selection::Component(comp)),
+        selection_exclusion(
+            project,
+            Selection::Component(comp),
+            &Catalog::load(Language::En)
+        ),
         (true, Some("Needs CF00 Ethernet (off)".to_owned()))
     );
 
     // 2. Interface excluded because its owner component is excluded.
     assert_eq!(
-        selection_exclusion(project, Selection::Interface(iface)),
+        selection_exclusion(
+            project,
+            Selection::Interface(iface),
+            &Catalog::load(Language::En)
+        ),
         (true, Some(format!("Owner {comp_vis} Gateway is excluded")))
     );
 
     // 3. Step going via the excluded interface.
     let expected_via = format!("Via {iface_vis} ETH0 is excluded");
     assert_eq!(
-        selection_exclusion(project, Selection::TreeNode(tree1_id, step_via)),
+        selection_exclusion(
+            project,
+            Selection::TreeNode(tree1_id, step_via),
+            &Catalog::load(Language::En)
+        ),
         (true, Some(expected_via.clone()))
     );
 
     // 4. Root of the second tree: all paths excluded.
     assert_eq!(
-        selection_exclusion(project, Selection::TreeNode(tree2_id, root2)),
+        selection_exclusion(
+            project,
+            Selection::TreeNode(tree2_id, root2),
+            &Catalog::load(Language::En)
+        ),
         (true, Some("Every attack path is excluded".to_owned()))
     );
 
     // 5. Node with two reasons joined by "; ".
     assert_eq!(
-        selection_exclusion(project, Selection::TreeNode(tree1_id, step_two)),
+        selection_exclusion(
+            project,
+            Selection::TreeNode(tree1_id, step_two),
+            &Catalog::load(Language::En)
+        ),
         (
             true,
             Some(format!("Needs CF00 Ethernet (off); {expected_via}"))
@@ -406,18 +426,30 @@ fn outside_profile_and_scalability_reasons_and_fluent_keys() {
     );
 
     assert_eq!(
-        selection_exclusion(project, Selection::TreeNode(tr_steps, s2)),
+        selection_exclusion(
+            project,
+            Selection::TreeNode(tr_steps, s2),
+            &Catalog::load(Language::En)
+        ),
         (
             true,
             Some(format!("Outside attacker profile: {f_label} = {l_label}"))
         )
     );
     assert_eq!(
-        selection_exclusion(project, Selection::TreeNode(tr_steps, s3)),
+        selection_exclusion(
+            project,
+            Selection::TreeNode(tr_steps, s3),
+            &Catalog::load(Language::En)
+        ),
         (false, None)
     );
     assert_eq!(
-        selection_exclusion(project, Selection::Threat(t_unscaled)),
+        selection_exclusion(
+            project,
+            Selection::Threat(t_unscaled),
+            &Catalog::load(Language::En)
+        ),
         (
             true,
             Some("Scalability filter excludes this threat".to_owned())

@@ -7,6 +7,7 @@ use std::path::Path;
 use aegis_client::doc_import::{
     ImportFormat, build_description_import_edit, import_document_bytes,
 };
+use aegis_client::phrase::Explain as _;
 use aegis_client::properties::element_of;
 use gpui::{Context, PathPromptOptions, Window};
 use gpui_component::notification::Notification;
@@ -74,7 +75,9 @@ impl Workbench {
             let read = executor.spawn(async move { std::fs::read(&path) }).await;
             let Ok(bytes) = read else {
                 let _ = this.update_in(cx, |w, _, cx| {
-                    let err = read.err().map_or_else(String::new, |e| e.to_string());
+                    let err = read
+                        .err()
+                        .map_or_else(String::new, |e| e.text_in(&w.catalog));
                     let note = w.catalog.tr_with(
                         "doc-import-read-failed",
                         &[("file", &name), ("error", &err)],
@@ -107,9 +110,10 @@ impl Workbench {
                     }
                 }
                 Err(err) => {
-                    let note = w
-                        .catalog
-                        .tr_with("doc-import-failed", &[("file", &name), ("error", &err)]);
+                    let note = w.catalog.tr_with(
+                        "doc-import-failed",
+                        &[("file", &name), ("error", &err.text_in(&w.catalog))],
+                    );
                     w.set_note(Some(note.clone()), cx);
                     widgets::toast(window, Notification::error(note), cx);
                 }

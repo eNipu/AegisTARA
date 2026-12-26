@@ -4,6 +4,7 @@ use aegis_client::commands::Edit;
 use aegis_client::explorer::{ExplorerKey, Folder};
 use aegis_client::grid::{self, CellEditorKind, CellInput, GridError, GridSelection};
 use aegis_client::pages::vocabulary_for_lang;
+use aegis_client::phrase::Explain as _;
 use aegis_client::picker::MultiLinkPicker;
 use aegis_client::table::TableRow;
 use aegis_client::view::{Selection, TableId};
@@ -278,6 +279,7 @@ impl TableTab {
         let n = project.methodology().element_names();
         let fragment_noun = self.catalog.tr("fragment");
         let misuse_case_noun = self.catalog.tr("misuse-case");
+        let shared_step_noun = self.catalog.tr("shared-step");
         let singular: &str = match self.table {
             TableId::Assets => &n.asset.singular,
             TableId::Damage => &n.damage_scenario.singular,
@@ -285,12 +287,13 @@ impl TableTab {
             TableId::Controls => &n.security_control.singular,
             TableId::Goals => &n.cybersecurity_goal.singular,
             TableId::Claims => &n.cybersecurity_claim.singular,
-            TableId::SharedSteps => "shared step",
+            TableId::SharedSteps => &shared_step_noun,
             TableId::Fragments => &fragment_noun,
             TableId::MisuseCases => &misuse_case_noun,
             TableId::Problems => return Err(GridError::NotEditable),
         };
-        grid::add_row_edit(project, self.table, self.owner, format!("New {singular}"))
+        let name = self.catalog.tr_with("grid-new-row", &[("kind", singular)]);
+        grid::add_row_edit(project, self.table, self.owner, name)
     }
 
     pub(super) fn prepare_delete_selected(&self) -> Option<Edit> {
@@ -374,7 +377,7 @@ impl TableTab {
         let edit = match res {
             Ok(edit) => edit,
             Err(err) => {
-                wb.update(cx, |w, cx| w.set_note(Some(err.to_string()), cx));
+                wb.update(cx, |w, cx| w.set_note(Some(err.text_in(&w.catalog)), cx));
                 return false;
             }
         };
@@ -398,7 +401,7 @@ impl TableTab {
         let (edit, added) = match res {
             Ok(pair) => pair,
             Err(err) => {
-                wb.update(cx, |w, cx| w.set_note(Some(err.to_string()), cx));
+                wb.update(cx, |w, cx| w.set_note(Some(err.text_in(&w.catalog)), cx));
                 return false;
             }
         };
@@ -611,7 +614,7 @@ impl TableTab {
         let edit = match res {
             Ok(edit) => edit,
             Err(err) => {
-                wb.update(cx, |w, cx| w.set_note(Some(err.to_string()), cx));
+                wb.update(cx, |w, cx| w.set_note(Some(err.text_in(&w.catalog)), cx));
                 return false;
             }
         };

@@ -2,10 +2,12 @@
 //! the project already computed.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use aegis_client::base::{BaseField, BaseMark, missing_system_parts};
 use aegis_client::explorer::{ExplorerKey, ExplorerMode, ExplorerRow, Folder, Mark};
+use aegis_client::i18n::Catalog;
 use aegis_client::templates::template_of;
 use aegis_client::view::Selection;
 use aegis_model::library::LibraryPack;
@@ -58,11 +60,18 @@ pub(super) fn render_center_tab_title(
             window.focus(&focus_handle, cx);
             window.dispatch_action(Box::new(CloseTabByEntity { entity_id }), cx);
         })
-        .context_menu(move |menu, _, _| {
-            menu.menu("Close", Box::new(CloseTabByEntity { entity_id }))
-                .menu("Close Others", Box::new(CloseOtherTabsFor { entity_id }))
-                .separator()
-                .menu("Close All", Box::new(CloseAllTabs))
+        .context_menu(move |menu, _, cx| {
+            let menu = menu
+                .menu(
+                    word("tab-close", cx),
+                    Box::new(CloseTabByEntity { entity_id }),
+                )
+                .menu(
+                    word("tab-close-others", cx),
+                    Box::new(CloseOtherTabsFor { entity_id }),
+                );
+            menu.separator()
+                .menu(word("tab-close-all", cx), Box::new(CloseAllTabs))
         })
         .child(title)
 }
@@ -71,9 +80,25 @@ pub(super) fn render_center_tab_title(
 pub(super) fn center_tab_dropdown_menu(
     menu: gpui_component::menu::PopupMenu,
     entity_id: u64,
+    cx: &App,
 ) -> gpui_component::menu::PopupMenu {
-    menu.menu("Close Others", Box::new(CloseOtherTabsFor { entity_id }))
-        .menu("Close All", Box::new(CloseAllTabs))
+    menu.menu(
+        word("tab-close-others", cx),
+        Box::new(CloseOtherTabsFor { entity_id }),
+    )
+    .menu(word("tab-close-all", cx), Box::new(CloseAllTabs))
+}
+
+/// The catalog of the open window, for the tab menus: a panel title is
+/// drawn by the dock, which knows no catalog.
+pub(super) struct WindowWords(pub(super) Rc<Catalog>);
+
+impl gpui::Global for WindowWords {}
+
+/// The message `id` in the language of the window, or `id` before one is open.
+fn word(id: &str, cx: &App) -> String {
+    cx.try_global::<WindowWords>()
+        .map_or_else(|| id.to_owned(), |words| words.0.tr(id))
 }
 
 /// Implements the dock panel traits for a view with a `focus_handle` and a
@@ -106,7 +131,7 @@ macro_rules! dock_panel {
                 _: &mut gpui::Window,
                 cx: &mut gpui::Context<Self>,
             ) -> gpui_component::menu::PopupMenu {
-                crate::app::panels::center_tab_dropdown_menu(menu, cx.entity_id().as_u64())
+                crate::app::panels::center_tab_dropdown_menu(menu, cx.entity_id().as_u64(), cx)
             }
         }
         impl gpui::EventEmitter<gpui_component::dock::PanelEvent> for $ty {}
@@ -750,7 +775,7 @@ impl Render for ExplorerPanel {
                     });
                 }),
             );
-        let mode_btn = |id: &'static str, label: &'static str, target: ExplorerMode| {
+        let mode_btn = |id: &'static str, label: String, target: ExplorerMode| {
             let active = self.mode == target;
             let wb = self.workbench.clone();
             let accent = color(&t.accent);
@@ -781,12 +806,12 @@ impl Render for ExplorerPanel {
             .border_color(color(&t.line_strong))
             .child(mode_btn(
                 "explorer-mode-project",
-                "Project",
+                word("explorer-mode-project", cx),
                 ExplorerMode::Project,
             ))
             .child(mode_btn(
                 "explorer-mode-tara",
-                "TARA steps",
+                word("explorer-mode-tara", cx),
                 ExplorerMode::TaraSteps,
             ));
         div()

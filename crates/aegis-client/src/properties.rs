@@ -531,7 +531,22 @@ fn fill(b: &mut Builder<'_>, p: &Project, sel: Selection) -> Option<()> {
                     .name(),
             );
         }
-        Selection::Party(_) => return None,
+        Selection::Party(id) => {
+            let x = p.party(p.party_idx(&id)?)?;
+            b.name(x.name());
+            let words =
+                aegis_model::PartyKind::ALL.map(|k| b.catalog.tr(&format!("party-{}", k.as_str())));
+            let current = aegis_model::PartyKind::ALL
+                .iter()
+                .position(|k| *k == x.kind());
+            let role = b.catalog.tr("party-role");
+            b.choice("role", role, &words, current, false, |pick| {
+                Edit::SetPartyKind {
+                    party: id,
+                    kind: aegis_model::PartyKind::ALL[pick.unwrap_or_default()],
+                }
+            });
+        }
         Selection::Condition(id) => {
             let c = p.condition(p.condition_idx(&id)?)?;
             b.name(c.name());
@@ -877,7 +892,7 @@ fn rename(p: &Project, sel: Selection, name: String) -> Option<Edit> {
         Selection::Condition(condition) => Edit::RenameCondition { condition, name },
         Selection::Assumption(assumption) => Edit::RenameAssumption { assumption, name },
         Selection::MisuseCase(id) => Edit::RenameMisuseCase { id, name },
-        Selection::Party(_) => return None,
+        Selection::Party(party) => Edit::RenameParty { party, name },
     })
 }
 
@@ -979,7 +994,7 @@ pub fn commands(p: &Project, sel: Selection, catalog: &Catalog) -> Vec<Command> 
             copy!(DuplicateClaim, Claim, aegis_model::ClaimId, id),
             remove(Edit::RemoveClaim { claim: id }),
         ],
-        Selection::Party(_) => Vec::new(),
+        Selection::Party(id) => vec![remove(Edit::RemoveParty { party: id })],
         Selection::Condition(id) => vec![remove(Edit::RemoveCondition { condition: id })],
         Selection::Assumption(id) => vec![remove(Edit::RemoveAssumption { assumption: id })],
         Selection::MisuseCase(id) => vec![remove(Edit::RemoveMisuseCase { id })],

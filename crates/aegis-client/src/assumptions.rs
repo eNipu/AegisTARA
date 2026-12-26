@@ -90,18 +90,30 @@ fn links(p: &Project, key: RelationKey, sel: Selection, rev: bool) -> Vec<Assump
         .collect()
 }
 
-fn exclusion_of(p: &Project, app: &Applicability, id: AssumptionId) -> (bool, Option<String>) {
+fn exclusion_of(
+    p: &Project,
+    app: &Applicability,
+    id: AssumptionId,
+    words: &Catalog,
+) -> (bool, Option<String>) {
     let excluded = app.is_excluded(ElementRef::Assumption(id));
     let reason = excluded
-        .then(|| crate::exclusion::reasons_text(p, app.reasons(ElementRef::Assumption(id))))
+        .then(|| {
+            crate::exclusion::reasons_text_in(p, app.reasons(ElementRef::Assumption(id)), words)
+        })
         .filter(|s| !s.is_empty());
     (excluded, reason)
 }
 
-fn detail(p: &Project, app: &Applicability, id: AssumptionId) -> Option<AssumptionDetail> {
+fn detail(
+    p: &Project,
+    app: &Applicability,
+    id: AssumptionId,
+    words: &Catalog,
+) -> Option<AssumptionDetail> {
     let idx = p.assumption_idx(&id)?;
     let a = p.assumption(idx)?;
-    let (excluded, excluded_reason) = exclusion_of(p, app, id);
+    let (excluded, excluded_reason) = exclusion_of(p, app, id, words);
     let sel = Selection::Assumption(id);
     let claims = links(p, RelationKey::CLAIM_ASSUMPTIONS, sel, true);
     let conditions = links(p, RelationKey::ASSUMPTION_CONDITIONS, sel, false);
@@ -160,7 +172,7 @@ pub fn assumptions_view(ws: &Workspace, ui: &UiState, catalog: &Catalog) -> Assu
     let rows = p
         .assumptions()
         .map(|(idx, id, a)| {
-            let (excluded, excluded_reason) = exclusion_of(p, &app, id);
+            let (excluded, excluded_reason) = exclusion_of(p, &app, id, catalog);
             let target = Selection::Assumption(id);
             let claims =
                 relations::reverse_related(p, RelationKey::CLAIM_ASSUMPTIONS, target).len();
@@ -176,7 +188,9 @@ pub fn assumptions_view(ws: &Workspace, ui: &UiState, catalog: &Catalog) -> Assu
             }
         })
         .collect();
-    let selected = ui.selected_assumption.and_then(|id| detail(p, &app, id));
+    let selected = ui
+        .selected_assumption
+        .and_then(|id| detail(p, &app, id, catalog));
     let excluded = crate::configuration::excluded_counts(p);
     let explainer = match excluded.elements + excluded.steps {
         0 => catalog.tr("assumptions-explainer-none"),

@@ -32,8 +32,12 @@ use crate::jwks::JwksCache;
 
 /// Clock skew allowed on `exp`, `nbf`, and `iat`, in seconds.
 pub const SKEW_SECS: u64 = 60;
-/// Longest subject accepted, in bytes.
+/// Longest subject accepted, in bytes. Also the longest group name.
 const MAX_SUBJECT_BYTES: usize = 256;
+/// Claims that list the user's groups, in the order access is checked.
+const GROUP_CLAIMS: [&str; 2] = ["groups", "roles"];
+/// Most groups read from one token; identity providers stop at about 200.
+const MAX_GROUPS: usize = 1024;
 
 /// Whether tokens must be bound to a device key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +80,9 @@ pub struct AccessClaims {
     pub subject: String,
     /// Whether the admin rule matched.
     pub admin: bool,
+    /// The user's groups at the company: the `groups` claim, then `roles`,
+    /// each name once.
+    pub groups: Vec<String>,
     /// Thumbprint the token is bound to, if any.
     pub jkt: Option<String>,
     /// Expiry, seconds since the epoch.
@@ -197,10 +204,31 @@ impl<H: HttpClient> AccessTokenValidator<H> {
             issuer: self.config.issuer.clone(),
             subject,
             admin,
+            groups: groups(&claims.rest),
             jkt: claims.cnf.and_then(|c| c.jkt),
             expires: claims.exp.ok_or(AuthError::Claim("exp"))?,
         })
     }
+}
+
+/// The group names in [`GROUP_CLAIMS`]: a string or an array of strings.
+/// Empty and overlong names are left out, and so is anything after
+/// [`MAX_GROUPS`]: a group that is not read only ever takes access away.
+fn groups(claims: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    GROUP_CLAIMS
+        .iter()
+        .filter_map(|name| claims.get(*name))
+        .flat_map(|value| match value {
+            serde_json::Value::Array(list) => list.as_slice(),
+            one => std::slice::from_ref(one),
+        })
+        .filter_map(serde_json::Value::as_str)
+        .filter(|g| !g.is_empty() && g.len() <= MAX_SUBJECT_BYTES)
+        .take(MAX_GROUPS)
+        .filter(|g| seen.insert(*g))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// What an HTTP request offers as credentials.
@@ -279,5 +307,29 @@ impl<H: HttpClient> Authenticator<H> {
             }
         }
         Ok(claims)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groups_come_from_both_claims_once_each() {
+        let read = |v: serde_json::Value| groups(v.as_object().expect("an object"));
+        assert_eq!(
+            read(serde_json::json!({
+                "groups": ["design", "", "x".repeat(257), 7, "design"],
+                "roles": "aegis-admin",
+                "team": ["not read"],
+            })),
+            ["design", "aegis-admin"]
+        );
+        assert!(read(serde_json::json!({"groups": null})).is_empty());
+        let many: Vec<_> = (0..MAX_GROUPS + 5).map(|n| n.to_string()).collect();
+        assert_eq!(
+            read(serde_json::json!({ "groups": many })).len(),
+            MAX_GROUPS
+        );
     }
 }

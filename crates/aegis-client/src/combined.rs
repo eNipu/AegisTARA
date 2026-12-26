@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aegis_model::{DataFlow, DataFlowId, ElementId, ElementKind, Project};
 
+use crate::i18n::Catalog;
 use crate::pages::risk_view;
 use crate::systems::{SystemView, system_name};
 use crate::view::RiskView;
@@ -101,11 +102,17 @@ pub(crate) fn flow_threats(counts: &[usize], flow: &DataFlow) -> usize {
 
 /// "" for no flow, "Gateway 2" for flows with one other system,
 /// "3 systems 6" for several.
-pub(crate) fn boundary_text(others: &[String], flows: usize) -> String {
+pub(crate) fn boundary_text(others: &[String], flows: usize, words: &Catalog) -> String {
     match others {
         [] => String::new(),
         [one] => format!("{one} {flows}"),
-        many => format!("{} systems {flows}", many.len()),
+        many => words.tr_with(
+            "systems-boundary-many",
+            &[
+                ("n", &many.len().to_string()),
+                ("flows", &flows.to_string()),
+            ],
+        ),
     }
 }
 
@@ -161,6 +168,16 @@ fn empty_totals(system: Option<ElementId>, name: String) -> SystemTotals {
 /// threats + flows x depth).
 #[must_use]
 pub fn systems_overview(ws: &Workspace, view: &SystemView) -> Option<SystemsOverview> {
+    systems_overview_in(ws, view, &crate::i18n::english())
+}
+
+/// [`systems_overview`] in the language of `words`.
+#[must_use]
+pub fn systems_overview_in(
+    ws: &Workspace,
+    view: &SystemView,
+    words: &Catalog,
+) -> Option<SystemsOverview> {
     let project = ws.project();
     let m = project.methodology();
     let view = view.normalized(project);
@@ -178,7 +195,7 @@ pub fn systems_overview(ws: &Workspace, view: &SystemView) -> Option<SystemsOver
     // The last slot is "No system"; elements of a system outside the view
     // have no slot.
     let none_slot = rows.len();
-    rows.push(empty_totals(None, "No system".to_owned()));
+    rows.push(empty_totals(None, words.tr("systems-none")));
     let outside = |s: Option<ElementId>| s.is_some_and(|s| !at.contains_key(&s));
     let slot = |s: Option<ElementId>| s.map_or(Some(none_slot), |s| at.get(&s).copied());
     // Position of the highest residual risk per row, in `m.risk_levels()`.
@@ -235,7 +252,7 @@ pub fn systems_overview(ws: &Workspace, view: &SystemView) -> Option<SystemsOver
             .iter()
             .filter_map(|s| system_name(project, *s))
             .collect();
-        row.boundary_text = boundary_text(&names, row.boundary_flows);
+        row.boundary_text = boundary_text(&names, row.boundary_flows, words);
     }
     let levels: Vec<_> = m.risk_levels().map(|(l, _, _)| l).collect();
     for (row, b) in rows.iter_mut().zip(&best) {
@@ -251,7 +268,11 @@ pub fn systems_overview(ws: &Workspace, view: &SystemView) -> Option<SystemsOver
     }
     let mut total = empty_totals(
         None,
-        if view.is_all() { "All" } else { "This view" }.to_owned(),
+        words.tr(if view.is_all() {
+            "systems-total"
+        } else {
+            "systems-total-view"
+        }),
     );
     for r in &rows {
         total.components += r.components;

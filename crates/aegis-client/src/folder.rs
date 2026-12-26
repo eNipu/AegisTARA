@@ -13,6 +13,9 @@ use aegis_model::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::explain::{at_path, too_many, too_many_bytes};
+use crate::phrase::Phrase;
+
 /// The OS lock file, held while a folder is open.
 const LOCK: &str = ".aegis.lock";
 /// Suffix of a file being written, renamed over its target once synced.
@@ -131,7 +134,7 @@ pub enum FolderError {
     #[error("the unfinished save record is not valid: {problem}")]
     Journal {
         /// What is wrong, with at most 256 characters of the record.
-        problem: String,
+        problem: Phrase,
     },
 }
 
@@ -478,8 +481,10 @@ fn remove_if_there(path: &Path, rel: &str) -> Result<(), FolderError> {
     }
 }
 
-fn journal_error(problem: String) -> FolderError {
-    FolderError::Journal { problem }
+fn journal_error(problem: impl Into<Phrase>) -> FolderError {
+    FolderError::Journal {
+        problem: problem.into(),
+    }
 }
 
 /// Whether a journal path is a workspace path: lower-case ASCII letters,
@@ -509,9 +514,9 @@ fn read_journal(root: &Path) -> Result<Journal, FolderError> {
         });
     }
     if !meta.is_file() {
-        return Err(journal_error("it is not a file".to_owned()));
+        return Err(journal_error("it is not a file"));
     }
-    let too_large = || journal_error(format!("it is larger than {MAX_JOURNAL_BYTES} bytes"));
+    let too_large = || journal_error(too_many_bytes("size-save-record", MAX_JOURNAL_BYTES));
     if meta.len() > MAX_JOURNAL_BYTES {
         return Err(too_large());
     }
@@ -520,26 +525,23 @@ fn read_journal(root: &Path) -> Result<Journal, FolderError> {
         e => e,
     })?;
     let journal: Journal = serde_json::from_slice(&bytes).map_err(|e| {
-        journal_error(format!(
-            "it is not a save record (line {}, column {})",
-            e.line(),
-            e.column()
-        ))
+        journal_error(
+            Phrase::new("store-decode")
+                .with("line", e.line())
+                .with("column", e.column()),
+        )
     })?;
     if journal.format != JOURNAL_FORMAT {
-        return Err(journal_error("its format is unknown".to_owned()));
+        return Err(journal_error("its format is unknown"));
     }
     if journal.version != 1 {
-        return Err(journal_error(format!(
-            "version {} is not supported",
-            journal.version
-        )));
+        return Err(journal_error(
+            Phrase::new("folder-journal-version").with("version", journal.version),
+        ));
     }
     for list in [&journal.replace, &journal.remove] {
         if list.len() > MAX_WORKSPACE_FILES {
-            return Err(journal_error(format!(
-                "it names more than {MAX_WORKSPACE_FILES} paths"
-            )));
+            return Err(journal_error(too_many("many-files", MAX_WORKSPACE_FILES)));
         }
     }
     for p in journal.replace.iter().chain(&journal.remove) {
@@ -549,8 +551,9 @@ fn read_journal(root: &Path) -> Result<Journal, FolderError> {
                 .take(MAX_SHOWN)
                 .flat_map(char::escape_debug)
                 .collect();
-            return Err(journal_error(format!(
-                "\"{shown}\" is not a workspace path"
+            return Err(journal_error(at_path(
+                &shown,
+                Phrase::new("store-file-unknown"),
             )));
         }
         for (end, _) in p.match_indices('/') {
@@ -562,7 +565,10 @@ fn read_journal(root: &Path) -> Result<Journal, FolderError> {
                     });
                 }
                 Ok(m) if !m.is_dir() => {
-                    return Err(journal_error(format!("{at} is not a folder")));
+                    return Err(journal_error(at_path(
+                        at,
+                        Phrase::new("io-not-a-directory"),
+                    )));
                 }
                 Ok(_) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => break,

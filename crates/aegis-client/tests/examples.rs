@@ -6,7 +6,7 @@ use aegis_client::examples::{EXAMPLES, example_workspace};
 use aegis_client::i18n::Language;
 use aegis_client::report::profile::{ReportOptions, ReportProfile};
 use aegis_client::report::{ExportKind, ReportContext, esc, export_report_bytes};
-use aegis_model::{ElementKind, Node, RiskTreatment};
+use aegis_model::{ElementKind, LintCode, Node, RiskTreatment};
 
 #[test]
 fn every_example_has_a_card_in_both_languages() {
@@ -69,8 +69,14 @@ fn every_example_is_complete() {
                 }
             }
         }
-        let findings: Vec<_> = p.lint().iter().map(|f| f.code()).collect();
-        assert_eq!(findings, [], "{key}");
+        // A test that got through is part of an example; a gap is not.
+        let gaps: Vec<_> = p
+            .lint()
+            .iter()
+            .map(|f| f.code())
+            .filter(|code| !matches!(code, LintCode::VerificationFailed { .. }))
+            .collect();
+        assert_eq!(gaps, [], "{key}");
         // Risk: every threat has one, controls never raise it, and the
         // planned controls lower at least one.
         let mut lowered = 0;
@@ -100,6 +106,7 @@ fn every_example_prints_a_report() {
             now_ms: 1,
             seq: 0,
             unsaved: false,
+            community: false,
         };
         let opts = ReportOptions {
             profile: ReportProfile::default(),

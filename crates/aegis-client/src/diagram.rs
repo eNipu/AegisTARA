@@ -15,6 +15,8 @@ use aegis_canvas::{Align, DisplayList, Item, Paint, Point, Rect, Size, Stroke};
 use aegis_model::{AttrValue, ElementId, ElementKind, ElementRef, Project};
 
 use crate::commands::Edit;
+use crate::i18n::Catalog;
+use crate::phrase::Phrase;
 
 /// The `document-id` of the related document that stores the item sketch.
 pub const ITEM_DIAGRAM_DOC_ID: &str = "item-diagram";
@@ -94,12 +96,18 @@ const GAP_X: f32 = 70.0;
 const GAP_Y: f32 = 46.0;
 const PAD: f32 = 24.0;
 
+/// A mistake on the 1-based `line`. The text of the line stays out of the
+/// message: it holds names of the project (rule R6).
+fn on_line(id: &'static str, line: usize) -> Phrase {
+    Phrase::new(id).with("line", line)
+}
+
 /// Parses `src` as a Mermaid flowchart subset.
 ///
 /// # Errors
 ///
 /// Returns the 1-based line number and a short reason for malformed input.
-pub fn parse_mermaid(src: &str) -> Result<Diagram, String> {
+pub fn parse_mermaid(src: &str) -> Result<Diagram, Phrase> {
     let mut direction = Direction::Td;
     let mut ctx = ParseCtx::default();
 
@@ -120,7 +128,11 @@ pub fn parse_mermaid(src: &str) -> Result<Diagram, String> {
                     "BT" => Direction::Bt,
                     "LR" => Direction::Lr,
                     "RL" => Direction::Rl,
-                    other => return Err(format!("line {}: unknown direction {other}", lineno + 1)),
+                    other => {
+                        return Err(
+                            on_line("diagram-error-direction", lineno + 1).with("word", other)
+                        );
+                    }
                 };
                 continue;
             }
@@ -141,7 +153,7 @@ pub fn parse_mermaid(src: &str) -> Result<Diagram, String> {
         }
         if line == "end" {
             if ctx.cluster_stack.pop().is_none() {
-                return Err(format!("line {}: `end` without `subgraph`", lineno + 1));
+                return Err(on_line("diagram-error-end", lineno + 1));
             }
             continue;
         }
@@ -195,18 +207,18 @@ impl ParseCtx {
 
     /// Parses one statement: either a node definition or an edge chain
     /// (`node (op label? node)*`).
-    fn parse_statement(&mut self, stmt: &str, lineno: usize) -> Result<(), String> {
+    fn parse_statement(&mut self, stmt: &str, lineno: usize) -> Result<(), Phrase> {
         fn read_node(
             ctx: &mut ParseCtx,
             stmt: &str,
             pos: usize,
             lineno: usize,
-        ) -> Result<(usize, usize), String> {
+        ) -> Result<(usize, usize), Phrase> {
             let rest = &stmt[pos..];
             let node_end = rest.find(['-', '=', '|']).unwrap_or(rest.len());
             let (id, label) = split_node_shape(rest[..node_end].trim());
             if id.is_empty() {
-                return Err(format!("line {lineno}: missing node at {rest:?}"));
+                return Err(on_line("diagram-error-node", lineno));
             }
             let i = ctx.add_node(&id, label);
             if let Some(&ci) = ctx.cluster_stack.last()
@@ -276,7 +288,7 @@ fn split_node_shape(s: &str) -> (String, Option<String>) {
 
 /// Parses the edge operator at the start of `s`: `-->|label|`, `-- label -->`,
 /// `-.->`, `-. label .->`, `==>`, `== label ==>`. Returns (consumed length, style, label).
-fn parse_edge_op(s: &str, lineno: usize) -> Result<(usize, EdgeStyle, Option<String>), String> {
+fn parse_edge_op(s: &str, lineno: usize) -> Result<(usize, EdgeStyle, Option<String>), Phrase> {
     let s = s.trim_start();
     let (style, op_len) = if s.starts_with("-.->") {
         (EdgeStyle::Dotted, 4)
@@ -287,9 +299,7 @@ fn parse_edge_op(s: &str, lineno: usize) -> Result<(usize, EdgeStyle, Option<Str
     } else if s.starts_with("--") {
         (EdgeStyle::Solid, 2)
     } else {
-        return Err(format!(
-            "line {lineno}: expected an edge operator, found {s:?}"
-        ));
+        return Err(on_line("diagram-error-edge", lineno));
     };
     let rest = &s[op_len..];
     // `-->|label|`
@@ -689,7 +699,7 @@ pub fn item_diagram_source(p: &Project) -> String {
 /// document row first when it does not exist yet. Apply them in order:
 /// [`Edit::Batch`] would validate every edit against the pre-edit project.
 #[must_use]
-pub fn set_item_diagram_edits(p: &Project, text: &str) -> Vec<Edit> {
+pub fn set_item_diagram_edits(p: &Project, text: &str, words: &Catalog) -> Vec<Edit> {
     let trimmed = text.trim();
     match item_diagram_element(p) {
         Some(id) => vec![Edit::SetDescription {
@@ -702,7 +712,7 @@ pub fn set_item_diagram_edits(p: &Project, text: &str) -> Vec<Edit> {
                 Edit::AddProjectListRow {
                     list: crate::pages::ProjectListKind::Documents,
                     id,
-                    name: "Item specification sketch".to_owned(),
+                    name: words.tr("item-sketch-name"),
                 },
                 Edit::SetProjectListField {
                     list: crate::pages::ProjectListKind::Documents,

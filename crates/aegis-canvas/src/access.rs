@@ -2,10 +2,11 @@
 //! ADR 0045, gap G14).
 //!
 //! The canvas is drawn from a display list, which a screen reader cannot
-//! read. This module describes the nodes in words instead: [`describe`] says
-//! what one node is and where it sits, [`sentence`] turns that into one
-//! sentence, and [`visible`] lists the nodes on screen with their screen
-//! boxes, so the window can lay one accessible element over each box.
+//! read. This module describes the nodes instead: [`describe`] says what one
+//! node is and where it sits, and [`visible`] lists the nodes on screen with
+//! their screen boxes, so the window can lay one accessible element over each
+//! box. The client words the facts in the language of the window
+//! (`aegis_client::canvas_words::node_sentence`).
 //!
 //! Costs: `describe` is O(depth); `visible` is O(log n + k x depth) for k
 //! visible nodes, so a tree with a million nodes costs only what is on
@@ -14,7 +15,6 @@
 use crate::geometry::Rect;
 use crate::scene::{NodeKind, Scene};
 use crate::viewport::Viewport;
-use aegis_model::GateKind;
 
 /// Facts about one node, ready to be worded.
 #[derive(Clone, Debug, PartialEq)]
@@ -110,68 +110,6 @@ pub fn describe(scene: &Scene, v: u32) -> Option<NodeAccess> {
 
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-fn plural(n: u32, one: &str, many: &str) -> String {
-    match n {
-        0 => format!("no {many}"),
-        1 => format!("1 {one}"),
-        n => format!("{n} {many}"),
-    }
-}
-
-/// One sentence about a node, in plain words. `selected` adds "Selected."
-#[must_use]
-pub fn sentence(a: &NodeAccess, selected: bool) -> String {
-    let mut out = format!("{}.", a.label.trim_end_matches('.'));
-    match a.kind {
-        NodeKind::Step => out.push_str(" Step."),
-        NodeKind::Gate(g) => {
-            let word = match g {
-                GateKind::Or => "OR gate",
-                GateKind::And => "AND gate",
-                GateKind::SeqAnd => "Sequential AND gate",
-            };
-            out.push_str(&format!(
-                " {word} with {}.",
-                plural(a.children, "child", "children")
-            ));
-        }
-    }
-    match &a.parent_label {
-        Some(parent) => out.push_str(&format!(
-            " Child {} of {} under {}.",
-            a.position,
-            a.siblings,
-            parent.trim_end_matches('.')
-        )),
-        None => out.push_str(" Root of the tree."),
-    }
-    if let Some(score) = &a.score {
-        out.push_str(&format!(" Rating {score}."));
-    }
-    if let Some(via) = &a.via {
-        out.push_str(&format!(" Goes through {via}."));
-    }
-    if let Some(capped) = &a.capped {
-        out.push_str(&format!(" Capped by {capped}."));
-    }
-    if let Some(excluded) = &a.excluded {
-        out.push_str(&format!(" Excluded: {}.", excluded.trim_end_matches('.')));
-    }
-    if a.critical {
-        out.push_str(" On the deciding path.");
-    }
-    if a.shared_from > 0 {
-        out.push_str(&format!(
-            " Also reached from {}.",
-            plural(a.shared_from, "other gate", "other gates")
-        ));
-    }
-    if selected {
-        out.push_str(" Selected.");
-    }
-    out
 }
 
 /// The nodes that are on screen, in node order, with their screen boxes.

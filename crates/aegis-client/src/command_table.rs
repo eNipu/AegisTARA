@@ -26,13 +26,13 @@ impl CommandGroup {
     /// The group name shown next to a command (English, like the element
     /// kinds in the palette).
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub const fn name_id(self) -> &'static str {
         match self {
-            CommandGroup::General => "General",
-            CommandGroup::File => "File",
-            CommandGroup::View => "View",
-            CommandGroup::Navigate => "Navigate",
-            CommandGroup::Edit => "Edit",
+            CommandGroup::General => "menu-general",
+            CommandGroup::File => "menu-file",
+            CommandGroup::View => "menu-view",
+            CommandGroup::Navigate => "menu-navigate",
+            CommandGroup::Edit => "menu-edit",
         }
     }
 }
@@ -114,7 +114,7 @@ macro_rules! command_table {
     };
 }
 
-static COMMANDS: [CommandSpec; 55] = command_table! {
+static COMMANDS: [CommandSpec; 57] = command_table! {
     "palette"            General  "search"           -          "cmd-k"          -        false;
     "open-folder"        File     "folder-open"      -          "cmd-o"          -        true;
     "save"               File     "hard-drive"       -          "cmd-s"          -        true;
@@ -162,6 +162,7 @@ static COMMANDS: [CommandSpec; 55] = command_table! {
     "check-for-updates"       General "refresh-cw"   -          -                -             true;
     "add-sample"              Edit "plus"            -          -                -             true;
     "import-excel"            File "inbox"           -          -                -             true;
+    "import-findings"         File "inbox"           -          -                -             true;
     "import-document"         File "file"            -          -                -             true;
     "import-reqif"            File "inbox"           -          -                -             true;
     "export-reqif"            File "external-link"   -          -                -             true;
@@ -170,6 +171,7 @@ static COMMANDS: [CommandSpec; 55] = command_table! {
     "show-reviews"            View "inbox"           -          -                -             true;
     "show-misuse-cases"       View "file"            -          -                -             true;
     "show-glossary-documents" View "file"            -          -                -             true;
+    "show-parties"            View "file"            -          -                -             true;
 };
 
 /// Every workbench command, in menu order.

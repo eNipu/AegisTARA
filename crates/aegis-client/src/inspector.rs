@@ -446,10 +446,9 @@ fn explain_threat(
     let project = ws.project();
     let t_idx = project.threat_scenario_idx(&id)?;
     let t = project.threat_scenario(t_idx)?;
-    let lines = if catalog.is_some() {
-        pages::threat_detail(ws, id)?.why
-    } else {
-        Vec::new()
+    let lines = match catalog {
+        Some(catalog) => pages::threat_detail_in(ws, id, catalog)?.why,
+        None => Vec::new(),
     };
     let mut causes = Vec::new();
     if let Some(tree_idx) = t.attack_tree()
@@ -524,6 +523,8 @@ fn explain_tree_node(
     let node = tree.get(node_idx)?;
     let mut lines = Vec::new();
     let mut causes = Vec::new();
+    let english = crate::i18n::english();
+    let words = catalog.unwrap_or(&english);
     if node.gate_kind().is_some() {
         let residual_eval = ws.cache().evaluate_residual_tree(project, tree_id);
         let (eval, residual) = match residual_eval {
@@ -532,13 +533,13 @@ fn explain_tree_node(
         };
         let explanation = eval.explain(tree, node_idx)?;
         let rule = match explanation.rule() {
-            Some(GateKind::And) => "AND: the hardest child decides",
-            Some(GateKind::Or) => "OR: the easiest child decides",
-            Some(GateKind::SeqAnd) => "Sequential AND: the hardest step decides",
+            Some(GateKind::And) => "inspector-rule-and",
+            Some(GateKind::Or) => "inspector-rule-or",
+            Some(GateKind::SeqAnd) => "inspector-rule-seq",
             None => "",
         };
         if !rule.is_empty() {
-            lines.push(rule.to_owned());
+            lines.push(words.tr(rule));
         }
         if let Some(child_idx) = explanation.decisive()
             && let (Some(child), Some(child_id)) = (tree.get(child_idx), tree.id_of(child_idx))
@@ -547,7 +548,10 @@ fn explain_tree_node(
                 .get(child_idx)
                 .and_then(|v| m.feasibility_level_label(*v))
                 .unwrap_or("unrated");
-            lines.push(format!("Decided by \"{}\" ({lvl})", child.label()));
+            lines.push(words.tr_with(
+                "inspector-decided-by",
+                &[("step", child.label()), ("level", lvl)],
+            ));
             let vis = project.attack_tree_visual_id(tree_idx).unwrap_or_default();
             causes.push(CauseTarget {
                 role: catalog.map_or_else(String::new, |c| c.tr("inspector-deciding-child")),
@@ -567,12 +571,20 @@ fn explain_tree_node(
             let lvl = m.feasibility_level_label(c.feasibility()).unwrap_or("?");
             let line = match c.source() {
                 CeilingSource::ControlRule { target, .. } => {
-                    format!("{name} (from {}): {lvl}", through_label(project, target))
+                    let source = through_label(project, target);
+                    words.tr_with(
+                        "inspector-ceiling-from",
+                        &[("control", name), ("source", &source), ("level", lvl)],
+                    )
                 }
-                CeilingSource::StepMitigation if c.bypass().is_some() => {
-                    format!("{name}: bypass {lvl}")
-                }
-                CeilingSource::StepMitigation => format!("{name} (on this step): {lvl}"),
+                CeilingSource::StepMitigation if c.bypass().is_some() => words.tr_with(
+                    "inspector-ceiling-bypass",
+                    &[("control", name), ("level", lvl)],
+                ),
+                CeilingSource::StepMitigation => words.tr_with(
+                    "inspector-ceiling-step",
+                    &[("control", name), ("level", lvl)],
+                ),
             };
             lines.push(line);
         }
@@ -685,7 +697,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
 
     let (kind, changed) = match sel {
         Selection::Component(id) => {
-            let d = pages::component_detail(ws, id)?;
+            let d = pages::component_detail_in(ws, id, catalog)?;
             let sys = if !d.system_from_parent.is_empty() {
                 d.system_from_parent
             } else {
@@ -713,14 +725,22 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                     None,
                 ));
             }
-            (names.component.singular.to_string(), d.changed)
+            let e = project.component(project.component_idx(&id)?)?;
+            (
+                names.component.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::Interface(id) => {
             let d = pages::interface_detail(ws, id)?;
             if let Some(k) = vocab.interface_kinds.get(d.kind) {
                 fields.push(field(catalog.tr("kind"), k.clone(), None));
             }
-            (names.interface.singular.to_string(), d.changed)
+            let e = project.interface(project.interface_idx(&id)?)?;
+            (
+                names.interface.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::DataFlow(id) => {
             let d = pages::data_flow_detail(ws, id)?;
@@ -733,11 +753,18 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                     None,
                 ));
             }
-            (names.data_flow.singular.to_string(), d.changed)
+            let e = project.data_flow(project.data_flow_idx(&id)?)?;
+            (
+                names.data_flow.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::TrustBoundary(id) => {
-            let d = pages::trust_boundary_detail(ws, id)?;
-            (names.trust_boundary.singular.to_string(), d.changed)
+            let e = project.trust_boundary(project.trust_boundary_idx(&id)?)?;
+            (
+                names.trust_boundary.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::Asset(id) => {
             let a = project.asset(project.asset_idx(&id)?)?;
@@ -751,7 +778,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             fields.push(field(catalog.tr("properties"), props, None));
             (
                 names.asset.singular.to_string(),
-                pages::changed_text(a.provenance()),
+                pages::changed_text_in(a.provenance(), catalog),
             )
         }
         Selection::Damage(id) => {
@@ -772,11 +799,11 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             }
             (
                 names.damage_scenario.singular.to_string(),
-                pages::changed_text(d.provenance()),
+                pages::changed_text_in(d.provenance(), catalog),
             )
         }
         Selection::Threat(id) => {
-            let d = pages::threat_detail(ws, id)?;
+            let d = pages::threat_detail_in(ws, id, catalog)?;
             fields.push(field(
                 catalog.tr("risk-before-controls"),
                 d.inherent
@@ -851,7 +878,11 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                     None,
                 ));
             }
-            (names.threat_scenario.singular.to_string(), d.changed)
+            let e = project.threat_scenario(project.threat_scenario_idx(&id)?)?;
+            (
+                names.threat_scenario.singular.to_string(),
+                pages::changed_text_in(e.provenance(), catalog),
+            )
         }
         Selection::Tree(id) => {
             let idx = project.attack_tree_idx(&id)?;
@@ -882,7 +913,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             }
             let changed = project
                 .attack_tree_provenance(idx)
-                .map(pages::changed_text)
+                .map(|p| pages::changed_text_in(p, catalog))
                 .unwrap_or_default();
             (names.attack_tree.singular.to_string(), changed)
         }
@@ -895,13 +926,12 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             let kind = if fragment.is_some() {
                 catalog.tr("inspector-fragment-reference")
             } else {
-                match node.gate_kind() {
-                    None => "Step",
-                    Some(GateKind::Or) => "OR gate",
-                    Some(GateKind::And) => "AND gate",
-                    Some(GateKind::SeqAnd) => "Sequential AND gate",
-                }
-                .to_owned()
+                catalog.tr(match node.gate_kind() {
+                    None => "tree-kind-step",
+                    Some(GateKind::Or) => "tree-kind-or",
+                    Some(GateKind::And) => "tree-kind-and",
+                    Some(GateKind::SeqAnd) => "tree-kind-seq",
+                })
             };
             if node.gate_kind().is_some() {
                 let eval = ws
@@ -995,7 +1025,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             }
             let changed = project
                 .attack_tree_provenance(t_idx)
-                .map(pages::changed_text)
+                .map(|p| pages::changed_text_in(p, catalog))
                 .unwrap_or_default();
             (kind, changed)
         }
@@ -1040,7 +1070,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             }
             (
                 catalog.tr("inspector-rev-shared-step-used-in"),
-                pages::changed_text(shared.provenance()),
+                pages::changed_text_in(shared.provenance(), catalog),
             )
         }
         Selection::Control(id) => {
@@ -1102,21 +1132,21 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             fields.push(bypass_field);
             (
                 names.security_control.singular.to_string(),
-                pages::changed_text(c.provenance()),
+                pages::changed_text_in(c.provenance(), catalog),
             )
         }
         Selection::Goal(id) => {
             let g = project.cybersecurity_goal(project.cybersecurity_goal_idx(&id)?)?;
             (
                 names.cybersecurity_goal.singular.to_string(),
-                pages::changed_text(g.provenance()),
+                pages::changed_text_in(g.provenance(), catalog),
             )
         }
         Selection::Claim(id) => {
             let c = project.cybersecurity_claim(project.cybersecurity_claim_idx(&id)?)?;
             (
                 names.cybersecurity_claim.singular.to_string(),
-                pages::changed_text(c.provenance()),
+                pages::changed_text_in(c.provenance(), catalog),
             )
         }
         Selection::Party(id) => {
@@ -1130,7 +1160,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             fields.push(field(catalog.tr("kind"), catalog.tr(role_key), None));
             (
                 catalog.tr("responsible"),
-                pages::changed_text(p.provenance()),
+                pages::changed_text_in(p.provenance(), catalog),
             )
         }
         Selection::Condition(id) => {
@@ -1140,7 +1170,10 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                 catalog.tr(if c.present() { "yes" } else { "no" }),
                 None,
             ));
-            (catalog.tr("condition"), pages::changed_text(c.provenance()))
+            (
+                catalog.tr("condition"),
+                pages::changed_text_in(c.provenance(), catalog),
+            )
         }
         Selection::Assumption(id) => {
             let a = project.assumption(project.assumption_idx(&id)?)?;
@@ -1151,7 +1184,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             ));
             (
                 catalog.tr("assumption"),
-                pages::changed_text(a.provenance()),
+                pages::changed_text_in(a.provenance(), catalog),
             )
         }
         Selection::MisuseCase(id) => {
@@ -1160,10 +1193,25 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
                 .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)?;
             (
                 catalog.tr("misuse-case"),
-                pages::changed_text(m.provenance()),
+                pages::changed_text_in(m.provenance(), catalog),
             )
         }
     };
+    let tested = match sel {
+        Selection::Threat(id) => Some(aegis_model::LinkTarget::Threat(id)),
+        Selection::Control(id) => Some(aegis_model::LinkTarget::Control(id)),
+        _ => None,
+    };
+    if let Some(target) = tested {
+        let tests = crate::findings::tests_of(project, target, catalog);
+        fields.extend(tests.into_iter().map(|test| {
+            field(
+                catalog.tr_with("security-test", &[("name", &test.label)]),
+                test.result,
+                test.status.map(crate::findings::FindingStatus::tone),
+            )
+        }));
+    }
 
     let systems = if project.element_count(aegis_model::ElementKind::System) > 0 {
         let usage = project.system_use();
@@ -1286,7 +1334,7 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
         name: selection_label(project, sel),
         kind,
         systems,
-        excluded_reason: selection_exclusion(project, sel).1,
+        excluded_reason: selection_exclusion(project, sel, catalog).1,
         exclusion_causes: exclusion_causes(project, sel, catalog),
         changed,
         description,

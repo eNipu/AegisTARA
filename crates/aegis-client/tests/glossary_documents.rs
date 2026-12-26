@@ -7,8 +7,9 @@ use aegis_client::commands::{Edit, EditError, ProjectListField};
 use aegis_client::pages::{ProjectListKind, project_list, project_list_rows};
 use aegis_client::workspace::{Origin, Workspace, WorkspaceError};
 use aegis_model::{
-    AttrValue, ElementId, ElementKind, ElementRef, EntityKind, MAX_ATTRIBUTE_TEXT_CHARS,
-    MAX_NAME_CHARS, Methodology, ModelError, Op, OpCodec, Project, Provenance,
+    AttrValue, ClaimId, ElementId, ElementKind, ElementRef, EntityKind, GoalId,
+    MAX_ATTRIBUTE_TEXT_CHARS, MAX_NAME_CHARS, Methodology, ModelError, Op, OpCodec, PartyId,
+    Project, Provenance,
 };
 
 fn methodology() -> Arc<Methodology> {
@@ -82,10 +83,13 @@ fn export_projects_document_columns_for_other_element_kinds() {
 
 #[test]
 fn glossary_and_documents_edits_projections_clears_and_noops() {
-    assert_eq!(ProjectListKind::Glossary.element_kind(), ElementKind::Term);
+    assert_eq!(
+        ProjectListKind::Glossary.element_kind(),
+        Some(ElementKind::Term)
+    );
     assert_eq!(
         ProjectListKind::Documents.element_kind(),
-        ElementKind::Document
+        Some(ElementKind::Document)
     );
     assert_eq!(
         ProjectListKind::Glossary.headers(),
@@ -947,4 +951,97 @@ fn persistence_snapshot_split_files_and_op_codec_replay() {
         replayed.apply(decoded).expect("replay");
     }
     assert_expected(replayed);
+}
+
+#[test]
+fn parties_and_conditions_are_project_lists_too() {
+    let field = |list, id, field, text: &str| Edit::SetProjectListField {
+        list,
+        id,
+        field,
+        text: text.into(),
+    };
+    let add = |list, id, name: &str| Edit::AddProjectListRow {
+        list,
+        id,
+        name: name.into(),
+    };
+    let (parties, conditions) = (ProjectListKind::Parties, ProjectListKind::Conditions);
+    let mut ws = workspace();
+    let (bosch, obd) = (ElementId::new_v7(), ElementId::new_v7());
+
+    run(&mut ws, &add(parties, bosch, " Bosch "));
+    run(
+        &mut ws,
+        &field(parties, bosch, ProjectListField::Role, "supplier"),
+    );
+    run(&mut ws, &add(conditions, obd, "OBD port fitted"));
+    run(
+        &mut ws,
+        &field(conditions, obd, ProjectListField::Present, "false"),
+    );
+    let row = |id, cells: [&str; 3]| vec![(id, cells.map(str::to_owned).to_vec())];
+    assert_eq!(
+        project_list_rows(&ws, parties),
+        row(bosch, ["Bosch", "supplier", "P00"])
+    );
+    assert_eq!(
+        project_list_rows(&ws, conditions),
+        row(obd, ["OBD port fitted", "false", "CF00"])
+    );
+    // The same value again changes nothing; other fields and words are refused.
+    assert!(
+        run(
+            &mut ws,
+            &field(parties, bosch, ProjectListField::Role, "supplier")
+        )
+        .is_empty()
+    );
+    for (list, id, f, text) in [
+        (parties, bosch, ProjectListField::Role, "vendor"),
+        (parties, bosch, ProjectListField::Link, "x"),
+        (conditions, obd, ProjectListField::Present, "maybe"),
+    ] {
+        assert!(matches!(
+            refused(&ws, &field(list, id, f, text)),
+            EditError::UnknownChoice
+        ));
+    }
+
+    // A party named on a goal and a claim goes in one step, and comes back.
+    let (goal, claim) = (GoalId::new_v7(), ClaimId::new_v7());
+    let party = PartyId::from_uuid(*bosch.as_uuid()).expect("party ID");
+    for edit in [
+        Edit::AddGoal {
+            id: goal,
+            name: "Authentic updates".into(),
+        },
+        Edit::AddClaim {
+            id: claim,
+            name: "Covered by the supplier".into(),
+        },
+        Edit::LinkGoalParty {
+            goal,
+            party,
+            linked: true,
+        },
+        Edit::LinkClaimParty {
+            claim,
+            party,
+            linked: true,
+        },
+    ] {
+        run(&mut ws, &edit);
+    }
+    let before = ws.project().clone();
+    run(
+        &mut ws,
+        &Edit::RemoveProjectListRow {
+            list: parties,
+            id: bosch,
+        },
+    );
+    assert!(project_list_rows(&ws, parties).is_empty());
+    ws.undo().expect("undo");
+    assert!(ws.project() == &before, "undo brings the party back");
 }

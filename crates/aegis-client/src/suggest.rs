@@ -24,6 +24,8 @@ use aegis_model::{
 };
 use aegis_proto as pb;
 
+use crate::i18n::Catalog;
+use crate::phrase::{Explain as _, Phrase};
 use crate::view::{SuggestionRow, UiState, shown_tree};
 use crate::workspace::Workspace;
 
@@ -325,11 +327,11 @@ pub fn suggest_tree_nodes(
 pub fn branch_of(
     answer: &pb::ProposeAiMissedResponse,
     project: &Project,
-) -> Result<SuggestionBranch, String> {
+) -> Result<SuggestionBranch, Phrase> {
     let codec = OpCodec::new(Arc::clone(project.methodology()));
-    let decode = |ops: &[bytes::Bytes]| -> Result<Vec<Op>, String> {
+    let decode = |ops: &[bytes::Bytes]| -> Result<Vec<Op>, Phrase> {
         ops.iter()
-            .map(|op| codec.decode(op).map_err(|e| e.to_string()))
+            .map(|op| codec.decode(op).map_err(|e| e.phrase()))
             .collect()
     };
     let mut setup = decode(&answer.setup_ops)?;
@@ -376,22 +378,22 @@ pub fn branch_of(
             Citation::note(short)
         })
         .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.phrase())?;
         SuggestionItem::new(SuggestionId::new_v7(), idea.title.as_str(), ops, notes)
             .and_then(|item| branch.push(item))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.phrase())?;
     }
     if branch.is_empty() {
-        return Err(SuggestionError::NothingToSuggest.to_string());
+        return Err(SuggestionError::NothingToSuggest.phrase());
     }
-    branch.validate(project).map_err(|e| e.to_string())?;
+    branch.validate(project).map_err(|e| e.phrase())?;
     Ok(branch)
 }
 
 /// Converts the pending items of a [`SuggestionBranch`] into [`SuggestionRow`]s
-/// for the UI.
+/// for the UI, in the language of `words`.
 #[must_use]
-pub fn suggestion_rows(ws: &Workspace) -> Vec<SuggestionRow> {
+pub fn suggestion_rows(ws: &Workspace, words: &Catalog) -> Vec<SuggestionRow> {
     let Some(branch) = ws.suggestions() else {
         return Vec::new();
     };
@@ -405,15 +407,17 @@ pub fn suggestion_rows(ws: &Workspace) -> Vec<SuggestionRow> {
                     node, feasibility, ..
                 } => {
                     let k = match node.gate_kind() {
-                        None => "Step",
-                        Some(GateKind::Or) => "OR gate",
-                        Some(GateKind::And) => "AND gate",
-                        Some(GateKind::SeqAnd) => "SEQ gate",
+                        None => "tree-kind-step",
+                        Some(GateKind::Or) => "tree-kind-or",
+                        Some(GateKind::And) => "tree-kind-and",
+                        Some(GateKind::SeqAnd) => "tree-kind-seq",
                     };
                     let f = feasibility
-                        .and_then(|l| m.feasibility_level_label(l))
-                        .unwrap_or("Unrated");
-                    (k.to_owned(), f.to_owned())
+                        .and_then(|l| {
+                            m.feasibility_level_label_for_lang(l, words.language().code())
+                        })
+                        .map_or_else(|| words.tr("workbench-tree-detail-unrated"), str::to_owned);
+                    (words.tr(k), f)
                 }
                 GhostPreview::Entity { .. } | GhostPreview::Modification { .. } => {
                     (String::new(), String::new())
@@ -515,44 +519,43 @@ pub fn review(
     action: SuggestionAction,
     actor: &str,
     timestamp_ms: u64,
-) -> Result<bool, String> {
+) -> Result<bool, Phrase> {
     use SuggestionAction::{Accept, AcceptAll, Explain, Generate, Reject, RejectAll};
-    let no_model = "There is no model to ask";
+    const NO_MODEL: Phrase = Phrase::Fixed("There is no model to ask");
     match action {
-        Explain => Err(no_model.into()),
+        Explain => Err(NO_MODEL),
         Generate { selected_node } => {
             // The table has steps only; threats and damage need the model.
             let SuggestionPlace::Tree(tree) = place else {
-                return Err(no_model.into());
+                return Err(NO_MODEL);
             };
             let ui = UiState {
                 selected_tree: Some(tree),
                 selected_node,
                 ..UiState::default()
             };
-            let branch = suggest_tree_nodes(ws, &ui).map_err(|e| e.to_string())?;
-            ws.set_suggestions(Some(branch))
-                .map_err(|e| e.to_string())?;
+            let branch = suggest_tree_nodes(ws, &ui).map_err(|e| e.phrase())?;
+            ws.set_suggestions(Some(branch)).map_err(|e| e.phrase())?;
             Ok(false)
         }
         Accept(id) | Reject(id) => {
-            let stale = "That suggestion is no longer pending";
-            let branch = ws.suggestions().ok_or(stale)?;
-            let item = branch.get(id).ok_or(stale)?;
+            const STALE: Phrase = Phrase::Fixed("That suggestion is no longer pending");
+            let branch = ws.suggestions().ok_or(STALE)?;
+            let item = branch.get(id).ok_or(STALE)?;
             if !place.has(item) {
                 return Err("That suggestion belongs to a different context".into());
             }
             if matches!(action, Reject(_)) {
-                ws.reject_suggestion(id).map_err(|e| e.to_string())?;
+                ws.reject_suggestion(id).map_err(|e| e.phrase())?;
                 return Ok(false);
             }
             ws.accept_suggestion(id, actor, timestamp_ms)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.phrase())?;
             Ok(true)
         }
         AcceptAll(id) | RejectAll(id) => {
-            let stale = "That suggestion branch is no longer pending";
-            let branch = ws.suggestions().filter(|b| b.id() == id).ok_or(stale)?;
+            const STALE: Phrase = Phrase::Fixed("That suggestion branch is no longer pending");
+            let branch = ws.suggestions().filter(|b| b.id() == id).ok_or(STALE)?;
             if !branch.items().iter().all(|item| place.has(item)) {
                 return Err("That suggestion branch contains items of a different context".into());
             }
@@ -562,7 +565,7 @@ pub fn review(
             }
             ws.accept_all_suggestions(actor, timestamp_ms)
                 .map(|count| count > 0)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.phrase())
         }
     }
 }
@@ -608,7 +611,7 @@ mod tests {
             .expect("valid against project");
 
         ws.set_suggestions(Some(branch)).expect("set suggestions");
-        let rows = suggestion_rows(&ws);
+        let rows = suggestion_rows(&ws, &crate::i18n::english());
         assert_eq!(rows.len(), MAX_PROPOSED_NODES);
         assert!(rows.iter().all(|r| r.kind == "Step"));
 
@@ -749,28 +752,24 @@ mod tests {
         let other = TreeId::new_v7();
         assert!(review(&mut ws, other, generate).is_err());
         assert_eq!(
-            review(&mut ws, other, Accept(item)).err().as_deref(),
-            Some("That suggestion belongs to a different context")
+            review(&mut ws, other, Accept(item)).err(),
+            Some("That suggestion belongs to a different context".into())
         );
         assert_eq!(
-            review(&mut ws, other, RejectAll(branch.id()))
-                .err()
-                .as_deref(),
-            Some("That suggestion branch contains items of a different context")
+            review(&mut ws, other, RejectAll(branch.id())).err(),
+            Some("That suggestion branch contains items of a different context".into())
         );
         assert_eq!(ws.suggestions(), Some(&branch));
         assert_eq!(review(&mut ws, tree, Reject(item)), Ok(false));
         assert_eq!(
-            review(&mut ws, tree, Accept(item)).err().as_deref(),
-            Some("That suggestion is no longer pending")
+            review(&mut ws, tree, Accept(item)).err(),
+            Some("That suggestion is no longer pending".into())
         );
         assert_eq!(review(&mut ws, tree, generate), Ok(false));
         let next = ws.suggestions().expect("replacement suggestions").clone();
         assert_eq!(
-            review(&mut ws, tree, AcceptAll(branch.id()))
-                .err()
-                .as_deref(),
-            Some("That suggestion branch is no longer pending")
+            review(&mut ws, tree, AcceptAll(branch.id())).err(),
+            Some("That suggestion branch is no longer pending".into())
         );
         assert_eq!(ws.suggestions(), Some(&next));
         assert_eq!(review(&mut ws, tree, RejectAll(next.id())), Ok(false));

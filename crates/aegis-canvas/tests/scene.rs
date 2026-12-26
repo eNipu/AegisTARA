@@ -130,6 +130,7 @@ fn selection_and_critical_path_are_drawn() {
         &view,
         &RenderOptions {
             selected: Some(idx(2)),
+            ..RenderOptions::default()
         },
     );
     assert_eq!(
@@ -276,6 +277,7 @@ fn snapshot_of_the_sample_tree_as_svg() {
         &SvgOptions::light(),
         &RenderOptions {
             selected: Some(idx(3)),
+            ..RenderOptions::default()
         },
     );
     insta::assert_snapshot!("sample_tree_light", svg);
@@ -384,11 +386,6 @@ fn a_capped_step_draws_a_shield_badge_and_says_who_capped_it() {
     assert!(text.contains("Very low \u{1f6e1}"), "{text}");
     let a = aegis_canvas::access::describe(&scene, 0).expect("node");
     assert_eq!(a.capped.as_deref(), Some("JTAG disabled on ADAS ECU"));
-    let spoken = aegis_canvas::access::sentence(&a, false);
-    assert!(
-        spoken.contains("Capped by JTAG disabled on ADAS ECU."),
-        "{spoken}"
-    );
 }
 
 #[test]

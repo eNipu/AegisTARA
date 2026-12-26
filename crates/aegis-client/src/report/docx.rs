@@ -5,6 +5,7 @@
 //! PDF, XLSX, and DOCX stay derived from the single [`ReportDoc`] model (RPT-01).
 
 use super::doc::{Block, ReportDoc, Style};
+use crate::phrase::Phrase;
 
 fn escape_cell(cell: &str) -> String {
     cell.replace('|', "\\|").replace('\n', " ")
@@ -13,6 +14,7 @@ fn escape_cell(cell: &str) -> String {
 /// Renders a [`ReportDoc`] into clean GFM/Pandoc Markdown.
 #[must_use]
 pub fn report_markdown(doc: &ReportDoc) -> String {
+    let words = doc.words();
     let mut out = String::new();
     for block in &doc.blocks {
         match block {
@@ -69,13 +71,16 @@ pub fn report_markdown(doc: &ReportDoc) -> String {
             Block::Figure(fig) => {
                 for panel in &fig.panels {
                     if !panel.caption.is_empty() {
-                        out.push_str(&format!("*Figure: {}*\n\n", panel.caption));
+                        let caption =
+                            words.tr_with("report-figure-caption", &[("text", &panel.caption)]);
+                        out.push_str(&format!("*{caption}*\n\n"));
                     }
                 }
             }
             Block::Image { alt, .. } => {
                 if !alt.is_empty() {
-                    out.push_str(&format!("*Image: {alt}*\n\n"));
+                    let caption = words.tr_with("report-image-caption", &[("text", alt)]);
+                    out.push_str(&format!("*{caption}*\n\n"));
                 }
             }
         }
@@ -87,18 +92,20 @@ pub fn report_markdown(doc: &ReportDoc) -> String {
     out
 }
 
+/// Weavon was built without its Word format; a packaging mistake.
+const NO_WRITER: Phrase = Phrase::Fixed("this build cannot write Word documents");
+
 /// Renders a [`ReportDoc`] into a Microsoft Word `.docx` (OOXML) byte buffer
 /// using Weavon (RPT-08, D45).
 ///
 /// # Errors
 ///
-/// Returns an error string if Weavon's Markdown reader or DOCX writer fails.
-pub fn report_docx(doc: &ReportDoc) -> Result<Vec<u8>, String> {
+/// Weavon's Markdown reader or DOCX writer failed.
+pub fn report_docx(doc: &ReportDoc) -> Result<Vec<u8>, Phrase> {
     let md = report_markdown(doc);
-    let reader = weavon::formats::text_reader("markdown")
-        .ok_or_else(|| "weavon markdown reader unavailable".to_owned())?;
-    let writer = weavon::formats::writer("docx")
-        .ok_or_else(|| "weavon docx writer unavailable".to_owned())?;
+    let failed = |e: &dyn std::fmt::Display| Phrase::new("docx-error-write").with("detail", e);
+    let reader = weavon::formats::text_reader("markdown").ok_or(NO_WRITER)?;
+    let writer = weavon::formats::writer("docx").ok_or(NO_WRITER)?;
     let mut ctx = weavon::Context::pure();
     let ast = reader
         .read(
@@ -106,15 +113,13 @@ pub fn report_docx(doc: &ReportDoc) -> Result<Vec<u8>, String> {
             &weavon::ReaderOptions::default(),
             &mut ctx,
         )
-        .map_err(|e| format!("weavon markdown read: {e}"))?;
+        .map_err(|e| failed(&e))?;
     let opts = weavon::WriterOptions::default();
     match writer {
-        weavon::Writer::Binary(w) => w
-            .write(&ast, &opts, &mut ctx)
-            .map_err(|e| format!("weavon docx write: {e}")),
+        weavon::Writer::Binary(w) => w.write(&ast, &opts, &mut ctx).map_err(|e| failed(&e)),
         weavon::Writer::Text(w) => w
             .write(&ast, &opts, &mut ctx)
             .map(|s| s.into_string().into_bytes())
-            .map_err(|e| format!("weavon docx write: {e}")),
+            .map_err(|e| failed(&e)),
     }
 }

@@ -77,5 +77,5 @@ The Slint app's embedded loopback server is gone; local work no longer runs a se
 What is still open is in [`factory/backlog.md`](../factory/backlog.md). In short:
 
 - **Code without a screen, not offered in 1.0:** the AI gateway and assistants, Jira and other server-side connectors, service tokens, composite projects.
-- **Release 1.0 queue still open:** the end-to-end release test (241), upgrade/backup/restore (245), Japanese text for the remaining English workbench labels (254), and the owner's release steps (keys, signing, private vulnerability reporting).
+- **Release 1.0 queue still open:** one real TARA done by a person in the app, and the owner's release steps (keys, signing, private vulnerability reporting).
 - **After 1.0:** find in page, back and forward, and smaller screen gaps (255–259), then the AI evaluation work (248, 249).

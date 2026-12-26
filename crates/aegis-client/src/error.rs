@@ -8,6 +8,8 @@
 use aegis_auth::AuthError;
 use aegis_auth::layer::auth_error_of;
 
+use crate::phrase::Phrase;
+
 /// The server's error codes the client acts on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerCode {
@@ -84,10 +86,10 @@ pub enum ClientError {
     },
     /// The network failed.
     #[error("network error: {0}")]
-    Transport(String),
+    Transport(Phrase),
     /// The server's answer is not what the protocol says.
     #[error("unexpected answer from the server: {0}")]
-    Protocol(String),
+    Protocol(Phrase),
     /// The server's engine is not this client's engine.
     #[error("the server runs engine {server}, this client runs {client}")]
     EngineMismatch {
@@ -99,6 +101,11 @@ pub enum ClientError {
 }
 
 impl ClientError {
+    /// The network failed, with the reason the network library gives.
+    pub(crate) fn transport(reason: &dyn std::fmt::Display) -> Self {
+        Self::Transport(Phrase::Text(reason.to_string()))
+    }
+
     /// The server code, if this is a server refusal.
     #[must_use]
     pub fn code(&self) -> Option<&ServerCode> {
@@ -146,7 +153,7 @@ impl From<tonic::Status> for ClientError {
             return match status.code() {
                 tonic::Code::Unavailable
                 | tonic::Code::DeadlineExceeded
-                | tonic::Code::Cancelled => ClientError::Transport(status.message().to_owned()),
+                | tonic::Code::Cancelled => ClientError::transport(&status.message()),
                 _ => ClientError::Server {
                     code: ServerCode::Other(status.code().to_string()),
                     message: status.message().to_owned(),
@@ -191,7 +198,7 @@ impl From<tonic::Status> for ClientError {
 
 impl From<tonic::transport::Error> for ClientError {
     fn from(e: tonic::transport::Error) -> Self {
-        ClientError::Transport(e.to_string())
+        ClientError::transport(&e)
     }
 }
 

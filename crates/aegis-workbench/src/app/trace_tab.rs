@@ -4,7 +4,7 @@
 
 use aegis_canvas::{Item, Paint, Point};
 use aegis_client::i18n::Catalog;
-use aegis_client::pages::{Choice, Comparison};
+use aegis_client::pages::{Choice, Comparison, DiffKind};
 use aegis_client::report::ScreenGraph;
 use aegis_client::systems::SystemView;
 use aegis_client::traceability::{TraceRow, Traceability};
@@ -152,15 +152,15 @@ impl TraceTab {
             let Some(target) = line.target else {
                 continue;
             };
-            if line.kind == "Risk" {
+            if line.change == DiffKind::Risk {
                 if matches!(target, Selection::Threat(_)) {
                     marks.entry((2, target)).or_insert("trace-baseline-risk");
                 }
                 continue;
             }
-            let mark = match line.kind.as_str() {
-                "Added" => "trace-baseline-added",
-                "Changed" => "trace-baseline-changed",
+            let mark = match line.change {
+                DiffKind::Added => "trace-baseline-added",
+                DiffKind::Changed => "trace-baseline-changed",
                 _ => continue,
             };
             let column = match target {
@@ -171,7 +171,7 @@ impl TraceTab {
                 _ => continue,
             };
             marks.insert((column, target), mark);
-            if column == 1 && line.kind == "Added" {
+            if column == 1 && line.change == DiffKind::Added {
                 marks.insert((2, target), mark);
             }
         }

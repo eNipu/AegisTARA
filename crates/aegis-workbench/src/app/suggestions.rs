@@ -21,10 +21,14 @@ use super::widgets::styled_chip;
 use crate::theme::Tokens;
 
 /// The pending suggestions of `place`: their branch and rows.
-fn pending(ws: &Workspace, place: SuggestionPlace) -> (Option<SuggestionId>, Vec<SuggestionRow>) {
+fn pending(
+    ws: &Workspace,
+    place: SuggestionPlace,
+    words: &Catalog,
+) -> (Option<SuggestionId>, Vec<SuggestionRow>) {
     let items = ws.suggestions().into_iter().flat_map(|b| b.items());
     let ids: Vec<_> = items.filter(|i| place.has(i)).map(|i| i.id()).collect();
-    let mut rows = suggestion_rows(ws);
+    let mut rows = suggestion_rows(ws, words);
     rows.retain(|row| ids.contains(&row.id));
     let branch = ws.suggestions().filter(|_| !rows.is_empty());
     (branch.map(aegis_model::SuggestionBranch::id), rows)
@@ -32,7 +36,7 @@ fn pending(ws: &Workspace, place: SuggestionPlace) -> (Option<SuggestionId>, Vec
 
 impl TreeTab {
     pub(super) fn rebuild_suggestions(&mut self, ws: &Workspace) {
-        let (current, rows) = pending(ws, SuggestionPlace::Tree(self.tree_id()));
+        let (current, rows) = pending(ws, SuggestionPlace::Tree(self.tree_id()), &self.catalog);
         if current.is_some() && self.suggestion_branch != current {
             self.library = None;
         }
@@ -115,7 +119,7 @@ impl TableTab {
         // ponytail: the ideas are about the whole project, so the table of
         // every system shows all of them.
         (self.suggestion_branch, self.suggestion_rows) = place_of(self.table)
-            .map(|place| pending(ws, place))
+            .map(|place| pending(ws, place, &self.catalog))
             .unwrap_or_default();
     }
 

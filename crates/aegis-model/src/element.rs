@@ -50,13 +50,25 @@ pub enum ElementKind {
     /// attribute `allocated-item` = `yes`. Its text is its description
     /// (TRC-03, TRC-06).
     Requirement,
-    /// A verification (`VR00`, ...) of requirements; attributes `method` and
-    /// `result` (TRC-03).
+    /// A verification (`VR00`, ...) of requirements, controls and threat
+    /// scenarios, for example one finding of a penetration test; attributes
+    /// `method` and `result` (TRC-03).
     Verification,
     /// A link from a part a system got from its template to that base part,
     /// with the base values (job 212). Never shown in the GUI.
     BaseLink,
 }
+
+/// The `result` of a [`Verification`](ElementKind::Verification) whose test
+/// found no way through. A pack that declares its own results uses the same
+/// keys for the same meanings; the pack's label is what people read.
+pub const RESULT_PASSED: &str = "passed";
+/// The `result` of a verification whose test got through. The project lists
+/// it as a problem ([`LintCode::VerificationFailed`](crate::LintCode)).
+pub const RESULT_FAILED: &str = "failed";
+/// The `result` of a verification that says neither, for example a finding a
+/// retest could not confirm.
+pub const RESULT_OPEN: &str = "open";
 
 /// The kind of thing an element may link to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -235,7 +247,11 @@ const VERIFICATION: KindDef = KindDef {
     prefix: "VR",
     file_stem: "verifications",
     label: "verification",
-    targets: &[TargetKind::Requirement],
+    targets: &[
+        TargetKind::Requirement,
+        TargetKind::Threat,
+        TargetKind::Control,
+    ],
     max_elements: MAX_ELEMENTS_PER_KIND,
     max_links: MAX_ELEMENT_LINKS,
 };

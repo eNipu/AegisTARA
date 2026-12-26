@@ -198,6 +198,9 @@ pub fn requirement_rows(
                     .iter()
                     .map(|&(key, list)| {
                         let value = text(v.attribute(key));
+                        if key == "result" {
+                            return crate::findings::result_label(project, &value, catalog);
+                        }
                         project
                             .methodology()
                             .vocabulary_label(list, &value, lang.code())
@@ -249,6 +252,78 @@ pub fn requirement_headers(
     ]
 }
 
+/// Every verification that a security test made, or that is about a threat
+/// scenario or a control: its result, what it is about, the tester's
+/// identifier and the evidence of the last import. With `all` false, only
+/// those about something `shows` accepts. Time O(verifications x links).
+#[must_use]
+pub fn security_test_rows(
+    ws: &Workspace,
+    all: bool,
+    shows: &dyn Fn(Selection) -> bool,
+    catalog: &crate::i18n::Catalog,
+) -> Vec<Vec<String>> {
+    use aegis_model::{AttrValue, ElementKind, ElementRef, ExternalSystem, LinkTarget};
+    let project = ws.project();
+    project
+        .elements(ElementKind::Verification)
+        .filter_map(|(id, test)| {
+            let tester: Vec<&str> = project
+                .external_refs(ElementRef::Element(id))
+                .iter()
+                .filter(|r| r.system == ExternalSystem::Finding)
+                .map(|r| &*r.key)
+                .collect();
+            let selection = |link: &LinkTarget| match *link {
+                LinkTarget::Threat(t) => Some(Selection::Threat(t)),
+                LinkTarget::Control(c) => Some(Selection::Control(c)),
+                _ => None,
+            };
+            let about: Vec<Selection> = test.links().iter().filter_map(selection).collect();
+            let shown = all || about.iter().any(|s| shows(*s));
+            if (tester.is_empty() && about.is_empty()) || !shown {
+                return None;
+            }
+            let about: Vec<String> = test
+                .links()
+                .iter()
+                .filter_map(|link| crate::findings::target_label(project, *link))
+                .filter_map(|label| label.split(' ').next().map(str::to_owned))
+                .collect();
+            let result = match test.attribute("result") {
+                Some(AttrValue::Text(v) | AttrValue::Choice(v) | AttrValue::Level(v)) => {
+                    crate::findings::result_label(project, v, catalog)
+                }
+                _ => String::new(),
+            };
+            let visual_id = project.element_visual_id(id).unwrap_or_default();
+            Some(vec![
+                format!("{visual_id} · {}", test.name()),
+                result,
+                about.join(", "),
+                tester.join(", "),
+                crate::findings::last_evidence(project, id)
+                    .unwrap_or_default()
+                    .to_owned(),
+            ])
+        })
+        .collect()
+}
+
+/// The headers of [`security_test_rows`].
+#[must_use]
+pub fn security_test_headers(catalog: &crate::i18n::Catalog) -> Vec<String> {
+    [
+        "verifications",
+        "trace-verification-result",
+        "findings-about",
+        "external-finding-id",
+        "findings-evidence",
+    ]
+    .map(|id| catalog.tr(id))
+    .to_vec()
+}
+
 /// `visual id · name` of what `target` names, or `None` when the view does
 /// not show it. The project and the item texts are always shown; a
 /// requirement or other generic element when `all` is true or it links
@@ -258,6 +333,7 @@ pub(crate) fn element_label(
     target: aegis_model::ElementRef,
     all: bool,
     shows: &dyn Fn(Selection) -> bool,
+    words: &crate::i18n::Catalog,
 ) -> Option<String> {
     use aegis_model::{ElementRef, LinkTarget, Reason};
     Some(
@@ -287,9 +363,9 @@ pub(crate) fn element_label(
                         e.name()
                     )
                 }
-                ElementRef::ItemDescription => "Item description".to_owned(),
-                ElementRef::ItemScope => "Item scope".to_owned(),
-                _ => "Project".to_owned(),
+                ElementRef::ItemDescription => words.tr("item-description"),
+                ElementRef::ItemScope => words.tr("item-scope"),
+                _ => words.tr("review-target-project"),
             },
         },
     )
@@ -429,7 +505,7 @@ pub fn open_note_rows(
                         if gone {
                             all.then(|| catalog.tr("review-gone"))
                         } else {
-                            element_label(project, elem, all, shows)
+                            element_label(project, elem, all, shows, catalog)
                         }
                     }
                     _ => all.then(|| catalog.tr("review-gone")),
@@ -461,11 +537,12 @@ pub fn external_ref_rows(
     ws: &Workspace,
     all: bool,
     shows: &dyn Fn(Selection) -> bool,
+    catalog: &crate::i18n::Catalog,
 ) -> Vec<Vec<String>> {
     let project = ws.project();
     let mut out = Vec::new();
     for (target, refs, _) in project.all_external_refs() {
-        let Some(element) = element_label(project, target, all, shows) else {
+        let Some(element) = element_label(project, target, all, shows, catalog) else {
             continue;
         };
         out.extend(refs.iter().map(|r| {
@@ -498,7 +575,7 @@ pub fn trace_link_rows(
         .trace_links()
         .filter_map(|(from, to, link, _)| {
             Some(vec![
-                element_label(project, from, all, shows)?,
+                element_label(project, from, all, shows, catalog)?,
                 project
                     .methodology()
                     .vocabulary_label(
@@ -508,7 +585,7 @@ pub fn trace_link_rows(
                     )
                     .unwrap_or(&link.kind)
                     .to_owned(),
-                element_label(project, to, all, shows)?,
+                element_label(project, to, all, shows, catalog)?,
                 catalog.tr(if project.is_suspect(from, to) {
                     "trace-suspect"
                 } else {

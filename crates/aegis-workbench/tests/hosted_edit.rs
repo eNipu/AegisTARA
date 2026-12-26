@@ -29,7 +29,9 @@ use aegis_client::transport::TransportKind;
 use aegis_client::view::Selection;
 use aegis_client::workspace::Workspace;
 use aegis_license::TrustedKeys;
-use aegis_model::{AssetId, ElementRef, GhostPreview, NodeId, Project, ReviewTarget, TreeId};
+use aegis_model::{
+    AssetId, ElementKind, ElementRef, GhostPreview, NodeId, Project, ReviewTarget, TreeId,
+};
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
 use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
 use aegis_server::ai_gateway::audit::AiAuditRetention;
@@ -476,8 +478,11 @@ fn an_edit_reaches_the_server_and_undo_and_reopen_agree(cx: &mut TestAppContext)
     assert!(location.contains("Saved on"), "{location}");
     // The bottom panel shows a server project as saved there, not as a sample.
     let changes = w.wb(|w, cx| w.bottom_panel().read(cx).changes().clone());
-    assert_eq!(changes.state_text(), "Saved on the server");
-    assert_eq!(changes.server.as_deref(), Some(changes.location().as_str()));
+    assert_eq!(changes.state_id(), "dock-state-server");
+    assert_eq!(
+        changes.server.as_deref(),
+        Some(changes.location(&catalog).as_str())
+    );
     assert_eq!(changes.current_seq, changes.saved_seq);
 
     let bob = bob_session(&rt, &url);
@@ -552,7 +557,7 @@ fn a_missed_threat_is_shown_with_its_reason_and_accepted(cx: &mut TestAppContext
     w.until("idea mirrored", |w| {
         w.wb(|w, _| w.workspace().suggestions().is_some())
     });
-    let row = w.wb(|w, _| suggestion_rows(w.workspace()).remove(0));
+    let row = w.wb(|w, _| suggestion_rows(w.workspace(), &Catalog::load(Language::En)).remove(0));
     assert_eq!(row.label, "Command changed on the way");
     assert_eq!(
         row.detail,
@@ -604,7 +609,7 @@ fn a_reason_for_an_existing_damage_scenario_is_accepted(cx: &mut TestAppContext)
     w.until("reason mirrored", |w| {
         w.wb(|w, _| w.workspace().suggestions().is_some())
     });
-    let row = w.wb(|w, _| suggestion_rows(w.workspace()).remove(0));
+    let row = w.wb(|w, _| suggestion_rows(w.workspace(), &Catalog::load(Language::En)).remove(0));
     assert_eq!(row.reason, why);
     click_tree_control(&mut w, &format!("tree-suggestion-accept-{}", row.id));
     w.until("reason saved", |w| {
@@ -1222,6 +1227,41 @@ fn glossary_documents_follows_lease_and_reaches_second_session(cx: &mut TestAppC
     assert!(!tab.update_in(w.cx, |t, window, cx| t.begin_add(window, cx)));
     assert_eq!(w.note(), Some(locked_reason));
     assert_eq!(session.view().handled, after_release);
+
+    let _ = bob.send(Command::Shutdown);
+    let _ = stop.send(());
+}
+
+#[gpui::test]
+fn a_findings_import_reaches_the_server_as_one_undo_step(cx: &mut TestAppContext) {
+    let rt = runtime();
+    let (url, stop, _task) = rt.block_on(password_server());
+    let report = b"ID,Title,Status\nF-1,Old command works,Open\nF-2,Debug port open,Fixed\n";
+    let records = |p: &Project| p.elements(ElementKind::Verification).count();
+    let mut w = open(cx, &rt, "findings-import");
+    w.admin(&url);
+    let id = w.create("Findings");
+
+    w.begin_edit();
+    let wb = w.workbench().expect("workbench");
+    let applied = wb.update_in(w.cx, |w, window, cx| {
+        w.open_findings("report.csv", report, window, cx) && w.apply_findings(window, cx)
+    });
+    w.cx.run_until_parked();
+    assert!(applied);
+    w.until("import saved", |w| {
+        w.status().saved() && w.wb(|w, _| records(w.workspace().project())) == 2
+    });
+
+    let bob = bob_session(&rt, &url);
+    let bvm = open_in(&bob, &id);
+    let bp = bvm.project.as_ref().expect("bob's project");
+    assert_eq!(records(&bp.current.project), 2);
+
+    w.run("undo");
+    w.until("undo saved", |w| {
+        w.status().saved() && w.wb(|w, _| records(w.workspace().project())) == 0
+    });
 
     let _ = bob.send(Command::Shutdown);
     let _ = stop.send(());

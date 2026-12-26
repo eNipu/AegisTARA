@@ -19,7 +19,8 @@ release tag; every line must print `ok`. The Release workflow
 ## License keys
 
 - [ ] `crates/aegis-license/keys/vendor.keys` holds the production public key.
-      An empty file means the build accepts no license.
+      An empty file means the build accepts no license
+      and is always the Community edition (ADR 0079).
 - [ ] The private key is offline and not in any repository or CI secret that
       builds pull requests.
 - [ ] `crates/aegis-license/keys/update.keys` holds the production **update**
@@ -117,6 +118,16 @@ release tag; every line must print `ok`. The Release workflow
       14 days after the fix).
 - [ ] The release notes list the engine version (`ENGINE_VERSION`) and the
       oplog format version.
+
+## Website
+
+- [ ] `scripts/pictures.sh` was run on this release and its pictures committed,
+      so the manual and the website show the released window.
+- [ ] The website is on: Settings > Pages > Source "GitHub Actions", and the
+      repository variable `PAGES` is `on` (`.github/workflows/pages.yml`).
+- [ ] `site/index.html` and `site/ja/index.html` link the installers of this
+      release instead of the build commands, and the prices match
+      `COMMERCIAL.md`.
 
 ## Product security pack (NFR-07, NFR-09)
 

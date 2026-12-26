@@ -1,0 +1,22 @@
+name: Idea or question
+description: Something you miss, a regulation, a file format, a question
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The task matters more than the button. Which product, which rules, who reads the result?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can send an example file without real data
+        - label: I would like to build it

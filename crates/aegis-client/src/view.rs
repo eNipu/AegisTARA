@@ -188,17 +188,17 @@ impl PageGroup {
         !matches!(self, PageGroup::Outputs | PageGroup::Project)
     }
 
-    /// A human-readable name, for the process map (UI-18).
+    /// The message ID of the name, for the process map (UI-18).
     #[must_use]
-    pub fn label(self) -> &'static str {
+    pub fn label_id(self) -> &'static str {
         match self {
-            PageGroup::ItemDefinition => "Item definition",
-            PageGroup::Impact => "Impact",
-            PageGroup::AssetsThreats => "Assets and threats",
-            PageGroup::Feasibility => "Attack feasibility",
-            PageGroup::Risk => "Risk and treatment",
-            PageGroup::Outputs => "Outputs",
-            PageGroup::Project => "Project",
+            PageGroup::ItemDefinition => "group-item-definition",
+            PageGroup::Impact => "group-impact",
+            PageGroup::AssetsThreats => "group-assets-threats",
+            PageGroup::Feasibility => "group-feasibility",
+            PageGroup::Risk => "group-risk",
+            PageGroup::Outputs => "group-outputs",
+            PageGroup::Project => "group-project",
         }
     }
 }
@@ -1799,21 +1799,22 @@ fn level_label(m: &Methodology, level: FeasibilityLevel) -> String {
 }
 
 /// A tree laid out and annotated with its evaluation (inherent or
-/// residual). A tree that cannot be evaluated yet (an empty gate, a step
-/// with no rating on the deciding path) is still drawn, unrated, so the user
-/// can see and fix it. Time O(n log n) in the tree size.
+/// residual), in English. A tree that cannot be evaluated yet (an empty gate,
+/// a step with no rating on the deciding path) is still drawn, unrated, so
+/// the user can see and fix it. Time O(n log n) in the tree size.
 #[must_use]
 pub fn tree_scene(ws: &Workspace, tree_id: TreeId, residual: bool) -> Option<Scene> {
-    tree_scene_with_ghosts(ws, tree_id, residual).map(|(scene, _)| scene)
+    tree_scene_in(ws, tree_id, residual, &crate::i18n::english())
 }
 
-/// Lays out the tree and returns each proposal with its index in the scene.
+/// [`tree_scene`] in the language of `words`.
 #[must_use]
-pub fn tree_scene_with_ghosts(
+pub fn tree_scene_in(
     ws: &Workspace,
     tree_id: TreeId,
     residual: bool,
-) -> Option<(Scene, Vec<(NodeIdx, aegis_model::GhostTreeNode)>)> {
+    words: &Catalog,
+) -> Option<Scene> {
     let project = ws.project();
     let evaluation = if residual {
         ws.cache().evaluate_residual_tree(project, tree_id)
@@ -1821,7 +1822,8 @@ pub fn tree_scene_with_ghosts(
         ws.cache().evaluate_tree(project, tree_id)
     }
     .ok();
-    build_tree_scene(ws, tree_id, LayoutConfig::default(), evaluation)
+    build_tree_scene(ws, tree_id, LayoutConfig::default(), evaluation, words)
+        .map(|(scene, _)| scene)
 }
 
 /// Lays out the tree and its proposals with display-ready detail for committed nodes.
@@ -1844,6 +1846,7 @@ pub fn detailed_tree_scene_with_ghosts(
         tree_id,
         layout,
         if residual { remaining } else { initial },
+        catalog,
     )?;
     let unset = catalog.tr("workbench-tree-detail-unset");
     let unrated = catalog.tr("workbench-tree-detail-unrated");
@@ -1948,6 +1951,7 @@ fn build_tree_scene(
     tree_id: TreeId,
     layout: LayoutConfig,
     evaluation: Option<&aegis_model::Evaluation<FeasibilityLevel>>,
+    words: &Catalog,
 ) -> Option<(Scene, Vec<(NodeIdx, aegis_model::GhostTreeNode)>)> {
     let project = ws.project();
     let m = project.methodology();
@@ -1983,7 +1987,7 @@ fn build_tree_scene(
             return NodeStyle {
                 score: Some(
                     g.feasibility
-                        .map_or_else(|| "proposed".to_owned(), |l| level_label(m, l)),
+                        .map_or_else(|| words.tr("canvas-proposed"), |l| level_label(m, l)),
                 ),
                 tone: g.feasibility.map_or(Tone::Unrated, |l| level_tone(m, l)),
                 critical: false,
@@ -1998,17 +2002,16 @@ fn build_tree_scene(
             && app.is_node_excluded(tree_id, nid)
         {
             (
-                Some(crate::exclusion::reasons_text(
+                Some(crate::exclusion::reasons_text_in(
                     project,
                     app.node_reasons(tree_id, nid),
+                    words,
                 )),
                 None,
             )
         } else if control_off {
-            (
-                Some("control off".to_owned()),
-                Some("control off".to_owned()),
-            )
+            let off = words.tr("excluded-control-off");
+            (Some(off.clone()), Some(off))
         } else {
             (None, None)
         };
@@ -2026,13 +2029,19 @@ fn build_tree_scene(
                 .find_map(|c| match c.source() {
                     aegis_model::CeilingSource::ControlRule { target, .. } => {
                         let name = project.security_control(c.control())?.name();
-                        Some(format!("{name} on {}", through_label(project, target)))
+                        Some(words.tr_with(
+                            "canvas-capped-on",
+                            &[("control", name), ("item", &through_label(project, target))],
+                        ))
                     }
                     aegis_model::CeilingSource::StepMitigation if c.bypass().is_some() => {
                         let name = project.security_control(c.control())?.name();
-                        Some(format!(
-                            "{name} (bypass {})",
-                            level_label(m, c.feasibility())
+                        Some(words.tr_with(
+                            "canvas-capped-bypass",
+                            &[
+                                ("control", name),
+                                ("level", &level_label(m, c.feasibility())),
+                            ],
                         ))
                     }
                     aegis_model::CeilingSource::StepMitigation => None,
@@ -2045,7 +2054,7 @@ fn build_tree_scene(
             match (potential, value) {
                 (Some(p), Some(v)) => Some(format!("{} · {}", p.score(), level_label(m, v))),
                 (None, Some(v)) => Some(level_label(m, v)),
-                _ => Some("unrated".to_owned()),
+                _ => Some(words.tr("canvas-unrated")),
             }
         } else {
             value.map(|v| level_label(m, v))

@@ -21,6 +21,7 @@ use std::sync::Arc;
 use aegis_auth::http::{HyperClient, is_loopback_url};
 
 use crate::i18n::Catalog;
+use crate::phrase::{Explain as _, Phrase};
 use crate::settings::Settings;
 use crate::updates::{DownloadDir, UpdateChecker, UpdateError, UpdateOffer, UpdateStatus};
 
@@ -60,13 +61,13 @@ pub enum UpdatePhase {
         path: PathBuf,
     },
     /// The check failed; the text of the [`UpdateError`].
-    CheckFailed(String),
+    CheckFailed(Phrase),
     /// The download failed; it may be tried again.
     DownloadFailed {
         /// The release that failed to download.
         offer: UpdateOffer,
         /// The text of the [`UpdateError`].
-        error: String,
+        error: Phrase,
     },
 }
 
@@ -80,7 +81,7 @@ pub enum AddressError {
     /// A check or download is running.
     Busy,
     /// The settings file could not be written; the I/O error text.
-    Save(String),
+    Save(Phrase),
 }
 
 impl AddressError {
@@ -91,9 +92,10 @@ impl AddressError {
             AddressError::FromEnvironment => catalog.tr("app-settings-update-address-from-env"),
             AddressError::NotHttps => catalog.tr("app-settings-update-address-not-https"),
             AddressError::Busy => catalog.tr("app-settings-update-address-busy"),
-            AddressError::Save(e) => {
-                catalog.tr_with("app-settings-update-address-save-failed", &[("error", e)])
-            }
+            AddressError::Save(e) => catalog.tr_with(
+                "app-settings-update-address-save-failed",
+                &[("error", &e.text_in(catalog))],
+            ),
         }
     }
 }
@@ -289,7 +291,7 @@ impl UpdatePanel {
             url.clone_into(&mut settings.update_url);
             settings
                 .save(path)
-                .map_err(|e| AddressError::Save(e.to_string()))?;
+                .map_err(|e| AddressError::Save(e.phrase()))?;
         }
         url.clone_into(&mut self.address);
         self.phase = UpdatePhase::Idle;
@@ -325,7 +327,7 @@ impl UpdatePanel {
                 UpdatePhase::NoBuild { release }
             }
             Ok(UpdateStatus::Available(offer)) => UpdatePhase::Available(offer),
-            Err(e) => UpdatePhase::CheckFailed(e.to_string()),
+            Err(e) => UpdatePhase::CheckFailed(e.phrase()),
         };
     }
 
@@ -354,7 +356,7 @@ impl UpdatePanel {
             Ok(path) => UpdatePhase::Downloaded { offer, path },
             Err(e) => UpdatePhase::DownloadFailed {
                 offer,
-                error: e.to_string(),
+                error: e.phrase(),
             },
         };
     }
@@ -405,11 +407,14 @@ impl UpdatePanel {
                 lines.push(catalog.tr_with("app-settings-update-downloaded", &[("path", &path)]));
                 lines.push(catalog.tr("app-settings-update-never-runs"));
             }
-            UpdatePhase::CheckFailed(error) => {
-                lines.push(catalog.tr_with("app-settings-update-check-failed", &[("error", error)]))
-            }
-            UpdatePhase::DownloadFailed { error, .. } => lines
-                .push(catalog.tr_with("app-settings-update-download-failed", &[("error", error)])),
+            UpdatePhase::CheckFailed(error) => lines.push(catalog.tr_with(
+                "app-settings-update-check-failed",
+                &[("error", &error.text_in(catalog))],
+            )),
+            UpdatePhase::DownloadFailed { error, .. } => lines.push(catalog.tr_with(
+                "app-settings-update-download-failed",
+                &[("error", &error.text_in(catalog))],
+            )),
         }
         lines
     }

@@ -7,7 +7,8 @@ use aegis_client::commands::Command;
 use aegis_client::company_library::{
     CompanySuggestion, draft_item, filled_company_pack, rank_suggestions, selection_facets,
 };
-use aegis_client::library::fragment_library_item;
+use aegis_client::library::{fragment_library_item, is_origin_note};
+use aegis_client::phrase::Explain as _;
 use aegis_client::state::{CompanyLibraryLoad as Load, CompanyLibraryView, ProjectView};
 use aegis_client::workspace::Replica;
 use aegis_model::library::{Facet, ItemKind, LibraryItem, company};
@@ -404,7 +405,7 @@ impl TreeTab {
             return false;
         };
         if let Err(error) = filled_company_pack(pack, &slots) {
-            self.company.feedback = Some(error.to_string());
+            self.company.feedback = Some(error.text_in(&self.catalog));
             cx.notify();
             return false;
         }
@@ -414,6 +415,7 @@ impl TreeTab {
         self.company.feedback = None;
         let options = InsertOptions {
             with_ratings: self.library_ratings,
+            language: self.catalog.language(),
             ..Default::default()
         };
         self.company_send(
@@ -458,7 +460,7 @@ impl TreeTab {
         let item = match draft_item(project, self.tree_id, self.company.selection) {
             Ok(item) => item,
             Err(error) => {
-                self.company.feedback = Some(error.to_string());
+                self.company.feedback = Some(error.text_in(&self.catalog));
                 return;
             }
         };
@@ -466,7 +468,7 @@ impl TreeTab {
             .description(ElementRef::Tree(self.tree_id))
             .unwrap_or_default()
             .lines()
-            .filter(|line| line.starts_with("Copied from library "))
+            .filter(|line| is_origin_note(line))
             .collect::<Vec<_>>()
             .join("\n");
         let mut input =
@@ -530,7 +532,7 @@ impl TreeTab {
             .collect::<Vec<_>>()
             .join("\n");
         if let Err(error) = company::make_pack(&self.tree_id.to_string(), item.clone(), &sources) {
-            self.company.feedback = Some(error.to_string());
+            self.company.feedback = Some(error.text_in(&self.catalog));
             cx.notify();
             return false;
         }
@@ -606,13 +608,13 @@ impl TreeTab {
         let item = match fragment_library_item(project, self.tree_id, item_id, with_ratings) {
             Ok(item) => item,
             Err(error) => {
-                self.company.feedback = Some(error.to_string());
+                self.company.feedback = Some(error.text_in(&self.catalog));
                 cx.notify();
                 return false;
             }
         };
         if let Err(error) = company::make_pack(&self.tree_id.to_string(), item.clone(), "") {
-            self.company.feedback = Some(error.to_string());
+            self.company.feedback = Some(error.text_in(&self.catalog));
             cx.notify();
             return false;
         }
@@ -953,7 +955,7 @@ impl TreeTab {
                 Ok(keys) if !keys.is_empty() => {
                     panel = panel.child(keys.into_iter().collect::<Vec<_>>().join(", "))
                 }
-                Err(error) => panel = panel.child(error.to_string()),
+                Err(error) => panel = panel.child(error.text_in(&self.catalog)),
                 _ => {}
             }
             for ((_, label), input) in FACETS.iter().zip(&draft.tags) {

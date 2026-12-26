@@ -17,6 +17,8 @@ use aegis_model::{
 };
 
 use crate::commands::EditError;
+use crate::i18n::{Catalog, Language, shared};
+use crate::phrase::Explain as _;
 
 /// Where the copy goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,10 +56,12 @@ pub struct InsertOptions {
     pub share: BTreeSet<String>,
     /// Share every step the tree already has (the panel's one tick).
     pub share_all: bool,
+    /// The language of the note that says where the copy is from.
+    pub language: Language,
 }
 
-fn err(text: &str) -> EditError {
-    EditError::Library(text.to_owned())
+fn err(text: &'static str) -> EditError {
+    EditError::Library(text.into())
 }
 
 /// One built-in catalog pack, flattened for the library panel (job 112,
@@ -96,19 +100,20 @@ impl CatalogView {
     }
 
     /// The text shown in the preview, with links and attribution.
-    pub fn preview(&self) -> String {
+    pub fn preview(&self, words: &Catalog) -> String {
         let mut out = String::new();
         out.push_str(&self.name);
         out.push('\n');
         out.push_str(&self.description);
-        out.push('\n');
-        out.push_str(&format!("Source: {}", self.source_url));
-        out.push('\n');
-        out.push_str(&format!("Terms: {}", self.terms_url));
-        out.push('\n');
-        out.push_str(&format!("Attribution: {}", self.attribution));
-        out.push('\n');
-        out.push_str(&format!("License: {}", self.license_terms));
+        for (id, value) in [
+            ("library-catalog-source", &self.source_url),
+            ("library-catalog-terms", &self.terms_url),
+            ("library-catalog-attribution", &self.attribution),
+            ("library-catalog-license", &self.license_terms),
+        ] {
+            out.push('\n');
+            out.push_str(&words.tr_with(id, &[("value", value)]));
+        }
         out
     }
 }
@@ -349,25 +354,48 @@ impl<'a> Builder<'a> {
     }
 }
 
-fn origin_note(pack: &LibraryPack, item: &LibraryItem, typed: usize) -> String {
-    let mut note = format!(
-        "Copied from library \"{}\" ({} {}, item {}), license {}.",
-        pack.title(),
-        pack.id(),
-        pack.pack_version(),
-        item.id,
-        pack.license()
+/// The server reads the reference in brackets, so it is the same in every
+/// language: `(<pack> <version>, item <id>)`.
+fn origin_note(pack: &LibraryPack, item: &LibraryItem, typed: usize, language: Language) -> String {
+    let words = shared(language);
+    let mut note = words.tr_with(
+        "library-note-copied",
+        &[
+            ("title", pack.title()),
+            ("pack", pack.id()),
+            ("version", pack.pack_version()),
+            ("item", &item.id),
+            ("license", pack.license()),
+        ],
     );
     if typed >= 1 {
-        note.push_str(&format!(
-            " Suggested attack types were filled in on {typed} step(s); check them in the step inspector."
-        ));
+        note.push_str(&words.tr_with("library-note-types", &[("n", &typed.to_string())]));
     }
     if pack.id() == aegis_model::library::company::PACK_ID && !pack.sources().trim().is_empty() {
         let sources: Vec<&str> = pack.sources().split_whitespace().collect();
-        note.push_str(&format!(" Sources: {}", sources.join(" ")));
+        note.push_str(&words.tr_with("library-note-sources", &[("sources", &sources.join(" "))]));
     }
     note
+}
+
+/// Whether `line` of a description is the note that an insert left there, in
+/// any language: a project can hold notes from windows in both. O(line).
+#[must_use]
+pub fn is_origin_note(line: &str) -> bool {
+    // Stands for each value of the message; no description holds it.
+    const VALUE: &str = "\0";
+    [Language::En, Language::Ja].into_iter().any(|language| {
+        let note = shared(language).tr_with(
+            "library-note-copied",
+            &["title", "pack", "version", "item", "license"].map(|name| (name, VALUE)),
+        );
+        let mut fixed = note.split(VALUE);
+        let mut rest = fixed.next().and_then(|start| line.strip_prefix(start));
+        for part in fixed {
+            rest = rest.and_then(|r| r.split_once(part)).map(|(_, r)| r);
+        }
+        rest.is_some()
+    })
 }
 
 /// Builds the ops of one insert. The author `actor` and time go into the
@@ -462,7 +490,7 @@ pub fn insert_ops(
                     provenance: prov.clone(),
                 });
             }
-            let note = origin_note(pack, item, b.typed);
+            let note = origin_note(pack, item, b.typed, options.language);
             let old = project.description(ElementRef::Tree(*tree)).unwrap_or("");
             let text = if old.is_empty() {
                 note
@@ -539,7 +567,7 @@ fn new_tree(
             provenance: human.clone(),
         });
     }
-    let note = origin_note(pack, item, b.typed);
+    let note = origin_note(pack, item, b.typed, b.options.language);
     b.ops.push(Op::SetDescription {
         target: ElementRef::Tree(id),
         text: note.into(),
@@ -550,7 +578,7 @@ fn new_tree(
 
 /// The ops of the base attack tree of a system template (job 211): what
 /// [`insert_ops`] builds for a new tree linked to `threat`, with default
-/// options, plus the conditions the tree and its steps need through `needs`
+/// options and its note in `language`, plus the conditions the tree and its steps need through `needs`
 /// (switch key to condition). The threat is not looked up: it is made in the
 /// same batch. Also returns each node made, by its key or index path.
 ///
@@ -568,9 +596,13 @@ pub(crate) fn template_tree_ops(
     needs: &BTreeMap<String, ConditionId>,
     actor: &str,
     now_ms: u64,
+    language: Language,
 ) -> Result<(Vec<Op>, NodeParts), EditError> {
     let item = tree_item(pack, item)?;
-    let options = InsertOptions::default();
+    let options = InsertOptions {
+        language,
+        ..InsertOptions::default()
+    };
     let prov = Provenance::catalog(actor, now_ms);
     let mut b = Builder::new(project, id, &options, prov, Some(needs));
     new_tree(
@@ -653,14 +685,15 @@ pub struct LibraryView {
     catalog_picked: Option<usize>,
 }
 
-fn facet_name(f: aegis_model::library::Facet) -> &'static str {
+/// The catalog id of the name of a facet.
+fn facet_id(f: aegis_model::library::Facet) -> &'static str {
     use aegis_model::library::Facet;
     match f {
-        Facet::Stride => "STRIDE",
-        Facet::Interface => "Interface",
-        Facet::Asset => "Asset",
-        Facet::Attack => "Attack",
-        Facet::Catalog => "Catalog",
+        Facet::Stride => "library-facet-stride",
+        Facet::Interface => "library-facet-interface",
+        Facet::Asset => "library-facet-asset",
+        Facet::Attack => "library-facet-attack",
+        Facet::Catalog => "library-facet-catalog",
     }
 }
 
@@ -736,7 +769,7 @@ impl LibraryView {
     /// The facet choices as dropdown lines, `Interface: CAN (4)`; a chosen
     /// one starts with a check mark.
     #[must_use]
-    pub fn facet_choices(&self) -> Vec<String> {
+    pub fn facet_choices(&self, words: &Catalog) -> Vec<String> {
         self.choices
             .iter()
             .map(|(f, v, n)| {
@@ -745,7 +778,7 @@ impl LibraryView {
                 } else {
                     ""
                 };
-                format!("{mark}{}: {v} ({n})", facet_name(*f))
+                format!("{mark}{}: {v} ({n})", words.tr(facet_id(*f)))
             })
             .collect()
     }
@@ -770,30 +803,30 @@ impl LibraryView {
 
     /// The chosen facets as one line, empty when there are none.
     #[must_use]
-    pub fn filter_text(&self) -> String {
+    pub fn filter_text(&self, words: &Catalog) -> String {
         self.filter
             .iter()
-            .map(|(f, v)| format!("{}: {v}", facet_name(*f)))
+            .map(|(f, v)| format!("{}: {v}", words.tr(facet_id(*f))))
             .collect::<Vec<_>>()
             .join("; ")
     }
 
     /// The list rows: name and kind.
     #[must_use]
-    pub fn rows(&self) -> Vec<Vec<String>> {
+    pub fn rows(&self, words: &Catalog) -> Vec<Vec<String>> {
         use aegis_model::library::ItemKind;
         self.hits
             .iter()
             .map(|h| {
                 let it = &self.pack.items()[h.index];
                 let kind = match it.kind {
-                    ItemKind::Leaf => "Step",
-                    ItemKind::Fragment => "Fragment",
-                    ItemKind::Tree => "Tree",
-                    ItemKind::Template => "Template",
-                    ItemKind::System => "System template",
+                    ItemKind::Leaf => "library-kind-step",
+                    ItemKind::Fragment => "library-kind-fragment",
+                    ItemKind::Tree => "library-kind-tree",
+                    ItemKind::Template => "library-kind-template",
+                    ItemKind::System => "library-kind-system",
                 };
-                vec![it.name.clone(), kind.to_owned()]
+                vec![it.name.clone(), words.tr(kind)]
             })
             .collect()
     }
@@ -818,7 +851,7 @@ impl LibraryView {
 
     /// The text of the preview: the outline, the notes, where it is from.
     #[must_use]
-    pub fn preview(&self) -> String {
+    pub fn preview(&self, words: &Catalog) -> String {
         let Some(item) = self.picked.and_then(|p| self.pack.items().get(p)) else {
             return String::new();
         };
@@ -838,7 +871,8 @@ impl LibraryView {
                 out.push_str(&format!("  [{f}]"));
             }
             if let Some(k) = &n.attack_type {
-                out.push_str(&format!("  {{type: {k}}}"));
+                let kind = words.tr_with("library-preview-type", &[("key", k)]);
+                out.push_str(&format!("  {{{kind}}}"));
             }
             out.push('\n');
             stack.extend(n.children.iter().rev().map(|c| (c, depth + 1)));
@@ -848,12 +882,16 @@ impl LibraryView {
             out.push_str(&item.notes);
             out.push('\n');
         }
-        out.push_str(&format!(
-            "\nFrom \"{}\" {}, license {}.\n",
-            self.pack.title(),
-            self.pack.pack_version(),
-            self.pack.license()
+        out.push('\n');
+        out.push_str(&words.tr_with(
+            "library-preview-from",
+            &[
+                ("title", self.pack.title()),
+                ("version", self.pack.pack_version()),
+                ("license", self.pack.license()),
+            ],
         ));
+        out.push('\n');
         out
     }
 
@@ -897,10 +935,10 @@ impl LibraryView {
 
     /// The preview of the picked catalog, or a hint when none is picked.
     #[must_use]
-    pub fn catalog_preview(&self) -> String {
+    pub fn catalog_preview(&self, words: &Catalog) -> String {
         self.catalog_picked
             .and_then(|p| self.catalogs.get(p))
-            .map_or_else(String::new, CatalogView::preview)
+            .map_or_else(String::new, |c| c.preview(words))
     }
 }
 
@@ -1066,6 +1104,7 @@ pub fn fragment_library_item(
         tree: tree_node,
         system: None,
     };
-    item.validate().map_err(|e| err(&e.to_string()))?;
+    item.validate()
+        .map_err(|e| EditError::Library(e.phrase()))?;
     Ok(item)
 }

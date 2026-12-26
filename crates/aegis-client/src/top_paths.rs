@@ -5,6 +5,7 @@ use aegis_model::{
     AttackTree, FeasibilityLevel, NodeId, NodeIdx, Project, SystemUse, TreeId, TreeIdx,
 };
 
+use crate::i18n::Catalog;
 use crate::systems::SystemView;
 use crate::view::{step_other_system, through_label};
 use crate::workspace::Workspace;
@@ -69,6 +70,7 @@ fn step_text(
     tree: TreeIdx,
     t: &AttackTree,
     node: NodeIdx,
+    words: &Catalog,
 ) -> String {
     let label = t
         .get(node)
@@ -77,7 +79,10 @@ fn step_text(
     let Some(via) = project.step_via(tree, node) else {
         return label;
     };
-    let mut text = format!("{label} via {}", through_label(project, via));
+    let mut text = words.tr_with(
+        "path-step-via",
+        &[("step", &label), ("item", &through_label(project, via))],
+    );
     if let Some(system) = step_other_system(project, usage, tree, node) {
         text.push_str(" · ");
         text.push_str(&system);
@@ -92,6 +97,12 @@ fn step_text(
 /// bounded by the tree size as documented in `aegis_model::Evaluation`.
 #[must_use]
 pub fn top_paths(ws: &Workspace, view: &SystemView) -> TopPaths {
+    top_paths_in(ws, view, &crate::i18n::english())
+}
+
+/// [`top_paths`] in the language of `words`.
+#[must_use]
+pub fn top_paths_in(ws: &Workspace, view: &SystemView, words: &Catalog) -> TopPaths {
     let project = ws.project();
     let view = view.normalized(project);
     let usage = project.system_use();
@@ -160,7 +171,7 @@ pub fn top_paths(ws: &Workspace, view: &SystemView) -> TopPaths {
                     steps: p
                         .steps()
                         .iter()
-                        .map(|&s| step_text(project, &usage, tree, t, s))
+                        .map(|&s| step_text(project, &usage, tree, t, s, words))
                         .collect(),
                     feasibility: m.feasibility_level_label(level).unwrap_or("?").to_owned(),
                     tone: tone(level),
@@ -178,7 +189,7 @@ pub fn top_paths(ws: &Workspace, view: &SystemView) -> TopPaths {
                 tree_visual_id: visual.clone(),
                 goal: goal.clone(),
                 node,
-                step: step_text(project, &usage, tree, t, c.step()),
+                step: step_text(project, &usage, tree, t, c.step(), words),
                 paths: c.path_count(),
                 of: taken,
                 bottlenecks: c.bottleneck_count(),

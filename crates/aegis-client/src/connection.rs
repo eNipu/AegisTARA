@@ -22,6 +22,7 @@ use tower::Layer;
 
 use crate::error::ClientError;
 use crate::origin::{Origin, OriginError};
+use crate::phrase::Explain as _;
 use crate::transport::{Transport, TransportKind};
 
 /// Largest answer the client reads (R3): a full project snapshot chunk or
@@ -190,7 +191,7 @@ impl<P: CredentialProvider> Connection<P> {
             .into_inner();
         Methodology::read_pack(r.pack.as_ref())
             .map(Arc::new)
-            .map_err(|e| ClientError::Protocol(format!("methodology pack: {e}")))
+            .map_err(|e| ClientError::Protocol(e.phrase()))
     }
 
     /// Lists projects.

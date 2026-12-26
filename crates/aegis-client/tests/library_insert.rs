@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use aegis_client::commands::Edit;
-use aegis_client::library::{InsertMode, InsertOptions, matching_labels};
+use aegis_client::i18n::Language;
+use aegis_client::library::{InsertMode, InsertOptions, is_origin_note, matching_labels};
 use aegis_client::outline::to_outline;
 use aegis_client::workspace::{Origin, Workspace};
 use aegis_model::library::LibraryPack;
@@ -115,6 +116,33 @@ fn an_item_becomes_a_new_tree_with_an_origin_note_and_no_ratings() {
     assert!(ws.project().review_marks().next().is_none());
     ws.undo().expect("one undo step");
     assert_eq!(ws.project(), &before);
+}
+
+#[test]
+fn a_japanese_window_writes_the_origin_note_in_japanese() {
+    let (mut ws, pack) = (workspace(), pack());
+    let mut note = |language| {
+        let options = InsertOptions {
+            language,
+            ..plain()
+        };
+        let tree = new_tree(&mut ws, &pack, "can-dos", options);
+        ws.project()
+            .description(aegis_model::ElementRef::Tree(tree))
+            .expect("origin note")
+            .to_owned()
+    };
+    let (en, ja) = (note(Language::En), note(Language::Ja));
+    assert!(en.starts_with("Copied from library \""), "{en}");
+    assert!(ja.starts_with("ライブラリ「"), "{ja}");
+    // The server reads the reference, whatever the language around it.
+    for note in [&en, &ja] {
+        assert!(note.contains(" (aegis-demo 1.1.0, item can-dos)"), "{note}");
+        assert!(is_origin_note(note), "{note}");
+    }
+    assert!(!is_origin_note(""));
+    assert!(!is_origin_note("Copied from an older project"));
+    assert!(!is_origin_note("ライブラリ「架空」を参照"));
 }
 
 #[test]

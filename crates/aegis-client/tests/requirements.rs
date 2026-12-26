@@ -123,7 +123,7 @@ fn requirements_survive_saving_and_reach_the_report_and_workbook() {
         "G00",
         "SC00",
         "C00",
-        "VR00 Penetration test (test, passed)",
+        "VR00 Penetration test (test, Passed)",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -133,6 +133,7 @@ fn requirements_survive_saving_and_reach_the_report_and_workbook() {
         now_ms: 1,
         seq: 1,
         unsaved: false,
+        community: false,
     };
     assert!(
         report_doc(&f.ws, &context)

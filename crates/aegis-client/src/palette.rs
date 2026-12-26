@@ -37,13 +37,13 @@ pub enum PaletteSection {
 }
 
 impl PaletteSection {
-    /// Human-readable heading for the palette group.
+    /// The message ID of the group's heading.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label_id(self) -> &'static str {
         match self {
-            PaletteSection::Elements => "Elements",
-            PaletteSection::Commands => "Commands",
-            PaletteSection::BaseLibrary => "Base library",
+            PaletteSection::Elements => "palette-elements",
+            PaletteSection::Commands => "palette-commands",
+            PaletteSection::BaseLibrary => "palette-base-library",
         }
     }
 }
@@ -91,7 +91,7 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
         })
         .map(|c| PaletteEntry {
             title: catalog.tr(&c.label_id()),
-            detail: c.group.name().to_owned(),
+            detail: catalog.tr(c.group.name_id()),
             visual_id: String::new(),
             catalog: Vec::new(),
             keys: c
@@ -130,10 +130,11 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
         };
         PaletteEntry {
             title: e.name,
-            detail: if matches!(e.target, Selection::MisuseCase(_)) {
-                catalog.tr("misuse-case")
-            } else {
-                e.kind
+            // The pack names the other kinds; these two are the app's own.
+            detail: match e.target {
+                Selection::MisuseCase(_) => catalog.tr("misuse-case"),
+                Selection::SharedStep(_) => catalog.tr("shared-step"),
+                _ => e.kind,
             },
             visual_id: e.visual_id,
             catalog: catalog_refs,
@@ -154,7 +155,7 @@ pub fn template_entries(pack: &LibraryPack, catalog: &Catalog) -> Vec<PaletteEnt
         .filter(|(_, item)| item.kind == ItemKind::System)
         .map(|(i, item)| PaletteEntry {
             title: catalog.tr_with("palette-new-system-from-template", &[("name", &item.name)]),
-            detail: "Base library".to_owned(),
+            detail: catalog.tr("library-base"),
             visual_id: String::new(),
             catalog: Vec::new(),
             keys: String::new(),

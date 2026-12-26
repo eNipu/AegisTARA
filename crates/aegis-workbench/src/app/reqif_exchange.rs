@@ -6,6 +6,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use aegis_client::phrase::{Explain as _, Phrase};
 use aegis_client::reqif::{Import, MAX_REQIF_BYTES, export_reqif, import_reqif};
 use aegis_client::settings::{default_export_dir, write_private_file};
 use aegis_model::Project;
@@ -57,7 +58,7 @@ impl Workbench {
                         }
                         let note = w.catalog.tr_with(
                             "workbench-reqif-import-read",
-                            &[("file", &name), ("error", &error.to_string())],
+                            &[("file", &name), ("error", &error.text_in(&w.catalog))],
                         );
                         w.set_note(Some(note), cx);
                     });
@@ -67,7 +68,7 @@ impl Workbench {
             let parsed = executor
                 .spawn(async move { import_reqif(&project, &text, &actor, now) })
                 .await
-                .map_err(|error| error.to_string());
+                .map_err(|error| error.phrase());
             let _ = this.update_in(cx, |w, _, cx| {
                 land_reqif_import(w, generation, revision, parsed, cx)
             });
@@ -118,7 +119,7 @@ impl Workbench {
                     Ok(()) => w.catalog.tr("workbench-reqif-export-saved"),
                     Err(error) => w.catalog.tr_with(
                         "workbench-reqif-export-error",
-                        &[("error", &error.to_string())],
+                        &[("error", &error.text_in(&w.catalog))],
                     ),
                 };
                 w.set_note(Some(note), cx);
@@ -138,13 +139,13 @@ fn read_reqif_file(path: &Path) -> std::io::Result<String> {
     if bytes.len() > MAX_REQIF_BYTES {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "the file is larger than 16 MiB",
+            Phrase::Fixed("the file is larger than 16 MiB"),
         ));
     }
     String::from_utf8(bytes).map_err(|_| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "the file is not UTF-8 text",
+            Phrase::Fixed("the file is not UTF-8 text"),
         )
     })
 }
@@ -200,7 +201,7 @@ fn land_reqif_import(
     w: &mut Workbench,
     generation: u64,
     revision: u64,
-    parsed: Result<Import, String>,
+    parsed: Result<Import, Phrase>,
     cx: &mut Context<Workbench>,
 ) {
     if !can_land_reqif_import(w, generation, revision, cx) {
@@ -209,9 +210,10 @@ fn land_reqif_import(
     let import = match parsed {
         Ok(import) => import,
         Err(error) => {
-            let note = w
-                .catalog
-                .tr_with("workbench-reqif-import-parse", &[("error", &error)]);
+            let note = w.catalog.tr_with(
+                "workbench-reqif-import-parse",
+                &[("error", &error.text_in(&w.catalog))],
+            );
             w.set_note(Some(note), cx);
             return;
         }
@@ -222,7 +224,7 @@ fn land_reqif_import(
         return;
     }
     w.capture_prev_risks();
-    let res = local::apply_ops(&mut w.workspace, import.ops);
+    let res = local::apply_ops(&mut w.workspace, import.ops).map_err(|e| e.text_in(&w.catalog));
     w.changed(res, cx);
     if w.note.is_none() {
         w.set_note(Some(counts), cx);
@@ -311,8 +313,8 @@ mod tests {
 
     /// Parses the sample file against the workbench's project, as the
     /// prompt's background task does.
-    fn parse(w: &Workbench, now: u64) -> Result<Import, String> {
-        import_reqif(w.workspace.project(), REQIF, "tester", now).map_err(|e| e.to_string())
+    fn parse(w: &Workbench, now: u64) -> Result<Import, Phrase> {
+        import_reqif(w.workspace.project(), REQIF, "tester", now).map_err(|e| e.phrase())
     }
 
     /// The project's requirement and goal counts, and the workspace's
@@ -385,7 +387,7 @@ mod tests {
         // One undo restores the pre-import objects, links and external
         // references.
         wb.update_in(vcx, |w, _, cx| {
-            let res = local::undo(&mut w.workspace);
+            let res = local::undo(&mut w.workspace).map_err(|e| e.text_in(&w.catalog));
             w.changed(res, cx);
         });
         let restored = vcx.read_entity(&wb, |w, _| counts(w));

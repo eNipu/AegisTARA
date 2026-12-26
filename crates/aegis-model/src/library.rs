@@ -104,8 +104,13 @@ pub enum LibraryError {
     #[error("the library pack could not be read")]
     Io,
     /// The file is not valid JSON of this shape.
-    #[error("the library pack is not valid: {0}")]
-    Decode(String),
+    #[error("the library pack is not valid at line {line}, column {column}")]
+    Decode {
+        /// 1-based line of the first problem.
+        line: usize,
+        /// 1-based column of the first problem, in bytes.
+        column: usize,
+    },
     /// Not an `aegis-library` file, or a version this build does not read.
     #[error("this is not an aegis-library pack of a version this app reads")]
     Unsupported,
@@ -850,6 +855,13 @@ fn items_hash(items: &[LibraryItem]) -> String {
         })
 }
 
+fn decode_error(e: &serde_json::Error) -> LibraryError {
+    LibraryError::Decode {
+        line: e.line(),
+        column: e.column(),
+    }
+}
+
 impl LibraryPack {
     /// Builds a pack from items, checking them and computing the hash.
     ///
@@ -891,14 +903,7 @@ impl LibraryPack {
         if bytes.len() > MAX_LIBRARY_PACK_BYTES {
             return Err(LibraryError::TooLarge);
         }
-        let file: PackFile = serde_json::from_slice(bytes).map_err(|e| {
-            LibraryError::Decode(format!(
-                "{:?} at line {}, column {}",
-                e.classify(),
-                e.line(),
-                e.column()
-            ))
-        })?;
+        let file: PackFile = serde_json::from_slice(bytes).map_err(|e| decode_error(&e))?;
         if file.format != FORMAT || file.version != VERSION {
             return Err(LibraryError::Unsupported);
         }
@@ -931,8 +936,7 @@ impl LibraryPack {
         match Self::from_bytes(bytes) {
             Ok(pack) => Ok(pack.to_bytes()),
             Err(LibraryError::HashMismatch) => {
-                let file: PackFile = serde_json::from_slice(bytes)
-                    .map_err(|_| LibraryError::Decode("not a pack".to_owned()))?;
+                let file: PackFile = serde_json::from_slice(bytes).map_err(|e| decode_error(&e))?;
                 let meta = PackMeta {
                     id: file.id,
                     title: file.title,
