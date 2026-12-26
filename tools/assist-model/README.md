@@ -6,6 +6,13 @@ projects, trains a 4-bit QLoRA adapter on limited memory (Apple Silicon MLX),
 and serves it locally behind `aegis-server`'s OpenAI-compatible `AiGateway`
 (`data_leaves_company = false`).
 
+> **Which kit?** The scripts in this folder train and test the older answer shape
+> (`{"items":[{"key","rating"}],"citations"}`, suite 1.0.0). The server no longer asks for that
+> shape, so an adapter trained here fails its checks. The practice data, training and test for what
+> the app asks today (missed threats, damage scenarios and attack paths, and reasons for the
+> analyst's own entries) are in [`missed/`](missed/README.md); its prompts come from the server
+> itself. The measured choice of model is at the top of [RESULTS.md](RESULTS.md).
+
 ## Recommended Apache-2.0 / MIT Small Open-Weight Models (D12)
 
 | Model | License | Params | 4-bit RAM (Weights + 8K KV) | Strengths for AegisTARA |
