@@ -222,6 +222,7 @@ dependencies = [
 name = "aegis-workbench"
 version = "0.1.0"
 dependencies = [
+ "aegis-auth",
  "aegis-canvas",
  "aegis-client",
  "aegis-license",

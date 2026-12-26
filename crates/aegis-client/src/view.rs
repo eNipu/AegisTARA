@@ -34,8 +34,12 @@ pub struct SuggestionRow {
     pub id: SuggestionId,
     /// Proposed step or entity label.
     pub label: String,
-    /// Grounded citation and predicted rating summary.
+    /// What it is about and what happens: its kind, rating, references, the
+    /// attacker's story.
     pub detail: String,
+    /// Why it belongs in the analysis, in the words of the model; empty for a
+    /// step of the built-in table.
+    pub reason: String,
     /// Kind badge (`Step`, `OR gate`, ...).
     pub kind: String,
 }

@@ -5,11 +5,20 @@
 //! [`ProviderAdapter`] enum covering OpenAI-compatible HTTP and Anthropic
 //! Messages. Per-feature and per-classification policies govern access,
 //! restricted projects cannot send data outside the company, context is limited
-//! to what the caller may read, structured responses are schema- and
-//! citation-checked, and every invocation is recorded in a bounded audit log.
+//! to what the caller may read, and every invocation is recorded in a bounded
+//! audit log.
+//!
+//! The engine owns the facts and the model writes wording around them (see
+//! [`prompt`]). Every answer is constrained to a JSON schema at the provider,
+//! checked again here, asked for once more when it fails, and refused when it
+//! fails twice. A feature runs only with a prompt and model that passed the
+//! golden set ([`crate::golden::Gate`]); before the first passing run every
+//! feature is refused.
 
 pub mod audit;
 pub mod context;
+pub mod missed;
+pub mod prompt;
 pub mod translate;
 pub mod wave1;
 
@@ -17,6 +26,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use aegis_auth::http::{HttpClient, HttpRequest, is_loopback_url};
 use aegis_model::Project;
@@ -32,10 +42,25 @@ use crate::golden::{Gate as GoldenGate, Version as GoldenVersion};
 use crate::ids::ProjectId;
 
 use audit::{AiAuditLog, AiAuditRetention, AiDecision};
-use context::{OutputSchema, build_context, validate_output};
+use context::{ContextBundle, build_context};
+use prompt::{Field, Prompt};
 
 /// Maximum configured AI providers on one server.
 pub const MAX_PROVIDERS: usize = 32;
+
+/// How often a model is asked: once, and then again for the texts that were
+/// refused, with the reason.
+pub const MAX_ATTEMPTS: usize = 3;
+
+/// Most tokens one answer may take. Cloud models count their reasoning, so
+/// this is far above the texts themselves; a model in the company's own
+/// network gets [`Prompt::enough_tokens`] and has its reasoning turned off.
+const MAX_ANSWER_TOKENS: usize = 8_192;
+
+/// Longest wait for one answer. A small model on a server without a graphics
+/// card needs minutes for a long one. The whole call has
+/// [`AI_CALL_TIMEOUT`](aegis_proto::AI_CALL_TIMEOUT).
+pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(240);
 
 /// AI gateway errors.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -75,18 +100,39 @@ pub enum AiGatewayError {
         /// Short summary.
         detail: String,
     },
-    /// Model output failed structured JSON schema validation (AI-04).
-    #[error("AI output violated schema: {0}")]
+    /// The answer did not have the requested shape or language (AI-04).
+    #[error("AI answer refused: {0}")]
     SchemaViolation(&'static str),
-    /// Model output cited unknown element IDs not present in the readable context (AI-04).
-    #[error("AI output contained unresolved citations: {0:?}")]
-    InvalidCitations(Vec<String>),
+    /// The answer states a number or an ID the project does not have (AI-04,
+    /// AI-07).
+    #[error("AI answer refused: it states {0:?}, which is not in the project")]
+    UnsupportedFact(String),
+    /// A text is not about the element it was asked for (AI-07).
+    #[error("AI answer refused: the text does not contain the words {0:?}")]
+    OffTopic(String),
+    /// A translation dropped a number or an ID of its source (AI-09).
+    #[error("AI answer refused: it leaves out {0:?} from the source text")]
+    LostInTranslation(String),
     /// Golden-set evaluation gate blocked this (feature, prompt, model) version (AI-06).
     #[error("AI feature version has not passed the golden evaluation gate")]
     GoldenGateBlocked,
-    /// Report summary stated a number that disagrees with the deterministic risk engine (AI-07).
-    #[error("AI summary number disagrees with engine: {0}")]
-    EngineNumberMismatch(String),
+    /// The engine finds nothing left to draft, so no model is asked.
+    #[error("nothing to draft: {0}")]
+    NothingToDraft(&'static str),
+}
+
+impl AiGatewayError {
+    /// Whether the model's answer was at fault, so that asking again can help.
+    #[must_use]
+    pub const fn is_bad_answer(&self) -> bool {
+        matches!(
+            self,
+            Self::SchemaViolation(_)
+                | Self::UnsupportedFact(_)
+                | Self::OffTopic(_)
+                | Self::LostInTranslation(_)
+        )
+    }
 }
 
 /// AI features governed by the gateway policy table (AI-01, AI-07, AI-09).
@@ -103,9 +149,30 @@ pub enum AiFeature {
     ReportSummary,
     /// Translate element text.
     Translation,
+    /// Propose threat scenarios the analyst missed.
+    MissedThreats,
+    /// Propose damage scenarios the analyst missed.
+    MissedDamages,
+    /// Propose ways through an attack tree the analyst missed.
+    MissedPaths,
+    /// Propose the reasons the analyst did not write down.
+    MissedReasons,
 }
 
 impl AiFeature {
+    /// Every feature.
+    pub const ALL: [Self; 9] = [
+        Self::DamageWriter,
+        Self::ThreatSuggestions,
+        Self::RatingRationale,
+        Self::ReportSummary,
+        Self::Translation,
+        Self::MissedThreats,
+        Self::MissedDamages,
+        Self::MissedPaths,
+        Self::MissedReasons,
+    ];
+
     /// Canonical key used by policy logs and the golden-set gate.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -115,6 +182,10 @@ impl AiFeature {
             Self::RatingRationale => "rating_rationale",
             Self::ReportSummary => "report_summary",
             Self::Translation => "translation",
+            Self::MissedThreats => "missed_threats",
+            Self::MissedDamages => "missed_damages",
+            Self::MissedPaths => "missed_paths",
+            Self::MissedReasons => "missed_reasons",
         }
     }
 }
@@ -276,6 +347,21 @@ pub struct ProviderInput {
     pub api_key: String,
 }
 
+impl ProviderInput {
+    /// The provider without its key.
+    #[must_use]
+    pub fn summary(&self) -> ProviderSummary {
+        ProviderSummary {
+            id: self.id.trim().to_owned(),
+            adapter: self.adapter,
+            base_url: self.base_url.trim().trim_end_matches('/').to_owned(),
+            model: self.model.trim().to_owned(),
+            data_leaves_company: self.data_leaves_company,
+            model_license: self.model_license.trim().to_owned(),
+        }
+    }
+}
+
 impl fmt::Debug for ProviderInput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ProviderInput")
@@ -325,18 +411,38 @@ pub struct PolicyRule {
     pub allow_external_data: bool,
 }
 
-/// Verified structured output returned by [`AiGateway::invoke`].
+/// The accepted texts of an answer, by field name.
+pub type Texts = BTreeMap<String, String>;
+
+/// Who asks for what project.
+#[derive(Clone, Copy, Debug)]
+pub struct AiRequest<'a> {
+    /// The caller; must be allowed to read the project.
+    pub principal: &'a Principal,
+    /// The project's ID.
+    pub project_id: ProjectId,
+    /// Its classification, which picks the policy rule.
+    pub classification: ProjectClassification,
+    /// The project as the caller sees it.
+    pub project: &'a Project,
+    /// The access table.
+    pub access: &'a Access,
+    /// Time of the request in ms since the Unix epoch.
+    pub now_ms: u64,
+}
+
+/// A checked answer returned by [`AiGateway::invoke`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AiResponse {
+pub struct AiResponse<T> {
     /// Audit log entry ID (used to record human accept/reject via `record_decision`).
     pub audit_id: u64,
     /// Provider slug that served the request.
     pub provider_id: String,
     /// Model identifier.
     pub model: String,
-    /// Parsed, schema-verified JSON payload.
-    pub output: Value,
-    /// Verified citations present in the readable project context.
+    /// What the feature made of the answer.
+    pub value: T,
+    /// The elements the request was about, by visual ID.
     pub citations: Vec<String>,
 }
 
@@ -344,7 +450,7 @@ struct State {
     enabled: bool,
     providers: BTreeMap<String, StoredProvider>,
     policies: BTreeMap<(AiFeature, ProjectClassification), PolicyRule>,
-    golden_gate: Option<GoldenGate>,
+    golden_gate: GoldenGate,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -400,7 +506,7 @@ impl<H: HttpClient> AiGateway<H> {
                 enabled: false,
                 providers: BTreeMap::new(),
                 policies: BTreeMap::new(),
-                golden_gate: None,
+                golden_gate: GoldenGate::default(),
             })),
             audit: AiAuditLog::new(retention),
             backing_file: None,
@@ -423,7 +529,7 @@ impl<H: HttpClient> AiGateway<H> {
             enabled: false,
             providers: BTreeMap::new(),
             policies: BTreeMap::new(),
-            golden_gate: None,
+            golden_gate: GoldenGate::default(),
         };
         if path.exists() {
             let raw = std::fs::read(&path)
@@ -539,14 +645,7 @@ impl<H: HttpClient> AiGateway<H> {
             ));
         }
         let sealed_key = self.key.seal(id, &input.api_key)?;
-        let summary = ProviderSummary {
-            id: id.to_owned(),
-            adapter: input.adapter,
-            base_url: base_url.to_owned(),
-            model: input.model.trim().to_owned(),
-            data_leaves_company: input.data_leaves_company,
-            model_license: input.model_license.trim().to_owned(),
-        };
+        let summary = input.summary();
         let mut g = self
             .state
             .write()
@@ -611,553 +710,380 @@ impl<H: HttpClient> AiGateway<H> {
         Ok(())
     }
 
-    /// Attaches or removes the optional golden-set evaluation gate (AI-06, 090).
-    /// Admin only. Off by default (`None`).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AiGatewayError::Forbidden`] for non-admins.
-    pub fn set_golden_gate(
-        &self,
-        principal: &Principal,
-        gate: Option<GoldenGate>,
-    ) -> Result<(), AiGatewayError> {
-        if !principal.admin {
-            return Err(AiGatewayError::Forbidden);
-        }
+    /// Uses `gate` as the golden-set gate (AI-06, 090). A new gateway has an
+    /// empty one, which refuses every feature.
+    #[must_use]
+    pub fn with_golden_gate(self, gate: GoldenGate) -> Self {
         self.state
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .golden_gate = gate;
-        Ok(())
+        self
     }
 
     /// Records the human accept or reject decision on a prior AI audit entry.
-    pub fn record_decision(&self, audit_id: u64, decision: AiDecision) -> bool {
-        self.audit.set_decision(audit_id, decision)
-    }
-
-    /// Invokes the AI gateway for `feature` on `project`, enforcing:
-    /// global enable flag, caller read permission, policy table, egress rules,
-    /// bounded context building, structured JSON schema & citation checks, and
-    /// audit logging.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AiGatewayError`] on any policy, permission, transport, schema,
-    /// or citation failure.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn invoke(
+    /// Only the user the proposal was made to, or an admin, may decide on it;
+    /// `false` when there is no such entry for `principal`.
+    pub fn record_decision(
         &self,
         principal: &Principal,
-        project_id: ProjectId,
-        classification: ProjectClassification,
+        audit_id: u64,
+        decision: AiDecision,
+    ) -> bool {
+        let user = (!principal.admin).then_some(&*principal.subject);
+        self.audit.set_decision(audit_id, user, decision)
+    }
+
+    /// The provider and its API key for `feature`, or why it is refused,
+    /// with the provider if one was reached.
+    fn admit(
+        &self,
+        request: &AiRequest<'_>,
         feature: AiFeature,
-        project: &Project,
-        access: &Access,
-        user_prompt: &str,
-        schema: &OutputSchema,
-        now_ms: u64,
-    ) -> Result<AiResponse, AiGatewayError> {
-        self.invoke_with_prompt_version(
+    ) -> Result<(ProviderSummary, String), Refusal> {
+        let AiRequest {
             principal,
-            project_id,
             classification,
-            feature,
-            project,
-            access,
-            user_prompt,
-            "default",
-            schema,
-            now_ms,
-        )
-        .await
+            ..
+        } = *request;
+        if principal.method != AuthMethod::Development
+            && !request
+                .access
+                .allows(request.project_id, principal, Permission::Read)
+        {
+            return Err((AiGatewayError::Forbidden, None));
+        }
+        let g = self
+            .state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !g.enabled {
+            return Err((AiGatewayError::Disabled, None));
+        }
+        let rule = g
+            .policies
+            .get(&(feature, classification))
+            .filter(|r| r.enabled)
+            .ok_or((AiGatewayError::PolicyDenied, None))?;
+        let stored = g
+            .providers
+            .get(&rule.provider_id)
+            .ok_or((AiGatewayError::ProviderNotFound, None))?;
+        let provider = &stored.summary;
+        let refuse = |e| Err((e, Some(Box::new(provider.clone()))));
+        let external_allowed =
+            rule.allow_external_data && classification != ProjectClassification::Restricted;
+        if provider.data_leaves_company && !external_allowed {
+            return refuse(AiGatewayError::DataEgressBlocked);
+        }
+        if !g.golden_gate.allows(&golden_version(feature, provider)) {
+            return refuse(AiGatewayError::GoldenGateBlocked);
+        }
+        match self.key.open(&provider.id, &stored.sealed_key) {
+            Ok(api_key) => Ok((provider.clone(), api_key)),
+            Err(e) => refuse(e),
+        }
     }
 
-    /// Same as [`invoke`](Self::invoke), tagging the request with an explicit
-    /// `prompt_version` checked against the golden-set gate when enabled (AI-06).
+    /// Asks the model `prompt` about the request's project. In order: the
+    /// caller's read permission, the global switch, the policy table, the
+    /// egress rule, the golden gate, the model, the checks of
+    /// [`Prompt::check`], and `read`, which turns the texts (by field name)
+    /// into the feature's result or refuses them. A refused text is asked for
+    /// again, up to [`MAX_ATTEMPTS`] times in all; the others are kept.
+    /// Every attempt and every refusal is audited.
+    ///
+    /// Threat suggestions are delivered without the lines that stay refused:
+    /// the engine finds those threats still open the next time.
     ///
     /// # Errors
     ///
-    /// Returns [`AiGatewayError`] on any policy, golden-gate, permission,
-    /// transport, schema, or citation failure.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn invoke_with_prompt_version(
+    /// Returns [`AiGatewayError`] for the first check that fails.
+    pub async fn invoke<T>(
         &self,
-        principal: &Principal,
-        project_id: ProjectId,
-        classification: ProjectClassification,
-        feature: AiFeature,
-        project: &Project,
-        access: &Access,
-        user_prompt: &str,
-        prompt_version: &str,
-        schema: &OutputSchema,
-        now_ms: u64,
-    ) -> Result<AiResponse, AiGatewayError> {
-        if principal.method != AuthMethod::Development
-            && !access.allows(project_id, principal, Permission::Read)
-        {
-            let _ = self.audit.record(
-                now_ms,
-                &principal.subject,
-                feature,
-                "",
-                "",
-                Vec::new(),
-                "forbidden: caller lacks project read permission",
-                AiDecision::Denied,
-            );
-            return Err(AiGatewayError::Forbidden);
-        }
-
-        let (provider, api_key) = {
-            let g = self
-                .state
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if !g.enabled {
-                return Err(AiGatewayError::Disabled);
-            }
-            let rule = g
-                .policies
-                .get(&(feature, classification))
-                .filter(|r| r.enabled)
-                .ok_or(AiGatewayError::PolicyDenied)?;
-            let stored = g
-                .providers
-                .get(&rule.provider_id)
-                .ok_or(AiGatewayError::ProviderNotFound)?;
-            let external_allowed =
-                rule.allow_external_data && classification != ProjectClassification::Restricted;
-            if stored.summary.data_leaves_company && !external_allowed {
-                let _ = self.audit.record(
-                    now_ms,
-                    &principal.subject,
-                    feature,
-                    &stored.summary.id,
-                    &stored.summary.model,
-                    Vec::new(),
-                    "blocked: provider sends data outside company",
-                    AiDecision::Denied,
-                );
-                return Err(AiGatewayError::DataEgressBlocked);
-            }
-            if let Some(gate) = &g.golden_gate {
-                let ver = GoldenVersion {
-                    feature: feature.as_str().to_owned(),
-                    prompt: prompt_version.to_owned(),
-                    model: format!("{}/{}", stored.summary.id, stored.summary.model),
-                };
-                if !gate.allows(&ver) {
-                    let _ = self.audit.record(
-                        now_ms,
-                        &principal.subject,
-                        feature,
-                        &stored.summary.id,
-                        &stored.summary.model,
-                        Vec::new(),
-                        "blocked: golden evaluation gate not passed",
-                        AiDecision::Denied,
-                    );
-                    return Err(AiGatewayError::GoldenGateBlocked);
-                }
-            }
-            let api_key = self.key.open(&stored.summary.id, &stored.sealed_key)?;
-            (stored.summary.clone(), api_key)
+        request: AiRequest<'_>,
+        prompt: &Prompt,
+        read: impl Fn(&Texts) -> Result<T, AiGatewayError>,
+    ) -> Result<AiResponse<T>, AiGatewayError> {
+        // A translation needs its source text and nothing else.
+        let context = match prompt.feature {
+            AiFeature::Translation => ContextBundle {
+                ids: prompt.citations.iter().cloned().collect(),
+                rendered: String::new(),
+            },
+            _ => build_context(request.project),
+        };
+        let audit = |provider: Option<&ProviderSummary>, text: &str, decision| {
+            let (id, model) = provider.map_or(("", ""), |p| (&*p.id, &*p.model));
+            let refs = match decision {
+                AiDecision::Denied => Vec::new(),
+                _ => context.ids.iter().cloned().collect(),
+            };
+            self.audit.record(
+                request.now_ms,
+                &request.principal.subject,
+                prompt.feature,
+                id,
+                model,
+                refs,
+                text,
+                decision,
+            )
+        };
+        let (provider, api_key) =
+            self.admit(&request, prompt.feature)
+                .map_err(|(err, provider)| {
+                    let _ = audit(provider.as_deref(), &err.to_string(), AiDecision::Denied);
+                    err
+                })?;
+        let deliver = |texts: &Texts| -> Result<AiResponse<T>, AiGatewayError> {
+            let value = read(texts)?;
+            let shown: Vec<&str> = texts.values().map(String::as_str).collect();
+            Ok(AiResponse {
+                audit_id: audit(Some(&provider), &shown.join("; "), AiDecision::Proposed),
+                provider_id: provider.id.clone(),
+                model: provider.model.clone(),
+                value,
+                citations: prompt.citations.clone(),
+            })
         };
 
-        let ctx = build_context(project);
-        let ctx_refs: Vec<String> = ctx.allowed_citations.iter().cloned().collect();
-        let req = build_provider_request(&provider, &api_key, user_prompt, &ctx.rendered)?;
-        let resp = self.http.send(req).await.map_err(|e| {
-            let msg = e.to_string();
-            let _ = self.audit.record(
-                now_ms,
-                &principal.subject,
-                feature,
-                &provider.id,
-                &provider.model,
-                ctx_refs.clone(),
-                &msg,
-                AiDecision::Failed,
-            );
-            AiGatewayError::Transport(msg)
-        })?;
-        if !(200..300).contains(&resp.status) {
-            let detail = format!("provider HTTP {}", resp.status);
-            let _ = self.audit.record(
-                now_ms,
-                &principal.subject,
-                feature,
-                &provider.id,
-                &provider.model,
-                ctx_refs,
-                &detail,
-                AiDecision::Failed,
-            );
-            return Err(AiGatewayError::Remote {
-                status: resp.status,
-                detail,
-            });
-        }
-
-        let content = extract_adapter_text(provider.adapter, &resp.body).inspect_err(|err| {
-            let _ = self.audit.record(
-                now_ms,
-                &principal.subject,
-                feature,
-                &provider.id,
-                &provider.model,
-                ctx_refs.clone(),
-                &err.to_string(),
-                AiDecision::Failed,
-            );
-        })?;
-        let parsed: Value = serde_json::from_str(&content).map_err(|_| {
-            let err = AiGatewayError::SchemaViolation("model output is not valid JSON");
-            let _ = self.audit.record(
-                now_ms,
-                &principal.subject,
-                feature,
-                &provider.id,
-                &provider.model,
-                ctx_refs.clone(),
-                &err.to_string(),
-                AiDecision::Failed,
-            );
-            err
-        })?;
-        let citations =
-            validate_output(&parsed, schema, &ctx.allowed_citations).inspect_err(|err| {
-                let _ = self.audit.record(
-                    now_ms,
-                    &principal.subject,
-                    feature,
-                    &provider.id,
-                    &provider.model,
-                    ctx_refs.clone(),
-                    &err.to_string(),
+        let base = prompt.user(&context.rendered);
+        let known = prompt.known(&context.rendered);
+        let mut texts = Texts::new();
+        let mut user = base.clone();
+        let mut last = AiGatewayError::SchemaViolation("no answer");
+        for _ in 0..MAX_ATTEMPTS {
+            let missing: Vec<&Field> = prompt
+                .fields
+                .iter()
+                .filter(|f| !texts.contains_key(&f.name))
+                .collect();
+            // The caller may hang up while the model works; the data was sent.
+            let mut pending = OnDrop(Some(|| {
+                let _ = audit(
+                    Some(&provider),
+                    "cancelled by the caller",
                     AiDecision::Failed,
                 );
-            })?;
+            }));
+            let message = Message {
+                system: prompt.system(),
+                user: user.clone(),
+                schema: prompt::schema(&missing),
+                tokens: prompt.enough_tokens(missing.len()),
+            };
+            let answer = self.ask(&provider, &api_key, &message).await;
+            pending.0 = None;
+            let answer = match answer {
+                Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
+                Err(err) if err.is_bad_answer() => Value::Null,
+                Err(err) => {
+                    let _ = audit(Some(&provider), &err.to_string(), AiDecision::Failed);
+                    return Err(err);
+                }
+            };
+            let mut why = Vec::new();
+            for field in missing {
+                match prompt.check(field, &answer, &known) {
+                    Ok(text) => {
+                        texts.insert(field.name.clone(), text);
+                    }
+                    Err(err) => {
+                        why.push(format!("{}: {err}", field.name));
+                        last = err;
+                    }
+                }
+            }
+            if why.is_empty() {
+                match deliver(&texts) {
+                    Err(err) if err.is_bad_answer() => {
+                        why.push(err.to_string());
+                        last = err;
+                        texts.clear();
+                    }
+                    done => return done,
+                }
+            }
+            let _ = audit(Some(&provider), &why.join("; "), AiDecision::Failed);
+            let why = why.join("\n");
+            user = format!(
+                "{base}\n\nThese texts of your last answer were refused. Write only them again:\n{why}"
+            );
+        }
+        if prompt.feature == AiFeature::ThreatSuggestions && !texts.is_empty() {
+            return deliver(&texts);
+        }
+        Err(last)
+    }
 
-        let audit_id = self.audit.record(
-            now_ms,
-            &principal.subject,
-            feature,
-            &provider.id,
-            &provider.model,
-            ctx_refs,
-            &content,
-            AiDecision::Proposed,
-        );
-        Ok(AiResponse {
-            audit_id,
-            provider_id: provider.id,
-            model: provider.model,
-            output: parsed,
-            citations,
-        })
+    /// One exchange with the provider: the text of its answer.
+    async fn ask(
+        &self,
+        provider: &ProviderSummary,
+        api_key: &str,
+        message: &Message,
+    ) -> Result<String, AiGatewayError> {
+        let request = build_provider_request(provider, api_key, message)?;
+        let response = self
+            .http
+            .send(request)
+            .await
+            .map_err(|e| AiGatewayError::Transport(e.to_string()))?;
+        if !(200..300).contains(&response.status) {
+            return Err(AiGatewayError::Remote {
+                status: response.status,
+                detail: format!("provider HTTP {}", response.status),
+            });
+        }
+        extract_adapter_text(provider.adapter, &response.body)
+    }
+}
+
+/// One message to a model.
+struct Message {
+    system: &'static str,
+    user: String,
+    /// JSON schema of the answer.
+    schema: Value,
+    /// Tokens that are plenty for the answer of a model without reasoning.
+    tokens: usize,
+}
+
+/// Why a request is refused, with the provider if one was reached.
+type Refusal = (AiGatewayError, Option<Box<ProviderSummary>>);
+
+/// Calls its function when dropped, unless that was taken out.
+struct OnDrop<F: Fn()>(Option<F>);
+
+impl<F: Fn()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        if let Some(f) = &self.0 {
+            f();
+        }
+    }
+}
+
+/// `feature` as it runs on `provider`, the key of the golden gate.
+#[must_use]
+pub fn golden_version(feature: AiFeature, provider: &ProviderSummary) -> GoldenVersion {
+    GoldenVersion {
+        feature: feature.as_str().to_owned(),
+        prompt: prompt::version(feature),
+        model: format!("{}/{}", provider.id, provider.model),
     }
 }
 
 fn build_provider_request(
     provider: &ProviderSummary,
     api_key: &str,
-    user_prompt: &str,
-    context_text: &str,
+    message: &Message,
 ) -> Result<HttpRequest, AiGatewayError> {
-    let system_msg = format!(
-        "You are a TARA assistant. Respond with strict JSON only and cite only element IDs present in this context:\n{context_text}"
-    );
-    match provider.adapter {
-        ProviderAdapter::OpenAiCompatible => {
-            let body = serde_json::to_vec(&json!({
-                "model": provider.model,
-                "response_format": { "type": "json_object" },
-                "messages": [
-                    { "role": "system", "content": system_msg },
-                    { "role": "user", "content": user_prompt }
-                ]
-            }))
-            .map_err(|_| AiGatewayError::Crypto)?;
-            Ok(HttpRequest {
-                method: "POST",
-                url: format!("{}/v1/chat/completions", provider.base_url),
-                headers: vec![
-                    ("accept", "application/json".to_owned()),
-                    ("content-type", "application/json".to_owned()),
-                    ("authorization", format!("Bearer {api_key}")),
-                ],
-                body,
-            })
-        }
-        ProviderAdapter::AnthropicMessages => {
-            let body = serde_json::to_vec(&json!({
-                "model": provider.model,
-                "max_tokens": 1024,
-                "system": system_msg,
-                "messages": [
-                    { "role": "user", "content": user_prompt }
-                ]
-            }))
-            .map_err(|_| AiGatewayError::Crypto)?;
-            Ok(HttpRequest {
-                method: "POST",
-                url: format!("{}/v1/messages", provider.base_url),
-                headers: vec![
-                    ("accept", "application/json".to_owned()),
-                    ("content-type", "application/json".to_owned()),
-                    ("x-api-key", api_key.to_owned()),
-                    ("anthropic-version", "2023-06-01".to_owned()),
-                ],
-                body,
-            })
-        }
-    }
-}
-
-fn extract_adapter_text(adapter: ProviderAdapter, body: &[u8]) -> Result<String, AiGatewayError> {
-    let val: Value = serde_json::from_slice(body).map_err(|_| AiGatewayError::Remote {
-        status: 200,
-        detail: "provider response was not valid JSON".into(),
-    })?;
-    let text = match adapter {
-        ProviderAdapter::OpenAiCompatible => val
-            .pointer("/choices/0/message/content")
-            .and_then(Value::as_str),
-        ProviderAdapter::AnthropicMessages => {
-            val.pointer("/content/0/text").and_then(Value::as_str)
-        }
+    let Message {
+        system,
+        user,
+        schema,
+        tokens,
+    } = message;
+    let tokens = if provider.data_leaves_company {
+        MAX_ANSWER_TOKENS
+    } else {
+        (*tokens).min(MAX_ANSWER_TOKENS)
     };
-    text.map(str::to_owned)
-        .ok_or_else(|| AiGatewayError::Remote {
-            status: 200,
-            detail: "provider response missing text content".into(),
-        })
+    let (path, mut headers, mut body) = match provider.adapter {
+        ProviderAdapter::OpenAiCompatible => {
+            let mut body = json!({
+                "model": provider.model,
+                "max_completion_tokens": tokens,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": { "name": "answer", "strict": true, "schema": schema },
+                },
+                "messages": [
+                    { "role": "system", "content": system },
+                    { "role": "user", "content": user }
+                ]
+            });
+            // A model in the company's own network answers the same way every
+            // time, so the golden run measures what users get. Cloud models
+            // that reason refuse the parameter.
+            if !provider.data_leaves_company {
+                body["temperature"] = json!(0);
+            }
+            (
+                "/v1/chat/completions",
+                vec![("authorization", format!("Bearer {api_key}"))],
+                body,
+            )
+        }
+        // No server-side fallback model: the golden gate approved this model
+        // only.
+        ProviderAdapter::AnthropicMessages => (
+            "/v1/messages",
+            vec![
+                ("x-api-key", api_key.to_owned()),
+                ("anthropic-version", "2023-06-01".to_owned()),
+            ],
+            json!({
+                "model": provider.model,
+                "max_tokens": tokens,
+                "system": system,
+                "output_config": {
+                    "format": { "type": "json_schema", "schema": schema }
+                },
+                "messages": [{ "role": "user", "content": user }]
+            }),
+        ),
+    };
+    // The model writes its fields in the order of the schema. Without this the
+    // order depends on whether any crate of the build turns on serde_json's
+    // `preserve_order`, and the golden run would measure another request.
+    body.sort_all_objects();
+    headers.push(("accept", "application/json".to_owned()));
+    headers.push(("content-type", "application/json".to_owned()));
+    Ok(HttpRequest {
+        method: "POST",
+        url: format!("{}{path}", provider.base_url),
+        headers,
+        body: serde_json::to_vec(&body).map_err(|_| AiGatewayError::Crypto)?,
+    })
 }
 
-#[cfg(test)]
-mod tests {
-    use std::future::Future;
-
-    use aegis_auth::error::AuthError;
-    use aegis_auth::http::{HttpClient, HttpRequest, HttpResponse};
-    use aegis_model::{AssetId, ComponentId, Methodology, Op, Project, Provenance};
-
-    use super::context::{FieldType, OutputSchema};
-    use super::*;
-    use crate::golden::{Score, Thresholds};
-
-    #[derive(Clone)]
-    struct StubOpenAiHttp {
-        content_json: String,
-    }
-
-    impl HttpClient for StubOpenAiHttp {
-        fn send(
-            &self,
-            req: HttpRequest,
-        ) -> impl Future<Output = Result<HttpResponse, AuthError>> + Send {
-            let content = self.content_json.clone();
-            async move {
-                assert!(
-                    req.url.ends_with("/v1/chat/completions"),
-                    "unexpected URL: {}",
-                    req.url
-                );
-                let body = serde_json::to_vec(&json!({
-                    "choices": [{
-                        "message": { "content": content }
-                    }]
-                }))
-                .expect("serialize stub response");
-                Ok(HttpResponse {
-                    status: 200,
-                    headers: vec![("content-type".into(), "application/json".into())],
-                    body,
-                })
-            }
+/// The text of a provider's answer, if the model finished it.
+fn extract_adapter_text(adapter: ProviderAdapter, body: &[u8]) -> Result<String, AiGatewayError> {
+    let remote = |detail: &str| AiGatewayError::Remote {
+        status: 200,
+        detail: detail.to_owned(),
+    };
+    let val: Value =
+        serde_json::from_slice(body).map_err(|_| remote("provider response was not valid JSON"))?;
+    let (stop, text) = match adapter {
+        ProviderAdapter::OpenAiCompatible => (
+            val.pointer("/choices/0/finish_reason"),
+            val.pointer("/choices/0/message/content"),
+        ),
+        // Reasoning comes in blocks of its own before the text.
+        ProviderAdapter::AnthropicMessages => (
+            val.get("stop_reason"),
+            val["content"]
+                .as_array()
+                .and_then(|blocks| blocks.iter().rev().find(|b| b["type"] == "text"))
+                .and_then(|block| block.get("text")),
+        ),
+    };
+    match stop.and_then(Value::as_str) {
+        Some("length" | "max_tokens" | "schema_enforcement_failed") => {
+            return Err(AiGatewayError::SchemaViolation(
+                "the model did not finish its answer",
+            ));
         }
+        Some("refusal" | "content_filter") => return Err(remote("the model declined the request")),
+        _ => {}
     }
-
-    fn restricted_project_and_asset_vid() -> (Project, String) {
-        let m = Arc::new(Methodology::iso21434_r155().expect("builtin methodology"));
-        let props = m.all_properties();
-        let mut p = Project::new(m);
-        let prov = Provenance::human("alice", 1_700_000_000_000);
-        let comp = ComponentId::new_v7();
-        let asset = AssetId::new_v7();
-        p.apply(Op::AddComponent {
-            id: comp,
-            name: "Brake ECU".into(),
-            parent: None,
-            provenance: prov.clone(),
-        })
-        .expect("add component");
-        p.apply(Op::AddAsset {
-            id: asset,
-            name: "CAN-FD Braking Command".into(),
-            properties: props,
-            provenance: prov,
-        })
-        .expect("add asset");
-        let vid = p
-            .asset_visual_id(p.asset_idx(&asset).expect("asset idx"))
-            .expect("asset visual id");
-        (p, vid)
-    }
-
-    #[tokio::test]
-    async fn assist_model_restricted_project_enforces_egress_and_golden_gate() {
-        let (project, asset_vid) = restricted_project_and_asset_vid();
-        let stub = StubOpenAiHttp {
-            content_json: json!({
-                "summary": "CAN-FD braking command spoofing threat",
-                "citations": [asset_vid]
-            })
-            .to_string(),
-        };
-        let gw = AiGateway::new(
-            stub,
-            GatewayKey::generate().expect("key"),
-            AiAuditRetention::default(),
-        );
-        let admin = Principal::admin("admin");
-        let project_id = ProjectId::new_v7();
-        let access = Access::default();
-        let schema = OutputSchema {
-            required_fields: vec![("summary".into(), FieldType::NonEmptyString)],
-            require_citations: true,
-        };
-
-        gw.set_enabled(&admin, true).expect("enable gateway");
-        let local_provider = ProviderInput {
-            id: "assist-model".into(),
-            adapter: ProviderAdapter::OpenAiCompatible,
-            base_url: "http://127.0.0.1:8080".into(),
-            model: "qwen3-1.7b-tara-lora".into(),
-            data_leaves_company: false,
-            model_license: "Apache-2.0".into(),
-            api_key: "local-assist-internal-key".into(),
-        };
-        let summary = gw
-            .set_provider(&admin, &local_provider)
-            .expect("register assist-model");
-        assert!(!summary.data_leaves_company);
-        assert_eq!(summary.model_license, "Apache-2.0");
-        assert_eq!(summary.adapter, ProviderAdapter::OpenAiCompatible);
-
-        gw.set_policy(
-            &admin,
-            AiFeature::ThreatSuggestions,
-            ProjectClassification::Restricted,
-            PolicyRule {
-                enabled: true,
-                provider_id: "assist-model".into(),
-                allow_external_data: false,
-            },
-        )
-        .expect("set policy");
-
-        // 1. Blocked when the golden gate is attached and has not passed yet.
-        gw.set_golden_gate(&admin, Some(GoldenGate::default()))
-            .expect("attach empty gate");
-        let blocked_gate = gw
-            .invoke_with_prompt_version(
-                &admin,
-                project_id,
-                ProjectClassification::Restricted,
-                AiFeature::ThreatSuggestions,
-                &project,
-                &access,
-                "Suggest threats for Brake ECU.",
-                "v1",
-                &schema,
-                1_700_000_000_001,
-            )
-            .await;
-        assert_eq!(blocked_gate, Err(AiGatewayError::GoldenGateBlocked));
-
-        // 2. Accepted on Restricted project once the golden gate passes for this version.
-        let mut passed_gate = GoldenGate::default();
-        let shortfalls = passed_gate.record(
-            GoldenVersion {
-                feature: AiFeature::ThreatSuggestions.as_str().into(),
-                prompt: "v1".into(),
-                model: "assist-model/qwen3-1.7b-tara-lora".into(),
-            },
-            Score {
-                expected: 3,
-                produced: 3,
-                matched: 3,
-                rated: 3,
-                agreed: 3,
-                unresolved: 0,
-            },
-            Thresholds {
-                recall: 667,
-                precision: 667,
-                rating_agreement: 667,
-            },
-        );
-        assert!(shortfalls.is_empty());
-        gw.set_golden_gate(&admin, Some(passed_gate))
-            .expect("attach passing gate");
-
-        let ok = gw
-            .invoke_with_prompt_version(
-                &admin,
-                project_id,
-                ProjectClassification::Restricted,
-                AiFeature::ThreatSuggestions,
-                &project,
-                &access,
-                "Suggest threats for Brake ECU.",
-                "v1",
-                &schema,
-                1_700_000_000_002,
-            )
-            .await
-            .expect("local Apache-2.0 assist-model with passing gate should succeed");
-        assert_eq!(ok.provider_id, "assist-model");
-        assert_eq!(ok.model, "qwen3-1.7b-tara-lora");
-        assert_eq!(ok.citations, vec![asset_vid]);
-
-        // 3. Blocked on Restricted project when data_leaves_company is true (even if policy tries to allow external data).
-        let external_provider = ProviderInput {
-            data_leaves_company: true,
-            ..local_provider
-        };
-        gw.set_provider(&admin, &external_provider)
-            .expect("update provider to external");
-        gw.set_policy(
-            &admin,
-            AiFeature::ThreatSuggestions,
-            ProjectClassification::Restricted,
-            PolicyRule {
-                enabled: true,
-                provider_id: "assist-model".into(),
-                allow_external_data: true,
-            },
-        )
-        .expect("update policy");
-
-        let blocked_egress = gw
-            .invoke_with_prompt_version(
-                &admin,
-                project_id,
-                ProjectClassification::Restricted,
-                AiFeature::ThreatSuggestions,
-                &project,
-                &access,
-                "Suggest threats for Brake ECU.",
-                "v1",
-                &schema,
-                1_700_000_000_003,
-            )
-            .await;
-        assert_eq!(blocked_egress, Err(AiGatewayError::DataEgressBlocked));
-    }
+    let text = text
+        .and_then(Value::as_str)
+        .ok_or_else(|| remote("provider response missing text content"))?;
+    // Some local servers leave the model's reasoning in front of the answer.
+    let answer = text.rsplit_once("</think>").map_or(text, |(_, rest)| rest);
+    Ok(answer.trim().to_owned())
 }

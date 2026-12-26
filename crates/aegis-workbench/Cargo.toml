@@ -26,6 +26,7 @@ tokio.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+aegis-auth.workspace = true
 aegis-license = { workspace = true, features = ["issuer"] }
 tokio-stream.workspace = true
 

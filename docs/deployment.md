@@ -154,7 +154,8 @@ service-account token digests, and server-side AI gateway providers/policies
 across server restarts, set both:
 
 - `AEGIS_STATE_DIR`: directory path where the server writes atomic `0600` state
-  files (`connectors.json`, `service_accounts.json`, `ai_gateway.json`).
+  files (`connectors.json`, `service_accounts.json`, `ai_gateway.json`). The
+  server also reads `ai_golden_gate.json` here, which `aegis-golden` writes.
 - `AEGIS_SECRET_KEY`: 64-character hex string (256-bit master key) derived via
   HKDF-SHA-256 into domain-separated AES-256-GCM subkeys for connector
   credentials and AI provider API keys at rest. Generate one with
@@ -164,29 +165,56 @@ The server refuses to start if `AEGIS_STATE_DIR` is set without
 `AEGIS_SECRET_KEY`, and never writes plaintext API keys, Jira tokens, or
 service-account bearer secrets to disk.
 
-## Local AI assist model sidecar (optional, D12)
+## Local language model (optional, D12)
 
-Not part of release 1.0: no screen in 1.0 uses the assist model.
+Not part of release 1.0. On a server project the desktop app offers "Find what is missing" for
+threat scenarios, damage scenarios and attack trees: the model proposes what the analysis does not
+have yet, each with its reason. "Improve the reasons" writes why the threats and damage scenarios
+that are there belong in the analysis. People accept or reject every proposal. The buttons appear
+after an administrator has switched the AI features on. There is no screen for the settings yet;
+provider and policies are set through the admin API.
 
-To run an Apache-2.0 small model (e.g., Qwen3-1.7B or Qwen3-4B 4-bit GGUF)
-locally with zero cloud egress, layer `deploy/compose.assist.yaml` on top of
-`deploy/compose.yaml`:
+`deploy/compose.assist.yaml` adds a language model on the same host, so that no project data
+leaves it:
 
-```sh
-docker compose -f deploy/compose.yaml -f deploy/compose.assist.yaml --env-file deploy/.env up --build
-```
+1. Put the model files into `deploy/models` (or the folder in `AEGIS_ASSIST_MODELS_DIR`). The
+   recommended model is Qwen4-35B-A3B (Apache-2.0), files `Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf`
+   and `…-00002-of-00002.gguf` (21.3 GB together, from `unsloth/Qwen4-35B-A3B-GGUF`);
+   `tools/assist-model/RESULTS.md` has the measurement. Plan a graphics card with 24 GB, or 32 GB
+   of memory for the model alone.
+2. Set `AEGIS_SECRET_KEY` and `AEGIS_ASSIST_API_KEY` in `deploy/.env`.
+3. Start:
 
-- `assist-model` (built from `deploy/Dockerfile.assist-model`, non-root user,
-  read-only rootfs, `/health` healthcheck) joins **only** the `backend`
-  network (`internal: true`) and publishes no host ports, enforcing
-  `data_leaves_company = false` at the network boundary.
-- Mount your Apache-2.0 GGUF weights read-only via `AEGIS_ASSIST_MODELS_DIR`
-  (default `./models`, mounted at `/models:ro`); weights are never baked into
-  the image or committed to git.
-- Register the provider in `AiGateway` with `adapter = OpenAiCompatible`,
-  `data_leaves_company = false`, `model_license = "Apache-2.0"`, and pass
-  `aegis-golden` before enabling it on `Restricted` projects. See
-  `tools/assist-model/README.md` for MLX QLoRA training and evaluation.
+   ```sh
+   docker compose -f deploy/compose.yaml -f deploy/compose.assist.yaml --env-file deploy/.env up --build
+   ```
+
+4. Measure the model on this host. This writes the gate file without which the server refuses
+   every AI feature:
+
+   ```sh
+   docker compose -f deploy/compose.yaml -f deploy/compose.assist.yaml --env-file deploy/.env \
+     exec -e AEGIS_AI_API_KEY="$AEGIS_ASSIST_API_KEY" server /usr/local/bin/aegis-golden \
+     --mode live --url http://127.0.0.1:8080 --provider-id assist-model --model qwen4-35b-a3b \
+     --gate-file /var/lib/aegis/ai_golden_gate.json
+   ```
+
+5. Restart the server (`... restart server assist-link`); it reads the file at start.
+6. Register the provider with the settings at the top of `compose.assist.yaml`, and allow the
+   features you want for each project classification.
+
+- The model container is only on the `backend` network (`internal: true`) and publishes no port.
+  The server speaks cleartext HTTP to its own loopback address only; the `assist-link` container
+  forwards from there to the model.
+- An approval counts for one feature, prompt version, provider ID and model name. After a server
+  update that changes a prompt, or with another model, repeat steps 4 and 5.
+- With a graphics card of about the speed of an Apple M2 Max, eight ideas take about 20 seconds,
+  and up to a minute when several people ask at once. Without one an answer can take minutes. A
+  call ends after 5 minutes.
+- With an NVIDIA card set `AEGIS_ASSIST_LLAMA_TAG=server-cuda` before the build and give the
+  `assist-model` container the card (`gpus: all` in an override file).
+- The gate counts facts. People still review every proposal
+  (`docs/ai-model-playbook.md`, section 3).
 
 ## Hybrid Post-Quantum TLS & Certificates (ADR 0077)
 

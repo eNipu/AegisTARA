@@ -1,0 +1,127 @@
+{
+ "missed_reasons-smart-lock-threats": {
+  "reasons": [
+   {
+    "key": "Phone-as-key relayed from a distance",
+    "why": "The lock accepts a phone as a key over BLE, and the app is the only way to reach the lock from outside the home. Anyone who can impersonate a phone on the BLE link can unlock the door, and the lock has no way to tell a real phone from a fake one. The attacker gains entry to a home they are not invited to, and the owner is harmed by the loss of control over the door they have locked."
+   },
+   {
+    "key": "Someone else's door unlocked through the cloud",
+    "why": "The lock cloud is the only place where remote unlock commands are issued, and the bridge relays those commands to the lock over BLE. Whoever controls the cloud account can issue a command that reaches the lock, and the lock has no way to tell a genuine command from a forged one. The attacker gains entry to a home they are not invited to, and the owner is harmed by the loss of control over the door they have locked."
+   },
+   {
+    "key": "Keys read out of a lock",
+    "why": "The lock's identity key and the public keys of every enrolled phone are kept on the lock unit, and the lock authenticates every phone that connects over BLE. If those keys are read out, an attacker can impersonate a phone and unlock the door, and the owner is harmed by the loss of control over the door they have locked."
+   },
+   {
+    "key": "Lock firmware replaced",
+    "why": "The lock unit runs on four AA cells for about a year and is reachable over USB-C for emergency power and service, and the bridge is the only way to reach the lock's firmware. If the firmware is replaced, the lock can be made to behave in ways the owner never intended, and the owner is harmed by the loss of control over the door they have locked."
+   },
+   {
+    "key": "Lock made unusable",
+    "why": "The lock unit is reachable over USB-C for emergency power and service, and the bridge is the only way to reach the lock's firmware. If the bridge is taken away or the firmware is corrupted, the lock stops working and the owner is harmed by the loss of the door they have locked."
+   },
+   {
+    "key": "PIN or guest card copied",
+    "why": "The outdoor keypad accepts PINs and NFC cards over BLE, and the lock authenticates them before unlocking. If a PIN or card is copied, an attacker can impersonate a guest or a visitor and unlock the door, and the owner is harmed by the loss of control over the door they have locked."
+   },
+   {
+    "key": "Access history exposed",
+    "why": "The lock cloud keeps the access history, and the bridge relays lock events and battery state to it. If that history is exposed, the owner is harmed by the loss of the record of who opened the door, and the family is harmed by the exposure of their comings and goings."
+   },
+   {
+    "key": "Openings made untraceable",
+    "why": "The lock cloud keeps the access history, and the bridge relays lock events to it. If an opening is made untraceable, the owner is harmed by the loss of the record of who opened the door, and the family is harmed by the exposure of their comings and goings."
+   }
+  ]
+ },
+ "missed_damages-smart-lock-0": {
+  "damages": [
+   {
+    "asset": "Unlock command",
+    "name": "Guests locked out of the home",
+    "why": "If the BLE relay from the bridge to the lock is cut or the lock's BLE is disabled, the owner cannot unlock the door from inside, and the alarm monitoring service cannot reach the door contact. The harm falls on the owner and the people who are locked in, and the lock is the only way to get in."
+   },
+   {
+    "asset": "Lock firmware",
+    "name": "The lock stops working and cannot be fixed",
+    "why": "A firmware update that is not properly signed or that is backdoored lands on the bridge or the lock, and the lock then refuses to accept any command, including the emergency USB-C service. The owner is left with a lock that cannot be opened and cannot be repaired, and the lock is the only way to get in."
+   },
+   {
+    "asset": "Device and owner keys",
+    "name": "A stranger impersonates the owner and takes the house",
+    "why": "If the lock's identity key or the public keys of every enrolled phone are stolen, an attacker can sign remote unlock commands as the owner and take the house. The harm is the loss of the home and the owner's identity, and the lock is the only way to prove who is at the door."
+   },
+   {
+    "asset": "PIN codes and card identifiers",
+    "name": "A stranger learns who is in the house",
+    "why": "If the PIN codes and card identifiers are stolen from the outdoor keypad, an attacker can impersonate a guest or a visitor and enter the house. The harm is the exposure of the people who live in the house and the loss of the home."
+   },
+   {
+    "asset": "Access history",
+    "name": "A stranger learns who has been in the house",
+    "why": "If the access history is exposed, an attacker can learn who has been in the house and when, which is a privacy harm to the people who live in the house and to the owner."
+   }
+  ]
+ },
+ "missed_threats-smart-lock-0": {
+  "threats": [
+   {
+    "damage": "new",
+    "key": "Unlock command / elevation-of-privilege",
+    "name": "BLE relayed from the bridge to the lock",
+    "story": "An attacker who has compromised the home Wi-Fi or the bridge relays a remote unlock command from the lock cloud to the lock over the BLE link, bypassing the app entirely.",
+    "why": "The bridge is the only path from the cloud to the lock, and the lock accepts BLE commands without checking the source, so a compromised bridge can unlock any lock it is connected to."
+   },
+   {
+    "damage": "new",
+    "key": "Lock firmware / tampering",
+    "name": "Firmware update over the USB-C service port",
+    "story": "An attacker who reaches the lock on the inside of the door plugs a device into the USB-C emergency power and service pads and pushes a firmware update over the service interface.",
+    "why": "The USB-C pads are reachable from inside the door and the lock accepts firmware over them, so anyone who can reach the lock can replace the firmware without touching the BLE or bridge."
+   },
+   {
+    "damage": "new",
+    "key": "Locking function / denial-of-service",
+    "name": "BLE jamming at the door",
+    "story": "An attacker standing at the front door with a BLE jammer or a phone that emits a strong BLE signal blocks the lock's BLE link while the owner is trying to unlock.",
+    "why": "The lock's BLE is the only way in and out, and the analysis assumes the door is reachable, so a jammer stops the owner from unlocking and also blocks the lock from reporting."
+   },
+   {
+    "damage": "new",
+    "key": "Device and owner keys / information-disclosure",
+    "name": "Key extraction from the lock's microcontroller",
+    "story": "An attacker who has opened the lock's case or removed the bolt sensor reads the device identity key and the public keys of every enrolled phone from the microcontroller.",
+    "why": "The lock's identity key and the public keys are stored in the microcontroller that is reachable from inside the door, so anyone who can open the lock can copy them."
+   },
+   {
+    "damage": "new",
+    "key": "Unlock command / elevation-of-privilege",
+    "name": "PIN code guessed at the keypad",
+    "story": "An attacker who is near the front door tries PINs on the outdoor keypad and finds a valid one, then uses it to open the door.",
+    "why": "The keypad is weatherproof and reachable from the outside, and the analysis assumes the owner keeps a mechanical key outside, so a guessed PIN is a way in without any lock."
+   },
+   {
+    "damage": "new",
+    "key": "Locking function / denial-of-service",
+    "name": "BLE interference from the bridge",
+    "story": "An attacker who has taken the bridge or is near it emits a strong BLE signal that the lock's microcontroller accepts as a command, so the lock either unlocks or stays locked.",
+    "why": "The bridge relays commands to the lock over BLE and the lock accepts BLE commands without checking the source, so a signal from the bridge can be used to force the lock to open or close."
+   },
+   {
+    "damage": "new",
+    "key": "Access history / repudiation",
+    "name": "History rewritten in the cloud",
+    "story": "An attacker who has compromised the lock cloud or the bridge edits the access history for a particular lock, removing or adding entries that show who opened it.",
+    "why": "The access history is stored in the lock cloud and the bridge relays it, so whoever controls the cloud can change the record of who opened the door."
+   },
+   {
+    "damage": "new",
+    "key": "Unlock command / elevation-of-privilege",
+    "name": "NFC card cloned at the keypad",
+    "story": "An attacker who has taken the outdoor keypad or is near it reads the NFC card identifiers and clones them, then uses the cloned cards to open the door.",
+    "why": "The keypad reads NFC cards and the analysis assumes the card identifiers are kept confidential, so a cloned card is indistinguishable from a genuine one."
+   }
+  ]
+ }
+}

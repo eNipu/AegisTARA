@@ -64,7 +64,7 @@ use aegis_server::accounts::{
     Retention, spawn_purger,
 };
 use aegis_server::ai_gateway::audit::AiAuditRetention;
-use aegis_server::ai_gateway::{AiGateway, GatewayKey};
+use aegis_server::ai_gateway::{ANSWER_TIMEOUT, AiGateway, GatewayKey};
 use aegis_server::auth::Principal;
 #[cfg(feature = "dev-auth")]
 use aegis_server::auth_layer::DevAuthn;
@@ -74,6 +74,8 @@ use aegis_server::auth_layer::{
 use aegis_server::config::ServerConfig;
 use aegis_server::connector::ConnectorRegistry;
 use aegis_server::connector::secret::SecretKey;
+use aegis_server::golden::Gate;
+use aegis_server::golden_harness::builtin_suite;
 use aegis_server::license::system_clock_arc;
 use aegis_server::methodologies::Methodologies;
 use aegis_server::pb::get_login_options_response::Method;
@@ -566,6 +568,7 @@ async fn start<S: ProjectStore>(
             )
         }
     };
+    let ai_http = HyperClient::new().with_timeout(ANSWER_TIMEOUT);
     let (connectors, service_accounts, ai_gateway) = match state_dir {
         Some(dir) => {
             std::fs::create_dir_all(&dir)
@@ -583,18 +586,23 @@ async fn start<S: ProjectStore>(
             .map_err(|e| format!("service account state load failed: {e}"))?;
             let ai_gateway = AiGateway::with_backing_file(
                 dir.join("ai_gateway.json"),
-                HyperClient::new(),
+                ai_http,
                 gateway_key,
                 AiAuditRetention::default(),
             )
-            .map_err(|e| format!("AI gateway state load failed: {e}"))?;
+            .map_err(|e| format!("AI gateway state load failed: {e}"))?
+            // Without this file every AI feature is refused.
+            .with_golden_gate(Gate::load(
+                &dir.join("ai_golden_gate.json"),
+                &builtin_suite()?.suite_version,
+            )?);
             tracing::info!(dir = %dir.display(), "admin state persistence enabled");
             (connectors, service_accounts, ai_gateway)
         }
         None => (
             ConnectorRegistry::new(connector_key, service.event_log().cloned()),
             ServiceAccountStore::new(service.event_log().cloned()),
-            AiGateway::new(HyperClient::new(), gateway_key, AiAuditRetention::default()),
+            AiGateway::new(ai_http, gateway_key, AiAuditRetention::default()),
         ),
     };
     service = service

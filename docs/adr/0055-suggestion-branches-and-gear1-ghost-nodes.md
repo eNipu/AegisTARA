@@ -1,6 +1,6 @@
 # ADR 0055: Suggestion branches, ghost nodes, and Aegis-Core Gear 1 desktop integration
 
-- Status: accepted (job 089-suggestion-branches)
+- Status: accepted (job 089-suggestion-branches); section 3 and the confidence and citation shown in section 4 are replaced by ADR 0081
 - Date: 2026-10-28
 - Scope: `aegis-model` (`id.rs`, `op.rs`, `suggest.rs`), `aegis-canvas` (`scene.rs`, `render.rs`), `aegis-client` (`suggest.rs`, `workspace.rs`, `view.rs`, `commands.rs`, `state.rs`, `session.rs`), `aegis-shell` (`ui/widgets.slint`, `ui/app.slint`, `controller.rs`)
 - Rules: R3, R4, R6, D5, D10, P1, P4 in `docs/engineering-standards.md`

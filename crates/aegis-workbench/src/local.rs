@@ -2,9 +2,9 @@
 //! confirmed locally right after it is applied, so nothing stays pending.
 
 use aegis_client::commands::Edit;
-use aegis_client::suggest::{TreeSuggestionAction, review_tree};
+use aegis_client::suggest::{SuggestionAction, SuggestionPlace, review};
 use aegis_client::workspace::{Origin, Workspace, WorkspaceError};
-use aegis_model::{Op, TreeId};
+use aegis_model::Op;
 
 /// The name recorded as the author of local edits: `USER`, else
 /// `USERNAME`, else `"local"`.
@@ -31,19 +31,19 @@ fn done(ws: &mut Workspace, res: Result<(), WorkspaceError>) -> Result<(), Strin
     confirm(ws)
 }
 
-/// Applies a suggestion-branch review action on `tree` and confirms it locally.
+/// Applies a suggestion-branch review action in `place` and confirms it locally.
 ///
 /// # Errors
 ///
 /// The text of the refused review action or op; the project is left as it was.
-pub fn review_tree_suggestions(
+pub fn review_suggestions(
     ws: &mut Workspace,
-    tree: TreeId,
-    action: TreeSuggestionAction,
+    place: SuggestionPlace,
+    action: SuggestionAction,
     actor: &str,
     now_ms: u64,
 ) -> Result<bool, String> {
-    let edited = review_tree(ws, tree, action, actor, now_ms)?;
+    let edited = review(ws, place, action, actor, now_ms)?;
     if edited {
         confirm(ws)?;
     }
