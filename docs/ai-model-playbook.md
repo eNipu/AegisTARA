@@ -7,6 +7,11 @@ standards for training and operating local small open-weight models in AegisTARA
 It implements Decision **D12** (*AI proposes, the deterministic engine computes,
 a human decides*) and Decision **D5** (strict open-source license hygiene).
 
+Two kits exist. `tools/assist-model/missed/` trains and measures what the app asks today:
+threats, damages and attack paths the analyst missed, each with its reason. The scripts in
+`tools/assist-model/` itself train the older `items` shape, which the gateway no longer asks
+for; they stay for comparison with golden suite 1.0.0. Figures: `tools/assist-model/RESULTS.md`.
+
 ---
 
 ## 1. How to Evaluate the Data
@@ -41,9 +46,10 @@ Never start training before auditing the dataset across five measurable dimensio
 
 3. **Deterministic Compiler Verification (`aegis-model`)**
    - For attack-tree and DSL datasets (`tools/aegis-ai`), every candidate tree
-     must pass `aegis_model::AttackTree` DAG/acyclic checks, `Methodology`
+     that is kept must pass `aegis_model::AttackTree` DAG/acyclic checks, `Methodology`
      vocabulary checks, `evaluate(MaxMin)`, and `Project::lint()` with zero
-     errors (`Verifier` pass rate = `100%`).
+     errors. A pass rate measured after this filter is always `100%` and says
+     nothing about the model.
 
 4. **Distribution Balance & Coverage**
    - Measure row counts per feature (`threat_suggestions`, `damage_writer`,
@@ -65,9 +71,10 @@ Never start training before auditing the dataset across five measurable dimensio
 
 1. **1:1 Schema Alignment Between SFT and Inference**
    - Training targets must use the **exact** system prompt, user prompt layout,
-     and JSON output schema used at inference (`AiGateway` / `eval_golden_mlx.py`
-     `prompt v2`).
-   - Empirically in `tools/assist-model/RESULTS.md`, aligning SFT targets from
+     and JSON output schema used at inference. The gateway has the only copy;
+     take them from `aegis-golden --mode prompts`, as `missed/kit.py` does, and
+     never write them down a second time.
+   - On suite 1.0.0 (6 cases, so one answer moves a score by a third), aligning SFT targets from
      mixed schemas (`{"threats":...}`, `{"catalog_ref":...}`) to the unified
      `{"items":[{"key":"...","rating":"..."}],"citations":["..."]}` schema lifted
      `Qwen3-4B-4bit` LoRA from `1/6` valid JSON (`0%` `rating_rationale`) to
@@ -219,15 +226,17 @@ Never start training before auditing the dataset across five measurable dimensio
      and invalid enums that cross-entropy SFT alone under-penalizes.
 
 5. **Constrained / Grammar-Guided Decoding at Serving Time**
-   - Enforce JSON Schema / GBNF grammars (e.g., `llama.cpp` `--grammar` or
-     Outlines / vLLM guided JSON) in production serving so 1.7B–4B models have
-     **mathematically guaranteed** 100% valid JSON, closed rating enums, and
-     citations restricted to the request's `Allowed citations`.
+   - The gateway sends a JSON schema with every request, with the project's own
+     assets, damage scenarios and places as closed lists. This fixes the shape
+     and the names, not the content: an answer that is cut off, repeats the
+     analysis or states an invented number is still refused by the checks after it.
 
 6. **Retrieval-Augmented Generation (RAG) Over Weight Memorization**
    - Keep volatile catalog entries (CAPEC, ATT&CK, EMB3D, company library items,
      CVEs) in `aegis_server::semantic_search` + `LibraryIndex` rather than
-     baking them into weights. Use the model for structured synthesis over
+     baking them into weights. That search uses a hashing embedder, not a neural
+     model: it finds shared words and a built-in list of EN/JA concepts, not
+     meaning in general. Use the model for structured synthesis over
      retrieved context.
 
 ---
@@ -282,23 +291,22 @@ cargo test --manifest-path tools/aegis-ai/Cargo.toml
 ```
 - Must pass `100%` with `0` golden leakage and `0` verifier errors.
 
-### Tier 2 — Deterministic `aegis-golden` Regression Gate (`AI-06`)
+### Tier 2 — `aegis-golden` Regression Gate (`AI-06`)
 ```bash
-uv run --with mlx-lm python tools/assist-model/eval_golden_mlx.py \
-  --model mlx-community/Qwen3-4B-4bit \
-  --adapter-path tools/assist-model/adapters/qwen3-4b-tara-lora \
-  --prompt-version v2 \
-  --out tools/assist-model/data/golden_v2_4b_lora.json
-
-cargo run --locked -p aegis-server --bin aegis-golden -- \
-  --suite builtin --prompt v2 --model qwen3-4b-tara-lora \
-  --mode answers-file --answers tools/assist-model/data/golden_v2_4b_lora.json
+AEGIS_AI_API_KEY=<key of the model server> cargo run --locked -p aegis-server --bin aegis-golden -- \
+  --mode live --url http://127.0.0.1:8080 --provider-id assist-model --model <alias> \
+  --gate-file <AEGIS_STATE_DIR>/ai_golden_gate.json
 ```
-- Per-feature gate thresholds (in thousandths):
-  - `recall >= 667` (`0.667`)
-  - `precision >= 667` (`0.667`)
-  - `rating_agreement >= 667` (`0.667`)
-  - `unresolved_citations == 0` (hard zero — never relaxed)
+The run asks every question of suite 2 through the real gateway and writes the approvals the
+server loads at start. Suite 1.0.0 (`--suite 1.0.0 --mode answers-file`, answers from
+`eval_golden_mlx.py`) stays for comparison only.
+- Thresholds of suite 2, with the number of cases behind them:
+  - open threats, damage drafts, rating reasons, summary, translation (53 cases): `990` for
+    recall and precision, and for ratings where a feature has them. These features keep facts
+    of the engine, so nearly every fact must be there.
+  - missed threats and missed damages (16 cases each): `650` of the hidden parts come back.
+  - missed attack paths (16 cases): `950`, a usable new path for almost every tree.
+  - `unresolved_citations == 0` everywhere (hard zero, never relaxed).
 - Promotion is gated per `(feature, prompt_version, model)`: any change to
   prompt or weights requires a fresh passing run.
 
