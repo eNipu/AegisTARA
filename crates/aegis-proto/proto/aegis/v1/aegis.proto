@@ -772,7 +772,8 @@ message EventInfo {
   string actor = 2;
   // login_ok, login_failed, logout, password_changed, user_created,
   // user_updated, user_deleted, export, project_deleted, baseline_created,
-  // password_login_changed, session_revoked, ai_switched.
+  // password_login_changed, session_revoked, ai_switched,
+  // ai_provider_set, ai_policy_set.
   string kind = 3;
   string target = 4;
   string detail = 5;

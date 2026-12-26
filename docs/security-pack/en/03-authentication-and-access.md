@@ -43,7 +43,8 @@ What the release checklist requires for a customer:
   1 second up to 15 minutes.
 - Throttling per network address: at most 2 login checks at once from one
   address, and after 20 failures from one address that address is slowed
-  down.
+  down. Behind the `Customer` proxy this needs `AEGIS_BEHIND_PROXY=1`, as in
+  the supplied compose file, and a proxy that adds `X-Forwarded-For`.
 - Password hashing runs in a limited pool, so a flood of logins cannot use
   up the server. A login that waits more than 5 seconds for the pool is
   refused.
@@ -83,9 +84,8 @@ to most capable.
 - No project role grants server administration. A server administrator (from
   the company login claim, or the password administrator flag) has every
   permission in every project, without a membership.
-- Membership is per project, by user name. Membership for a group from the
-  identity provider is `Planned`: company login fills no groups in this
-  release, so a group entry matches no one.
+- Membership is per project, by user name or, with company login, by a group
+  that the identity provider lists in the token (`groups` or `roles`).
 - The person who creates a project becomes its owner. A project always keeps
   one owner: the last owner cannot be removed or demoted.
 - The last enabled administrator cannot be removed, disabled or demoted.
@@ -120,7 +120,9 @@ a lock.
 - `Customer` runs the identity provider and its MFA rules.
 - Service tokens (bearer tokens for scripts, issued by an administrator
   through the server's API) exist in the server but are not part of release
-  1.0: the app has no screen for them.
+  1.0: the app has no screen for them. A token can do no more than its scopes
+  and its projects allow, whatever role its account has. It cannot create a
+  project, manage members or administer the server.
 
 ## 3.9 Sources
 

@@ -237,3 +237,143 @@ async fn github_issues_bridge_mirrors_requirements_and_skips_linked() {
 
     server.abort();
 }
+
+/// A service with one project "Brakes", owned by `alice`.
+async fn owned_project() -> (AegisService<MemoryStore>, ServiceAccountStore, String) {
+    let tokens = ServiceAccountStore::new(None);
+    let service = AegisService::new(Arc::new(Registry::new(
+        Arc::new(MemoryStore::new()),
+        Arc::new(Methodologies::builtin().expect("builtin")),
+        Arc::new(fast_config()),
+    )))
+    .with_service_accounts(tokens.clone());
+    let project = service
+        .create_project(by(&Principal::user("alice"), new_project("Brakes")))
+        .await
+        .expect("create project")
+        .into_inner()
+        .project
+        .expect("project")
+        .project_id;
+    (service, tokens, project)
+}
+
+fn new_project(name: &str) -> pb::CreateProjectRequest {
+    pb::CreateProjectRequest {
+        name: name.into(),
+        methodology_key: common::METHODOLOGY.into(),
+    }
+}
+
+fn membership(project: &str, member: &str, role: &str) -> pb::SetMembershipRequest {
+    pb::SetMembershipRequest {
+        project_id: project.into(),
+        member: member.into(),
+        role: role.into(),
+    }
+}
+
+/// The project gives the account a role, the token narrows it: a scope or a
+/// project the administrator left out must stay closed whatever the role is.
+#[tokio::test]
+async fn a_token_can_do_no_more_than_its_scopes_and_projects() {
+    let (service, tokens, project) = owned_project().await;
+    let alice = Principal::user("alice");
+    let other = service
+        .create_project(by(&alice, new_project("Steering")))
+        .await
+        .expect("create project")
+        .into_inner()
+        .project
+        .expect("project")
+        .project_id;
+    for id in [&project, &other] {
+        service
+            .set_membership(by(
+                &alice,
+                membership(id, "local:sa:bridge", "project_owner"),
+            ))
+            .await
+            .expect("make the account an owner");
+    }
+    let token = |scope: &'static str| {
+        let (service, tokens, project) = (&service, &tokens, project.clone());
+        async move {
+            let secret = service
+                .create_service_token(by(
+                    &Principal::admin("root"),
+                    pb::CreateServiceTokenRequest {
+                        name: "bridge".into(),
+                        scopes: vec![scope.into()],
+                        allowed_project_ids: vec![project],
+                        expires_ms: 0,
+                    },
+                ))
+                .await
+                .expect("create token")
+                .into_inner()
+                .secret_token;
+            let now = aegis_server::config::system_clock_ms();
+            tokens.authenticate(&secret, now).expect("auth").principal
+        }
+    };
+    let status = |who: &Principal, id: &str| {
+        let request = pb::GetProjectStatusRequest {
+            project_id: id.into(),
+        };
+        let request = by(who, request);
+        let service = &service;
+        async move { service.get_project_status(request).await.map(|_| ()) }
+    };
+    let lock = |who: &Principal, id: &str| {
+        let request = pb::LockRequest {
+            project_id: id.into(),
+        };
+        let request = by(who, request);
+        let service = &service;
+        async move { service.acquire_lock(request).await.map(|_| ()) }
+    };
+
+    let reader = token("read").await;
+    let writer = token("write").await;
+    status(&reader, &project).await.expect("its own project");
+    let refused = |r: Result<(), tonic::Status>| {
+        let code = r.expect_err("must be refused").code();
+        assert!(
+            matches!(code, Code::PermissionDenied | Code::NotFound),
+            "{code:?}"
+        );
+    };
+    refused(lock(&reader, &project).await);
+    lock(&writer, &project).await.expect("write scope");
+    for who in [&reader, &writer] {
+        refused(status(who, &other).await);
+        refused(lock(who, &other).await);
+        refused(
+            service
+                .set_membership(by(who, membership(&project, "mallory", "project_owner")))
+                .await
+                .map(|_| ()),
+        );
+        refused(
+            service
+                .create_project(by(who, new_project("Mine")))
+                .await
+                .map(|_| ()),
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_last_owner_keeps_the_role() {
+    let (service, _, project) = owned_project().await;
+    let alice = Principal::user("alice");
+    let set = |member: &'static str, role: &'static str| {
+        service.set_membership(by(&alice, membership(&project, member, role)))
+    };
+    let err = set("user:alice", "viewer").await.expect_err("last owner");
+    assert_eq!(err.code(), Code::InvalidArgument);
+    set("user:alice", "project_owner").await.expect("no change");
+    set("user:bob", "project_owner").await.expect("second");
+    set("user:alice", "viewer").await.expect("not the last");
+}

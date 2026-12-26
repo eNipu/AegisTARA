@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use aegis_auth::http::HyperClient;
 use aegis_model::{AssetId, ElementRef, Methodology, Op, OpCodec, Provenance};
+use aegis_server::accounts::{AccountBackend, AuditKind, EventLog, MemoryAccounts};
 use aegis_server::ai_gateway::audit::AiAuditRetention;
 use aegis_server::ai_gateway::{
     AiFeature, AiGateway, AiGatewayError, GatewayKey, PolicyRule, ProjectClassification,
@@ -342,7 +343,10 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
     let gateway = Arc::new(
         AiGateway::new(HyperClient::new(), key, AiAuditRetention::default()).with_golden_gate(gate),
     );
-    let service = AegisService::new(Arc::clone(&registry)).with_ai_gateway(gateway);
+    let events = EventLog::standalone(AccountBackend::Memory(MemoryAccounts::new()));
+    let service = AegisService::new(Arc::clone(&registry))
+        .with_event_log(events.clone())
+        .with_ai_gateway(gateway);
 
     let meth = Arc::new(Methodology::iso21434_r155().expect("iso21434"));
     // Create a project and add one asset with a description.
@@ -475,6 +479,13 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
             .await
             .expect("set_ai_policy");
     }
+
+    let log = events.recent(20).await.expect("events");
+    let of = |kind| log.iter().filter(move |e| e.kind == kind);
+    let provider = of(AuditKind::AiProviderSet).next().expect("logged");
+    assert_eq!(provider.target, "local-mock");
+    assert!(!provider.detail.contains("sk-local-test"));
+    assert_eq!(of(AuditKind::AiPolicySet).count(), 4);
 
     // 1. DraftAiDamage
     let dmg = service

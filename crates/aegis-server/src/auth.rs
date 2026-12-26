@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tonic::{Request, Status};
 
 use crate::identity::UserId;
+use crate::service_accounts::ServiceTokenInfo;
 
 /// How a caller proved who they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +56,9 @@ pub struct Principal {
     /// SSO groups from the access token (`roles` and `groups` claims). Empty
     /// for password and development logins.
     pub groups: Vec<Arc<str>>,
+    /// The service token the caller used, whose scopes and projects limit
+    /// what the caller's role allows. `None` for people.
+    pub token: Option<Arc<ServiceTokenInfo>>,
 }
 
 impl Principal {
@@ -68,6 +72,7 @@ impl Principal {
             admin: false,
             method: AuthMethod::Development,
             groups: Vec::new(),
+            token: None,
         }
     }
 
@@ -81,6 +86,7 @@ impl Principal {
             admin: true,
             method: AuthMethod::Development,
             groups: Vec::new(),
+            token: None,
         }
     }
 
@@ -162,6 +168,7 @@ pub fn dev_interceptor(mut request: Request<()>) -> Result<Request<()>, Status> 
         admin,
         method: AuthMethod::Development,
         groups: Vec::new(),
+        token: None,
     });
     Ok(request)
 }

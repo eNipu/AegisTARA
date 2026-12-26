@@ -39,6 +39,9 @@ services:
         condition: service_healthy
     environment:
       AEGIS_LISTEN: 0.0.0.0:50051
+      # Only the proxy on this host reaches the port (see `ports`). It must send
+      # X-Forwarded-For, or failed logins are not limited per address.
+      AEGIS_BEHIND_PROXY: "1"
       # The password must be URL safe (letters, digits, `-`, `_`, `.`).
       AEGIS_DATABASE_URL: postgresql://aegis:${POSTGRES_PASSWORD}@postgres/aegis
       AEGIS_OIDC_ISSUER: ${AEGIS_OIDC_ISSUER:?set AEGIS_OIDC_ISSUER in deploy/.env}

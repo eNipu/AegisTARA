@@ -49,6 +49,7 @@ async fn main() -> ExitCode {
         user_id: None,
         admin,
         groups: Vec::new(),
+        token: None,
         method: AuthMethod::Password,
     };
     let access = Access::new();

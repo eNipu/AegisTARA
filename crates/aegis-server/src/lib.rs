@@ -44,6 +44,7 @@ pub mod lease;
 pub mod license;
 pub mod mcp;
 pub mod methodologies;
+mod private_file;
 pub mod registry;
 pub mod semantic_search;
 pub mod server;

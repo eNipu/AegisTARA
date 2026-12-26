@@ -6,6 +6,7 @@
 //! | Variable | Default | Meaning |
 //! |---|---|---|
 //! | `AEGIS_LISTEN` | `127.0.0.1:50051` | Address to serve on |
+//! | `AEGIS_BEHIND_PROXY` | `0` | `1` says that only your own proxy can reach this port. The login limits per address then use the last address in `X-Forwarded-For`, which the proxy has to add; without this they count everybody behind the proxy as one |
 //! | `PORT` | unset | Set by hosting platforms (Railway): serve on `0.0.0.0:$PORT` when `AEGIS_LISTEN` is unset |
 //! | `AEGIS_AUTH` | from the variables below | `password`, `oidc`, `both`, or (with `--features dev-auth` on loopback only) `dev` / `development`: how callers log in. `both` is company login plus password login, which an admin can turn off in the app |
 //! | `AEGIS_PASSWORD_LOGIN` | unset | With `both`: `on` or `off` forces the switch at start (the way back in when the company login is broken) |
@@ -641,7 +642,12 @@ async fn start<S: ProjectStore>(
         )),
         None => None,
     };
-    let public = AccountsService::new(accounts, options);
+    let behind_proxy = match var("AEGIS_BEHIND_PROXY").as_deref() {
+        None | Some("0") => false,
+        Some("1") => true,
+        Some(_) => return Err("AEGIS_BEHIND_PROXY must be 1 or 0".to_owned()),
+    };
+    let public = AccountsService::new(accounts, options).behind_proxy(behind_proxy);
     let layer = AuthLayer::new(
         Arc::new(WithServiceTokens {
             inner: mode,

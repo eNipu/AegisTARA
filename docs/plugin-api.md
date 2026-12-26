@@ -13,6 +13,10 @@ loaded into the server or desktop workbench (D20).
      - `read` — read project snapshots (`OpenProject`), status (`GetProjectStatus`), risks (`GetRisks`), and history (`ListHistory`)
      - `propose` — submit proposed edits onto a suggestion branch for human review (default for scripts and AI per D36)
      - `write` — acquire an edit lease (`AcquireLock`) and submit ops (`SubmitOps`) on allowed projects
+     The scopes only narrow. The account also needs a role on each project: add
+     the member `local:sa:<name>` with a role that covers the scope (`viewer`,
+     `reviewer` or `analyst`). A token can never create a project, manage members
+     or administer the server.
    - `allowed_project_ids`: optional list of project UUIDs (empty = all accessible projects)
    - `expires_ms`: optional Unix-epoch millisecond expiration timestamp
 2. The server returns the `aegis_sa_...` secret token **once** and retains only

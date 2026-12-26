@@ -24,7 +24,7 @@ pub mod wave1;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -486,24 +486,6 @@ struct DiskGatewayState {
     policies: Vec<DiskPolicy>,
 }
 
-fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<(), AiGatewayError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| AiGatewayError::Transport(format!("create dir: {e}")))?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| AiGatewayError::Transport(format!("write: {e}")))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    std::fs::rename(&tmp, path).map_err(|e| AiGatewayError::Transport(format!("rename: {e}")))?;
-    Ok(())
-}
-
 /// Server-side AI gateway, **off by default** (AI-01 to AI-05).
 #[derive(Clone)]
 pub struct AiGateway<H> {
@@ -588,7 +570,8 @@ impl<H: HttpClient> AiGateway<H> {
                 .collect(),
         };
         let bytes = serde_json::to_vec_pretty(&disk).map_err(|_| AiGatewayError::Crypto)?;
-        write_atomic_private(path, &bytes)
+        crate::private_file::write(path, &bytes)
+            .map_err(|e| AiGatewayError::Transport(format!("write state: {e}")))
     }
 
     /// Returns whether the gateway is currently enabled.

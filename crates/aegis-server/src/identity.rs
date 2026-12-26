@@ -361,6 +361,7 @@ mod tests {
             admin: false,
             method: AuthMethod::Password,
             groups: Vec::new(),
+            token: None,
         }
     }
 
@@ -372,6 +373,7 @@ mod tests {
             admin: false,
             method: AuthMethod::Oidc,
             groups: Vec::new(),
+            token: None,
         }
     }
 

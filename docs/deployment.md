@@ -24,6 +24,13 @@ design is in `docs/adr/0034-release-scaffolding.md`.
   HTTP/2 and HTTP/1.1 (gRPC-Web) and is bound to the host's loopback by
   default. Proxies that forward only HTTP/1.1 work with gRPC-Web
   (ADR 0036). `GET /healthz` is the health probe.
+- The proxy must add the caller's address to `X-Forwarded-For` (nginx:
+  `grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). The compose
+  file sets `AEGIS_BEHIND_PROXY=1`, which makes the server use the last address
+  in that header for the login limits per address. Without the setting all users
+  look like one address, and a stranger's wrong passwords could lock everybody
+  out for up to 15 minutes. Set it only where nobody but the proxy reaches the
+  port: anybody else could write any address into the header.
 
 ## Steps
 

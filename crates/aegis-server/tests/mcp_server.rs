@@ -17,6 +17,7 @@ fn principal(sub: &str, admin: bool) -> Principal {
         user_id: None,
         admin,
         groups: Vec::new(),
+        token: None,
         method: AuthMethod::Password,
     }
 }

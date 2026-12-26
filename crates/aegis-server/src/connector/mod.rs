@@ -10,7 +10,7 @@ pub mod queue;
 pub mod secret;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use aegis_auth::http::is_loopback_url;
@@ -273,24 +273,6 @@ struct DiskState {
     mappings: Vec<DiskMapping>,
 }
 
-fn write_atomic_private(path: &Path, bytes: &[u8]) -> Result<(), ConnectorError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| ConnectorError::Transport(format!("create dir: {e}")))?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| ConnectorError::Transport(format!("write: {e}")))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    std::fs::rename(&tmp, path).map_err(|e| ConnectorError::Transport(format!("rename: {e}")))?;
-    Ok(())
-}
-
 /// Server-side registry of encrypted connector configs and per-project mappings.
 #[derive(Clone)]
 pub struct ConnectorRegistry {
@@ -376,7 +358,8 @@ impl ConnectorRegistry {
                 .collect(),
         };
         let bytes = serde_json::to_vec_pretty(&disk).map_err(|_| ConnectorError::Crypto)?;
-        write_atomic_private(path, &bytes)
+        crate::private_file::write(path, &bytes)
+            .map_err(|e| ConnectorError::Transport(format!("write state: {e}")))
     }
 
     fn require_admin(principal: &Principal) -> Result<(), ConnectorError> {

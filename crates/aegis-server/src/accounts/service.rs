@@ -6,9 +6,10 @@
 //! therefore never read a [`Principal`](crate::Principal) and never return
 //! anything but login options and the caller's own new session.
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
-use tonic::metadata::MetadataValue;
+use tonic::metadata::{MetadataMap, MetadataValue};
 use tonic::{Code, Request, Response, Status};
 
 use super::{AccountError, Accounts, UserRecord};
@@ -69,6 +70,7 @@ impl LoginOptions {
 pub struct AccountsService {
     accounts: Option<Arc<Accounts>>,
     options: LoginOptions,
+    behind_proxy: bool,
 }
 
 impl AccountsService {
@@ -76,7 +78,24 @@ impl AccountsService {
     /// refused.
     #[must_use]
     pub fn new(accounts: Option<Arc<Accounts>>, options: LoginOptions) -> Self {
-        AccountsService { accounts, options }
+        AccountsService {
+            accounts,
+            options,
+            behind_proxy: false,
+        }
+    }
+
+    /// Says that every connection comes from the operator's own proxy, which
+    /// adds the caller's address to `X-Forwarded-For`. Without this the login
+    /// limits per address count all users as one, so a stranger's failures
+    /// would lock everybody out.
+    ///
+    /// Only for a port that nobody but the proxy can reach: anybody else could
+    /// write any address there.
+    #[must_use]
+    pub fn behind_proxy(mut self, yes: bool) -> Self {
+        self.behind_proxy = yes;
+        self
     }
 
     /// The service ready to mount, with the request size cap (R6).
@@ -85,6 +104,16 @@ impl AccountsService {
         pb::accounts_server::AccountsServer::new(self)
             .max_decoding_message_size(MAX_LOGIN_REQUEST_BYTES)
     }
+}
+
+/// The address the proxy next to this server saw: the last one in
+/// `X-Forwarded-For`. The ones before it are the caller's own words.
+fn forwarded_for(metadata: &MetadataMap) -> Option<IpAddr> {
+    let last = metadata.get_all("x-forwarded-for").iter().next_back()?;
+    let text = last.to_str().ok()?.rsplit(',').next()?.trim();
+    // Some proxies add the port.
+    let with_port = || text.parse().map(|a: SocketAddr| a.ip()).ok();
+    text.parse().ok().or_else(with_port)
 }
 
 /// The API view of a user.
@@ -212,7 +241,17 @@ impl pb::accounts_server::Accounts for AccountsService {
         let Some(accounts) = &self.accounts else {
             return Err(password_login_off());
         };
-        let peer = request.remote_addr().map(|a| a.ip());
+        let peer = if self.behind_proxy {
+            let peer = forwarded_for(request.metadata());
+            if peer.is_none() {
+                tracing::warn!(
+                    "the proxy sent no X-Forwarded-For; logins are not limited per address"
+                );
+            }
+            peer
+        } else {
+            request.remote_addr().map(|a| a.ip())
+        };
         let req = request.into_inner();
         let mut session = accounts
             .log_in_from(&req.username, &req.password, &req.client_name, peer)
@@ -224,5 +263,34 @@ impl pb::accounts_server::Accounts for AccountsService {
             expires_in_ms: session.expires_ms.saturating_sub(now),
             user: Some(user_info(&session.user, sessions)),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_address_the_proxy_added_counts() {
+        let of = |lines: &[&'static str]| {
+            let mut md = MetadataMap::new();
+            for line in lines {
+                md.append("x-forwarded-for", MetadataValue::from_static(line));
+            }
+            forwarded_for(&md).map(|ip| ip.to_string())
+        };
+        assert_eq!(of(&["203.0.113.9"]).as_deref(), Some("203.0.113.9"));
+        assert_eq!(
+            of(&["10.0.0.1, 203.0.113.9"]).as_deref(),
+            Some("203.0.113.9")
+        );
+        assert_eq!(
+            of(&["10.0.0.1", "203.0.113.9:4711"]).as_deref(),
+            Some("203.0.113.9")
+        );
+        assert_eq!(of(&["2001:db8::7"]).as_deref(), Some("2001:db8::7"));
+        assert_eq!(of(&["[2001:db8::7]:443"]).as_deref(), Some("2001:db8::7"));
+        assert_eq!(of(&["203.0.113.9, unknown"]), None);
+        assert_eq!(of(&[]), None);
     }
 }
