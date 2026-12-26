@@ -81,9 +81,10 @@ reasons** says why an entry belongs there.
 
 ## Try it
 
-There is no installer yet; the first release is being prepared. Until then,
-build it from source on macOS or Windows with [Rust](https://rustup.rs)
-1.100.1 or newer:
+Download the app for macOS or Windows from the
+[releases page](https://github.com/eNipu/AegisTARA/releases). It is not signed by Apple or
+Microsoft yet, so your system warns the first time you open it. If the page has no
+release yet, or to build it yourself, use [Rust](https://rustup.rs) 1.100.1 or newer:
 
 ```sh
 git clone https://github.com/eNipu/AegisTARA.git
