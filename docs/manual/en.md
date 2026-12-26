@@ -5,6 +5,9 @@ opening a sample project, following a threat's relationships, reading the
 computed risk, editing, saving, and exporting a report. The last section shows
 the same work on a project on your company's server.
 
+New here? Start with [Your first analysis](#your-first-analysis): nine steps from
+an empty project to a report.
+
 - Japanese version: [日本語](ja.md)
 - Screenshot capture record and owner walkthrough: [capture.md](capture.md)
 - Ready-to-open sample projects in this language:
@@ -15,6 +18,82 @@ the same work on a project on your company's server.
 All sample data is fictional: an ECU, a gateway, and a telematics unit with
 synthetic scenarios. No real vehicle, network details, or attack instructions
 are included.
+
+## Your first analysis
+
+Nine steps from an empty project to a report. The pictures show the finished
+demo (**Open the demo** on the start screen), so you can compare. The words on
+the screen come from the rules you choose: *Harm* and *Likelihood* below are
+*Damage scenario* and *Attack feasibility* under ISO/SAE 21434.
+
+Three things work the same everywhere:
+
+- **+** above a table adds a row. **Double-click** a cell to change it.
+- Click a row to see it in the **Inspector** on the right. There you change its
+  **Properties**, use its **Actions**, and link it to others under
+  **Relations** with the small arrow button.
+- **Undo** takes back every step, and **Problems** at the bottom says what is
+  still missing. Whether the analysis is right stays your judgement.
+
+**1. Create the project.** On the start screen choose an empty folder, press
+**New workspace…** and pick the rules for your product, for example the EU
+Cyber Resilience Act.
+
+**2. Draw the product.** On the **Overview**, click **Item definition**.
+**Component** adds a box: one for each device, app or service. Select a box and
+use **Connect** to draw the data that flows to another one, and **Trust
+boundary** to frame what belongs together. The **Text** page is for the
+description, the scope and the assumptions.
+
+![The item definition: ten components in three trust boundaries, connected by data flows](screenshots/en/item.png)
+
+**3. List what is worth protecting.** On the **Overview**, click **Assets and
+threats**. Add one row for each asset: a command, a key, a record, a service.
+Choose which **Properties** matter, for example *Authenticity*, and link the
+**Component** it lives in.
+
+**4. Say what would hurt.** On the **Overview**, click **Impact**. Describe what happens to people
+and to the business: "A stranger opens the door", not "the server is hacked".
+Rate the impact, and write the reason in the Inspector.
+
+**5. Add the threats.** Select an asset and choose **Add threat scenario** under
+**Actions**. Give the threat a name and a category, and link it to its
+**Harms**. Add the threat from its asset, because the asset of a threat cannot
+be changed later.
+
+![The assets table with one asset selected; the Inspector shows its properties, the action Add threat scenario, and its links](screenshots/en/asset.png)
+
+**6. Show how the attack works.** Select the threat and choose **Create attack
+tree**. **+ Step** adds what the attacker has to do; **+ OR** groups ways of
+which one is enough, **+ AND** things that are all needed. Select each step and
+rate how likely or how hard it is. The app works out the rest of the tree, and
+**Explain why** names the step that decides.
+
+![An attack tree with three ways to open a display case; each step is rated and the easiest way left is drawn thick](../../site/img/en/tree.png)
+
+**7. Add the controls.** Three links make a control count:
+
+- the attack step says what it **Goes through** (a component or an interface)
+  and its **Attack type**;
+- the control, in the table **Security controls**, is **Applied to** the same
+  component or interface;
+- the control has a limit for that attack type: **Limit another attack type**,
+  then the level that is left for the attacker.
+
+Set the **Status** to *Planned* or *Implemented*. *Risk after controls* now
+drops where the control helps, and nowhere else.
+
+**8. Decide.** On the **Overview**, click **Risk and treatment** and choose the **Treatment** of each
+threat: *Avoid*, *Reduce*, *Share* or *Retain*. Not sure? **What if** shows which
+risks move before you change the project.
+
+![The risk treatment table: every threat with its risk before and after the controls and the decision](screenshots/en/risks.png)
+
+**9. Save and report.** **Save** writes the folder. In **Reports** choose the
+language and the sections, and export as PDF, Word, Excel or HTML (section 7).
+
+Your analysis is in a spreadsheet already? **File** → **Import from Excel…**
+shows a preview before it adds anything.
 
 ## 1. The start screen
 
@@ -113,8 +192,9 @@ is computed for unrated steps or unlinked trees.
 
 ## 6. A reversible edit, undo, save, reopen
 
-1. In a table (for example **Risks** or **Threats**), click a cell, change the
-   value (for example the **Treatment** of a threat), and confirm the edit.
+1. In a table (for example **Risks** or **Threats**), double-click a cell,
+   change the value (for example the **Treatment** of a threat), and confirm the
+   edit.
 2. **Undo** takes the change back; **Redo** applies it again. Every edit is one
    undo step.
 3. **Save** writes the changes into the sample copy's folder.

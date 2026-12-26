@@ -21,7 +21,7 @@ use aegis_workbench::app::{
     Shell, StartConfig, StartScreen, Workbench, apply_appearance, bind_all,
 };
 use aegis_workbench::sample::SAMPLE_NAME;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 
 const DAY: u64 = 86_400;
 
@@ -301,6 +301,18 @@ fn new_workspace_creates_and_opens_an_empty_folder(cx: &mut TestAppContext) {
     w.cx.run_until_parked();
     assert!(is_workspace(&dir));
     assert_eq!(w.folder().as_deref(), Some(dir.as_path()));
+
+    // The Explorer does not list the item definition of an empty project, so
+    // the card of the Overview has to open the page where a component is made.
+    let card = w.cx.debug_bounds("overview-item-card").expect("the card");
+    w.cx.simulate_click(card.center(), Modifiers::default());
+    w.cx.run_until_parked();
+    let page = ExplorerKey::Folder(Owner::Project, Folder::ItemDefinition);
+    let wb = w.workbench().expect("workbench");
+    let tab = w.cx.update(|_, cx| wb.read(cx).item_tab(page).cloned());
+    let tab = tab.expect("the item definition");
+    assert!(w.cx.update(|window, cx| tab.update(cx, |t, cx| t.add_component(window, cx))));
+
     for d in [&dir, &full] {
         let _ = fs::remove_dir_all(d);
     }

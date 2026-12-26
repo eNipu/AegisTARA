@@ -516,6 +516,7 @@ property-duplicate = 複製
 property-copy-suffix = コピー
 property-add-interface = インターフェースを追加
 property-new-interface = 新しいインターフェース
+property-new-threat = 脅威シナリオを追加
 property-new-tree = アタックツリーを作成
 property-reviewed = 確認済みにする
 property-unshare = 共有を解除

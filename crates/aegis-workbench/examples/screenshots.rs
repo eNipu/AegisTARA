@@ -44,7 +44,7 @@ mod mac {
     use gpui::{
         AnyWindowHandle, AppContext as _, Context, Entity, HeadlessAppContext, Window, px, size,
     };
-    use gpui_component::Root;
+    use gpui_component::{Root, WindowExt as _};
 
     /// The start screen with all its examples.
     const START_HEIGHT: f32 = 1500.;
@@ -114,6 +114,8 @@ mod mac {
         };
         cx.update(|cx| {
             gpui_component::init(cx);
+            // The hidden window's clock stands still, so a fade-in would never end.
+            cx.set_reduce_motion(true);
             bind_all(cx);
         });
         // Never connects; without it the start screen has no server part.
@@ -187,6 +189,28 @@ mod mac {
         camera.shot("tree");
         camera.workbench(|w, _, cx| w.select_element(Some(Selection::Threat(threat)), cx));
         camera.shot("inspector-threat");
+        // The steps of the manual's first analysis, drawn on the demo.
+        let asset = camera.workbench(|w, _, _| {
+            let p = w.workspace().project();
+            p.assets().next().expect("an asset").1
+        });
+        let pages = [
+            ("guide-item", Folder::ItemDefinition),
+            ("guide-asset", Folder::Assets),
+            ("guide-risks", Folder::Risks),
+        ];
+        for (name, folder) in pages {
+            camera.workbench(|w, window, cx| {
+                w.open(ExplorerKey::Folder(Owner::Project, folder), window, cx);
+                let picked = (folder == Folder::Assets).then_some(Selection::Asset(asset));
+                w.select_element(picked, cx);
+                if folder == Folder::Risks {
+                    w.run("toggle-inspector", window, cx);
+                }
+            });
+            camera.shot(name);
+        }
+        camera.workbench(|w, window, cx| w.run("toggle-inspector", window, cx));
         // The twist of the demo: the guards cannot be trusted.
         let (tab, guards) = camera.workbench(|w, window, cx| {
             w.run("show-what-if", window, cx);
@@ -218,7 +242,10 @@ mod mac {
             camera.shot(&format!("findings-{name}"));
             camera.workbench(|w, window, cx| assert!(w.apply_findings(window, cx)));
         }
-        camera.workbench(|w, window, cx| w.run("show-reports", window, cx));
+        camera.workbench(|w, window, cx| {
+            window.clear_notifications(cx);
+            w.run("show-reports", window, cx);
+        });
         camera.shot("report");
         camera.workbench(|w, window, cx| w.run("toggle-bottom-dock", window, cx));
         for (name, folder) in [

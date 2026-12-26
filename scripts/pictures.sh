@@ -35,5 +35,8 @@ for language in en ja; do
     cut start 2800x3000+0+0 1400 "$manual/start.png"
     cut sample-overview 2800x1800+0+0 1400 "$manual/overview.png"
     cut sample-tree 2800x1800+0+0 1400 "$manual/attack-tree.png"
+    cut guide-item 1600x770+560+217 1400 "$manual/item.png"
+    cut guide-asset 2240x1411+560+146 1400 "$manual/asset.png"
+    cut guide-risks 2216x905+560+217 1400 "$manual/risks.png"
 done
 echo "ok: pictures in docs/manual/screenshots and site/img"

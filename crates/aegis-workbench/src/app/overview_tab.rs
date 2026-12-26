@@ -30,7 +30,7 @@ use crate::theme::{Tokens, dark, light};
 /// Maps a process-map [`PageGroup`] to the workbench folder that represents it.
 fn folder_for_group(group: PageGroup) -> Folder {
     match group {
-        PageGroup::ItemDefinition => Folder::Components,
+        PageGroup::ItemDefinition => Folder::ItemDefinition,
         PageGroup::Impact => Folder::Damage,
         PageGroup::AssetsThreats => Folder::Assets,
         PageGroup::Feasibility => Folder::Threats,
@@ -252,6 +252,9 @@ impl OverviewTab {
                 .id(("overview-process-card", ix))
                 .when(is_outputs, |d| {
                     d.debug_selector(|| "overview-outputs-card".to_owned())
+                })
+                .when(b.group == PageGroup::ItemDefinition, |d| {
+                    d.debug_selector(|| "overview-item-card".to_owned())
                 })
                 .w(px(195.))
                 .p_2p5()
