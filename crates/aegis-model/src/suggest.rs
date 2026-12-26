@@ -38,6 +38,9 @@ pub const MAX_SUGGESTIONS_PER_BRANCH: usize = 64;
 /// Most citations attached to one [`SuggestionItem`] (R4).
 pub const MAX_CITATIONS_PER_ITEM: usize = 16;
 
+/// Longest [`Citation::Note`]: a few sentences of reasoning.
+pub const MAX_CITATION_NOTE_CHARS: usize = 1_200;
+
 /// Most ops carried by a single [`SuggestionItem`] (R4).
 pub const MAX_OPS_PER_SUGGESTION: usize = 32;
 
@@ -49,6 +52,12 @@ pub enum SuggestionError {
     /// A suggestion item must carry at least one [`Op`].
     #[error("suggestion item has no operations")]
     EmptyOps,
+    /// Every step the app knows for this threat is in the tree already.
+    #[error("there is no further step to suggest for this attack tree")]
+    NothingToSuggest,
+    /// The text a suggestion adds to was changed after it was made.
+    #[error("the text was changed after this suggestion was made; reject it and ask again")]
+    Outdated,
     /// A suggestion item carries more than [`MAX_OPS_PER_SUGGESTION`] operations.
     #[error("suggestion item exceeds the {MAX_OPS_PER_SUGGESTION}-operation limit")]
     TooManyOps,
@@ -61,8 +70,8 @@ pub enum SuggestionError {
     /// A suggestion item carries more than [`MAX_CITATIONS_PER_ITEM`] citations.
     #[error("suggestion item exceeds the {MAX_CITATIONS_PER_ITEM}-citation limit")]
     TooManyCitations,
-    /// A citation note is empty or longer than [`MAX_NAME_CHARS`] characters.
-    #[error("citation note must be between 1 and {MAX_NAME_CHARS} characters")]
+    /// A citation note is empty or longer than [`MAX_CITATION_NOTE_CHARS`].
+    #[error("citation note must be between 1 and {MAX_CITATION_NOTE_CHARS} characters")]
     InvalidCitationNote,
     /// The branch already holds [`MAX_SUGGESTIONS_PER_BRANCH`] items.
     #[error("suggestion branch capacity of {MAX_SUGGESTIONS_PER_BRANCH} items exceeded")]
@@ -86,22 +95,23 @@ pub enum Citation {
     Catalog(CatalogRef),
     /// An existing element in the project.
     Element(ElementRef),
-    /// A short grounded rationale or model confidence tag (1..=[`MAX_NAME_CHARS`] chars).
+    /// A short grounded rationale or model confidence tag
+    /// (1..=[`MAX_CITATION_NOTE_CHARS`] chars).
     Note(Arc<str>),
 }
 
 impl Citation {
     /// Creates a grounded rationale or confidence note citation after checking
-    /// that it is non-blank and at most [`MAX_NAME_CHARS`] characters.
+    /// that it is non-blank and at most [`MAX_CITATION_NOTE_CHARS`] characters.
     ///
     /// # Errors
     ///
     /// Returns [`SuggestionError::InvalidCitationNote`] if `note` is blank or
-    /// longer than [`MAX_NAME_CHARS`] characters.
+    /// longer than [`MAX_CITATION_NOTE_CHARS`] characters.
     pub fn note(note: impl Into<Arc<str>>) -> Result<Self, SuggestionError> {
         let note = note.into();
         let trimmed = note.trim();
-        if trimmed.is_empty() || note.chars().count() > MAX_NAME_CHARS {
+        if trimmed.is_empty() || note.chars().count() > MAX_CITATION_NOTE_CHARS {
             return Err(SuggestionError::InvalidCitationNote);
         }
         Ok(Self::Note(note))
@@ -174,7 +184,7 @@ impl SuggestionItem {
     /// - [`SuggestionError::TooManyOps`] if `ops.len() > MAX_OPS_PER_SUGGESTION`.
     /// - [`SuggestionError::TooManyCitations`] if `citations.len() > MAX_CITATIONS_PER_ITEM`.
     /// - [`SuggestionError::InvalidCitationNote`] if any [`Citation::Note`] is
-    ///   blank or exceeds [`MAX_NAME_CHARS`].
+    ///   blank or exceeds [`MAX_CITATION_NOTE_CHARS`].
     pub fn new(
         id: SuggestionId,
         title: impl Into<Arc<str>>,
@@ -199,7 +209,7 @@ impl SuggestionItem {
         }
         for c in &citations {
             if let Citation::Note(n) = c
-                && (n.trim().is_empty() || n.chars().count() > MAX_NAME_CHARS)
+                && (n.trim().is_empty() || n.chars().count() > MAX_CITATION_NOTE_CHARS)
             {
                 return Err(SuggestionError::InvalidCitationNote);
             }
@@ -354,8 +364,28 @@ fn derive_preview(title: &Arc<str>, ops: &[Op]) -> GhostPreview {
 /// edits, rebasing `index` to `tree.len()` and clamping `position` to the
 /// parent's current child count ensures that independent sibling proposals
 /// apply cleanly in any order.
-fn rebase_and_stamp_op(op: &Op, project: &Project, provenance: Provenance) -> Op {
+///
+/// `Op::SetDescription` and `Op::SetImpactRationale` replace a whole text, so
+/// they must begin with the words that are there now: a suggestion adds to a
+/// text and never drops any of it.
+fn rebase_and_stamp_op(
+    op: &Op,
+    project: &Project,
+    provenance: Provenance,
+) -> Result<Op, SuggestionError> {
     let mut rebased = op.clone().with_provenance(provenance);
+    let replaced = match &rebased {
+        Op::SetDescription { target, text, .. } => Some((project.description(*target), text)),
+        Op::SetImpactRationale { damage, text, .. } => {
+            let idx = project.damage_scenario_idx(damage);
+            let damage = idx.and_then(|idx| project.damage_scenario(idx));
+            Some((damage.map(crate::DamageScenario::impact_rationale), text))
+        }
+        _ => None,
+    };
+    if replaced.is_some_and(|(now, text)| !text.starts_with(now.unwrap_or_default())) {
+        return Err(SuggestionError::Outdated);
+    }
     if let Op::AddTreeNode {
         tree,
         parent,
@@ -374,7 +404,7 @@ fn rebase_and_stamp_op(op: &Op, project: &Project, provenance: Provenance) -> Op
             }
         }
     }
-    rebased
+    Ok(rebased)
 }
 
 /// A branch of proposed [`SuggestionItem`]s kept apart from a [`Project`]
@@ -536,7 +566,7 @@ impl SuggestionBranch {
         let prov = Provenance::new("preview", 0, self.source);
         for item in &self.items {
             for op in &item.ops {
-                let rebased = rebase_and_stamp_op(op, &scratch, prov.clone());
+                let rebased = rebase_and_stamp_op(op, &scratch, prov.clone())?;
                 scratch.apply(rebased)?;
             }
         }
@@ -610,7 +640,7 @@ impl SuggestionBranch {
         let mut scratch = project.clone();
         let mut stamped = Vec::with_capacity(self.items[pos].ops.len());
         for op in &self.items[pos].ops {
-            let rebased = rebase_and_stamp_op(op, &scratch, provenance.clone());
+            let rebased = rebase_and_stamp_op(op, &scratch, provenance.clone())?;
             scratch.apply(rebased.clone())?;
             stamped.push(rebased);
         }
@@ -640,7 +670,7 @@ impl SuggestionBranch {
         let mut stamped = Vec::with_capacity(total_ops);
         for item in &self.items {
             for op in &item.ops {
-                let rebased = rebase_and_stamp_op(op, &scratch, provenance.clone());
+                let rebased = rebase_and_stamp_op(op, &scratch, provenance.clone())?;
                 scratch.apply(rebased.clone())?;
                 stamped.push(rebased);
             }
@@ -867,6 +897,30 @@ mod tests {
         assert_eq!(branch2.reject_all(), 1);
         assert!(branch2.is_empty());
         assert_eq!(project.assets().count(), 0);
+    }
+
+    #[test]
+    fn a_suggested_text_never_drops_words_written_after_it() {
+        let (mut project, tree_id, _) = sample_project_with_tree();
+        let target = ElementRef::Tree(tree_id);
+        let write = |text: &str| Op::SetDescription {
+            target,
+            text: text.into(),
+            provenance: Provenance::human("author", 200),
+        };
+        project.apply(write("My words.")).expect("write");
+        let id = SuggestionId::new_v7();
+        let ops = vec![write("My words.\n\nThe reason.")];
+        let mut branch = SuggestionBranch::new(SuggestionId::new_v7());
+        branch
+            .push(SuggestionItem::new(id, "Unlock doors", ops, Vec::new()).expect("item"))
+            .expect("push");
+        assert!(branch.clone().accept_all(&project, "bob", 300).is_ok());
+
+        project.apply(write("My better words.")).expect("write");
+        let late = branch.accept_one(id, &project, "bob", 300);
+        assert_eq!(late, Err(SuggestionError::Outdated));
+        assert_eq!(branch.len(), 1);
     }
 
     #[test]

@@ -20,7 +20,6 @@ const SAME_IN_JAPANESE: &[&str] = &[
     "company-stride",
     "findings-history",
     "library-facet-stride",
-    "suggestion-note",
     "tree-and",
     // The methodology brings the word.
     "undo-noun-cybersecurity-goal",

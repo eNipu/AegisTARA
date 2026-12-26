@@ -32,8 +32,9 @@ use crate::phrase::Explain as _;
 
 /// Longest wait to establish a connection (R6).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Longest a unary call may take until its answer starts (R6).
-pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longest a unary call may take until its answer starts (R6), see
+/// [`call_limit`](aegis_proto::call_limit).
+pub use aegis_proto::{AI_CALL_TIMEOUT, CALL_TIMEOUT};
 
 /// Which protocol to speak.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,7 +134,8 @@ impl Transport {
                 let mut endpoint = Endpoint::from_shared(url.to_owned())
                     .map_err(|e| ClientError::transport(&e))?
                     .connect_timeout(CONNECT_TIMEOUT)
-                    .timeout(CALL_TIMEOUT)
+                    // The longest of all; `call` limits each by its path.
+                    .timeout(AI_CALL_TIMEOUT)
                     .tcp_nodelay(true)
                     .http2_keep_alive_interval(Duration::from_secs(30))
                     .keep_alive_while_idle(true);
@@ -187,10 +189,16 @@ impl Service<Request<Body>> for Transport {
     }
 
     fn call(&mut self, request: Request<Body>) -> Self::Future {
+        let limit = aegis_proto::call_limit(request.uri().path());
         match self {
             Transport::Grpc(c) => {
                 let fut = c.call(request);
-                Box::pin(async move { fut.await.map_err(Into::into) })
+                Box::pin(async move {
+                    match tokio::time::timeout(limit, fut).await {
+                        Ok(done) => done.map_err(Into::into),
+                        Err(_) => Err(tonic::TimeoutExpired(()).into()),
+                    }
+                })
             }
             Transport::Web { service, origin } => {
                 let mut request = request;
@@ -204,7 +212,7 @@ impl Service<Request<Body>> for Transport {
                 }
                 let fut = service.call(request);
                 Box::pin(async move {
-                    match tokio::time::timeout(CALL_TIMEOUT, fut).await {
+                    match tokio::time::timeout(limit, fut).await {
                         Ok(Ok(response)) => Ok(response.map(Body::new)),
                         Ok(Err(e)) => Err(e.into()),
                         Err(_) => Err("the server did not answer in time".into()),

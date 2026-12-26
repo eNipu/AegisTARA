@@ -1,35 +1,49 @@
-# AegisTARA local small-model inference sidecar (098-assist-model, D12).
+# Local language model for the AI features (098-assist-model, D12).
 #
-# Serves an Apache-2.0 open-weight small model (default: Qwen3-1.7B 4-bit GGUF,
-# or Qwen3-4B 4-bit GGUF) with optional TARA LoRA adapter over an
-# OpenAI-compatible HTTP API (`POST /v1/chat/completions`).
+# Serves a GGUF model over an OpenAI-compatible HTTP API
+# (`POST /v1/chat/completions`). `tools/assist-model/RESULTS.md` has the
+# measurement behind the default model.
 #
 # Build from the repository root:
 #   docker build -f deploy/Dockerfile.assist-model -t aegistara-assist-model .
 #
-# Model weights are NOT baked into the image or tracked in git; mount them
-# read-only at `/models` at runtime (see `deploy/compose.assist.yaml`).
+# Model weights are NOT in the image or in git; mount them read-only at
+# `/models` (see `deploy/compose.assist.yaml`).
 
-FROM ghcr.io/ggml-org/llama.cpp:server
+# For an NVIDIA graphics card: --build-arg LLAMA_CPP_TAG=server-cuda
+ARG LLAMA_CPP_TAG=server
+FROM ghcr.io/ggml-org/llama.cpp:${LLAMA_CPP_TAG}
 
 LABEL org.opencontainers.image.title="aegistara-assist-model" \
-      org.opencontainers.image.description="Local Apache-2.0 OpenAI-compatible TARA assist model sidecar" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.description="Local OpenAI-compatible language model for AegisTARA" \
+      org.opencontainers.image.licenses="MIT"
 
-RUN groupadd --system --gid 10001 assist \
+# socat is for the `assist-link` service of compose.assist.yaml.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends socat \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 assist \
     && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin assist \
     && mkdir -p /models \
     && chown assist:assist /models
 
+# No reasoning: the answers are short texts, and the gateway limits their
+# length. Two requests at a time share one context; the longest question the
+# gateway sends, a large analysis in Japanese, takes about 10,500 tokens of it
+# and its answer at most 4,100.
 ENV LLAMA_ARG_HOST=0.0.0.0 \
     LLAMA_ARG_PORT=8080 \
-    LLAMA_ARG_MODEL=/models/qwen3-1.7b-q4_k_m.gguf \
-    LLAMA_ARG_ALIAS=qwen3-1.7b-tara-lora \
-    LLAMA_ARG_CTX_SIZE=8192
+    LLAMA_ARG_MODEL=/models/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf \
+    LLAMA_ARG_ALIAS=qwen4-35b-a3b \
+    LLAMA_ARG_CTX_SIZE=32768 \
+    LLAMA_ARG_N_PARALLEL=2 \
+    LLAMA_ARG_KV_UNIFIED=1 \
+    LLAMA_ARG_JINJA=1 \
+    LLAMA_ARG_THINK_BUDGET=0
 
 EXPOSE 8080
 
 USER assist
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+HEALTHCHECK --interval=15s --timeout=5s --start-period=600s --retries=5 \
     CMD ["curl", "-fsS", "http://127.0.0.1:8080/health"]

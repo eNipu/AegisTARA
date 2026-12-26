@@ -29,7 +29,7 @@ use aegis_client::sample::can_add_sample;
 use aegis_client::settings::{
     Appearance, Settings, WorkbenchLayout, default_export_dir, write_private_file,
 };
-use aegis_client::suggest::TreeSuggestionAction;
+use aegis_client::suggest::{SuggestionAction, SuggestionPlace};
 use aegis_client::systems::{
     Scope, SystemView, missing_system_names, selection_systems, system_choices, system_rows,
 };
@@ -972,7 +972,7 @@ impl Workbench {
         }
     }
 
-    fn refresh_tables(
+    pub(super) fn refresh_tables(
         &self,
         only: Option<TableId>,
         skip: Option<gpui::EntityId>,
@@ -1658,10 +1658,10 @@ impl Workbench {
         self.changed_skipping(res, None, cx);
     }
 
-    pub(super) fn review_tree_suggestions(
+    pub(super) fn review_suggestions(
         &mut self,
-        tree: aegis_model::TreeId,
-        action: TreeSuggestionAction,
+        place: SuggestionPlace,
+        action: SuggestionAction,
         cx: &mut Context<Self>,
     ) {
         if self.hosted_leaving() || self.refuse_read_only(cx) {
@@ -1669,7 +1669,7 @@ impl Workbench {
         }
         if self.hosted.is_some() {
             if let Err(error) =
-                self.hosted_command(SessionCommand::ReviewTreeSuggestions { tree, action }, cx)
+                self.hosted_command(SessionCommand::ReviewSuggestions { place, action }, cx)
             {
                 self.set_note(Some(error), cx);
             }
@@ -1678,18 +1678,11 @@ impl Workbench {
         }
         if matches!(
             action,
-            TreeSuggestionAction::Accept(_) | TreeSuggestionAction::AcceptAll(_)
+            SuggestionAction::Accept(_) | SuggestionAction::AcceptAll(_)
         ) {
             self.capture_prev_risks();
         }
-        match local::review_tree_suggestions(
-            &mut self.workspace,
-            tree,
-            action,
-            &self.actor,
-            now_ms(),
-            &self.catalog,
-        ) {
+        match local::review_suggestions(&mut self.workspace, place, action, &self.actor, now_ms()) {
             Ok(true) => self.changed(Ok(()), cx),
             Ok(false) => {
                 self.relabel();

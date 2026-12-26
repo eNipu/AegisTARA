@@ -15,7 +15,7 @@ A first release a customer can install and that we can support:
 - **Reports:** HTML, PDF, Word (DOCX) and Excel (XLSX) in English and Japanese, plus a CSV risk register and SVG attack trees.
 - **The server image:** one customer-hosted server with PostgreSQL, password or company (OIDC) sign-in, an offline license, an event log and a hash-chained audit trail; also as an offline bundle for air-gapped sites.
 
-Not in 1.0, although code exists: the AI assistants and gateway, Jira and other server-side connectors, service tokens, composite projects. No menu, setting or manual page offers them (job 243).
+Not in 1.0, although code exists: the AI assistants and gateway, Jira and other server-side connectors, service tokens, composite projects. No menu, setting or manual page offers them (job 243); the AI buttons appear only when an administrator has switched AI on at the server.
 
 ---
 
@@ -48,7 +48,7 @@ The Release 1.0 queue at the top of [`factory/backlog.md`](../factory/backlog.md
 
 ## 4. After 1.0
 
-In backlog order: find in page, back and forward, and smaller screen gaps (255–259); a test plan for the penetration tester (268); the honest Gear-1 evaluation and the assistant golden suite before any AI feature is switched on (248, 249); then the Phase 6 and 7 lines further down the backlog. Company SSO for a specific provider, Polarion and JAMA connectors, and signed installers wait for a customer order or a certificate (`[waiting]` lines).
+In backlog order: find in page, back and forward, and smaller screen gaps (255–259); a test plan for the penetration tester (268); before the AI features are announced, ideas rated by a security analyst, a stored classification for each project and a settings screen (271 to 273; the model and why it was chosen: [`ai-model-history.md`](ai-model-history.md)); then the Phase 6 and 7 lines further down the backlog. Company SSO for a specific provider, Polarion and JAMA connectors, and signed installers wait for a customer order or a certificate (`[waiting]` lines).
 
 ---
 

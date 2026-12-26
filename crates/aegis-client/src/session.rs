@@ -67,7 +67,7 @@ use crate::state::{
     Mode, Notice, NoticeAction, NumbersCheck, PageData, ProjectEntry, ProjectView,
     ServerSettingsView, Severity, SyncView, UserRow, ViewModel,
 };
-use crate::suggest::TreeSuggestionAction;
+use crate::suggest::{SuggestionAction, SuggestionPlace};
 use crate::time::format_ms_lang;
 use crate::undo_label::Label;
 use crate::updates::{UpdateChecker, UpdateError, UpdateOffer, UpdateStatus};
@@ -473,6 +473,9 @@ struct Open {
     /// Cached laid-out scene for `(tree_id, show_residual)`, invalidated on
     /// workspace edits/undo/redo.
     cached_scene: Option<(aegis_model::TreeId, bool, Arc<aegis_canvas::Scene>)>,
+    /// The suggestions that are the model's answer, and its audit entry, until
+    /// the person has decided.
+    asked_model: Option<(aegis_model::SuggestionId, u64)>,
     /// Cached problem counts (blocking, warnings) for the sidebar badge and
     /// the status bar, invalidated on workspace edits/undo/redo.
     cached_lint_count: Option<(usize, usize)>,
@@ -542,6 +545,13 @@ enum Internal<P> {
         epoch: u64,
         result: Result<Vec<pb::BaselineInfo>, ClientError>,
     },
+    Missed {
+        epoch: u64,
+        place: SuggestionPlace,
+        selected_node: Option<aegis_model::NodeId>,
+        result: Result<pb::ProposeAiMissedResponse, ClientError>,
+    },
+    AiDecision(Result<(), ClientError>),
     BaselineCreated {
         epoch: u64,
         result: Result<pb::BaselineInfo, ClientError>,
@@ -884,6 +894,7 @@ impl<P: CredentialProvider> Actor<P> {
                     server_version: info.server_version.clone(),
                     engine_ok,
                     license,
+                    ai_enabled: info.ai_enabled,
                 };
                 self.conn = Some(conn);
                 self.info = Some(info);
@@ -1026,6 +1037,20 @@ impl<P: CredentialProvider> Actor<P> {
                 Ok(_) => {}
                 Err(e) => self.on_failure("Could not load the baselines", &e),
             },
+            Internal::Missed {
+                epoch,
+                place,
+                selected_node,
+                result,
+            } => {
+                if current(&self.open, epoch) {
+                    self.show_missed(place, selected_node, result);
+                }
+            }
+            Internal::AiDecision(Ok(())) => {}
+            Internal::AiDecision(Err(e)) => {
+                self.on_failure("Could not record your decision on the suggestion", &e);
+            }
             Internal::BaselineCreated { epoch, result } => match result {
                 Ok(b) => {
                     self.notice(
@@ -1998,6 +2023,7 @@ impl<P: CredentialProvider> Actor<P> {
                     risks_pending: false,
                     risks_again: false,
                     cached_scene: None,
+                    asked_model: None,
                     cached_lint_count: None,
                     find: None,
                     saved_ms: None,
@@ -2868,7 +2894,7 @@ impl<P: CredentialProvider> Actor<P> {
                 self.pump();
             }
             Command::SuggestTreeNodes => self.suggest_tree_nodes(),
-            Command::ReviewTreeSuggestions { tree, action } => self.review_tree(tree, action),
+            Command::ReviewSuggestions { place, action } => self.review(place, action),
             Command::AcceptSuggestion(index) => self.accept_suggestion(index),
             Command::AcceptAllSuggestions => self.accept_all_suggestions(),
             Command::RejectSuggestion(index) => self.reject_suggestion(index),
@@ -3195,17 +3221,157 @@ impl<P: CredentialProvider> Actor<P> {
         open.ui.selected_node = node;
     }
 
-    fn review_tree(&mut self, tree: TreeId, action: TreeSuggestionAction) {
-        let words = shared(self.config.language);
+    fn review(&mut self, place: SuggestionPlace, action: SuggestionAction) {
         if !self.can_edit() {
             return;
         }
+        let asks = matches!(
+            action,
+            SuggestionAction::Generate { .. } | SuggestionAction::Explain
+        );
+        if asks && self.ask_model(place, action) {
+            return;
+        }
+        self.review_here(place, action);
+    }
+
+    /// Asks the company's model what `place` does not have. False if there is
+    /// no server to ask or no threat the tree belongs to.
+    fn ask_model(&mut self, place: SuggestionPlace, action: SuggestionAction) -> bool {
+        let selected_node = match action {
+            SuggestionAction::Generate { selected_node } => selected_node,
+            _ => None,
+        };
+        let explain = action == SuggestionAction::Explain;
+        let Some(open) = self.open.as_ref().filter(|_| self.conn.is_some()) else {
+            return false;
+        };
+        let (kind, threat, looking) = match place {
+            SuggestionPlace::Threats if explain => (
+                "threat_reasons",
+                String::new(),
+                "Writing reasons for the threats that say least about why they are here.",
+            ),
+            SuggestionPlace::Damages if explain => (
+                "damage_reasons",
+                String::new(),
+                "Writing reasons for the damage scenarios that say least about why they are here.",
+            ),
+            SuggestionPlace::Threats => (
+                "threats",
+                String::new(),
+                "Looking for threats this analysis does not have yet.",
+            ),
+            SuggestionPlace::Damages => (
+                "damages",
+                String::new(),
+                "Looking for damage scenarios this analysis does not have yet.",
+            ),
+            SuggestionPlace::Tree(tree) => {
+                let project = open.ws.project();
+                let idx = project.attack_tree_idx(&tree);
+                let Some((_, threat, _)) = project
+                    .threat_scenarios()
+                    .find(|(_, _, t)| idx.is_some() && t.attack_tree() == idx)
+                else {
+                    return false;
+                };
+                (
+                    "paths",
+                    threat.to_string(),
+                    "Looking for attack paths this tree does not have yet.",
+                )
+            }
+        };
+        let (epoch, id) = (open.epoch, open.id.clone());
+        self.notice(Severity::Info, looking);
+        self.spawn(move |conn| async move {
+            Internal::Missed {
+                epoch,
+                place,
+                selected_node,
+                // A project has no classification yet, so the strictest one:
+                // its data only goes to a model inside the company.
+                result: conn
+                    .propose_ai_missed(&id, "restricted", kind, &threat)
+                    .await,
+            }
+        });
+        true
+    }
+
+    /// Shows the model's ideas. Without them a tree gets the steps of the
+    /// local table; for threats and damage there is no other source.
+    fn show_missed(
+        &mut self,
+        place: SuggestionPlace,
+        selected_node: Option<aegis_model::NodeId>,
+        result: Result<pb::ProposeAiMissedResponse, ClientError>,
+    ) {
+        if !self.can_edit() {
+            return;
+        }
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        let shown = result.map_err(|e| e.phrase()).and_then(|answer| {
+            let branch = crate::suggest::branch_of(&answer, open.ws.project())?;
+            let asked = (branch.id(), answer.audit_id);
+            open.ws
+                .set_suggestions(Some(branch))
+                .map_err(|e| e.phrase())?;
+            Ok(asked)
+        });
+        match shown {
+            Ok(asked) => {
+                open.asked_model = Some(asked);
+                open.cached_scene = None;
+            }
+            Err(reason) if matches!(place, SuggestionPlace::Tree(_)) => {
+                self.notice(
+                    Severity::Info,
+                    Phrase::new("session-suggest-built-in").with_phrase("error", reason),
+                );
+                self.review_here(place, SuggestionAction::Generate { selected_node });
+            }
+            Err(reason) => self.notice(
+                Severity::Warning,
+                Phrase::new("session-suggest-none").with_phrase("error", reason),
+            ),
+        }
+    }
+
+    fn review_here(&mut self, place: SuggestionPlace, action: SuggestionAction) {
+        use SuggestionAction::{Accept, AcceptAll, Explain, Generate, Reject, RejectAll};
         let (user, now) = (&self.config.user, (self.config.clock_ms)());
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        match crate::suggest::review_tree(&mut open.ws, tree, action, user, now, &words) {
+        let branch = open.ws.suggestions().map(|b| (b.id(), b.len()));
+        match crate::suggest::review(&mut open.ws, place, action, user, now) {
             Ok(queued) => {
+                // The first one accepted, or the last one rejected, is the
+                // person's decision on the model's answer.
+                let accepted = match action {
+                    Accept(_) | AcceptAll(_) => Some(true),
+                    RejectAll(_) => Some(false),
+                    Reject(_) => branch.is_some_and(|(_, len)| len == 1).then_some(false),
+                    Generate { .. } | Explain => None,
+                };
+                let decided = accepted.and_then(|accepted| {
+                    let (_, audit) = open
+                        .asked_model
+                        .take_if(|(id, _)| branch.is_some_and(|(b, _)| b == *id))?;
+                    Some((audit, accepted))
+                });
+                if let Some((audit, accepted)) = decided {
+                    self.spawn(move |conn| async move {
+                        Internal::AiDecision(conn.record_ai_decision(audit, accepted).await)
+                    });
+                }
+                let Some(open) = self.open.as_mut() else {
+                    return;
+                };
                 open.cached_scene = None;
                 if queued {
                     open.cached_lint_count = None;
@@ -3220,14 +3386,13 @@ impl<P: CredentialProvider> Actor<P> {
     }
 
     fn suggest_tree_nodes(&mut self) {
-        let words = shared(self.config.language);
         if !self.can_edit() {
             return;
         }
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let branch = match crate::suggest::suggest_tree_nodes(&open.ws, &open.ui, &words) {
+        let branch = match crate::suggest::suggest_tree_nodes(&open.ws, &open.ui) {
             Ok(branch) => branch,
             Err(e) => {
                 self.notice(

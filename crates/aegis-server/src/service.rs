@@ -31,8 +31,10 @@ use crate::accounts::{Accounts, AuditKind, EventLog, UserUpdate, bearer};
 use crate::actor::{MAX_COMPANY_LIBRARY_USES, OpenData, RiskReport};
 use crate::ai_gateway::audit::AiDecision;
 use crate::ai_gateway::{
-    AiFeature, AiGateway, AiGatewayError, PolicyRule, ProjectClassification, ProviderAdapter,
-    ProviderInput, ProviderSummary, translate, wave1,
+    AiFeature, AiGateway, AiGatewayError, AiRequest, PolicyRule, ProjectClassification,
+    ProviderAdapter, ProviderInput, ProviderSummary,
+    missed::{Missed, propose_missed},
+    translate, wave1,
 };
 use crate::auth::{AuthMethod, Principal};
 use crate::connector::jira::{JiraConnector, PushTarget};
@@ -611,6 +613,7 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             engine_semantics_version: engine.engine_semantics,
             protocol_version: engine.protocol_version,
             min_protocol_version: engine.min_protocol_version,
+            ai_enabled: self.ai_gateway.as_ref().is_some_and(|gw| gw.is_enabled()),
         }))
     }
 
@@ -2011,27 +2014,27 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .clone();
         let req = request.into_inner();
         let classification = parse_ai_classification(&req.classification)?;
-        let (project, _) = self.load_project_snapshot(id).await?;
-        let hint = if req.hint.trim().is_empty() {
-            req.asset_name
-        } else {
-            format!("{} ({})", req.asset_name, req.hint)
-        };
+        let (project, meth) = self.load_project_snapshot(id).await?;
         let draft = wave1::draft_damage_scenario(
             &gw,
-            &who,
-            id,
-            classification,
-            &project,
-            &self.access,
-            &hint,
-            crate::config::system_clock_ms(),
+            AiRequest {
+                principal: &who,
+                project_id: id,
+                classification,
+                project: &project,
+                access: &self.access,
+                now_ms: crate::config::system_clock_ms(),
+            },
+            &req.asset_name,
+            &req.hint,
         )
         .await
         .map_err(ai_status)?;
+        let codec = OpCodec::new(meth);
         Ok(Response::new(pb::DraftAiDamageResponse {
-            title: draft.title,
-            description: draft.description,
+            encoded_ops: encode_ops(&codec, &draft.value.ops)?,
+            title: draft.value.title,
+            description: draft.value.description,
             citations: draft.citations,
             audit_id: draft.audit_id,
         }))
@@ -2050,32 +2053,102 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .clone();
         let req = request.into_inner();
         let classification = parse_ai_classification(&req.classification)?;
-        let (project, _) = self.load_project_snapshot(id).await?;
+        let (project, meth) = self.load_project_snapshot(id).await?;
         let draft = wave1::suggest_threats(
             &gw,
-            &who,
-            id,
-            classification,
-            &project,
-            &self.access,
+            AiRequest {
+                principal: &who,
+                project_id: id,
+                classification,
+                project: &project,
+                access: &self.access,
+                now_ms: crate::config::system_clock_ms(),
+            },
             &req.scope_hint,
-            crate::config::system_clock_ms(),
         )
         .await
         .map_err(ai_status)?;
+        let codec = OpCodec::new(meth);
+        let still_open = wave1::still_open(&project, &draft.value);
         Ok(Response::new(pb::SuggestAiThreatsResponse {
+            still_open: u32::try_from(still_open).unwrap_or(u32::MAX),
             suggestions: draft
-                .suggestions
+                .value
                 .into_iter()
-                .map(|s| pb::AiThreatSuggestion {
-                    name: s.name,
-                    stride_category: s.stride_category,
-                    catalog_ref: s.catalog_ref,
-                    rationale: s.rationale,
+                .map(|s| {
+                    Ok(pb::AiThreatSuggestion {
+                        encoded_ops: encode_ops(&codec, &s.ops)?,
+                        name: s.name,
+                        stride_category: s.category,
+                        rationale: s.rationale,
+                        asset_id: s.asset.to_string(),
+                        asset_name: s.asset_name,
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, Status>>()?,
             citations: draft.citations,
             audit_id: draft.audit_id,
+        }))
+    }
+
+    async fn propose_ai_missed(
+        &self,
+        request: Request<pb::ProposeAiMissedRequest>,
+    ) -> Result<Response<pb::ProposeAiMissedResponse>, Status> {
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Read)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
+            .clone();
+        let req = request.into_inner();
+        let classification = parse_ai_classification(&req.classification)?;
+        let what = match &*req.kind {
+            "threats" => Missed::Threats,
+            "damages" => Missed::Damages,
+            "threat_reasons" => Missed::ThreatReasons,
+            "damage_reasons" => Missed::DamageReasons,
+            "paths" => {
+                let invalid = || Status::invalid_argument("invalid threat_id");
+                let uuid = uuid::Uuid::parse_str(&req.threat_id).map_err(|_| invalid())?;
+                Missed::Paths(ThreatId::from_uuid(uuid).map_err(|_| invalid())?)
+            }
+            _ => return Err(Status::invalid_argument("unknown kind of proposal")),
+        };
+        let (project, meth) = self.load_project_snapshot(id).await?;
+        let found = propose_missed(
+            &gw,
+            AiRequest {
+                principal: &who,
+                project_id: id,
+                classification,
+                project: &project,
+                access: &self.access,
+                now_ms: crate::config::system_clock_ms(),
+            },
+            what,
+        )
+        .await
+        .map_err(ai_status)?;
+        let codec = OpCodec::new(meth);
+        Ok(Response::new(pb::ProposeAiMissedResponse {
+            setup_ops: encode_ops(&codec, &found.value.setup)?,
+            ideas: found
+                .value
+                .ideas
+                .into_iter()
+                .map(|idea| {
+                    Ok(pb::AiIdea {
+                        encoded_ops: encode_ops(&codec, &idea.ops)?,
+                        title: idea.title,
+                        about: idea.about,
+                        story: idea.story,
+                        reason: idea.reason,
+                    })
+                })
+                .collect::<Result<_, Status>>()?,
+            audit_id: found.audit_id,
         }))
     }
 
@@ -2093,25 +2166,23 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         let req = request.into_inner();
         let classification = parse_ai_classification(&req.classification)?;
         let (project, _) = self.load_project_snapshot(id).await?;
-        let hint = if req.rating_summary.trim().is_empty() {
-            req.subject_name
-        } else {
-            format!("{} — {}", req.subject_name, req.rating_summary)
-        };
         let draft = wave1::draft_rating_rationale(
             &gw,
-            &who,
-            id,
-            classification,
-            &project,
-            &self.access,
-            &hint,
-            crate::config::system_clock_ms(),
+            AiRequest {
+                principal: &who,
+                project_id: id,
+                classification,
+                project: &project,
+                access: &self.access,
+                now_ms: crate::config::system_clock_ms(),
+            },
+            &req.subject_name,
+            &req.rating_summary,
         )
         .await
         .map_err(ai_status)?;
         Ok(Response::new(pb::DraftAiRatingRationaleResponse {
-            rationale: draft.rationale,
+            rationale: draft.value,
             citations: draft.citations,
             audit_id: draft.audit_id,
         }))
@@ -2133,24 +2204,26 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         let (project, _) = self.load_project_snapshot(id).await?;
         let draft = wave1::draft_report_summary(
             &gw,
-            &who,
-            id,
-            classification,
-            &project,
-            &self.access,
-            crate::config::system_clock_ms(),
+            AiRequest {
+                principal: &who,
+                project_id: id,
+                classification,
+                project: &project,
+                access: &self.access,
+                now_ms: crate::config::system_clock_ms(),
+            },
         )
         .await
         .map_err(ai_status)?;
         Ok(Response::new(pb::DraftAiReportSummaryResponse {
-            summary: draft.summary,
+            summary: draft.value.summary,
             engine_counts: Some(pb::AiEngineCounts {
-                components: draft.engine_counts.components as u64,
-                assets: draft.engine_counts.assets as u64,
-                damage_scenarios: draft.engine_counts.damage_scenarios as u64,
-                threat_scenarios: draft.engine_counts.threat_scenarios as u64,
-                controls: draft.engine_counts.controls as u64,
-                requirements: draft.engine_counts.requirements as u64,
+                components: draft.value.engine_counts.components as u64,
+                assets: draft.value.engine_counts.assets as u64,
+                damage_scenarios: draft.value.engine_counts.damage_scenarios as u64,
+                threat_scenarios: draft.value.engine_counts.threat_scenarios as u64,
+                controls: draft.value.engine_counts.controls as u64,
+                requirements: draft.value.engine_counts.requirements as u64,
             }),
             citations: draft.citations,
             audit_id: draft.audit_id,
@@ -2174,25 +2247,24 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         let (project, meth) = self.load_project_snapshot(id).await?;
         let proposal = translate::translate_element_description(
             &gw,
-            &who,
-            id,
-            classification,
-            &project,
-            &self.access,
+            AiRequest {
+                principal: &who,
+                project_id: id,
+                classification,
+                project: &project,
+                access: &self.access,
+                now_ms: crate::config::system_clock_ms(),
+            },
             target,
             &req.target_lang,
-            crate::config::system_clock_ms(),
         )
         .await
         .map_err(ai_status)?;
         let codec = OpCodec::new(meth);
-        let encoded_op = codec
-            .encode(&proposal.op)
-            .map_err(|e| Status::internal(e.to_string()))?;
         Ok(Response::new(pb::TranslateAiDescriptionResponse {
-            target_lang: proposal.lang,
-            translated_text: proposal.translated_text,
-            encoded_op: encoded_op.into(),
+            encoded_op: encode_op(&codec, &proposal.value.op)?,
+            target_lang: proposal.value.lang,
+            translated_text: proposal.value.translated_text,
             audit_id: proposal.audit_id,
         }))
     }
@@ -2201,7 +2273,7 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         &self,
         request: Request<pb::RecordAiDecisionRequest>,
     ) -> Result<Response<pb::RecordAiDecisionResponse>, Status> {
-        let _who = Principal::of(&request)?;
+        let who = Principal::of(&request)?.clone();
         let gw = self
             .ai_gateway
             .as_ref()
@@ -2212,7 +2284,7 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         } else {
             AiDecision::Rejected
         };
-        if !gw.record_decision(req.audit_id, decision) {
+        if !gw.record_decision(&who, req.audit_id, decision) {
             return Err(Status::not_found("AI audit entry not found"));
         }
         Ok(Response::new(pb::RecordAiDecisionResponse {}))
@@ -2240,6 +2312,17 @@ impl<S: ProjectStore> AegisService<S> {
             .map_err(|e| Status::internal(e.to_string()))?;
         Ok((project, meth))
     }
+}
+
+fn encode_op(codec: &OpCodec, op: &Op) -> Result<bytes::Bytes, Status> {
+    codec
+        .encode(op)
+        .map(Into::into)
+        .map_err(|e| Status::internal(e.to_string()))
+}
+
+fn encode_ops(codec: &OpCodec, ops: &[Op]) -> Result<Vec<bytes::Bytes>, Status> {
+    ops.iter().map(|op| encode_op(codec, op)).collect()
 }
 
 fn ai_provider_info(s: ProviderSummary) -> pb::AiProviderInfo {
@@ -2275,14 +2358,10 @@ fn parse_ai_classification(raw: &str) -> Result<ProjectClassification, Status> {
 }
 
 fn parse_ai_feature(raw: &str) -> Result<AiFeature, Status> {
-    match raw {
-        "damage_writer" => Ok(AiFeature::DamageWriter),
-        "threat_suggestions" => Ok(AiFeature::ThreatSuggestions),
-        "rating_rationale" => Ok(AiFeature::RatingRationale),
-        "report_summary" => Ok(AiFeature::ReportSummary),
-        "translation" => Ok(AiFeature::Translation),
-        _ => Err(Status::invalid_argument("unknown AI feature")),
-    }
+    AiFeature::ALL
+        .into_iter()
+        .find(|f| f.as_str() == raw)
+        .ok_or_else(|| Status::invalid_argument("unknown AI feature"))
 }
 
 fn parse_element_ref(kind: &str, id_str: &str) -> Result<ElementRef, Status> {
@@ -2346,9 +2425,9 @@ fn parse_element_ref(kind: &str, id_str: &str) -> Result<ElementRef, Status> {
 
 fn ai_status(err: AiGatewayError) -> Status {
     match err {
-        AiGatewayError::Disabled | AiGatewayError::GoldenGateBlocked => {
-            Status::failed_precondition(err.to_string())
-        }
+        AiGatewayError::Disabled
+        | AiGatewayError::GoldenGateBlocked
+        | AiGatewayError::NothingToDraft(_) => Status::failed_precondition(err.to_string()),
         AiGatewayError::Forbidden
         | AiGatewayError::PolicyDenied
         | AiGatewayError::DataEgressBlocked => Status::permission_denied(err.to_string()),
@@ -2359,8 +2438,9 @@ fn ai_status(err: AiGatewayError) -> Status {
             Status::unavailable(err.to_string())
         }
         AiGatewayError::SchemaViolation(_)
-        | AiGatewayError::InvalidCitations(_)
-        | AiGatewayError::EngineNumberMismatch(_) => Status::data_loss(err.to_string()),
+        | AiGatewayError::UnsupportedFact(_)
+        | AiGatewayError::OffTopic(_)
+        | AiGatewayError::LostInTranslation(_) => Status::data_loss(err.to_string()),
     }
 }
 

@@ -15,8 +15,9 @@
 //! - [`service`]: the tonic service; maps requests to actors and errors to
 //!   status codes.
 //!
-//! [`golden`] scores AI features against expert answers; no AI feature runs
-//! in the server yet.
+//! [`ai_gateway`] runs the AI features. [`golden`] is the gate in front of
+//! them: a feature runs only with a prompt and model that passed a golden run
+//! ([`golden_live`]).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -27,12 +28,14 @@ pub mod actor;
 pub mod ai_gateway;
 pub mod auth;
 pub mod auth_layer;
+pub mod call_limit;
 pub mod config;
 pub mod connector;
 pub mod error;
 pub mod github_bridge;
 pub mod golden;
 pub mod golden_harness;
+pub mod golden_live;
 pub mod health;
 pub mod identity;
 pub mod ids;

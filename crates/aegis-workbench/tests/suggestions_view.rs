@@ -1,4 +1,4 @@
-//! Headless interaction tests for Gear 1 tree suggestion review.
+//! Headless interaction tests for reviewing suggested attack steps.
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
 use std::rc::Rc;
@@ -6,7 +6,7 @@ use std::rc::Rc;
 use aegis_client::commands::Edit;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::settings::Appearance;
-use aegis_client::suggest::TreeSuggestionAction;
+use aegis_client::suggest::SuggestionAction;
 use aegis_client::view::Selection;
 use aegis_model::{GhostPreview, NodeId, SuggestionId, TreeId};
 use aegis_workbench::app::{Workbench, apply_appearance, bind_all};
@@ -281,7 +281,7 @@ fn read_only_tree_refuses_a_valid_request(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         tab.update(cx, |tab, cx| {
             tab.review_suggestion(
-                TreeSuggestionAction::Generate {
+                SuggestionAction::Generate {
                     selected_node: None,
                 },
                 window,

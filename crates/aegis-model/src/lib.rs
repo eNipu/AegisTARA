@@ -349,8 +349,9 @@ pub use store::{
     inspect_methodology_pin,
 };
 pub use suggest::{
-    Citation, GhostPreview, GhostTreeNode, MAX_CITATIONS_PER_ITEM, MAX_OPS_PER_SUGGESTION,
-    MAX_SUGGESTIONS_PER_BRANCH, SuggestionBranch, SuggestionError, SuggestionItem,
+    Citation, GhostPreview, GhostTreeNode, MAX_CITATION_NOTE_CHARS, MAX_CITATIONS_PER_ITEM,
+    MAX_OPS_PER_SUGGESTION, MAX_SUGGESTIONS_PER_BRANCH, SuggestionBranch, SuggestionError,
+    SuggestionItem,
 };
 pub use system::{SystemSet, SystemUse};
 pub use threat::{

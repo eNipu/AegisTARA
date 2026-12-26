@@ -88,6 +88,7 @@ fn stage_follows_the_connection() {
     let online = ConnectionView::Online {
         server_version: "1".into(),
         engine_ok: true,
+        ai_enabled: false,
         license: None,
     };
     assert_eq!(stage_of(&online), Stage::Online);

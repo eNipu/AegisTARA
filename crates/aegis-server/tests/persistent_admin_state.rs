@@ -10,12 +10,13 @@ use aegis_model::{AssetId, ElementRef, Methodology, Op, OpCodec, Provenance};
 use aegis_server::ai_gateway::audit::AiAuditRetention;
 use aegis_server::ai_gateway::{
     AiFeature, AiGateway, AiGatewayError, GatewayKey, PolicyRule, ProjectClassification,
-    ProviderAdapter, ProviderInput,
+    ProviderAdapter, ProviderInput, prompt,
 };
 use aegis_server::auth::Principal;
 use aegis_server::config::ServerConfig;
 use aegis_server::connector::secret::{ConnectorCredentials, SecretKey};
 use aegis_server::connector::{ConnectorError, ConnectorKind, ConnectorRegistry, ProjectMapping};
+use aegis_server::golden::{Gate, Version};
 use aegis_server::ids::ProjectId;
 use aegis_server::methodologies::Methodologies;
 use aegis_server::pb;
@@ -86,7 +87,7 @@ impl Drop for MockLlm {
 }
 
 impl MockLlm {
-    async fn start(asset_id_str: String) -> Self {
+    async fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
         let handle = tokio::spawn(async move {
@@ -94,7 +95,6 @@ impl MockLlm {
                 let Ok((mut sock, _)) = listener.accept().await else {
                     break;
                 };
-                let asset_id_str = asset_id_str.clone();
                 tokio::spawn(async move {
                     let mut buf = vec![0_u8; 64 * 1024];
                     let Ok(n) = sock.read(&mut buf).await else {
@@ -103,31 +103,14 @@ impl MockLlm {
                     if n == 0 {
                         return;
                     }
-                    let req = String::from_utf8_lossy(&buf[..n]);
-                    let content = if req.contains("Translate the following") {
-                        json!({
-                            "translated_text": "CANバス認証キーの保護"
-                        })
-                    } else if req.contains("executive TARA report summary") {
-                        json!({
-                            "summary": "The system contains 1 asset and 0 threats.",
-                            "citations": [asset_id_str],
-                            "counts": {
-                                "components": 0,
-                                "assets": 1,
-                                "damage_scenarios": 0,
-                                "threat_scenarios": 0,
-                                "controls": 0,
-                                "requirements": 0
-                            }
-                        })
-                    } else {
-                        json!({
-                            "title": "Loss of CAN key confidentiality",
-                            "description": "An attacker extracts the signing key from flash.",
-                            "citations": [asset_id_str]
-                        })
-                    };
+                    // Every text the request's schema asks for.
+                    let content = json!({
+                        "title": "Loss of CAN key confidentiality",
+                        "description": "An attacker extracts the signing key from flash.",
+                        "overview": "The item keeps the keys of a CAN bus.",
+                        "translated_text": "CANバス認証キーの保護",
+                        "T1": "An attacker reads the CAN Auth Key from flash."
+                    });
                     let body = json!({
                         "choices": [{
                             "message": {
@@ -343,11 +326,22 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
         Arc::new(ServerConfig::default()),
     ));
     let key = GatewayKey::from_hex(TEST_KEY_HEX).expect("key");
-    let gateway = Arc::new(AiGateway::new(
-        HyperClient::new(),
-        key,
-        AiAuditRetention::default(),
-    ));
+    // The gate file as `aegis-golden` writes it and the server reads it.
+    let dir = TempDir::new("golden-gate");
+    let file = dir.path().join("ai_golden_gate.json");
+    let measured: Gate = AiFeature::ALL
+        .into_iter()
+        .map(|feature| Version {
+            feature: feature.as_str().into(),
+            prompt: prompt::version(feature),
+            model: "local-mock/test-model".into(),
+        })
+        .collect();
+    measured.save(&file, "2.0.0").expect("save");
+    let gate = Gate::load(&file, "2.0.0").expect("load");
+    let gateway = Arc::new(
+        AiGateway::new(HyperClient::new(), key, AiAuditRetention::default()).with_golden_gate(gate),
+    );
     let service = AegisService::new(Arc::clone(&registry)).with_ai_gateway(gateway);
 
     let meth = Arc::new(Methodology::iso21434_r155().expect("iso21434"));
@@ -412,7 +406,7 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
         .await
         .expect("submit_ops");
 
-    let mock = MockLlm::start(asset_cite.clone()).await;
+    let mock = MockLlm::start().await;
 
     // Default off: DraftAiDamage must fail with FailedPrecondition.
     let err = service
@@ -461,7 +455,12 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
     assert!(listed.enabled);
     assert_eq!(listed.providers.len(), 1);
 
-    for feature in ["damage_writer", "report_summary", "translation"] {
+    for feature in [
+        "damage_writer",
+        "threat_suggestions",
+        "report_summary",
+        "translation",
+    ] {
         service
             .set_ai_policy(authed(
                 pb::SetAiPolicyRequest {
@@ -494,6 +493,7 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
     assert_eq!(dmg.title, "Loss of CAN key confidentiality");
     assert_eq!(dmg.citations, vec![asset_cite]);
     assert!(dmg.audit_id > 0);
+    assert_eq!(dmg.encoded_ops.len(), 2, "the scenario and its description");
 
     // 2. DraftAiReportSummary (verifies exact engine counts)
     let summary = service
@@ -510,6 +510,32 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
     let counts = summary.engine_counts.expect("counts");
     assert_eq!(counts.assets, 1);
     assert_eq!(counts.threat_scenarios, 0);
+    assert!(summary.summary.contains("1 asset, 0 damage scenarios"));
+
+    // Threats come with the ops that add them, for the client to submit.
+    let threats = service
+        .suggest_ai_threats(authed(
+            pb::SuggestAiThreatsRequest {
+                project_id: pid.clone(),
+                classification: "internal".into(),
+                scope_hint: String::new(),
+            },
+            &author(),
+        ))
+        .await
+        .expect("suggest_ai_threats")
+        .into_inner();
+    assert!(!threats.suggestions.is_empty());
+    let first = &threats.suggestions[0];
+    assert_eq!(first.asset_id, asset_id.to_string());
+    assert!(first.name.ends_with(": CAN Auth Key"), "{}", first.name);
+    let ops: Vec<Op> = first
+        .encoded_ops
+        .iter()
+        .map(|raw| codec.decode(raw).expect("decodes"))
+        .collect();
+    assert!(matches!(ops[0], Op::AddThreatScenario { .. }));
+    assert!(matches!(ops[1], Op::SetDescription { .. }));
 
     // 3. TranslateAiDescription (returns unapplied op with Provenance::ai)
     let tr = service

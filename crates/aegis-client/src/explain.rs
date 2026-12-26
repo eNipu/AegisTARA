@@ -11,8 +11,6 @@ mod client;
 mod model;
 mod pack;
 
-pub(crate) use model::kind_id;
-
 use std::io;
 
 use crate::phrase::{Explain, Phrase};

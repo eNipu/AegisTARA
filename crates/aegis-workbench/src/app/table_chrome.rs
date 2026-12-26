@@ -351,6 +351,11 @@ impl TableTab {
 
     pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let th = cx.theme().clone();
+        let tokens = if th.is_dark() {
+            &self.dark
+        } else {
+            &self.light
+        };
         let source_key = if self.source_mode {
             "grid-grid"
         } else {
@@ -413,6 +418,7 @@ impl TableTab {
                 )
             })
             .child(div().flex_1())
+            .children(self.ask_model_buttons(tokens, cx))
             .child(
                 ghost_btn("table-columns")
                     .icon(IconName::Settings2)

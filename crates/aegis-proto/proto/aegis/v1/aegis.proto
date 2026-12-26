@@ -203,6 +203,9 @@ service Aegis {
   rpc DraftAiReportSummary(DraftAiReportSummaryRequest) returns (DraftAiReportSummaryResponse);
   // Proposes a description translation for human review (returns an unapplied op).
   rpc TranslateAiDescription(TranslateAiDescriptionRequest) returns (TranslateAiDescriptionResponse);
+  // Proposes what the analysis may have missed: threats, damage scenarios, or
+  // other ways to carry out one threat, each with its reason.
+  rpc ProposeAiMissed(ProposeAiMissedRequest) returns (ProposeAiMissedResponse);
   // Records whether a human accepted or rejected an AI proposal in the audit log.
   rpc RecordAiDecision(RecordAiDecisionRequest) returns (RecordAiDecisionResponse);
 }
@@ -499,6 +502,8 @@ message GetServerInfoResponse {
   uint32 protocol_version = 7;
   // Oldest wire and operation protocol version accepted for writes.
   uint32 min_protocol_version = 8;
+  // An administrator has switched the AI features on.
+  bool ai_enabled = 9;
 }
 
 message LicenseInfo {
@@ -1010,6 +1015,9 @@ message DraftAiDamageResponse {
   string description = 2;
   repeated string citations = 3;
   uint64 audit_id = 4;
+  // Encoded ops adding the unrated damage scenario and its description with
+  // Provenance::ai, ready for SubmitOps after review.
+  repeated bytes encoded_ops = 5;
 }
 
 message SuggestAiThreatsRequest {
@@ -1019,22 +1027,37 @@ message SuggestAiThreatsRequest {
 }
 
 message AiThreatSuggestion {
+  // Made by the engine from the category and the asset.
   string name = 1;
+  // Key of the threat category in the project's methodology, e.g. "spoofing".
   string stride_category = 2;
-  string catalog_ref = 3;
+  // Was catalog_ref. The server has no catalog records to check one against.
+  reserved 3;
+  // How the attack could happen, written by the model.
   string rationale = 4;
+  // Hyphenated UUID and name of the threatened asset.
+  string asset_id = 5;
+  string asset_name = 6;
+  // Encoded ops adding the threat scenario with the rationale as its description,
+  // with Provenance::ai, ready for SubmitOps after review.
+  repeated bytes encoded_ops = 7;
 }
 
 message SuggestAiThreatsResponse {
   repeated AiThreatSuggestion suggestions = 1;
   repeated string citations = 2;
   uint64 audit_id = 3;
+  // Threats the project still lacks once all suggestions are accepted: one
+  // answer has at most 16, and a text the checks refused is left out.
+  uint32 still_open = 4;
 }
 
 message DraftAiRatingRationaleRequest {
   string project_id = 1;
   string classification = 2;
   string subject_name = 3;
+  // The ratings to explain, "factor: level" by key or label, separated by
+  // ";" or line breaks, e.g. "Expertise: Expert; Equipment: Bespoke".
   string rating_summary = 4;
 }
 
@@ -1084,6 +1107,40 @@ message TranslateAiDescriptionResponse {
   // Encoded Op::SetDescriptionTranslation with Provenance::ai, ready for SubmitOps after review.
   bytes encoded_op = 3;
   uint64 audit_id = 4;
+}
+
+message ProposeAiMissedRequest {
+  string project_id = 1;
+  string classification = 2;
+  // "threats", "damages" or "paths"; "threat_reasons" or "damage_reasons" for
+  // the reasons of entries that say least about why they are there.
+  string kind = 3;
+  // For "paths": hyphenated UUID of the threat scenario to attack.
+  string threat_id = 4;
+}
+
+message AiIdea {
+  // Name of the new threat, damage scenario or way through the attack tree,
+  // or of the entry whose reason this is.
+  string title = 1;
+  // "asset / category", the asset, or the threat it is about.
+  string about = 2;
+  // What happens: the attacker's story, or the steps, one per line. Empty for
+  // a damage scenario, whose reason says it. For the reason of an entry: what
+  // the analyst wrote so far.
+  string story = 3;
+  // Why it belongs in the analysis.
+  string reason = 4;
+  // Encoded ops with Provenance::ai, ready for SubmitOps after review.
+  repeated bytes encoded_ops = 5;
+}
+
+message ProposeAiMissedResponse {
+  repeated AiIdea ideas = 1;
+  // Encoded ops to submit once before those of the first accepted idea: the
+  // empty attack tree of a threat that has none yet. Mostly empty.
+  repeated bytes setup_ops = 2;
+  uint64 audit_id = 3;
 }
 
 message RecordAiDecisionRequest {

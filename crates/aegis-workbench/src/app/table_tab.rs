@@ -11,8 +11,9 @@ use aegis_client::pages::vocabulary_for_lang;
 use aegis_client::review::target_for_selection;
 use aegis_client::table::{Cell, LinkChip, TableRow, table_rows_for_owner, table_source_json};
 use aegis_client::table_filter::{ColumnFilter, TableFilters};
-use aegis_client::view::{ColumnKind, ColumnSpec, Selection, TableId};
+use aegis_client::view::{ColumnKind, ColumnSpec, Selection, SuggestionRow, TableId};
 use aegis_client::workspace::Workspace;
+use aegis_model::SuggestionId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EntityId, FocusHandle, Hsla,
@@ -131,6 +132,8 @@ pub struct TableTab {
     pub(super) notes_only: bool,
     open_targets: OpenTargets,
     _review_sub: Option<Subscription>,
+    pub(super) suggestion_branch: Option<SuggestionId>,
+    pub(super) suggestion_rows: Vec<SuggestionRow>,
     pub(super) filtered_indices: Vec<usize>,
     pub(super) selection: Option<GridSelection>,
     pub(super) editor: Option<ActiveEditor>,
@@ -214,6 +217,8 @@ impl TableTab {
             notes_only: false,
             open_targets: OpenTargets::default(),
             _review_sub: review_sub,
+            suggestion_branch: None,
+            suggestion_rows: Vec::new(),
             filtered_indices,
             selection: None,
             editor: None,
@@ -289,6 +294,7 @@ impl TableTab {
         let selected = self.selected_targets();
         (self.rows, self.all_headings, self.headings) = built;
         self.match_filters(selected);
+        self.rebuild_suggestions(ws);
         if developer_source_enabled && self.source_mode {
             self.source_text = SharedString::from(table_source_json(ws.project(), self.table));
         }
@@ -880,19 +886,27 @@ impl Render for TableTab {
             .children(self.render_chooser(cx))
             .children(self.render_filter_panel(cx))
             .child(
-                v_flex()
-                    .id("table-scroll")
+                h_flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_scroll()
+                    .items_start()
                     .child(
                         v_flex()
-                            .min_w_full()
-                            .w(table_width)
-                            .flex_shrink_0()
-                            .child(header)
-                            .child(body),
-                    ),
+                            .id("table-scroll")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_scroll()
+                            .child(
+                                v_flex()
+                                    .min_w_full()
+                                    .w(table_width)
+                                    .flex_shrink_0()
+                                    .child(header)
+                                    .child(body),
+                            ),
+                    )
+                    .children(self.suggestion_panel(t, cx)),
             )
             .children(self.render_editor_overlay(cx))
     }

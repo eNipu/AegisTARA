@@ -9,6 +9,7 @@
 //! does not depend on rounding.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -189,7 +190,8 @@ pub fn shortfalls(run: Score, need: Thresholds) -> Vec<Shortfall> {
 
 /// A feature as it would run: any change to the prompt or the model makes
 /// another one.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Version {
     /// The feature.
     pub feature: String,
@@ -223,6 +225,65 @@ impl Gate {
     pub fn allows(&self, version: &Version) -> bool {
         self.passed.contains(version)
     }
+
+    /// Reads the versions that passed `suite` from `path`. No file, or one
+    /// written for another suite, allows nothing.
+    ///
+    /// # Errors
+    ///
+    /// When the file is there but cannot be read, so that a damaged file is
+    /// noticed and not taken for an empty one.
+    pub fn load(path: &Path, suite: &str) -> Result<Self, String> {
+        let raw = match std::fs::read(path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(format!("read {}: {e}", path.display())),
+        };
+        let file: GateFile =
+            serde_json::from_slice(&raw).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if file.suite_version != suite {
+            return Ok(Self::default());
+        }
+        Ok(Self {
+            passed: file.passed,
+        })
+    }
+
+    /// Writes the versions that passed `suite` to `path`, whole or not at
+    /// all.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written.
+    pub fn save(&self, path: &Path, suite: &str) -> Result<(), String> {
+        let file = GateFile {
+            suite_version: suite.to_owned(),
+            passed: self.passed.clone(),
+        };
+        let fail = |e: &dyn std::fmt::Display| format!("write {}: {e}", path.display());
+        let json = serde_json::to_vec_pretty(&file).map_err(|e| fail(&e))?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, json).map_err(|e| fail(&e))?;
+        std::fs::rename(&tmp, path).map_err(|e| fail(&e))
+    }
+}
+
+/// A gate that is open for exactly these versions: the ones a golden run is
+/// about to measure.
+impl FromIterator<Version> for Gate {
+    fn from_iter<I: IntoIterator<Item = Version>>(versions: I) -> Self {
+        Self {
+            passed: versions.into_iter().collect(),
+        }
+    }
+}
+
+/// The gate as `aegis-golden` writes it and the server reads it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GateFile {
+    suite_version: String,
+    passed: BTreeSet<Version>,
 }
 
 #[cfg(test)]
@@ -290,6 +351,31 @@ mod tests {
             [Shortfall::Recall, Shortfall::Citations],
             "2 of 3 is under 0.667, and one citation is invented"
         );
+    }
+
+    #[test]
+    fn a_gate_file_counts_only_for_its_own_suite() {
+        let dir = std::env::temp_dir().join(format!("aegis-gate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("ai_golden_gate.json");
+        let _ = std::fs::remove_file(&path);
+        let version = Version {
+            feature: "threats".into(),
+            prompt: "p1".into(),
+            model: "m1".into(),
+        };
+        let none = Gate::load(&path, "2").expect("no file is no approval");
+        assert!(!none.allows(&version));
+
+        let mut gate = none;
+        gate.passed.insert(version.clone());
+        gate.save(&path, "2").expect("save");
+        assert!(Gate::load(&path, "2").expect("load").allows(&version));
+        assert!(!Gate::load(&path, "3").expect("load").allows(&version));
+
+        std::fs::write(&path, "{").expect("damage it");
+        assert!(Gate::load(&path, "2").is_err());
+        std::fs::remove_dir_all(&dir).expect("clean up");
     }
 
     #[test]

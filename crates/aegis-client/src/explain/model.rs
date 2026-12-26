@@ -455,15 +455,16 @@ impl Explain for SuggestionError {
         use SuggestionError as E;
         match self {
             E::EmptyOps => Phrase::new("suggestion-empty"),
+            E::NothingToSuggest => Phrase::new("suggestion-nothing"),
+            E::Outdated => Phrase::new("suggestion-outdated"),
             E::TooManyOps => too_many("many-changes", aegis_model::MAX_OPS_PER_SUGGESTION),
             E::EmptyTitle => Phrase::new("suggestion-no-title"),
             E::TitleTooLong => {
                 Phrase::new("suggestion-title-too-long").with("max", aegis_model::MAX_NAME_CHARS)
             }
             E::TooManyCitations => too_many("many-citations", aegis_model::MAX_CITATIONS_PER_ITEM),
-            E::InvalidCitationNote => {
-                Phrase::new("suggestion-citation-note").with("max", aegis_model::MAX_NAME_CHARS)
-            }
+            E::InvalidCitationNote => Phrase::new("suggestion-citation-note")
+                .with("max", aegis_model::MAX_CITATION_NOTE_CHARS),
             E::BranchCapacityExceeded => {
                 too_many("many-suggestions", aegis_model::MAX_SUGGESTIONS_PER_BRANCH)
             }

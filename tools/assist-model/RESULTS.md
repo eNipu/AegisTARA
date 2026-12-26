@@ -1,3 +1,123 @@
+# Local model results
+
+Why each model was or was not chosen, and what was tuned, in plain words:
+[`docs/ai-model-history.md`](../../docs/ai-model-history.md).
+
+Two measurements. The first is about what the app asks today; the second is about the older answer
+shape and stays below for comparison.
+
+## What a local model finds that the analyst missed (2026-12-26)
+
+**Result: use Qwen4-35B-A3B as it is.** It found 99 of 260 hidden entries again, about twice as many
+as any smaller model, and 84% of its ideas were rated good. Tuning did not bring a small model near
+it: the tuned Qwen3-8B found 44, fewer than the 53 without tuning, and nearly one idea in five was
+wrong. A cloud model was not measured; that needs an account and the owner's word.
+
+### The test
+
+Parts of eight analyses written by hand (six English examples, the museum demo in English and in
+Japanese) are hidden, and the model is asked what is missing: 167 questions about 260 hidden entries
+(76 threat scenarios, 49 damage scenarios, 135 attack paths). 16 more questions hide the authors'
+texts and ask why each of 113 threats and damage scenarios belongs in the analysis. Every question
+goes through the server's own gateway, with its prompts and its checks, as in the app.
+
+None of these analyses was used for training. The practice data comes from 44 products a larger
+model invented; whole products are held back for the training's own check.
+
+A judge, Qwen4-35B-A3B again, says which hidden entries came back and rates each idea and reason.
+It judges itself in its own row, so that row may be flattering; a reading without the model names
+(below) also puts it far ahead.
+
+### Missed entries
+
+"Found again" is strict: the same attack by the same way in, or the same harm to the same people. An
+idea that was not hidden can still be a good one, so read both columns.
+
+| Model | Model file | Found again, of 260 | Same asset and category, of 76 threats | Threats rated good | Damage scenarios rated good | Attack paths rated good | All ideas rated wrong |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B-A3B** (`UD-IQ1_S`), as it is | 21.3 GB | **99 (38%)** | **56 (74%)** | **115 of 128 (90%)** | **62 of 78 (79%)** | **337 of 404 (83%)** | 13 of 610 (2%) |
+| Qwen3-8B (`Q4_K_M`), tuned on 481 practice answers | 5.0 GB | 44 (17%) | 25 (33%) | 51 of 118 (43%) | 33 of 76 (43%) | 145 of 270 (54%) | 90 of 464 (19%) |
+| Qwen3-8B (`Q4_K_M`), as it is | 5.0 GB | 53 (20%) | 42 (55%) | 50 of 128 (39%) | 40 of 80 (50%) | 167 of 404 (41%) | 43 of 612 (7%) |
+| Qwen3-4B (`Q4_K_M`), as it is | 2.5 GB | 50 (19%) | 33 (43%) | 34 of 123 (28%) | 38 of 80 (48%) | 109 of 403 (27%) | 69 of 606 (11%) |
+| Qwen3-4B (`Q4_K_M`), tuned on 416 practice answers | 2.5 GB | 26 (10%) | 16 (21%) | 28 of 70 (40%) | 37 of 75 (49%) | 137 of 268 (51%) | 62 of 413 (15%) |
+
+### Reasons
+
+"Specific" means that the reason names what in this product allows it, or who is harmed and how.
+
+| Model | Reasons of its own ideas that are specific | Entries that were there already: reasons delivered | of these specific |
+|---|---:|---:|---:|
+| **Qwen4-35B-A3B**, as it is | **532 of 610 (87%)** | **113 of 113** | **109 (96%)** |
+| Qwen3-8B, tuned on 481 practice answers | 216 of 464 (47%) | 113 of 113 | 56 (50%) |
+| Qwen3-8B, as it is | 262 of 612 (43%) | 113 of 113 | 49 (43%) |
+| Qwen3-4B, as it is | 160 of 606 (26%) | not measured | |
+| Qwen3-4B, tuned on 416 practice answers | 147 of 413 (36%) | not measured | |
+
+Japanese rests on one analysis with 26 of the 167 questions: 68 of the 90 ideas of the 35B were
+rated good there, 2 of 16 reasons for existing entries were wrong.
+
+### A reading without the model names
+
+30 ideas in ten questions, read by the engineer who built this (an AI agent), not by a security
+analyst: good, generic and wrong ideas were 24, 5 and 1 for the 35B, 3, 21 and 6 for the 8B as it is,
+3, 20 and 7 for the 4B as it is, and 4, 9 and 10 (of 23) for the tuned 4B. The judge is kinder to the
+small models than this reading. **An analyst has not rated any of this yet.**
+
+### The built-in suite, which decides about the approval
+
+Suite 2.2.0, 117 questions, Qwen4-35B-A3B, one run on an Apple M2 Max with 32 GB in 11 minutes:
+
+| Feature | Questions | Delivered | Right | Approved from | Result |
+|---|---:|---:|---:|---|---|
+| Open threats by the methodology | 10 | 88 of 88 | 88 of 88 | 99% | approved |
+| Damage scenario draft | 10 | 20 of 20 | 20 of 20 | 99% | approved |
+| Rating reasons | 11 | 23 of 23 | 23 of 23 | 99% | approved |
+| Report summary | 8 | 48 of 48 | 48 of 48 | 99% | approved |
+| Translation | 14 | 37 of 37 | 37 of 37 | 99% | approved |
+| Reasons for existing entries | 16 | 113 of 113 | 113 of 113 | 95% | approved |
+| Missed attack paths: a usable path | 16 | 16 of 16 | | 95% | approved |
+| Missed threats, same asset and category | 16 | 55 of 76 | | 65% | approved |
+| Missed damage scenarios, same asset | 16 | 37 of 49 | | 65% | approved |
+
+- "Right" compares facts (the asset, the category, the rating, counts, numbers and IDs), not how well
+  a text reads.
+- **99% holds for the features that put known facts into words. It does not hold for finding what
+  was missed**, and no figure here says it does.
+- The run before this one had 87 of 88 open threats and no approval for them: a check refused texts
+  that did not repeat every word of the asset's name ("Payment service availability"). It now asks
+  for more than half of the words. Of 597 pairs of a text and another asset of the same project, 10
+  would pass that check, none passed the old one.
+- One run is one sample. Rare misses show only over many runs.
+
+### What tuning did
+
+- The practice answers are the 35B's own, without the ones that failed the gateway's checks or
+  that the same model, asked again as a judge, did not call good with a specific reason.
+- First round, Qwen3-4B, 416 rows: it found 26 hidden entries instead of 50. 49% of its ideas were
+  good (30% before) and 15% wrong (11% before).
+- Second round, Qwen3-8B, 481 rows from the gateway's own questions, reasons for existing entries
+  included: it found 44 instead of 53. 49% of its ideas were good (42% before) and 19% wrong (7%
+  before). In a small reading by the same AI engineer, 10 of its 15 ideas were good against 4 of 18
+  without tuning: more concrete, but with invented facts in the reasons. The style gave the two
+  away, so that reading was not blind.
+- The tuned 8B does not reach the approval for missed threats (25 of 76, 65% needed) or missed
+  damage scenarios (31 of 49), so the server would refuse both features with it.
+- So the adapter is not trained further. The next data should be what analysts accept, edit and
+  reject in the app, with the customer's consent, not more invented products.
+
+### Costs
+
+- An answer of the 35B takes 12 to 23 seconds on the M2 Max, 30 to 55 seconds with four at once.
+- With the settings of `deploy/compose.assist.yaml` (two requests at a time, 32,768 tokens of context)
+  four very large Japanese questions of about 9,000 tokens each took 101 seconds on the same
+  machine. The container image itself was not built, nor run on a graphics card.
+- Impact ratings are not asked for: the best local model matched 18 of 74 ratings of the examples'
+  authors, 25 with the scale explained (`model_only_baseline.py`).
+
+How to repeat all of this: [`missed/README.md`](missed/README.md).
+
+---
+
 # AegisTARA Local Small Model Evaluation Results (`098-assist-model`, D12)
 
 This document records reproducible, uncontaminated `aegis-golden` benchmark
