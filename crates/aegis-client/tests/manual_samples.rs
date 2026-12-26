@@ -69,6 +69,9 @@ const SAMPLES: &[Sample] = &[
     },
 ];
 
+/// The pictures `scripts/pictures.sh` makes for the manual.
+const SHOTS: [&str; 6] = ["start", "overview", "attack-tree", "item", "asset", "risks"];
+
 /// The `docs/manual` directory of this repository.
 fn manual_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/manual")
@@ -191,7 +194,7 @@ fn manual_links_and_screenshot_files() {
                 "{locale}.md: link to {dest}"
             );
         }
-        for shot in ["start", "overview", "attack-tree"] {
+        for shot in SHOTS {
             let dest = format!("screenshots/{locale}/{shot}.png");
             assert!(
                 doc.contains(&format!("]({dest})")),
@@ -220,7 +223,7 @@ fn manual_links_and_screenshot_files() {
 fn manual_screenshot_pngs() {
     let root = manual_root();
     for locale in ["en", "ja"] {
-        for shot in ["start", "overview", "attack-tree"] {
+        for shot in SHOTS {
             let name = format!("{locale}/{shot}.png");
             let png = root.join(format!("screenshots/{name}"));
             let bytes = fs::read(&png).unwrap_or_else(|err| panic!("{name}: not readable: {err}"));

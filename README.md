@@ -12,7 +12,7 @@ It works offline, keeps your data on your computer, and speaks English and Japan
 [![License: free for noncommercial use](https://img.shields.io/badge/license-free%20for%20noncommercial%20use-2F6DB5.svg)](#free-and-commercial-use)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-B54708.svg)](CONTRIBUTING.md)
 
-[Try it](#try-it) · [What it does](#what-it-does) · [Free and commercial use](#free-and-commercial-use) · [Manual](docs/manual/en.md) · [日本語マニュアル](docs/manual/ja.md)
+[Try it](#try-it) · [What it does](#what-it-does) · [User guide](#user-guide) · [Free and commercial use](#free-and-commercial-use) · [Manual](docs/manual/en.md) · [日本語マニュアル](docs/manual/ja.md)
 
 <img src="site/img/en/tree.png" alt="An attack tree in AegisTARA: three ways to open a museum display case with a forged command, each step rated, with the reason for the result on the right" width="100%">
 
@@ -76,6 +76,31 @@ gateway, a smart lock, a payment platform and remote patient monitoring.
 
 No account, no license file, and nothing is sent anywhere.
 
+## User guide
+
+From an empty project to a report. The manual has all nine steps in
+[English](docs/manual/en.md#your-first-analysis) and
+[Japanese](docs/manual/ja.md#はじめての分析).
+
+<table>
+<tr>
+<td width="50%"><img src="docs/manual/screenshots/en/item.png" alt="The item definition of the demo: ten components in three trust boundaries"><br>
+<b>1. Draw the product.</b> <sub>Choose <b>New workspace…</b> and the rules for your product. On the <b>Overview</b> open <b>Item definition</b>: a box for each device, app and service, and a line for the data between them.</sub></td>
+<td width="50%"><img src="docs/manual/screenshots/en/asset.png" alt="The assets of the demo; the Inspector offers Add threat scenario for the selected asset"><br>
+<b>2. List what matters.</b> <sub>Add what is worth protecting and what would hurt. Select an asset and choose <b>Add threat scenario</b> for each way it can go wrong.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="site/img/en/explain.png" alt="The steps of an attack tree with their ratings, and the reason for the result"><br>
+<b>3. Show how the attack works.</b> <sub><b>Create attack tree</b>, add the steps of the attacker and rate each one. The app works out the risk and names the step that decides it.</sub></td>
+<td width="50%"><img src="docs/manual/screenshots/en/risks.png" alt="The risk treatment table with the risk before and after the controls"><br>
+<b>4. Add controls and decide.</b> <sub>See the risk before and after the controls, try a change with <b>What if</b>, and choose to avoid, reduce, share or retain.</sub></td>
+</tr>
+</table>
+
+**5. Hand it over.** **Reports** writes the whole argument as PDF, Word, Excel or
+HTML. An analysis you already have in Excel comes in with **File** → **Import
+from Excel…**.
+
 ## Free and commercial use
 
 The source is public and free for every **noncommercial** purpose under the
@@ -97,7 +122,7 @@ one product at a fixed price.
 | Users | [Manual](docs/manual/en.md) ([日本語](docs/manual/ja.md)) · [Demo script](docs/demo-script.md) · [Changelog](CHANGELOG.md) |
 | Buyers and auditors | [Security pack](docs/security-pack/README.md) (EN, JA) · [Tool qualification](docs/tool-qualification.md) · [Security policy](SECURITY.md) |
 | Administrators | [Deployment guide](docs/deployment.md): Docker Compose, PostgreSQL, company sign-in, air-gapped sites |
-| Developers | [Contributing](CONTRIBUTING.md) · [Architecture](docs/current-architecture.md) · [Decision records](docs/adr) · [Status and roadmap](docs/status-and-roadmap.md) |
+| Developers | [Contributing](CONTRIBUTING.md) · [Architecture](docs/current-architecture.md) · [AI models: what was measured](docs/ai-model-history.md) · [Decision records](docs/adr) · [Status and roadmap](docs/status-and-roadmap.md) |
 
 ## Take part
 

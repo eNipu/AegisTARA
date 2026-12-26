@@ -5,12 +5,18 @@
 use std::sync::Arc;
 
 use aegis_client::commands::Edit;
+use aegis_client::explorer::Owner;
+use aegis_client::grid;
 use aegis_client::i18n::{Catalog, Language};
 use aegis_client::inspector::inspector_view;
 use aegis_client::properties::{self, TextField, Value};
-use aegis_client::view::Selection;
+use aegis_client::relations::{RelationKey, relation};
+use aegis_client::view::{Selection, TableId};
 use aegis_client::workspace::{Origin, Workspace};
-use aegis_model::{AssetId, DamageId, Methodology, Op, Provenance, ThreatId};
+use aegis_model::{
+    AssetId, ComponentId, DamageId, Methodology, NodeId, Op, Project, Provenance, RiskTreatment,
+    ThreatId,
+};
 
 fn prov() -> Provenance {
     Provenance::human("tester", 1_792_956_600_000)
@@ -107,6 +113,7 @@ const PROPERTY_KEYS: &[&str] = &[
     "property-copy-suffix",
     "property-add-interface",
     "property-new-interface",
+    "property-new-threat",
     "property-new-tree",
     "property-reviewed",
     "property-unshare",
@@ -380,4 +387,128 @@ fn inspector_view_carries_properties() {
     // Two builds of the same selection are equal: properties carry no fresh IDs.
     let again = inspector_view(&ws, Selection::Threat(threat), &catalog).expect("view again");
     assert_eq!(view, again);
+}
+
+/// Applies `edit` as the window does.
+fn run(p: &mut Project, edit: &Edit) {
+    for op in edit.to_ops(p, "tester", 1_792_956_600_000).expect("ops") {
+        p.apply(op).expect("applied");
+    }
+}
+
+/// The English words with those of the project's methodology, as on screen.
+fn words(p: &Project) -> Catalog {
+    let catalog = Catalog::load(Language::En);
+    catalog.speak(p.methodology());
+    catalog
+}
+
+/// Presses the + of a table and returns the new row.
+fn add_row(p: &mut Project, table: TableId, name: &str) -> Selection {
+    let (edit, new) = grid::add_row_edit(p, table, Owner::Project, name).expect("a row");
+    run(p, &edit);
+    new
+}
+
+/// Presses the action `key` of the inspector and returns what it selects.
+fn press(p: &mut Project, sel: Selection, key: &str) -> Selection {
+    let cmds = properties::commands(p, sel, &words(p));
+    let cmd = cmds.into_iter().find(|c| c.key == key).expect("the action");
+    run(p, &cmd.edit);
+    cmd.then.expect("a new element")
+}
+
+/// Chooses `option` in the inspector's property labelled `label`.
+fn choose(p: &mut Project, sel: Selection, label: &str, option: &str) {
+    let all = properties::properties(p, sel, &words(p));
+    let labels: Vec<_> = all.iter().map(|x| x.label.clone()).collect();
+    let found = all.into_iter().find(|x| x.label == label);
+    let Some(Value::Choice(items) | Value::Toggles(items)) = found.map(|x| x.value) else {
+        panic!("no choice {label:?} in {labels:?}");
+    };
+    let labels: Vec<_> = items.iter().map(|i| i.label.clone()).collect();
+    let Some(item) = items.into_iter().find(|i| i.label == option) else {
+        panic!("no {option:?} in {labels:?}");
+    };
+    run(p, &item.edit);
+}
+
+/// Links two elements in the inspector's Relations.
+fn link(p: &mut Project, key: RelationKey, from: Selection, to: Selection) {
+    let link = relation(key).and_then(|r| r.link).expect("can be linked");
+    run(p, &link(from, to).expect("fits"));
+}
+
+/// The section "Your first analysis" of the manual, with nothing but what the
+/// window offers.
+#[test]
+fn the_first_analysis_of_the_manual_can_be_made_in_the_window() {
+    let mut p = Project::new(Arc::new(Methodology::eu_cra().expect("builtin")));
+    let p = &mut p;
+    let lock = ComponentId::new_v7();
+    let edit = Edit::AddSystemComponent {
+        id: lock,
+        name: "Lock controller".into(),
+        system: None,
+    };
+    run(p, &edit);
+    let lock = Selection::Component(lock);
+
+    // Two assets, so that the threat has to be about the right one.
+    add_row(p, TableId::Assets, "Opening record");
+    let asset = add_row(p, TableId::Assets, "Unlock command");
+    choose(p, asset, "Properties", "Authenticity");
+    link(p, RelationKey::ASSET_COMPONENT, asset, lock);
+    let harm = add_row(p, TableId::Damage, "A stranger opens the door");
+    choose(p, harm, "Financial and material", "Severe");
+
+    let threat = press(p, asset, "property-new-threat");
+    let Selection::Threat(id) = threat else {
+        panic!("the new threat is selected");
+    };
+    let about = p.threat_scenario(p.threat_scenario_idx(&id).expect("threat"));
+    let about = about.and_then(|t| p.asset(t.asset())).expect("asset");
+    assert_eq!(about.name(), "Unlock command");
+    link(p, RelationKey::THREAT_DAMAGES, threat, harm);
+
+    let Selection::Tree(tree) = press(p, threat, "property-new-tree") else {
+        panic!("the new tree is selected");
+    };
+    let root = p
+        .attack_tree_idx(&tree)
+        .and_then(|i| p.attack_tree(i))
+        .and_then(|t| t.id_of(t.root()))
+        .expect("root");
+    let node = NodeId::new_v7();
+    let edit = Edit::AddTreeChild {
+        tree,
+        parent: root,
+        id: node,
+        gate: None,
+        label: "Replay a recorded command".into(),
+    };
+    run(p, &edit);
+    let step = Selection::TreeNode(tree, node);
+    choose(p, step, "Likelihood", "High");
+    let before = p.evaluate_risk(id).expect("rated").max_risk();
+    assert_eq!(before, p.evaluate_residual_risk(id).expect("r").max_risk());
+
+    // A control counts where the step goes through what it protects and the
+    // attack is of a kind it limits.
+    link(p, RelationKey::STEP_VIA, step, lock);
+    choose(p, step, "Attack type", "Wireless proximity");
+    let control = add_row(p, TableId::Controls, "Commands that work once");
+    link(p, RelationKey::CONTROL_TARGETS, control, lock);
+    choose(
+        p,
+        control,
+        "Limit another attack type",
+        "Wireless proximity",
+    );
+    let after = p.evaluate_residual_risk(id).expect("rated").max_risk();
+    assert!(after < before, "{after:?} is not below {before:?}");
+
+    choose(p, threat, "Treatment", "Reduce");
+    let t = p.threat_scenario(p.threat_scenario_idx(&id).expect("threat"));
+    assert_eq!(t.expect("t").treatment(), Some(RiskTreatment::Reduce));
 }

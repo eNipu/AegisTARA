@@ -951,10 +951,23 @@ pub fn commands(p: &Project, sel: Selection, catalog: &Catalog) -> Vec<Command> 
             ),
             remove(Edit::RemoveTrustBoundary { boundary: id }),
         ],
-        Selection::Asset(id) => vec![
-            copy!(DuplicateAsset, Asset, aegis_model::AssetId, id),
-            remove(Edit::RemoveAsset { asset: id }),
-        ],
+        Selection::Asset(id) => {
+            // The asset of a threat cannot be changed later, so a threat is
+            // added from its asset.
+            let threat = ThreatId::new_v7();
+            let kind = &p.methodology().element_names().threat_scenario.singular;
+            let add = Edit::AddThreat {
+                id: threat,
+                name: catalog.tr_with("grid-new-row", &[("kind", kind)]),
+                asset: id,
+                category: crate::grid::default_threat_category(p, id),
+            };
+            vec![
+                command("property-new-threat", add, Some(Selection::Threat(threat))),
+                copy!(DuplicateAsset, Asset, aegis_model::AssetId, id),
+                remove(Edit::RemoveAsset { asset: id }),
+            ]
+        }
         Selection::Damage(id) => vec![
             copy!(DuplicateDamage, Damage, DamageId, id),
             remove(Edit::RemoveDamage { damage: id }),

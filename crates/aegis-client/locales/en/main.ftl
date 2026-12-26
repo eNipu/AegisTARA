@@ -525,6 +525,7 @@ property-duplicate = Duplicate
 property-copy-suffix = copy
 property-add-interface = Add interface
 property-new-interface = New interface
+property-new-threat = Add threat scenario
 property-new-tree = Create attack tree
 property-reviewed = Mark as reviewed
 property-unshare = Detach from shared

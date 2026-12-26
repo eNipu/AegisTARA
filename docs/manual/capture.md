@@ -22,6 +22,9 @@ show.
 | `start.png` | The start screen with empty fields |
 | `overview.png` | The built-in sample's **Overview** with the Explorer |
 | `attack-tree.png` | The built-in sample's attack tree |
+| `item.png` | The demo's item definition |
+| `asset.png` | The demo's **Assets** with one asset in the Inspector |
+| `risks.png` | The demo's **Risk treatment** |
 
 The name on the pictures is the invented author of the demo. The script sets it,
 because a report names the user of the computer.

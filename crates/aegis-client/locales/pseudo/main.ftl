@@ -517,6 +517,7 @@ property-duplicate = ⟦Dûplîcâté␣⟧
 property-copy-suffix = ⟦côpý␣⟧
 property-add-interface = ⟦Âdd întérfâcé␣⟧
 property-new-interface = ⟦Néw întérfâcé␣⟧
+property-new-threat = ⟦Âdd thréât scénârîô␣⟧
 property-new-tree = ⟦Créâté âttâck tréé␣⟧
 property-reviewed = ⟦Mârk âs révîéwéd␣⟧
 property-unshare = ⟦Détâch frôm shâréd␣⟧
