@@ -3,7 +3,7 @@
 What changed for the people who use AegisTARA, newest first. Decisions behind the
 changes are in [docs/adr](docs/adr).
 
-## Unreleased: the first release, 1.0
+## 1.0.0 (2026-12-26): the first release
 
 ### The analysis
 
@@ -47,6 +47,23 @@ changes are in [docs/adr](docs/adr).
 - A server on your own machines with password or company sign-in, roles for people
   and groups, one editor at a time, reviews, baselines and an audit trail.
 - Air-gapped installation from an offline bundle.
+
+### Security
+
+A review of the code, the git history and the dependencies before this release
+found no leaked secret and seven weaknesses, all fixed here
+([docs/security-and-architecture-review.md](docs/security-and-architecture-review.md)):
+
+- High: a service token could do what its account may do, not only what its scopes
+  and projects allow.
+- Medium: behind a TLS proxy, wrong passwords from one place could block password
+  login for everybody. **Servers behind a proxy need `AEGIS_BEHIND_PROXY=1`** and a
+  proxy that sends `X-Forwarded-For`; the supplied compose file sets the first.
+- Low: the last owner of a project could be given a smaller role; changes to the
+  language model settings were not in the event log; the release build could read
+  the update key in a step that also ran code of dependencies; secret files were
+  written by three copies of the same code; `rustix` and `heapless` had published
+  weaknesses.
 
 ### Free use
 

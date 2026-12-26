@@ -11,7 +11,7 @@ exclude = ["spikes", "tools", "crates/aegis-model/fuzz"]
 [workspace.package]
 # The one product version (job 244): every crate, the app bundle and the
 # release tag (`v<version>`) use it. scripts/version.sh prints it.
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.100.1"
 publish = false
@@ -73,7 +73,7 @@ aegis-license = { path = "crates/aegis-license" }
 # aegis-workbench is a binary nobody depends on, so it is not listed here (an
 # unused entry triggers `unused_workspace_dependencies`). Add the entry with
 # the first crate that depends on it.
-rstar = "0.12"
+rstar = "0.14"
 insta = "1"
 fluent-bundle = "0.15"
 # GPUI workbench toolkit (job 182, ADR 0066); only aegis-workbench may use it.

@@ -61,7 +61,7 @@ impl SpatialIndex {
     pub fn query(&self, area: &Rect) -> Vec<u32> {
         let mut ids: Vec<u32> = self
             .tree
-            .locate_in_envelope_intersecting(&envelope(area))
+            .locate_in_envelope_intersecting(envelope(area))
             .map(|e| e.id)
             .collect();
         ids.sort_unstable();
