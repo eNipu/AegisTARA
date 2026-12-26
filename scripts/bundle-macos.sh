@@ -10,15 +10,16 @@
 # Environment variables (RUST_LOG, ...) pass through with `open --env NAME=value`
 # or by running AegisTARA.app/Contents/MacOS/aegis-workbench.
 #
-# ponytail: unsigned bundle for local use; signing and notarisation belong to
-# the release pipeline (docs/release-checklist.md).
+# The bundle gets a signature without an identity. The release workflow replaces
+# it when it has an Apple certificate. Without any, macOS calls a downloaded app
+# "damaged" and offers no way to open it.
 set -eu
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 profile=${1:-release}
 case $profile in
-    release) cargo build --release -p aegis-workbench --manifest-path "$repo_root/Cargo.toml" ;;
-    debug) cargo build -p aegis-workbench --manifest-path "$repo_root/Cargo.toml" ;;
+    release) cargo build --locked --release -p aegis-workbench --manifest-path "$repo_root/Cargo.toml" ;;
+    debug) cargo build --locked -p aegis-workbench --manifest-path "$repo_root/Cargo.toml" ;;
     *) echo "usage: $0 [debug|release]" >&2; exit 2 ;;
 esac
 
@@ -46,4 +47,8 @@ cat > "$app/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
+if command -v codesign >/dev/null 2>&1; then
+    codesign --force --sign - "$app"
+    codesign --verify --strict "$app"
+fi
 echo "$app"
