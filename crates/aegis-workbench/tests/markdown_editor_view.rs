@@ -409,6 +409,13 @@ fn arrow_keys_move_between_blocks_and_inside_the_lists(cx: &mut TestAppContext) 
     assert_eq!(state(&view, cx).1, "one\n\n### ");
 }
 
+/// The key for redo is a different one on Windows.
+const REDO: &str = if cfg!(target_os = "macos") {
+    "cmd-shift-z"
+} else {
+    "ctrl-y"
+};
+
 #[gpui::test]
 fn undo_goes_back_through_other_blocks_and_never_leaves_the_draft(cx: &mut TestAppContext) {
     let (view, log, cx) = open(cx);
@@ -439,7 +446,7 @@ fn undo_goes_back_through_other_blocks_and_never_leaves_the_draft(cx: &mut TestA
     assert_eq!(*escaped.borrow(), 0, "the project behind the draft is safe");
 
     for _ in 0..12 {
-        press(cx, "secondary-shift-z");
+        press(cx, REDO);
     }
     assert_eq!(state(&view, cx).1, full);
     assert!(commits(&log).is_empty());
@@ -476,6 +483,7 @@ fn format_and_the_markdown_switch_can_be_undone(cx: &mut TestAppContext) {
         });
     });
     redraw(cx);
-    press(cx, "secondary-z secondary-shift-z");
+    press(cx, "secondary-z");
+    press(cx, REDO);
     assert_eq!(state(&view, cx).1, "one\n\n*   two");
 }
