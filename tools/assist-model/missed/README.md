@@ -49,4 +49,19 @@ python3 kit.py /tmp/wide.json /tmp/hidden.json
 The judge is a model too. Read a sample of its verdicts (`*.judged.json`) before you trust a figure,
 and never compare figures that different judges gave.
 
+## Publish an adapter
+
+The product uses the larger model without tuning, so publish an adapter only as a research record.
+[model-card.md](model-card.md) says what it can and cannot do; its figures are for the 8B.
+
+```sh
+cd tools/assist-model/adapters/missed-8b/adapter
+cp ../../../missed/model-card.md README.md
+hf auth login                                      # once, with a token that may write
+hf upload <account>/<name> . . --private           # makes the repository, private at first
+```
+
+Look at the page, then make it public in its settings on Hugging Face. Upload only this folder: two
+files and the card. The rows it was trained on stay here.
+
 `example.json` is one practice analysis, for the tests and to show the format.
