@@ -141,9 +141,9 @@ says so. This is a source-available license, not an open source license in the
 sense of the OSI.
 
 **Work for a company or a client needs a commercial license.** It removes the
-line from the reports and includes support. Prices are public:
-**[licenses and services](COMMERCIAL.md)**. We also carry out a complete TARA for
-one product at a fixed price.
+line from the reports. Prices are public: **[licenses](COMMERCIAL.md)**. You run
+AegisTARA yourself: there is no consulting, training or personal support, and you are
+free to hire whom you like.
 
 ## Documentation
 

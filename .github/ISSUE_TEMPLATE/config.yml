@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Licenses, prices and a TARA for your product
+  - name: Licenses and prices
     url: https://github.com/eNipu/AegisTARA/blob/master/COMMERCIAL.md
-    about: Commercial use, trial licenses and services. Please write an e-mail, not an issue.
+    about: Commercial use and how to order. There is no consulting and no personal support.
   - name: Report a vulnerability
     url: https://github.com/eNipu/AegisTARA/security/policy
     about: Please report it privately.
