@@ -2794,15 +2794,16 @@ diagram-error-end = line { $line }: `end` without `subgraph`
 diagram-error-node = line { $line }: a node is missing
 diagram-error-edge = line { $line }: expected an arrow such as `-->`
 # The Markdown editor: findings of the linter.
-md-lint-heading = { $message }
-md-lint-image = { $message }
-md-lint-link = { $message }
-md-lint-duplicate = { $message }
-md-lint-fragment = { $message }
-md-lint-table = { $message }
-md-lint-reference = { $message }
+md-lint-heading = A heading level is skipped
+md-lint-image = A picture has no description
+md-lint-link = A link has no text
+md-lint-duplicate = The same identifier is used twice
+md-lint-fragment = A link points to a heading that is not in this text
+md-lint-table = A table has no heading row
+md-lint-reference = A cross-reference has no target
 md-lint-other = { $message }
-md-format-failed = { $detail }
+md-lint-show = Show it in the text
+md-format-failed = This text cannot be tidied without changing its meaning
 # The Markdown editor: suggestions for headings and blocks.
 md-heading-level = Heading { $n }
 md-heading-1-hint = H1 · Title

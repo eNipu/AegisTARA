@@ -487,3 +487,27 @@ fn format_and_the_markdown_switch_can_be_undone(cx: &mut TestAppContext) {
     press(cx, REDO);
     assert_eq!(state(&view, cx).1, "one\n\n*   two");
 }
+
+#[gpui::test]
+fn a_finding_leads_to_its_place(cx: &mut TestAppContext) {
+    let (view, _, cx) = open(cx);
+    // Two blank lines and a wide character before the place.
+    let text = "# Größe\n\n\n\nText\n\n### Deep\n\nSee [x](#nope) here";
+    for source in [false, true] {
+        open_at(&view, cx, text, 0);
+        cx.update(|w, cx| {
+            view.update(cx, |e, cx| {
+                if source {
+                    e.toggle_mode_in_edit(w, cx);
+                }
+                assert_eq!(e.markdown_lints().len(), 2, "{:?}", e.markdown_lints());
+                e.show_lint(1, w, cx);
+                e.apply_tool(Tool::Bold, w, cx);
+            });
+        });
+        redraw(cx);
+        let (block, draft) = state(&view, cx);
+        assert!(draft.contains("See [x](**#nope**) here"), "{draft}");
+        assert!(source || block == Some(3), "{block:?}");
+    }
+}

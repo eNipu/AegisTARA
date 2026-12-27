@@ -2793,6 +2793,7 @@ md-lint-fragment = リンク先の見出しがこの文書にありません
 md-lint-table = 見出し行のない表があります
 md-lint-reference = 相互参照の参照先がありません
 md-lint-other = Markdown の書き方に問題があります
+md-lint-show = 本文の該当箇所を表示
 md-format-failed = この Markdown は、意味を変えずに整形できません
 # The Markdown editor: suggestions for headings and blocks.
 md-heading-level = 見出し { $n }

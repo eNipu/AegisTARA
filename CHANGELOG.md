@@ -26,6 +26,11 @@ changes are in [docs/adr](docs/adr).
 - An open project needs less memory, on the server too: about 15% for an ordinary one, up to
   45% for one with very many short entries. Fixed: opening a file with very many attack
   trees and review marks took far too long.
+- **Importing documents works far more often and more exactly.** About half of our own Markdown
+  files were refused before; now every one comes in. Text from a PDF has fewer broken
+  paragraphs, and footnote marks no longer stick to words.
+- The hints below a text are in plain words, and choosing one selects the place it is about.
+  Fixed: links to numbered headings were reported as broken.
 - The server takes up the result of a new check of the language model without a restart.
 - **Administration** says where the server's backups are made.
 - The icons above and below the Explorer have names. Fixed: the keyboard icon did nothing;

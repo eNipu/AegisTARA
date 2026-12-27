@@ -776,6 +776,8 @@ pub struct MarkdownDiagnostic {
     pub code: String,
     /// Weavon's English description of the finding.
     pub message: String,
+    /// Where it is in the text, in bytes; `None` if it is about the whole.
+    pub range: Option<Range<usize>>,
 }
 
 impl Explain for MarkdownDiagnostic {
@@ -829,6 +831,9 @@ pub fn lint_markdown_text(text: &str) -> Vec<MarkdownDiagnostic> {
     let mut ctx = weavon::Context::pure();
     let mut read = weavon::ReaderOptions::default();
     read.extensions = weavon::default_extensions("markdown");
+    // `[Scope](#1-scope)` for "1. Scope", as GitHub and most editors name it.
+    read.extensions
+        .enable(weavon::Extension::GfmAutoIdentifiers);
     let Ok(doc) = reader.read(&weavon::Sources::from_text(text), &read, &mut ctx) else {
         return Vec::new();
     };
@@ -839,6 +844,10 @@ pub fn lint_markdown_text(text: &str) -> Vec<MarkdownDiagnostic> {
     weavon::lint::lint_document(&doc, Some(text), &opts, &mut ctx)
         .into_iter()
         .map(|d| MarkdownDiagnostic {
+            range: d.primary.map(|at| {
+                let start = floor(text, at.start as usize);
+                start..floor(text, at.end as usize).max(start)
+            }),
             code: d.code,
             message: d.message,
         })

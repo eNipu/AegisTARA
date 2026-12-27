@@ -21,6 +21,20 @@ fn weavon_markdown_format_and_lint_work() {
         codes.contains(&"W003"),
         "expected W003 empty link text, got {codes:?}"
     );
+    let at = lints[0].range.clone().expect("a place");
+    assert!(formatted[at].contains("Skipped Heading"));
+    let contents = "[1. Größe](#1-größe)\n\n# 1. Größe\n";
+    assert_eq!(lint_markdown_text(contents), [], "numbered headings");
+}
+
+/// The formatter would turn `0012)` into a numbered list, so it refuses.
+#[test]
+fn a_text_that_cannot_be_tidied_is_imported_as_it_is() {
+    let text = "- Kept with (ADR\n  0012) together.\n";
+    assert!(format_markdown_text(text).is_err(), "still refused");
+    let imported = import_document_bytes(ImportFormat::Markdown, text.as_bytes()).expect("imports");
+    assert_eq!(imported.markdown, text);
+    assert!(imported.chunks.concat().contains("together"));
 }
 
 #[test]

@@ -2786,15 +2786,16 @@ diagram-error-end = ⟦lîné { $line }: `énd` wîthôût `sûbgrâph`␣⟧
 diagram-error-node = ⟦lîné { $line }: â nôdé îs mîssîng␣⟧
 diagram-error-edge = ⟦lîné { $line }: éxpéctéd ân ârrôw sûch âs `-->`␣⟧
 # The Markdown editor: findings of the linter.
-md-lint-heading = ⟦{ $message }␣⟧
-md-lint-image = ⟦{ $message }␣⟧
-md-lint-link = ⟦{ $message }␣⟧
-md-lint-duplicate = ⟦{ $message }␣⟧
-md-lint-fragment = ⟦{ $message }␣⟧
-md-lint-table = ⟦{ $message }␣⟧
-md-lint-reference = ⟦{ $message }␣⟧
+md-lint-heading = ⟦Â héâdîng lévél îs skîppéd␣⟧
+md-lint-image = ⟦Â pîctûré hâs nô déscrîptîôn␣⟧
+md-lint-link = ⟦Â lînk hâs nô téxt␣⟧
+md-lint-duplicate = ⟦Thé sâmé îdéntîfîér îs ûséd twîcé␣⟧
+md-lint-fragment = ⟦Â lînk pôînts tô â héâdîng thât îs nôt în thîs téxt␣⟧
+md-lint-table = ⟦Â tâblé hâs nô héâdîng rôw␣⟧
+md-lint-reference = ⟦Â crôss-référéncé hâs nô târgét␣⟧
 md-lint-other = ⟦{ $message }␣⟧
-md-format-failed = ⟦{ $detail }␣⟧
+md-lint-show = ⟦Shôw ît în thé téxt␣⟧
+md-format-failed = ⟦Thîs téxt cânnôt bé tîdîéd wîthôût chângîng îts méânîng␣⟧
 # The Markdown editor: suggestions for headings and blocks.
 md-heading-level = ⟦Héâdîng { $n }␣⟧
 md-heading-1-hint = ⟦H1 · Tîtlé␣⟧
