@@ -15,8 +15,12 @@ changes are in [docs/adr](docs/adr).
 - **Find in page** (⌘F or Ctrl+F) in every table and attack tree, also with a regular
   expression.
 - **Back and forward** to the pages and entries you were at (⌘[ and ⌘], or Alt+← and Alt+→).
-- The risk counts, problems, zoom and the other parts of the status bar can be reached and
-  used with the keyboard.
+- **The whole app without a mouse, and with a screen reader.** Enter in the Explorer opens a
+  page and takes you into it, Tab reaches every button, and a ring shows where you are.
+  VoiceOver, Narrator and others get the rows, the table cells with their column and the
+  steps of an attack tree with their rating.
+- The icons above and below the Explorer have names. Fixed: the keyboard icon did nothing;
+  it now shows the shortcuts.
 - Fixed: choosing a step from the problems list or a link, while its attack tree was already
   open, did not show the step.
 - **A test plan for your penetration tester.** One Excel file with every threat and

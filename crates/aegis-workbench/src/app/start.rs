@@ -25,6 +25,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::server::{ServerPane, choice};
+use super::widgets::said;
 
 /// Runtime and secret store for the company-server column.
 #[derive(Clone)]
@@ -387,7 +388,7 @@ impl Render for StartScreen {
                 .on_click(cx.listener(move |s, _, window, cx| s.browse(pick, window, cx)))
         };
         let row = |label: SharedString, input: &Entity<InputState>, button: Button| {
-            div().flex().flex_col().gap_1().child(label).child(
+            div().flex().flex_col().gap_1().child(said(label)).child(
                 div()
                     .flex()
                     .gap_2()
@@ -424,8 +425,8 @@ impl Render for StartScreen {
             .on_click(cx.listener(|s, _, _, cx| s.open_sample(cx)));
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let heading = |text: SharedString| div().text_lg().child(text);
-        let hint = |text: SharedString| div().text_sm().text_color(muted).child(text);
+        let heading = |text: SharedString| div().text_lg().child(said(text));
+        let hint = |text: SharedString| div().text_sm().text_color(muted).child(said(text));
         let example = |title: SharedString, about: SharedString, button: Button| {
             div()
                 .flex_1()
@@ -494,11 +495,11 @@ impl Render for StartScreen {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().text_base().child(card.title))
+                            .child(div().text_base().child(said(card.title)))
                             .child(hint(
                                 format!("{} · {}", card.industry, card.methodology).into(),
                             ))
-                            .child(div().text_sm().child(card.about)),
+                            .child(div().text_sm().child(said(card.about))),
                     )
                     .child(div().flex().child(open)),
             )
@@ -534,7 +535,7 @@ impl Render for StartScreen {
                     .child(rules)
                     .child(div().flex().child(new)),
             )
-            .children(error.map(|e| div().text_color(theme.danger).child(e)));
+            .children(error.map(|e| div().text_color(theme.danger).child(said(e))));
         let columns = div()
             .flex()
             .gap_8()

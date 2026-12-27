@@ -17,7 +17,7 @@ use gpui_component::{StyledExt as _, h_flex};
 use super::color;
 use super::table_tab::TableTab;
 use super::tree_tab::TreeTab;
-use super::widgets::styled_chip;
+use super::widgets::{Pressable as _, said, styled_chip};
 use crate::theme::Tokens;
 
 /// The pending suggestions of `place`: their branch and rows.
@@ -74,10 +74,11 @@ impl TreeTab {
         styled_chip(color(&t.surface), color(&t.line))
             .id("tree-suggest-steps")
             .debug_selector(|| "tree-suggest-steps".to_owned())
-            .child(self.catalog.tr("workbench-tree-suggest-steps"))
+            .child(said(self.catalog.tr("workbench-tree-suggest-steps")))
             .when(self.read_only, |d| d.text_color(color(&t.ink_muted)))
             .when(!self.read_only, |d| {
                 d.cursor_pointer()
+                    .pressable()
                     .on_click(cx.listener(|this, _, window, cx| {
                         let selected_node = this.selected_node();
                         this.review_suggestion(
@@ -177,13 +178,14 @@ impl TableTab {
             styled_chip(color(&t.surface), color(&t.line))
                 .id(id)
                 .debug_selector(move || id.to_owned())
-                .child(self.catalog.tr(label))
+                .child(said(self.catalog.tr(label)))
                 .when(read_only, |d| d.text_color(color(&t.ink_muted)))
                 .when(!read_only, |d| {
-                    d.cursor_pointer()
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                    d.cursor_pointer().pressable().on_click(cx.listener(
+                        move |this, _, window, cx| {
                             this.review_suggestion(action, window, cx);
-                        }))
+                        },
+                    ))
                 })
         })
         .collect()
@@ -231,13 +233,14 @@ impl Drawer<'_> {
             styled_chip(color(&t.surface), color(&t.line))
                 .id(SharedString::from(id.clone()))
                 .debug_selector(move || id.clone())
-                .child(self.catalog.tr(key))
+                .child(said(self.catalog.tr(key)))
                 .when(self.read_only, |d| d.text_color(color(&t.ink_muted)))
                 .when(!self.read_only, |d| {
-                    d.cursor_pointer()
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                    d.cursor_pointer().pressable().on_click(cx.listener(
+                        move |this, _, window, cx| {
                             review(this, action, window, cx);
-                        }))
+                        },
+                    ))
                 })
         };
         let rows = self.rows.iter().map(|row| {
@@ -251,12 +254,12 @@ impl Drawer<'_> {
                         .debug_selector(move || format!("tree-suggestion-selected-{id}"))
                 })
                 .py_2()
-                .child(div().text_sm().child(row.label.clone()))
+                .child(div().text_sm().child(said(row.label.clone())))
                 .child(
                     div()
                         .text_xs()
                         .text_color(color(&t.ink_muted))
-                        .child(row.detail.clone()),
+                        .child(said(row.detail.clone())),
                 )
                 .when(!row.reason.is_empty(), |d| {
                     let why = self.catalog.tr("workbench-suggestion-why");
@@ -264,8 +267,8 @@ impl Drawer<'_> {
                         div()
                             .py_1()
                             .text_xs()
-                            .child(div().font_semibold().child(why))
-                            .child(row.reason.clone()),
+                            .child(div().font_semibold().child(said(why)))
+                            .child(said(row.reason.clone())),
                     )
                 })
                 .child(
@@ -299,7 +302,7 @@ impl Drawer<'_> {
                 div()
                     .text_sm()
                     .font_semibold()
-                    .child(self.catalog.tr("workbench-tree-suggestions")),
+                    .child(said(self.catalog.tr("workbench-tree-suggestions"))),
             )
             .child(
                 h_flex()

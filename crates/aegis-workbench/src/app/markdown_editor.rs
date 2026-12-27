@@ -31,6 +31,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, StyledExt
 
 use super::color;
 use super::icons::lucide_icon;
+use super::widgets::{Pressable as _, said};
 use crate::theme::{Tokens, dark, light};
 
 /// What the editor reports to its host.
@@ -1284,6 +1285,7 @@ impl MarkdownEditor {
                 .when(!self.read_only, |d| {
                     d.cursor_text().hover(|h| h.bg(color(&t.surface)))
                 })
+                .pressable()
                 .on_click(cx.listener(|s, _: &ClickEvent, window, cx| {
                     s.begin_edit(window, cx);
                 }));
@@ -1292,7 +1294,7 @@ impl MarkdownEditor {
             }
             return block
                 .text_color(color(&t.ink_muted))
-                .child(self.catalog.tr("md-empty"))
+                .child(said(self.catalog.tr("md-empty")))
                 .into_any_element();
         }
 
@@ -1321,6 +1323,7 @@ impl MarkdownEditor {
                 .when(!self.read_only, |d| {
                     d.cursor_text()
                         .hover(|h| h.bg(color(&t.surface)))
+                        .pressable()
                         .on_click(cx.listener(move |s, _: &ClickEvent, window, cx| {
                             s.begin_edit_at_block(idx, window, cx);
                         }))
@@ -1360,7 +1363,8 @@ impl MarkdownEditor {
                     .when(n == p.at, |d| d.bg(color(&t.accent_wash)))
                     .hover(|h| h.bg(color(&t.accent_wash)))
                     .child(lucide_icon("at-sign"))
-                    .child(div().flex_1().text_sm().child(m.label.clone()))
+                    .child(div().flex_1().text_sm().child(said(m.label.clone())))
+                    .pressable()
                     .on_click(cx.listener(move |s, _, window, cx| s.pick_mention(n, window, cx)))
             });
             return Some(
@@ -1386,7 +1390,7 @@ impl MarkdownEditor {
                                 .py_0p5()
                                 .text_xs()
                                 .text_color(color(&t.ink_muted))
-                                .child(self.catalog.tr("md-mentions"))
+                                .child(said(self.catalog.tr("md-mentions")))
                                 .child("↑↓ · Enter/Tab · Esc"),
                         )
                         .children(rows),
@@ -1425,15 +1429,16 @@ impl MarkdownEditor {
                                     .text_sm()
                                     .font_medium()
                                     .text_color(color(&t.ink))
-                                    .child(item.label.clone()),
+                                    .child(said(item.label.clone())),
                             ),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(color(&t.ink_muted))
-                            .child(item.detail.clone()),
+                            .child(said(item.detail.clone())),
                     )
+                    .pressable()
                     .on_click(cx.listener(move |s, _, window, cx| s.pick_suggestion(n, window, cx)))
             });
             return Some(
@@ -1459,7 +1464,7 @@ impl MarkdownEditor {
                                 .py_0p5()
                                 .text_xs()
                                 .text_color(color(&t.ink_muted))
-                                .child(heading)
+                                .child(said(heading))
                                 .child("↑↓ · Enter/Tab · Esc"),
                         )
                         .children(rows),
@@ -1569,7 +1574,7 @@ impl MarkdownEditor {
 
         let mut col = div().flex().flex_col().gap_1().w_full().child(toolbar);
         if let Some(message) = self.spelling_message() {
-            col = col.child(div().text_sm().child(message));
+            col = col.child(div().text_sm().child(said(message)));
         }
 
         if self.source {
@@ -1599,7 +1604,7 @@ impl MarkdownEditor {
                                 div()
                                     .text_xs()
                                     .text_color(color(&t.ink_muted))
-                                    .child(self.catalog.tr("md-preview")),
+                                    .child(said(self.catalog.tr("md-preview"))),
                             )
                             .child(TextView::markdown(
                                 SharedString::from(format!("md-live-preview-{id}")),
@@ -1681,7 +1686,7 @@ impl MarkdownEditor {
                         div()
                             .text_xs()
                             .text_color(color(&t.ink_muted))
-                            .child(self.catalog.tr("md-empty-block"))
+                            .child(said(self.catalog.tr("md-empty-block")))
                             .into_any_element()
                     } else {
                         self.render_markdown_block(
@@ -1701,6 +1706,7 @@ impl MarkdownEditor {
                         .rounded_md()
                         .cursor_text()
                         .hover(|h| h.bg(color(&t.surface)))
+                        .pressable()
                         .on_click(cx.listener(move |s, _: &ClickEvent, window, cx| {
                             s.focus_block(idx, false, window, cx);
                         }))
@@ -1730,10 +1736,11 @@ impl MarkdownEditor {
                 .text_xs()
                 .text_color(color(&t.ink_muted))
                 .hover(|h| h.bg(color(&t.surface)).text_color(color(&t.ink)))
+                .pressable()
                 .on_click(cx.listener(|s, _: &ClickEvent, window, cx| {
                     s.append_block(window, cx);
                 }))
-                .child(self.catalog.tr("md-add-block"));
+                .child(said(self.catalog.tr("md-add-block")));
 
             col = col.child(block_list).child(add_block);
         }
@@ -1746,11 +1753,16 @@ impl MarkdownEditor {
                 .map(|d| format!("{}: {}", d.code, d.text_in(&self.catalog)))
                 .collect::<Vec<_>>()
                 .join(" · ");
-            col = col.child(div().text_xs().text_color(color(&t.warning)).child(summary));
+            col = col.child(
+                div()
+                    .text_xs()
+                    .text_color(color(&t.warning))
+                    .child(said(summary)),
+            );
         }
 
         col.when_some(self.error.clone(), |d, e| {
-            d.child(div().text_color(color(&t.error)).child(e))
+            d.child(div().text_color(color(&t.error)).child(said(e)))
         })
         .into_any_element()
     }

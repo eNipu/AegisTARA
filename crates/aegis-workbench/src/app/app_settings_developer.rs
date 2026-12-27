@@ -2,6 +2,7 @@ use gpui::{Context, Div, ParentElement as _, Styled as _, div};
 use gpui_component::{ActiveTheme as _, Disableable as _, checkbox::Checkbox};
 
 use super::app_settings::{AppSettingsEvent, AppSettingsView, col, muted, row};
+use super::widgets::said;
 
 impl AppSettingsView {
     /// Whether the read-only JSON source controls are enabled.
@@ -50,10 +51,10 @@ impl AppSettingsView {
             .child(row(source).child(reset))
             .child(muted(cx, self.tr("app-settings-developer-logs")))
             .child(row(problems))
-            .children(
-                self.preference_error
-                    .as_ref()
-                    .map(|error| div().text_color(cx.theme().danger).child(error.clone())),
-            )
+            .children(self.preference_error.as_ref().map(|error| {
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(said(error.clone()))
+            }))
     }
 }

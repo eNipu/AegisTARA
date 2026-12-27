@@ -6,6 +6,15 @@
 - Rules: A5, A9 in `docs/engineering-standards.md`; gap G14
 - Builds on: `0029-canvas-engine.md`, `0031-desktop-shell.md`
 
+> **Changed 2026-12-27 (269).** The GPUI workbench replaced the window described
+> here. Decision 1 holds. Decisions 2 and 3 do not: the cards of the tree are real
+> elements, so the invisible boxes and `access::visible` are gone, and the chosen
+> step is the active descendant of the focused tree. The same goes for the
+> Explorer and the tables. While a screen reader listens every panel is drawn in
+> every frame, because gpui leaves cached views out of what the reader gets
+> (`widgets.rs`, `heard_panels`). Decision 4 still holds: no person has tried it
+> with a screen reader yet.
+
 ## Context
 
 The attack tree is a drawing: rectangles, paths and text from a display list.

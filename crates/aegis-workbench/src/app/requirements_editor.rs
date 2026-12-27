@@ -19,6 +19,7 @@ use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaSta
 use gpui_component::{Selectable as _, Sizable as _, h_flex, v_flex};
 
 use super::Workbench;
+use crate::app::widgets::said;
 
 const LISTS: [(ElementKind, &str, &str); 2] = [
     (
@@ -385,7 +386,7 @@ impl RequirementsEditor {
         h_flex()
             .gap_2()
             .justify_between()
-            .child(title)
+            .child(said(title))
             .when(writable, |row| {
                 let action = if linked {
                     "trace-unlink-target"
@@ -427,7 +428,7 @@ impl RequirementsEditor {
             .unwrap_or(groups[0].0);
         let mut panel = v_flex()
             .gap_1()
-            .child(self.catalog.tr("section-trace-links"));
+            .child(said(self.catalog.tr("section-trace-links")));
         let mut rows = v_flex()
             .gap_1()
             .children(links.iter().copied().filter_map(|target| {
@@ -464,13 +465,13 @@ impl RequirementsEditor {
             available.sort_unstable();
             rows = rows
                 .when(available.is_empty(), |rows| {
-                    rows.child(self.catalog.tr("picker-empty"))
+                    rows.child(said(self.catalog.tr("picker-empty")))
                 })
                 .children(available.into_iter().map(|(title, target)| {
                     self.link_row(source, target, title, false, writable, cx)
                 }));
         } else if links.is_empty() {
-            rows = rows.child(self.catalog.tr("workbench-list-empty"));
+            rows = rows.child(said(self.catalog.tr("workbench-list-empty")));
         }
         panel.child(
             rows.id(format!("trace-targets-{source:?}-{group:?}"))
@@ -540,11 +541,11 @@ impl RequirementsEditor {
             && let Some(project) = self.project(cx)
             && let Some(record) = project.element(id)
         {
-            detail = detail.child(format!(
+            detail = detail.child(said(format!(
                 "{} · {}",
                 project.element_visual_id(id).unwrap_or_default(),
                 record.name()
-            ));
+            )));
             if writable {
                 detail = detail.child(
                     h_flex()
@@ -569,7 +570,9 @@ impl RequirementsEditor {
                 .description(ElementRef::Element(id))
                 .unwrap_or_default()
                 .to_owned();
-            detail = detail.child(self.catalog.tr("description")).child(text);
+            detail = detail
+                .child(said(self.catalog.tr("description")))
+                .child(said(text));
             let describe = self.edit_button(
                 "trace-description",
                 "trace-edit-description",
@@ -599,8 +602,8 @@ impl RequirementsEditor {
                     detail = detail.child(
                         h_flex()
                             .gap_1()
-                            .child(self.catalog.tr("allocated-to"))
-                            .child(self.catalog.tr("allocated-item")),
+                            .child(said(self.catalog.tr("allocated-to")))
+                            .child(said(self.catalog.tr("allocated-item"))),
                     );
                 }
             } else {
@@ -622,8 +625,8 @@ impl RequirementsEditor {
                     detail = detail.child(
                         h_flex()
                             .gap_2()
-                            .child(self.catalog.tr(label))
-                            .child(current),
+                            .child(said(self.catalog.tr(label)))
+                            .child(said(current)),
                     );
                     if !writable {
                         continue;
@@ -680,22 +683,26 @@ impl RequirementsEditor {
                 DraftInput::Line(input) => Input::new(input).small().into_any_element(),
                 DraftInput::Multiline(input) => Textarea::new(input).into_any_element(),
             };
-            detail = detail.child(self.catalog.tr(label)).child(input).child(
-                h_flex()
-                    .gap_1()
+            detail =
+                detail
+                    .child(said(self.catalog.tr(label)))
+                    .child(input)
                     .child(
-                        self.action("trace-apply", "grid-apply")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.apply_draft(window, cx);
-                            })),
-                    )
-                    .child(
-                        self.action("trace-cancel", "workbench-leave-cancel")
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.cancel_draft(window, cx)),
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                self.action("trace-apply", "grid-apply")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.apply_draft(window, cx);
+                                    })),
+                            )
+                            .child(
+                                self.action("trace-cancel", "workbench-leave-cancel")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.cancel_draft(window, cx)
+                                    })),
                             ),
-                    ),
-            );
+                    );
         }
         detail
             .children(links)
@@ -726,13 +733,13 @@ impl Render for RequirementsEditor {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(self.catalog.tr(label))
+                            .child(said(self.catalog.tr(label)))
                             .when(writable, |d| {
                                 d.child(self.edit_button(add, add, Field::Add(kind), cx))
                             }),
                     )
                     .when(rows.peek().is_none(), |d| {
-                        d.child(self.catalog.tr("workbench-list-empty"))
+                        d.child(said(self.catalog.tr("workbench-list-empty")))
                     })
                     .children(rows.map(|(id, title)| {
                         Button::new(id.to_string())

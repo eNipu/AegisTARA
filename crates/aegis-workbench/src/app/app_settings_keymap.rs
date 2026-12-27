@@ -11,6 +11,7 @@ use gpui_component::input::Input;
 
 use super::app_settings::{AppSettingsView, col, field, muted, row, set_input};
 use super::commands::launch_keymap;
+use super::widgets::said;
 
 const MAC: bool = cfg!(target_os = "macos");
 
@@ -139,10 +140,10 @@ impl AppSettingsView {
         let invalid = saved.as_ref().err().map(|&error| {
             div()
                 .text_color(cx.theme().danger)
-                .child(self.tr("app-settings-keymap-invalid"))
+                .child(said(self.tr("app-settings-keymap-invalid")))
                 .children(
                     matches!(error, KeymapError::Collision(..))
-                        .then(|| div().child(self.keymap_message(error))),
+                        .then(|| div().child(said(self.keymap_message(error)))),
                 )
         });
         let unknown = self
@@ -167,7 +168,11 @@ impl AppSettingsView {
                 self.preference_error
                     .as_ref()
                     .filter(|_| self.keymap_selection.is_none())
-                    .map(|error| div().text_color(cx.theme().danger).child(error.clone())),
+                    .map(|error| {
+                        div()
+                            .text_color(cx.theme().danger)
+                            .child(said(error.clone()))
+                    }),
             )
             .children(commands().iter().enumerate().filter_map(|(index, spec)| {
                 let id = spec.id;
@@ -202,9 +207,9 @@ impl AppSettingsView {
                         .label(self.tr("app-settings-keymap-reset"))
                         .on_click(cx.listener(move |s, _, _, cx| s.reset_shortcut(id, cx)))
                 });
-                let line = row(div().flex_1().child(self.tr(&spec.label_id())))
+                let line = row(div().flex_1().child(said(self.tr(&spec.label_id()))))
                     .child(muted(cx, self.tr(context)))
-                    .child(current)
+                    .child(said(current))
                     .children(next)
                     .children(edit)
                     .children(reset);
@@ -223,7 +228,9 @@ impl AppSettingsView {
                                 .as_ref()
                                 .or(self.preference_error.as_ref())
                                 .map(|error| {
-                                    div().text_color(cx.theme().danger).child(error.clone())
+                                    div()
+                                        .text_color(cx.theme().danger)
+                                        .child(said(error.clone()))
                                 }),
                         )
                 });

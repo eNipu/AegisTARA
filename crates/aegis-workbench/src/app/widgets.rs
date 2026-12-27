@@ -4,19 +4,122 @@
 //! All colours come from [`Tokens`] or the color-blind-safe risk palette,
 //! matching both light and dark themes.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::time::Duration;
 
 use aegis_client::table::Tone;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Animation, AnimationElement, AnimationExt as _, App, Div, ElementId, Hsla, IntoElement,
-    ParentElement as _, SharedString, Styled, Window, div, px,
+    Animation, AnimationElement, AnimationExt as _, App, BoxShadow, Div, ElementId, FocusHandle,
+    Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement as _, Role, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Text, Window, div, px,
 };
 use gpui_component::notification::Notification;
-use gpui_component::{StyledExt as _, Theme, WindowExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, StyledExt as _, Theme, WindowExt as _, h_flex};
 
 use super::color;
 use crate::theme::Tokens;
+
+thread_local! {
+    /// How often each text was drawn in this frame; `None` while no screen
+    /// reader listens.
+    static SAID: RefCell<Option<HashMap<u64, usize>>> = const { RefCell::new(None) };
+    /// Whether the mouse button went down on a [`Pressable`].
+    static PRESSED: Cell<bool> = const { Cell::new(false) };
+    /// The colour of the focus ring in this frame.
+    static RING: Cell<Hsla> = const { Cell::new(gpui::black()) };
+}
+
+/// Makes a box with a click action a whole button.
+pub(super) trait Pressable: StatefulInteractiveElement {
+    /// Read out as a button, reached with Tab, used with Enter or Space. Its
+    /// texts are its name. A mouse click leaves the keyboard to the page
+    /// around it, so that its arrow keys go on working. Not for parts of a
+    /// list or table that has the keyboard itself.
+    fn pressable(self) -> Self {
+        // Inside the box, so nothing cuts it off.
+        let ring = BoxShadow::new(px(0.), px(0.), RING.get())
+            .spread_radius(px(2.))
+            .inset();
+        self.role(Role::Button)
+            .tab_index(0)
+            .focus_visible(|s| s.shadow(vec![ring]))
+            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                window.prevent_default();
+                PRESSED.set(true);
+            })
+    }
+}
+
+impl<E: StatefulInteractiveElement> Pressable for E {}
+
+/// A page or panel that has the keyboard while none of its fields has it.
+pub(super) trait HoldsKeyboard: InteractiveElement {
+    /// Takes the keyboard on a click, also on a click on a [`Pressable`].
+    fn holds_keyboard(self, handle: &FocusHandle) -> Self {
+        let own = handle.clone();
+        self.track_focus(handle)
+            .capture_any_mouse_down(|_, _, _| PRESSED.set(false))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                if PRESSED.take() {
+                    window.focus(&own, cx);
+                }
+            })
+    }
+}
+
+impl<E: InteractiveElement> HoldsKeyboard for E {}
+
+/// Starts a frame for [`said`] and [`Pressable`]. The outermost view calls
+/// this first.
+pub(super) fn begin_texts(window: &Window, cx: &App) {
+    RING.set(cx.theme().ring);
+    SAID.set(window.is_a11y_active().then(HashMap::new));
+}
+
+/// Makes every panel draw again in each frame while a screen reader listens.
+///
+/// The dock takes a panel that did not change from a cache, and gpui then
+/// leaves everything in it out of what the screen reader gets. A panel is
+/// taken only if its text style is the same as before, so this changes a
+/// colour nobody sees.
+// ponytail: remove when gpui keeps the accessible nodes of cached views.
+pub(super) fn heard_panels<E: Styled>(root: E) -> E {
+    thread_local!(static ODD: Cell<bool> = const { Cell::new(false) });
+    if !speaking() {
+        return root;
+    }
+    let odd = !ODD.get();
+    ODD.set(odd);
+    root.text_bg(gpui::hsla(0., 0., if odd { 1. } else { 0. }, 0.))
+}
+
+/// Whether a screen reader listens, so labels are worth building.
+pub(super) fn speaking() -> bool {
+    SAID.with_borrow(Option::is_some)
+}
+
+/// `text`, also for a screen reader: gpui shows a plain string to the eyes
+/// only. Text that an element already has as its label is drawn plainly.
+pub(super) fn said(text: impl Into<SharedString>) -> Text {
+    let text = text.into();
+    let id = SAID.with_borrow_mut(|said| {
+        let mut hash = DefaultHasher::new();
+        let seen = said.as_mut().filter(|_| !text.is_empty())?;
+        text.hash(&mut hash);
+        let nth = seen.entry(hash.finish()).or_default();
+        *nth += 1;
+        // Two equal texts need two ids.
+        nth.hash(&mut hash);
+        Some(ElementId::Integer(hash.finish()))
+    });
+    match id {
+        Some(id) => Text::new(id, text),
+        None => Text::new_inaccessible(text),
+    }
+}
 
 /// Fade-in entrance for popovers and inline panels: 160 ms ease-out.
 /// [`App::reduce_motion`](gpui::App::reduce_motion) renders the end state
@@ -147,8 +250,18 @@ pub enum Segment {
 }
 
 /// One state in a row of mutually exclusive states, see [`segments`].
-pub fn segment(label: impl Into<SharedString>, state: Segment, t: &Tokens) -> Div {
-    let base = div().px_2().py_0p5().rounded_sm().text_xs();
+pub fn segment(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    state: Segment,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let base = (div().id(id).pressable().role(Role::RadioButton))
+        .aria_toggled((state != Segment::Other).into())
+        .px_2()
+        .py_0p5()
+        .rounded_sm()
+        .text_xs();
     let base = match state {
         Segment::Current => base
             .bg(color(&t.accent_wash))
@@ -160,7 +273,7 @@ pub fn segment(label: impl Into<SharedString>, state: Segment, t: &Tokens) -> Di
             .font_semibold(),
         Segment::Other => base.text_color(color(&t.ink_muted)),
     };
-    base.cursor_pointer().child(label.into())
+    base.cursor_pointer().child(said(label.into()))
 }
 
 /// The frame around the [`segment`]s of one element.
@@ -182,7 +295,7 @@ pub fn section_heading(text: impl Into<SharedString>, muted: Hsla) -> Div {
         .text_xs()
         .font_semibold()
         .text_color(muted)
-        .child(text.into())
+        .child(said(text.into()))
 }
 
 /// Prominent warning or error pill for scope hazards (read-only lock, active
@@ -204,7 +317,7 @@ pub fn hazard_pill(text: impl Into<SharedString>, severe: bool, dark_mode: bool)
         .text_xs()
         .font_semibold()
         .text_color(color(fg))
-        .child(text.into())
+        .child(said(text.into()))
 }
 
 /// Thin vertical divider for status bars and toolbars.
@@ -242,7 +355,7 @@ pub fn breadcrumb_bar(
                 div()
                     .when(is_last, |d| d.font_semibold().text_color(ink))
                     .when(!is_last, |d| d.text_color(muted))
-                    .child(seg.clone()),
+                    .child(said(seg.clone())),
             )
     });
     h_flex()

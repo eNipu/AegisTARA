@@ -9,6 +9,7 @@ use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Disableable as _};
 
 use super::app_settings::{AppSettingsView, col, field, muted, row, set_input};
+use super::widgets::said;
 
 impl AppSettingsView {
     /// The lines of the Updates category.
@@ -80,7 +81,7 @@ impl AppSettingsView {
             .children(
                 self.update_error
                     .clone()
-                    .map(|e| div().text_color(danger).child(e)),
+                    .map(|e| div().text_color(danger).child(said(e))),
             )
             .child(row(check).child(download).children(show))
     }

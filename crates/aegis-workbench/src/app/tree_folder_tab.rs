@@ -21,7 +21,7 @@ use gpui_component::{
 use super::color;
 use super::panels::dock_panel;
 use super::table_tab::{cell_box, excluded_stripe, with_tip};
-use super::widgets::pill_box;
+use super::widgets::{HoldsKeyboard as _, Pressable as _, pill_box, said};
 use super::workbench::Workbench;
 use super::{review_state::OpenTargets, table_chrome::notes_chip};
 use crate::theme::{Tokens, dark, light};
@@ -255,7 +255,7 @@ impl TreeFolderTab {
                     .min_w_0()
                     .flex_1()
                     .truncate()
-                    .child(column.heading.clone());
+                    .child(said(column.heading.clone()));
                 let cell = cell_box(column.width, line)
                     .id(("tree-table-header", index))
                     .py_1p5()
@@ -285,7 +285,7 @@ impl TreeFolderTab {
                             div()
                                 .p_4()
                                 .text_color(muted)
-                                .child(self.catalog.tr("workbench-list-empty")),
+                                .child(said(self.catalog.tr("workbench-list-empty"))),
                         )
                     })
                     .children(self.displayed_rows().enumerate().map(|(row_index, row)| {
@@ -308,11 +308,13 @@ impl TreeFolderTab {
                                     if matches!(column.key.as_str(), "id" | "name")
                                         && let Some(target) = row.target
                                     {
-                                        el = el.text_color(link).cursor_pointer().on_click(
-                                            cx.listener(move |tab, _, window, cx| {
+                                        el = el
+                                            .text_color(link)
+                                            .cursor_pointer()
+                                            .pressable()
+                                            .on_click(cx.listener(move |tab, _, window, cx| {
                                                 tab.open_row_target(target, window, cx);
-                                            }),
-                                        );
+                                            }));
                                     }
                                     if column.kind == ColumnKind::Id {
                                         el = with_tip(
@@ -321,7 +323,7 @@ impl TreeFolderTab {
                                         );
                                     }
                                     if cell.chips.is_empty() {
-                                        return el.child(cell.text.clone());
+                                        return el.child(said(cell.text.clone()));
                                     }
                                     let chips = cell.chips.iter().enumerate().map(|(i, chip)| {
                                         let target = chip.target;
@@ -335,7 +337,8 @@ impl TreeFolderTab {
                                             .border_1()
                                             .border_color(line)
                                             .cursor_pointer()
-                                            .child(text.clone())
+                                            .child(said(text.clone()))
+                                            .pressable()
                                             .on_click(cx.listener(move |tab, _, window, cx| {
                                                 cx.stop_propagation();
                                                 tab.open_row_target(target, window, cx);
@@ -368,12 +371,17 @@ impl Render for TreeFolderTab {
                 .p_3()
                 .gap_1()
                 .text_color(cx.theme().muted_foreground)
-                .children(self.view.lines.iter().map(|line| div().child(line.clone())))
+                .children(
+                    self.view
+                        .lines
+                        .iter()
+                        .map(|line| div().child(said(line.clone()))),
+                )
                 .into_any_element()
         };
         v_flex()
             .id("tree-folder")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .bg(color(&tokens.surface))
             .text_color(color(&tokens.ink))

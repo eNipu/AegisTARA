@@ -20,6 +20,7 @@ use gpui_component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _, h
 
 use super::picker_view::MultiLinkPickerView;
 use super::table_tab::TableTab;
+use super::widgets::said;
 use super::workbench::Workbench;
 
 fn folder_for(table: TableId) -> Folder {
@@ -715,6 +716,13 @@ impl TableTab {
             cx.stop_propagation();
             return;
         }
+        // Enter and Space on a button in the page are for that button.
+        if matches!(key, "enter" | "space")
+            && !self.is_editing()
+            && !self.focus_handle.is_focused(w)
+        {
+            return;
+        }
         let handled = if capture {
             key == "escape"
                 && (self.col_resize.is_some()
@@ -782,7 +790,7 @@ impl TableTab {
                             .bg(th.title_bar)
                             .border_b_1()
                             .border_color(th.border)
-                            .child(div().text_xs().font_semibold().child(heading))
+                            .child(div().text_xs().font_semibold().child(said(heading)))
                             .child(close),
                     )
                     .child(

@@ -23,7 +23,10 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, columns, section_heading, styled_chip, toast};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, columns, said, section_heading,
+    styled_chip, toast,
+};
 use super::workbench::{Workbench, now_ms, remove};
 use crate::local;
 use crate::theme::{Tokens, dark, light};
@@ -196,7 +199,7 @@ impl Render for ExcelImportTab {
             base.id(id)
                 .cursor_pointer()
                 .text_color(if on { ink } else { muted })
-                .child(label.to_owned())
+                .child(said(label.to_owned()))
         };
         let tr = |id: &str| self.catalog.tr(id);
         let not_mapped = tr("excel-import-not-mapped");
@@ -215,6 +218,7 @@ impl Render for ExcelImportTab {
                     name,
                     active == Some(name),
                 )
+                .pressable()
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_sheet(&owned, cx)))
             })
             .collect();
@@ -235,12 +239,14 @@ impl Render for ExcelImportTab {
                     .child(
                         div()
                             .flex_1()
-                            .child(field.label(&self.names, &self.catalog)),
+                            .child(said(field.label(&self.names, &self.catalog))),
                     )
-                    .child(div().text_color(muted).child(shown))
+                    .child(div().text_color(muted).child(said(shown)))
+                    .pressable()
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_field(field, cx)));
                 let picker = (self.expanded == Some(field)).then(|| {
                     let none = chip("excel-column-none".into(), &not_mapped, col.is_none())
+                        .pressable()
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.set_column(field, None, cx)),
                         );
@@ -250,6 +256,7 @@ impl Render for ExcelImportTab {
                             &heading_text(headers, c),
                             col == Some(c),
                         )
+                        .pressable()
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.set_column(field, Some(c), cx)),
                         )
@@ -275,7 +282,7 @@ impl Render for ExcelImportTab {
             .border_r_1()
             .border_color(line)
             .child(section_heading(tr("excel-import-file"), muted))
-            .child(div().child(screen.file_name().to_owned()))
+            .child(div().child(said(screen.file_name().to_owned())))
             .child(section_heading(tr("excel-import-sheet"), muted))
             .child(h_flex().flex_wrap().gap_1().children(sheets))
             .child(section_heading(tr("excel-import-columns"), muted))
@@ -294,7 +301,7 @@ impl Render for ExcelImportTab {
                     "excel-import-preview-failed",
                     &[("error", &err.text_in(&self.catalog))],
                 );
-                preview = preview.child(div().child(text));
+                preview = preview.child(div().child(said(text)));
             }
             Ok(p) => {
                 let counts =
@@ -307,24 +314,22 @@ impl Render for ExcelImportTab {
                                 .py_1()
                                 .border_b_1()
                                 .border_color(line)
-                                .child(div().flex_1().child(label))
-                                .child(div().text_color(muted).child(n.to_string()))
+                                .child(div().flex_1().child(said(label)))
+                                .child(div().text_color(muted).child(said(n.to_string())))
                         });
                 let rows = p.unmapped_rows.iter().take(MAX_UNMAPPED_SHOWN).map(|r| {
                     let n = r.row_number.to_string();
                     h_flex()
                         .gap_2()
                         .py_0p5()
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .child(self.catalog.tr_with("excel-import-row", &[("row", &n)])),
-                        )
+                        .child(div().flex_shrink_0().child(said(
+                            self.catalog.tr_with("excel-import-row", &[("row", &n)]),
+                        )))
                         .child(
                             div()
                                 .flex_1()
                                 .text_color(muted)
-                                .child(r.reason.text_in(&self.catalog)),
+                                .child(said(r.reason.text_in(&self.catalog))),
                         )
                 });
                 let hidden = p.unmapped_rows.len().saturating_sub(MAX_UNMAPPED_SHOWN);
@@ -335,10 +340,10 @@ impl Render for ExcelImportTab {
                     .when(hidden > 0, |d| {
                         let count = hidden.to_string();
                         d.child(
-                            div().text_color(muted).child(
+                            div().text_color(muted).child(said(
                                 self.catalog
                                     .tr_with("excel-import-more-rows", &[("count", &count)]),
-                            ),
+                            )),
                         )
                     });
             }
@@ -380,6 +385,7 @@ impl Render for ExcelImportTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("excel-import-tab")
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .text_sm()
             .text_color(ink)

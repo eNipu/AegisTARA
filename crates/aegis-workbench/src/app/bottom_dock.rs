@@ -22,7 +22,9 @@ use gpui_component::{
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{hazard_pill, pill_box, section_heading};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, hazard_pill, pill_box, said, section_heading,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -262,7 +264,8 @@ impl BottomPanel {
                 self.selected_problem = Some(next);
                 cx.notify();
             }
-            "enter" => {
+            // On a button in the panel, Enter is for that button.
+            "enter" if self.focus_handle.is_focused(window) => {
                 let ix = self.selected_problem.unwrap_or(0);
                 self.open_problem_target(ix, window, cx);
             }
@@ -297,8 +300,10 @@ impl BottomPanel {
                         .border_color(accent)
                 })
                 .when(!active, |d| d.text_color(muted))
+                .pressable()
+                .aria_toggled(active.into())
                 .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx)))
-                .child(label)
+                .child(said(label))
         };
 
         let changes_label = if self.changes.unsaved {
@@ -318,8 +323,10 @@ impl BottomPanel {
                 .text_xs()
                 .when(on, |d| d.bg(wash).text_color(ink).font_semibold())
                 .when(!on, |d| d.text_color(muted))
+                .pressable()
+                .aria_toggled(on.into())
                 .on_click(cx.listener(move |this, _, _, cx| this.set_filter(kind, cx)))
-                .child(label)
+                .child(said(label))
         };
 
         h_flex()
@@ -391,7 +398,7 @@ impl BottomPanel {
                 .p_3()
                 .text_xs()
                 .text_color(muted)
-                .child(self.catalog.tr(msg))
+                .child(said(self.catalog.tr(msg)))
                 .into_any_element();
         }
 
@@ -427,6 +434,7 @@ impl BottomPanel {
                     .border_color(line)
                     .when(selected, |d| d.bg(wash))
                     .when(has_target, |d| d.cursor_pointer())
+                    .pressable()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_problem_target(ix, window, cx);
                     }))
@@ -435,9 +443,15 @@ impl BottomPanel {
                             .text_color(icon_col)
                             .child(Icon::new(icon_name).xsmall()),
                     )
-                    .child(pill_box(badge_bg, badge_fg).child(self.catalog.tr(kind_text)))
+                    .child(pill_box(badge_bg, badge_fg).child(said(self.catalog.tr(kind_text))))
                     .when(!vid.is_empty(), |d| {
-                        d.child(div().text_xs().font_semibold().text_color(muted).child(vid))
+                        d.child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(muted)
+                                .child(said(vid)),
+                        )
                     })
                     .child(
                         div()
@@ -445,7 +459,7 @@ impl BottomPanel {
                             .truncate()
                             .text_xs()
                             .text_color(ink)
-                            .child(text),
+                            .child(said(text)),
                     )
             })
             .collect();
@@ -499,7 +513,7 @@ impl BottomPanel {
                     .items_center()
                     .gap_2()
                     .child(section_heading(tr("dock-state"), muted))
-                    .child(pill_box(state_bg, state_fg).child(tr(c.state_id())))
+                    .child(pill_box(state_bg, state_fg).child(said(tr(c.state_id()))))
                     .child(div().flex_1())
                     .child(
                         Button::new("bottom-undo")
@@ -556,13 +570,13 @@ impl BottomPanel {
                                 div()
                                     .w(px(110.))
                                     .text_color(muted)
-                                    .child(tr("dock-project")),
+                                    .child(said(tr("dock-project"))),
                             )
                             .child(
                                 div()
                                     .font_semibold()
                                     .text_color(ink)
-                                    .child(c.project_name.clone()),
+                                    .child(said(c.project_name.clone())),
                             ),
                     )
                     .child(
@@ -572,9 +586,9 @@ impl BottomPanel {
                                 div()
                                     .w(px(110.))
                                     .text_color(muted)
-                                    .child(tr("dock-location")),
+                                    .child(said(tr("dock-location"))),
                             )
-                            .child(div().text_color(ink).child(c.location(&self.catalog))),
+                            .child(div().text_color(ink).child(said(c.location(&self.catalog)))),
                     )
                     .child(
                         h_flex()
@@ -583,21 +597,28 @@ impl BottomPanel {
                                 div()
                                     .w(px(110.))
                                     .text_color(muted)
-                                    .child(tr("dock-sequence")),
+                                    .child(said(tr("dock-sequence"))),
                             )
-                            .child(div().text_color(ink).child(if c.server.is_some() {
+                            .child(div().text_color(ink).child(said(if c.server.is_some() {
                                 sequence("dock-sequence-server")
                             } else {
                                 sequence("dock-sequence-local")
-                            })),
+                            }))),
                     )
                     .when_some(c.read_only.as_ref(), |d, reason| {
                         d.child(
                             h_flex()
                                 .gap_2()
-                                .child(div().w(px(110.)).text_color(muted).child(tr("read-only")))
                                 .child(
-                                    div().text_color(color(&tokens.error)).child(reason.clone()),
+                                    div()
+                                        .w(px(110.))
+                                        .text_color(muted)
+                                        .child(said(tr("read-only"))),
+                                )
+                                .child(
+                                    div()
+                                        .text_color(color(&tokens.error))
+                                        .child(said(reason.clone())),
                                 ),
                         )
                     }),
@@ -616,7 +637,7 @@ impl Render for BottomPanel {
         v_flex()
             .id("bottom-dock-panel")
             .key_context("BottomDock")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .bg(color(&tokens.surface))
             .text_color(color(&tokens.ink))

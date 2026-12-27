@@ -12,13 +12,14 @@ use aegis_model::Project;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
+use super::widgets::{Pressable as _, said};
 use super::workbench::Workbench;
 
 /// Maximum number of candidate rows shown in the picker's bounded list.
@@ -270,8 +271,11 @@ impl MultiLinkPickerView {
                         .items_center()
                         .gap_1()
                         .cursor_pointer()
-                        .when(has_vid, |d| d.child(div().text_color(muted).child(vid)))
-                        .child(div().min_w_0().truncate().child(label))
+                        .when(has_vid, |d| {
+                            d.child(div().text_color(muted).child(said(vid)))
+                        })
+                        .child(div().min_w_0().truncate().child(said(label)))
+                        .pressable()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_chip(selection, window, cx);
                         })),
@@ -296,7 +300,12 @@ impl MultiLinkPickerView {
         let window_indices = self.picker.window(WINDOW_CAPACITY);
         if window_indices.is_empty() {
             let empty = SharedString::from(self.catalog.tr("picker-empty"));
-            return div().px_2().py_2().text_xs().text_color(muted).child(empty);
+            return div()
+                .px_2()
+                .py_2()
+                .text_xs()
+                .text_color(muted)
+                .child(said(empty));
         }
         let visible = self.picker.visible();
         let start = window_indices
@@ -337,9 +346,16 @@ impl MultiLinkPickerView {
                                 .when(opt.linked, |d| d.child(Icon::new(IconName::Check).xsmall())),
                         )
                         .when(has_vid, |d| {
-                            d.child(div().flex_none().text_xs().text_color(muted).child(vid))
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(said(vid)),
+                            )
                         })
-                        .child(div().flex_1().truncate().child(label))
+                        .child(div().flex_1().truncate().child(said(label)))
+                        .role(Role::Button)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_visible(vis_ix, cx);
                         })),

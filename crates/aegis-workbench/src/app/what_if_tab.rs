@@ -21,8 +21,8 @@ use std::rc::Rc;
 use super::color;
 use super::panels::dock_panel;
 use super::widgets::{
-    Segment, breadcrumb_bar, columns, pill_box, section_heading, segment, segments,
-    tone_pill_colors,
+    HoldsKeyboard as _, Segment, breadcrumb_bar, columns, pill_box, said, section_heading, segment,
+    segments, tone_pill_colors,
 };
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
@@ -188,8 +188,7 @@ impl Render for WhatIfTab {
                 } else {
                     Segment::Other
                 };
-                segment(self.label(pick), state, &t)
-                    .id(("what-if-pick", ix))
+                segment(("what-if-pick", ix), self.label(pick), state, &t)
                     .on_click(cx.listener(move |this, _, _, cx| this.choose(pick, cx)))
             });
             let states = segments(&t).children(states.collect::<Vec<_>>());
@@ -199,7 +198,7 @@ impl Render for WhatIfTab {
                     .py_2()
                     .border_b_1()
                     .border_color(color(&t.line))
-                    .child(div().text_sm().child(choice.name.clone()))
+                    .child(div().text_sm().child(said(choice.name.clone())))
                     .child(h_flex().child(states)),
             );
         }
@@ -208,7 +207,7 @@ impl Render for WhatIfTab {
                 div()
                     .text_xs()
                     .text_color(muted)
-                    .child(self.catalog.tr(key)),
+                    .child(said(self.catalog.tr(key))),
             )
         };
         let preview = match &self.view.changes {
@@ -216,7 +215,7 @@ impl Render for WhatIfTab {
                 div()
                     .text_xs()
                     .text_color(color(&t.error))
-                    .child(why.clone()),
+                    .child(said(why.clone())),
             ),
             Ok(_) if self.view.picks.is_empty() => message("workbench-what-if-pick"),
             Ok(changes) if changes.is_empty() => message("workbench-what-if-none"),
@@ -224,9 +223,11 @@ impl Render for WhatIfTab {
                 let pill = |risk: &Option<RiskView>| match risk {
                     Some(r) => {
                         let (bg, fg) = tone_pill_colors(r.tone, is_dark, &t);
-                        pill_box(bg, fg).child(r.label.clone())
+                        pill_box(bg, fg).child(said(r.label.clone()))
                     }
-                    None => pill_box(color(&t.raised), muted).child(self.catalog.tr("not-rated")),
+                    None => {
+                        pill_box(color(&t.raised), muted).child(said(self.catalog.tr("not-rated")))
+                    }
                 };
                 let step = |key: &str, (old, new): &(Option<RiskView>, Option<RiskView>)| {
                     (old != new).then(|| {
@@ -237,7 +238,7 @@ impl Render for WhatIfTab {
                                 div()
                                     .w(px(150.))
                                     .text_color(muted)
-                                    .child(self.catalog.tr(key)),
+                                    .child(said(self.catalog.tr(key))),
                             )
                             .child(pill(old))
                             .child(div().text_color(muted).child("→"))
@@ -249,7 +250,7 @@ impl Render for WhatIfTab {
                     .py_2()
                     .border_b_1()
                     .border_color(color(&t.line))
-                    .child(div().text_sm().font_semibold().child(c.name.clone()))
+                    .child(div().text_sm().font_semibold().child(said(c.name.clone())))
                     .children(step("workbench-what-if-inherent", &c.inherent))
                     .children(step("workbench-what-if-residual", &c.residual))
             })),
@@ -276,7 +277,7 @@ impl Render for WhatIfTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("what-if-tab")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .bg(color(&t.surface))
             .text_color(color(&t.ink))

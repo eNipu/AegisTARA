@@ -14,14 +14,14 @@ use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex};
 
 use super::color;
-use super::widgets::{bar_sep, hazard_pill, pill_box, tone_pill_colors};
+use super::widgets::{Pressable as _, bar_sep, hazard_pill, pill_box, said, tone_pill_colors};
 use super::workbench::{ATTACKER_PROFILE, Workbench};
 use crate::theme::Tokens;
 
@@ -210,10 +210,11 @@ pub(super) fn render_top_bar(
         .text_xs()
         .text_color(muted)
         .cursor_pointer()
+        .pressable()
         .on_click(cx.listener(|w, _, window, cx| w.run("palette", window, cx)))
-        .child(words.tr("cmd-palette"))
+        .child(said(words.tr("cmd-palette")))
         .when(!palette_keys.is_empty(), |d| {
-            d.child(div().text_color(muted).child(palette_keys))
+            d.child(div().text_color(muted).child(said(palette_keys)))
         });
 
     h_flex()
@@ -245,7 +246,7 @@ pub(super) fn render_top_bar(
                 .text_xs()
                 .font_semibold()
                 .text_color(ink)
-                .child(project_label),
+                .child(said(project_label)),
         )
         .child(
             div()
@@ -254,7 +255,7 @@ pub(super) fn render_top_bar(
                 .rounded_sm()
                 .text_xs()
                 .text_color(muted)
-                .child(snap.methodology.clone()),
+                .child(said(snap.methodology.clone())),
         )
         .when_some(snap.read_only.as_deref(), |d, reason| {
             let tip = SharedString::from(reason.to_owned());
@@ -273,6 +274,7 @@ pub(super) fn render_top_bar(
                     .id("top-bar-attacker-filter")
                     .cursor_pointer()
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .pressable()
                     .on_click(cx.listener(|w, _, window, cx| w.open(ATTACKER_PROFILE, window, cx)))
                     .child(hazard_pill(text, false, dark_mode)),
             )
@@ -308,7 +310,7 @@ pub(super) fn render_notice_bar(
         .text_xs()
         .text_color(fg)
         .child(Icon::new(IconName::TriangleAlert).xsmall())
-        .child(div().flex_1().truncate().child(note.to_owned()))
+        .child(div().flex_1().truncate().child(said(note.to_owned())))
         .child(
             Button::new("dismiss-notice")
                 .ghost()
@@ -331,9 +333,6 @@ pub(super) fn render_status_bar(
     let line = color(&tokens.line);
     let err_col = color(&tokens.error);
     let warn_col = color(&tokens.warning);
-    let accent = color(&tokens.accent);
-    // The part of the bar the keyboard is on; Enter or Space clicks it.
-    let ring = move |s: StyleRefinement| s.bg(accent.opacity(0.25));
 
     let risk_pills: Vec<_> = snap
         .risk_pills
@@ -355,15 +354,14 @@ pub(super) fn render_status_bar(
             let level = pill.label.clone();
             div()
                 .id(("status-risk-pill", ix))
-                .tab_index(0)
-                .focus_visible(ring)
                 .rounded_sm()
                 .cursor_pointer()
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .pressable()
                 .on_click(cx.listener(move |w, _, window, cx| {
                     w.open_risks_filtered(&level, window, cx);
                 }))
-                .child(pill_box(bg, fg).child(text))
+                .child(pill_box(bg, fg).child(said(text)))
         })
         .collect();
 
@@ -379,8 +377,6 @@ pub(super) fn render_status_bar(
 
     let diagnostics = h_flex()
         .id("status-diagnostics")
-        .tab_index(0)
-        .focus_visible(ring)
         .items_center()
         .gap_1()
         .px_1p5()
@@ -389,6 +385,7 @@ pub(super) fn render_status_bar(
         .cursor_pointer()
         .text_color(diag_color)
         .tooltip(move |window, cx| Tooltip::new(diag_tip.clone()).build(window, cx))
+        .pressable()
         .on_click(cx.listener(|w, _, window, cx| w.open_bottom_problems(window, cx)))
         .child(
             Icon::new(if snap.errors > 0 {
@@ -400,7 +397,7 @@ pub(super) fn render_status_bar(
             })
             .xsmall(),
         )
-        .child(diag_text);
+        .child(said(diag_text));
 
     let table_info = snap.table.map(|t| {
         let rows = if t.filtered {
@@ -424,7 +421,7 @@ pub(super) fn render_status_bar(
         div()
             .id("status-table-telemetry")
             .text_color(muted)
-            .child(label)
+            .child(said(label))
     });
 
     let theme_label = words.tr(if dark_mode {
@@ -445,7 +442,7 @@ pub(super) fn render_status_bar(
         .text_xs()
         .text_color(muted)
         // Left: location, read-only hazard, attacker filter hazard, pick-up hint
-        .child(div().truncate().child(snap.location.clone()))
+        .child(div().truncate().child(said(snap.location.clone())))
         .when_some(snap.read_only.as_ref(), |d, reason| {
             let tip = SharedString::from(reason.clone());
             d.child(bar_sep(line)).child(
@@ -461,17 +458,19 @@ pub(super) fn render_status_bar(
             d.child(bar_sep(line)).child(
                 div()
                     .id("status-attacker-filter")
-                    .tab_index(0)
-                    .focus_visible(ring)
                     .cursor_pointer()
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .pressable()
                     .on_click(cx.listener(|w, _, window, cx| w.open(ATTACKER_PROFILE, window, cx)))
                     .child(hazard_pill(text, false, dark_mode)),
             )
         })
         .when_some(snap.picked_hint.as_ref(), |d, hint| {
-            d.child(bar_sep(line))
-                .child(div().text_color(color(&tokens.accent)).child(hint.clone()))
+            d.child(bar_sep(line)).child(
+                div()
+                    .text_color(color(&tokens.accent))
+                    .child(said(hint.clone())),
+            )
         })
         // Center: live risk pills + clickable diagnostics
         .when(!snap.risk_pills.is_empty(), |d| {
@@ -490,37 +489,36 @@ pub(super) fn render_status_bar(
             d.child(
                 div()
                     .id("status-tree-zoom")
-                    .tab_index(0)
-                    .focus_visible(ring)
                     .cursor_pointer()
                     .text_color(muted)
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .pressable()
                     .on_click(cx.listener(|w, _, _, cx| w.reset_active_tree_zoom(cx)))
-                    .child(words.tr_with("status-zoom", &[("n", &pct.to_string())])),
+                    .child(said(
+                        words.tr_with("status-zoom", &[("n", &pct.to_string())]),
+                    )),
             )
             .child(bar_sep(line))
         })
         .child(
             div()
                 .id("status-toggle-dock")
-                .tab_index(0)
-                .focus_visible(ring)
                 .cursor_pointer()
                 .px_1()
                 .rounded_sm()
+                .pressable()
                 .on_click(cx.listener(|w, _, window, cx| w.run("toggle-bottom-dock", window, cx)))
-                .child(words.tr("status-dock")),
+                .child(said(words.tr("status-dock"))),
         )
         .child(bar_sep(line))
         .child(
             div()
                 .id("status-toggle-theme")
-                .tab_index(0)
-                .focus_visible(ring)
                 .cursor_pointer()
                 .px_1()
                 .rounded_sm()
+                .pressable()
                 .on_click(cx.listener(|w, _, window, cx| w.run("toggle-theme", window, cx)))
-                .child(theme_label),
+                .child(said(theme_label)),
         )
 }

@@ -1,20 +1,12 @@
 //! What a screen reader is told about the nodes of an attack tree (job 051,
 //! ADR 0045, gap G14).
 //!
-//! The canvas is drawn from a display list, which a screen reader cannot
-//! read. This module describes the nodes instead: [`describe`] says what one
-//! node is and where it sits, and [`visible`] lists the nodes on screen with
-//! their screen boxes, so the window can lay one accessible element over each
-//! box. The client words the facts in the language of the window
-//! (`aegis_client::canvas_words::node_sentence`).
-//!
-//! Costs: `describe` is O(depth); `visible` is O(log n + k x depth) for k
-//! visible nodes, so a tree with a million nodes costs only what is on
-//! screen (rule A9).
+//! [`describe`] says what one node is and where it sits. The window asks for
+//! the nodes it draws, so a tree with a million nodes costs only what is on
+//! screen (rule A9), and the client words the facts in the language of the
+//! window (`aegis_client::canvas_words::node_sentence`).
 
-use crate::geometry::Rect;
 use crate::scene::{NodeKind, Scene};
-use crate::viewport::Viewport;
 
 /// Facts about one node, ready to be worded.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,21 +41,6 @@ pub struct NodeAccess {
     pub critical: bool,
     /// How many other gates reach it through a shared edge.
     pub shared_from: u32,
-}
-
-/// A node on screen: what to say, and where its box is.
-#[derive(Clone, Debug, PartialEq)]
-pub struct VisibleNode {
-    /// The facts.
-    pub access: NodeAccess,
-    /// Left edge on screen, in pixels.
-    pub x: f32,
-    /// Top edge on screen.
-    pub y: f32,
-    /// Width on screen.
-    pub w: f32,
-    /// Height on screen.
-    pub h: f32,
 }
 
 /// The facts about node `v`, or `None` if there is no such node.
@@ -110,26 +87,4 @@ pub fn describe(scene: &Scene, v: u32) -> Option<NodeAccess> {
 
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-/// The nodes that are on screen, in node order, with their screen boxes.
-/// Time O(log n + k x depth) for k visible nodes.
-#[must_use]
-pub fn visible(scene: &Scene, view: &Viewport) -> Vec<VisibleNode> {
-    let area: Rect = view.world_rect();
-    scene
-        .nodes_in(&area)
-        .into_iter()
-        .filter_map(|v| {
-            let rect = scene.node_idx(v).and_then(|i| scene.node_rect(i))?;
-            let at = view.to_screen(crate::geometry::Point::new(rect.origin.x, rect.origin.y));
-            Some(VisibleNode {
-                access: describe(scene, v)?,
-                x: at.x,
-                y: at.y,
-                w: rect.size.w * view.zoom,
-                h: rect.size.h * view.zoom,
-            })
-        })
-        .collect()
 }

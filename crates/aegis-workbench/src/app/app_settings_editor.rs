@@ -2,6 +2,7 @@ use gpui::{Context, Div, ParentElement as _, Styled as _, div};
 use gpui_component::{ActiveTheme as _, button::Button, checkbox::Checkbox};
 
 use super::app_settings::{AppSettingsEvent, AppSettingsView, col, muted, row};
+use super::widgets::said;
 
 type EditorPreferenceSetter = fn(&mut AppSettingsView, Option<bool>, &mut Context<AppSettingsView>);
 
@@ -74,10 +75,10 @@ impl AppSettingsView {
                 cx,
             ))
             .child(muted(cx, self.tr("app-settings-editor-spell-check-help")))
-            .children(
-                self.preference_error
-                    .as_ref()
-                    .map(|error| div().text_color(cx.theme().danger).child(error.clone())),
-            )
+            .children(self.preference_error.as_ref().map(|error| {
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(said(error.clone()))
+            }))
     }
 }

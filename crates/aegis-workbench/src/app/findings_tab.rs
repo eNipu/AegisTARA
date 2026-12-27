@@ -28,7 +28,10 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, pill_box, styled_chip, toast, tone_pill_colors};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, pill_box, said, styled_chip, toast,
+    tone_pill_colors,
+};
 use super::workbench::{Workbench, now_ms, remove};
 use crate::theme::{Tokens, dark, light};
 
@@ -219,27 +222,34 @@ impl FindingsTab {
                             .gap_2()
                             .flex_wrap()
                             .child(
-                                pill_box(bg, fg).child(self.catalog.tr(finding.status.label_id())),
+                                pill_box(bg, fg)
+                                    .child(said(self.catalog.tr(finding.status.label_id()))),
                             )
-                            .child(div().child(finding.title.clone()))
+                            .child(div().child(said(finding.title.clone())))
                             .when(!finding.severity.is_empty(), |d| {
-                                d.child(div().text_color(muted).child(finding.severity.clone()))
+                                d.child(
+                                    div()
+                                        .text_color(muted)
+                                        .child(said(finding.severity.clone())),
+                                )
                             }),
                     )
-                    .child(div().text_xs().text_color(muted).child(format!(
+                    .child(div().text_xs().text_color(muted).child(said(format!(
                         "{} · {}",
                         finding.id,
                         self.change_text(&row.change, finding.status)
-                    )))
-                    .children(
-                        other.map(|text| div().text_xs().text_color(color(&t.warning)).child(text)),
-                    )
-                    .child(
+                    ))))
+                    .children(other.map(|text| {
                         div()
                             .text_xs()
-                            .text_color(ink)
-                            .child(format!("{}: {about}", self.catalog.tr("findings-about"))),
-                    )
+                            .text_color(color(&t.warning))
+                            .child(said(text))
+                    }))
+                    .child(div().text_xs().text_color(ink).child(said(format!(
+                        "{}: {about}",
+                        self.catalog.tr("findings-about")
+                    ))))
+                    .pressable()
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(ix, cx))),
             );
         v_flex()
@@ -280,9 +290,9 @@ impl FindingsTab {
                             .w(px(110.))
                             .flex_shrink_0()
                             .text_color(muted)
-                            .child(self.catalog.tr(id)),
+                            .child(said(self.catalog.tr(id))),
                     )
-                    .child(div().flex_1().min_w_0().child(text.clone()))
+                    .child(div().flex_1().min_w_0().child(said(text.clone())))
             });
         let query = self.filter.read(cx).value().trim().to_lowercase();
         let offered: Vec<_> = choices(project)
@@ -310,7 +320,9 @@ impl FindingsTab {
                     .debug_selector(move || format!("findings-target-{n}"))
                     .cursor_pointer()
                     .text_color(if on { ink } else { muted })
-                    .child(label)
+                    .child(said(label))
+                    .pressable()
+                    .aria_toggled(on.into())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_target(ix, target, !on, cx);
                     }))
@@ -322,7 +334,7 @@ impl FindingsTab {
             .child(
                 div()
                     .text_color(muted)
-                    .child(self.catalog.tr("findings-about")),
+                    .child(said(self.catalog.tr("findings-about"))),
             )
             .child(
                 div()
@@ -364,16 +376,16 @@ impl Render for FindingsTab {
             .gap_1()
             .border_b_1()
             .border_color(line)
-            .child(file.name.clone())
-            .child(div().text_xs().text_color(muted).child(format!(
+            .child(said(file.name.clone()))
+            .child(div().text_xs().text_color(muted).child(said(format!(
                 "{}: {}",
                 self.catalog.tr("findings-fingerprint"),
                 file.sha256
-            )))
+            ))))
             .children(
                 notes
                     .into_iter()
-                    .map(|text| div().text_xs().text_color(muted).child(text)),
+                    .map(|text| div().text_xs().text_color(muted).child(said(text))),
             );
         let rows: Vec<AnyElement> = match self.workbench.upgrade() {
             Some(wb) => {
@@ -394,7 +406,7 @@ impl Render for FindingsTab {
             .when(unlinked > 0, |d| {
                 let n = unlinked.to_string();
                 let text = self.catalog.tr_with("findings-unlinked", &[("n", &n)]);
-                d.child(div().text_xs().text_color(muted).child(text))
+                d.child(div().text_xs().text_color(muted).child(said(text)))
             })
             .child(
                 Button::new("findings-apply")
@@ -423,6 +435,7 @@ impl Render for FindingsTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("findings-tab")
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .text_sm()
             .text_color(ink)

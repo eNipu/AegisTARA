@@ -89,6 +89,7 @@ use super::tree_tab::TreeTab;
 use super::versions_tab::VersionsTab;
 use super::what_if_tab::{WhatIfTab, WhatIfView};
 use super::widgets;
+use super::widgets::said;
 use crate::local;
 use crate::sample::{SAMPLE_KEY, SAMPLE_NAME, workbench_sample};
 use crate::theme::{Tokens, dark, light};
@@ -259,7 +260,7 @@ pub struct Workbench {
     /// The base library the palette offers system templates from.
     library: Arc<aegis_model::library::LibraryPack>,
     _skin: Rc<DockSkin>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 /// What the workbench asks the window around it to do.
@@ -551,6 +552,15 @@ impl Workbench {
             None,
             &[],
         );
+        // What had the keyboard is gone, such as a closed page: the nearest
+        // thing around it takes over, else the page in the center.
+        let lost = cx.on_focus_lost(window, |this: &mut Self, window, cx| {
+            match window.focus_lost_restore_target(cx) {
+                Some(near) => window.focus(&near, cx),
+                None => this.focus_page(window, cx),
+            }
+            window.defer(cx, |window, _| window.refresh());
+        });
         let follow = cx.observe_window_appearance(window, |this, window, cx| {
             if this.appearance == Appearance::System {
                 apply_appearance(this.appearance, window, cx);
@@ -616,7 +626,7 @@ impl Workbench {
             hosted: None,
             library: Arc::new(aegis_model::library::LibraryPack::builtin_demo()),
             _skin: skin,
-            _subscriptions: [changed, follow, filtered],
+            _subscriptions: [changed, follow, filtered, lost],
         };
         wb.show_rows(cx);
         wb
@@ -1977,7 +1987,50 @@ impl Workbench {
 
     /// Runs the command `id` of the command table; every key, menu item,
     /// toolbar button and palette pick ends here.
+    ///
+    /// The keyboard goes with the page: it is in the page that a command
+    /// opened.
     pub fn run(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let explorer = gpui::Focusable::focus_handle(&self.explorer, cx);
+        if id == "open-selected"
+            && window
+                .focused(cx)
+                .is_some_and(|f| f != explorer && explorer.contains(&f, window))
+        {
+            // Enter on a button in the Explorer is for that button.
+            cx.propagate();
+            return;
+        }
+        let page = self.page(cx);
+        self.run_command_id(id, window, cx);
+        if id == "open-selected" && !self.selected_group() || self.page(cx) != page {
+            self.focus_page(window, cx);
+        }
+    }
+
+    /// The page shown in the center.
+    fn page(&self, cx: &App) -> Option<PanelId> {
+        let (panels, at) = self.center_tabs(cx)?;
+        panels.get(at).copied()
+    }
+
+    /// Gives the keyboard to the page in the center.
+    fn focus_page(&self, window: &mut Window, cx: &mut App) {
+        let page = self.page(cx).and_then(|id| self.area.read(cx).panel(id));
+        if let Some(handle) = page.map(|p| p.focus_handle(cx)) {
+            window.focus(&handle, cx);
+        }
+    }
+
+    /// Whether the chosen Explorer row opens no page.
+    fn selected_group(&self) -> bool {
+        matches!(
+            self.state.selected,
+            None | Some(ExplorerKey::System(_) | ExplorerKey::Unassigned)
+        )
+    }
+
+    fn run_command_id(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
             "palette" => self.toggle_palette(window, cx),
             "undo" | "redo" if self.refuse_read_only(cx) => {}
@@ -3691,6 +3744,7 @@ impl Workbench {
                     } else {
                         self.open(key, window, cx);
                     }
+                    self.focus_page(window, cx);
                 }
             }
             PaletteTarget::Command(id) => {
@@ -3729,9 +3783,9 @@ impl Workbench {
                                     .w(px(52.))
                                     .text_xs()
                                     .text_color(muted)
-                                    .child(cells[0].clone()),
+                                    .child(said(cells[0].clone())),
                             )
-                            .child(div().flex_1().truncate().child(cells[1].clone()))
+                            .child(div().flex_1().truncate().child(said(cells[1].clone())))
                             .child(
                                 div()
                                     .px_1p5()
@@ -3740,10 +3794,20 @@ impl Workbench {
                                     .bg(theme.title_bar)
                                     .text_xs()
                                     .text_color(muted)
-                                    .child(section.clone()),
+                                    .child(said(section.clone())),
                             )
-                            .child(div().text_xs().text_color(muted).child(cells[2].clone()))
-                            .child(div().text_xs().text_color(muted).child(cells[3].clone()))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(said(cells[2].clone())),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(said(cells[3].clone())),
+                            )
                     })
             });
         let (on_query, on_pick, on_cancel) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
@@ -3860,6 +3924,7 @@ impl Workbench {
                     .ghost()
                     .small()
                     .icon(icon(spec.icon)?)
+                    .accessibility_label(self.catalog.tr(&spec.label_id()))
                     .tooltip(tip)
                     .disabled(off)
                     .on_click(cx.listener(move |w, _, window, cx| w.run(id, window, cx)));
@@ -4005,11 +4070,13 @@ fn tree_column_visible(column: &ExpandedColumnSpec, stored: Option<&[String]>) -
 }
 
 impl Render for Workbench {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        super::widgets::begin_texts(window, cx);
         let snap = self.status_snapshot(cx);
         let tools = self.toolbar(cx);
         let layer = self.palette_layer(cx);
         let root = on_every_command(div().key_context("Workbench"), cx);
+        let root = super::widgets::heard_panels(root);
         let (bg, fg, dark_mode) = {
             let theme = cx.theme();
             (theme.background, theme.foreground, theme.is_dark())

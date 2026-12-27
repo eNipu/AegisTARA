@@ -34,7 +34,10 @@ use gpui_component::{
 use super::color;
 use super::item_text_page::{EntryRename, EntrySlot, TextSlot};
 use super::panels::dock_panel;
-use super::widgets::{ZOOM_ANIM_MS, breadcrumb_bar, ease_out_quint, fade_in, styled_chip};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, ZOOM_ANIM_MS, breadcrumb_bar, ease_out_quint, fade_in,
+    said, styled_chip,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -356,12 +359,19 @@ impl ItemTab {
         {
             return;
         }
+        let key = ev.keystroke.key.as_str();
+        // On a button in the page, these are for that button.
+        if matches!(key, "enter" | "space" | "delete" | "backspace")
+            && !self.focus_handle.is_focused(window)
+        {
+            return;
+        }
         let boxes = self.diagram.as_ref().map_or(0, |d| d.boxes.len());
         let at = self.picked().map(|b| b.id).and_then(|id| {
             let d = self.diagram.as_ref()?;
             d.boxes.iter().position(|b| b.id == id)
         });
-        match ev.keystroke.key.as_str() {
+        match key {
             "down" if boxes > 0 => {
                 self.pick_box(at.map_or(0, |a| (a + 1).min(boxes - 1)), cx);
             }
@@ -521,7 +531,7 @@ impl ItemTab {
             .border_color(line)
             .text_xs()
             .text_color(muted)
-            .child(s.title.clone());
+            .child(said(s.title.clone()));
         let rows = s.rows.iter().enumerate().map(|(i, r)| {
             let taken = s.choices.get(i).copied().unwrap_or(false);
             let chip = |id: &'static str, label: SharedString, take: bool| {
@@ -534,7 +544,9 @@ impl ItemTab {
                 base.id(SharedString::from(format!("review-pick-{i}-{id}")))
                     .cursor_pointer()
                     .text_color(if on { ink } else { muted })
-                    .child(label)
+                    .child(said(label))
+                    .pressable()
+                    .aria_toggled(on.into())
                     .on_click(cx.listener(move |this, _, _, cx| this.choose(i, take, cx)))
             };
             h_flex()
@@ -542,7 +554,7 @@ impl ItemTab {
                 .px_3()
                 .py_1()
                 .text_sm()
-                .child(div().flex_1().child(r.text.clone()))
+                .child(div().flex_1().child(said(r.text.clone())))
                 .when_some(r.pick.clone(), |row, (take, keep)| {
                     row.child(chip("take", take, true))
                         .child(chip("keep", keep, false))
@@ -553,7 +565,8 @@ impl ItemTab {
                 .id("review-apply")
                 .cursor_pointer()
                 .text_color(ink)
-                .child(s.apply.clone())
+                .child(said(s.apply.clone()))
+                .pressable()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.apply_review(cx);
                 })),
@@ -587,8 +600,8 @@ impl ItemTab {
             .border_color(line)
             .text_xs()
             .text_color(muted)
-            .child(s.title.clone())
-            .child(s.source.clone());
+            .child(said(s.title.clone()))
+            .child(said(s.source.clone()));
         let rows = s.rows.iter().enumerate().map(|(i, r)| {
             let chip = |id: &'static str, label: SharedString, on: bool| {
                 let base = if on {
@@ -599,9 +612,9 @@ impl ItemTab {
                 base.id((id, i))
                     .cursor_pointer()
                     .text_color(if on { ink } else { muted })
-                    .child(label)
+                    .child(said(label))
                     .when(!on, |c| {
-                        c.on_click(cx.listener(move |this, _, _, cx| {
+                        c.pressable().on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_integration(i, cx);
                         }))
                     })
@@ -611,7 +624,7 @@ impl ItemTab {
                 .px_3()
                 .py_1()
                 .text_sm()
-                .child(div().flex_1().child(r.label.clone()))
+                .child(div().flex_1().child(said(r.label.clone())))
                 .child(chip("integration-yes", s.yes.clone(), r.present))
                 .child(chip("integration-no", s.no.clone(), !r.present))
         });
@@ -715,7 +728,7 @@ impl ItemTab {
                             .text_sm()
                             .font_semibold()
                             .text_color(ink)
-                            .child(self.catalog.tr("sketch-title")),
+                            .child(said(self.catalog.tr("sketch-title"))),
                     )
                     .child(apply),
             )
@@ -723,7 +736,7 @@ impl ItemTab {
                 div()
                     .text_xs()
                     .text_color(muted)
-                    .child(self.catalog.tr("sketch-hint")),
+                    .child(said(self.catalog.tr("sketch-hint"))),
             )
             .child(
                 div()
@@ -758,7 +771,7 @@ impl ItemTab {
                 .p_3()
                 .text_sm()
                 .text_color(color(&t.error))
-                .child(err.text_in(&self.catalog))
+                .child(said(err.text_in(&self.catalog)))
                 .into_any_element(),
         };
 
@@ -888,7 +901,7 @@ impl ItemTab {
                         .text_size(px(*size))
                         .text_color(paint_color(*paint, t))
                         .when(*bold, |d| d.font_semibold())
-                        .child(text.clone());
+                        .child(said(text.clone()));
                     surface = surface.child(el);
                 }
                 _ => {}
@@ -921,7 +934,7 @@ impl Render for ItemTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         let root = div()
             .id("item-tab")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key))
             .size_full()
             .flex()
@@ -962,7 +975,7 @@ impl Render for ItemTab {
                         .p_3()
                         .text_sm()
                         .text_color(muted)
-                        .child(self.catalog.tr("item-no-components")),
+                        .child(said(self.catalog.tr("item-no-components"))),
                 )
                 .into_any_element();
         };
@@ -979,9 +992,9 @@ impl Render for ItemTab {
             .border_color(line)
             .text_xs()
             .text_color(muted)
-            .child(count("item-count-components", d.components))
-            .child(count("item-count-boundaries", d.boundaries))
-            .child(count("item-count-flows", d.flows))
+            .child(said(count("item-count-components", d.components)))
+            .child(said(count("item-count-boundaries", d.boundaries)))
+            .child(said(count("item-count-flows", d.flows)))
             .child(div().flex_1())
             .child(
                 h_flex()
@@ -1108,7 +1121,7 @@ impl Render for ItemTab {
                         .top(px((at.y - size) * z))
                         .text_size(px((*size * z).max(6.0)))
                         .text_color(paint_color(*paint, &t))
-                        .child(text.clone());
+                        .child(said(text.clone()));
                     el = match align {
                         Align::Start => el.left(px(at.x * z)),
                         Align::End => el.right(px((d.size.w - at.x) * z)),
@@ -1136,6 +1149,8 @@ impl Render for ItemTab {
             surface = surface.child(
                 div()
                     .id(("item-hit", n))
+                    .pressable()
+                    .when_some(d.boxes.get(at), |el, b| el.aria_label(b.label.clone()))
                     .debug_selector(move || format!("item-hit-{at}"))
                     .absolute()
                     .left(px(rect.origin.x * z))
@@ -1152,7 +1167,7 @@ impl Render for ItemTab {
                                 .text_xs()
                                 .bg(color(&t.surface))
                                 .text_color(color(&t.ink_muted))
-                                .child(self.catalog.tr(mark.text_key())),
+                                .child(said(self.catalog.tr(mark.text_key()))),
                         )
                     })
                     .on_mouse_down(
@@ -1183,6 +1198,7 @@ impl Render for ItemTab {
                             });
                         }),
                     )
+                    .pressable()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.drag.as_ref().is_some_and(|d| d.preview.is_some())
                             || std::mem::take(&mut this.suppress_click)
@@ -1224,7 +1240,7 @@ impl Render for ItemTab {
                 _ => div()
                     .text_sm()
                     .font_semibold()
-                    .child(b.label.clone())
+                    .child(said(b.label.clone()))
                     .into_any_element(),
             };
             let rows = b.threats.iter().enumerate().map(|(i, (_, label))| {
@@ -1235,7 +1251,8 @@ impl Render for ItemTab {
                     .border_b_1()
                     .border_color(line)
                     .cursor_pointer()
-                    .child(label.clone())
+                    .child(said(label.clone()))
+                    .pressable()
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.open_threat(i, window, cx)),
                     )
@@ -1258,10 +1275,10 @@ impl Render for ItemTab {
                 .border_color(line)
                 .child(label)
                 .child(
-                    div().text_xs().text_color(muted).child(
+                    div().text_xs().text_color(muted).child(said(
                         self.catalog
                             .tr_with("overview-threats", &[("n", &b.threats.len().to_string())]),
-                    ),
+                    )),
                 )
                 .children(rows)
                 .child(edit)

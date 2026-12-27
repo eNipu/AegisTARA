@@ -20,7 +20,7 @@ use gpui_component::{Disableable as _, Sizable as _, h_flex};
 use super::color;
 use super::item_tab::ItemTab;
 use super::markdown_editor::{MarkdownEditor, MarkdownEditorEvent, MentionSource};
-use super::widgets::section_heading;
+use super::widgets::{Pressable as _, said, section_heading};
 use super::workbench::ItemView;
 use crate::theme::Tokens;
 
@@ -519,7 +519,7 @@ impl ItemTab {
                                 div()
                                     .text_xs()
                                     .text_color(muted)
-                                    .child(self.catalog.tr("item-project-wide")),
+                                    .child(said(self.catalog.tr("item-project-wide"))),
                             )
                         }),
                 )
@@ -580,7 +580,8 @@ impl ItemTab {
                     .cursor_pointer()
                     .text_sm()
                     .text_color(ink)
-                    .child(slot.view.label.clone())
+                    .child(said(slot.view.label.clone()))
+                    .pressable()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.begin_rename(target, window, cx);
                     }))
@@ -634,7 +635,7 @@ impl ItemTab {
                             div()
                                 .text_xs()
                                 .text_color(muted)
-                                .child(self.catalog.tr("item-project-wide")),
+                                .child(said(self.catalog.tr("item-project-wide"))),
                         )
                     }),
             )
@@ -645,7 +646,7 @@ impl ItemTab {
                         .id("item-function-pick")
                         .text_xs()
                         .text_color(muted)
-                        .child(self.catalog.tr("item-function-pick")),
+                        .child(said(self.catalog.tr("item-function-pick"))),
                 )
             }))
     }

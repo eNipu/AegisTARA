@@ -23,6 +23,7 @@ use gpui_component::{
 use super::icons::icon;
 use super::table_tab::TableTab;
 use super::widgets::styled_chip as chip_box;
+use super::widgets::{Pressable as _, said};
 
 /// The change of one width key press, in logical pixels.
 const WIDTH_STEP: u16 = 20;
@@ -344,6 +345,7 @@ impl TableTab {
         Some(
             ghost_btn(id)
                 .icon(icon(spec.icon)?)
+                .accessibility_label(self.catalog.tr(&spec.label_id()))
                 .tooltip(self.catalog.tr(&spec.tooltip_id()))
                 .disabled(disabled),
         )
@@ -387,11 +389,12 @@ impl TableTab {
                 let key = col.key;
                 let rm = ghost_btn(("table-chip-rm", ix))
                     .icon(IconName::Close)
+                    .accessibility_label(self.catalog.tr("grid-clear"))
                     .on_click(cx.listener(move |t, _, w, cx| t.clear_column_and_input(key, w, cx)));
                 Some(
                     chip_box(th.background, th.border)
                         .pr_1()
-                        .child(chip_label(heading, filter))
+                        .child(said(chip_label(heading, filter)))
                         .child(rm),
                 )
             });
@@ -467,13 +470,14 @@ impl TableTab {
                     .id(("table-col-opt", ix))
                     .cursor_pointer()
                     .when(locked, |d| d.text_color(fg_off))
+                    .pressable()
                     .on_click(cx.listener(move |t, _, _, cx| {
                         t.chooser_cursor = ix;
                         t.toggle_column(key, cx);
                         cx.notify();
                     }))
                     .child(check_mark(visible, if locked { fg_off } else { fg_on }))
-                    .child(heading)
+                    .child(said(heading))
             });
         let act = |id: &'static str, label: &str, key: &'static str, shift: bool| {
             ghost_btn(id)
@@ -506,7 +510,7 @@ impl TableTab {
                 div()
                     .w_full()
                     .text_xs()
-                    .child(self.catalog.tr("grid-columns-keys")),
+                    .child(said(self.catalog.tr("grid-columns-keys"))),
             );
         Some(bar.into_any_element())
     }
@@ -527,11 +531,12 @@ impl TableTab {
                 chip_box(th.background, border)
                     .id(("table-filter-val", ix))
                     .cursor_pointer()
+                    .pressable()
                     .on_click(cx.listener(move |t, _, _, cx| {
                         t.toggle_column_filter_value(key, val.clone(), cx);
                     }))
                     .child(check_mark(checked, th.primary))
-                    .child(display)
+                    .child(said(display))
             });
         let input = div()
             .flex_1()
@@ -549,7 +554,12 @@ impl TableTab {
         let top = h_flex()
             .items_center()
             .gap_1p5()
-            .child(div().text_xs().font_semibold().child(heading.to_owned()))
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .child(said(heading.to_owned())),
+            )
             .child(input)
             .child(clear)
             .child(close);
@@ -581,6 +591,10 @@ impl TableTab {
             .text_color(th.foreground)
             .font_family(th.mono_font_family.clone())
             .text_xs()
-            .child(div().whitespace_nowrap().child(self.source_text.clone()))
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .child(said(self.source_text.clone())),
+            )
     }
 }

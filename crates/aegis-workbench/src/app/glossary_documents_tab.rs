@@ -22,7 +22,9 @@ use gpui_component::{
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{Segment, breadcrumb_bar, segment, segments};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, Segment, breadcrumb_bar, said, segment, segments,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -437,9 +439,9 @@ impl GlossaryDocumentsTab {
                         };
                         let id = format!("glossary-documents-choice-{cell_id}-{value}");
                         let selector = id.clone();
-                        let choice = segment(self.catalog.tr(&label), state, t)
-                            .id(SharedString::from(id))
-                            .debug_selector(move || selector);
+                        let choice =
+                            segment(SharedString::from(id), self.catalog.tr(&label), state, t)
+                                .debug_selector(move || selector);
                         if read_only {
                             return choice;
                         }
@@ -465,10 +467,11 @@ impl GlossaryDocumentsTab {
             .min_w_0()
             .text_xs()
             .text_color(fg)
-            .child(value);
+            .child(said(value));
         match (field, self.read_only) {
             (Some(f), false) => base
                 .cursor_pointer()
+                .pressable()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.begin_edit(row_id, f, window, cx);
                 }))
@@ -548,7 +551,13 @@ impl Render for GlossaryDocumentsTab {
                     .headers()
                     .iter()
                     .filter(|h| !h.is_empty())
-                    .map(|h| div().flex_1().min_w_0().text_xs().child(self.catalog.tr(h))),
+                    .map(|h| {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .child(said(self.catalog.tr(h)))
+                    }),
             )
             .child(div().w_16().flex_shrink_0());
         let row_els: Vec<_> = rows
@@ -590,7 +599,7 @@ impl Render for GlossaryDocumentsTab {
 
         v_flex()
             .id("glossary-documents-tab")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 if this.draft.is_some() && ev.keystroke.key == "escape" {
                     this.cancel_draft(cx);
@@ -624,7 +633,7 @@ impl Render for GlossaryDocumentsTab {
                                 .py_3()
                                 .text_xs()
                                 .text_color(muted)
-                                .child(self.catalog.tr("workbench-list-empty")),
+                                .child(said(self.catalog.tr("workbench-list-empty"))),
                         )
                     }),
             )

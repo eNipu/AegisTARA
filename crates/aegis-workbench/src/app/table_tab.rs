@@ -19,7 +19,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EntityId, FocusHandle,
     Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Render, SharedString, Stateful,
+    MouseUpEvent, ParentElement as _, Render, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -34,7 +34,9 @@ use super::panels::dock_panel;
 use super::review_state::OpenTargets;
 use super::status_bar::TableTelemetry;
 use super::table_edit::ActiveEditor;
-use super::widgets::{breadcrumb_bar, pill_box, tone_pill_colors};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, pill_box, said, speaking, tone_pill_colors,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -209,7 +211,7 @@ impl TableTab {
             })
         });
         Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             title,
             table,
             owner,
@@ -574,6 +576,8 @@ impl TableTab {
             .border_1()
             .border_color(color(&tokens.line))
             .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(format!("{} {}", chip.visual_id, chip.label))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.open_link_chip(target, window, cx);
@@ -624,6 +628,24 @@ impl TableTab {
             .truncate()
             .child(text)
             .into_any_element()
+    }
+
+    /// What a screen reader says for a cell: its column and its text.
+    fn cell_words(&self, vis_col: usize, cell: Option<&Cell>, excluded: bool) -> String {
+        let mut out = self.headings.get(vis_col).map_or("", |h| h).to_owned();
+        let chips = cell.into_iter().flat_map(|c| &c.chips);
+        let mut texts: Vec<&str> = chips.map(|c| c.visual_id.as_str()).collect();
+        texts.retain(|id| !id.is_empty());
+        if texts.is_empty() {
+            texts.extend(cell.map(|c| c.text.as_str()).filter(|t| !t.is_empty()));
+        }
+        let badge = excluded.then(|| self.catalog.tr("grid-excluded-badge"));
+        texts.extend(badge.as_deref());
+        if !texts.is_empty() {
+            out.push_str(": ");
+            out.push_str(&texts.join(", "));
+        }
+        out
     }
 
     pub(super) fn render_cell(
@@ -693,6 +715,13 @@ impl TableTab {
         let stride = self.visible_cols.len().max(1);
         self.column_box(col, line)
             .id(("table-cell", vis_row * stride + vis_col))
+            .role(Role::GridCell)
+            .when(speaking(), |d| {
+                d.aria_label(self.cell_words(vis_col, cell, row.excluded && vis_col == badge_col))
+            })
+            .aria_column_index(vis_col + 1)
+            .aria_selected(in_sel)
+            .when(active, |d| d.aria_active_descendant())
             .when(self.compact_density, |d| d.py_0p5())
             .when(!self.compact_density, |d| d.py_1())
             .flex()
@@ -724,7 +753,7 @@ impl TableTab {
         row: &TableRow,
         tokens: &Tokens,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let (line, wash, muted) = (
             color(&tokens.line),
             color(&tokens.accent_wash),
@@ -739,6 +768,9 @@ impl TableTab {
             .selection
             .is_some_and(|s| s.row_range().contains(&vis_row));
         h_flex()
+            .id(("table-row", vis_row))
+            .role(Role::Row)
+            .aria_row_index(vis_row + 1)
             .min_w_full()
             .flex_shrink_0()
             .items_stretch()
@@ -750,7 +782,7 @@ impl TableTab {
             .children(cells)
     }
 
-    fn render_header(&self, tokens: &Tokens, cx: &mut Context<Self>) -> Div {
+    fn render_header(&self, tokens: &Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
         let (line, muted, accent) = (
             color(&tokens.line),
             color(&tokens.ink_muted),
@@ -814,6 +846,9 @@ impl TableTab {
                         }),
                     );
                 self.column_box(col, line)
+                    .id(("table-hdr", vis_col))
+                    .role(Role::ColumnHeader)
+                    .aria_label(heading.clone())
                     .relative()
                     .child(measure)
                     .when(self.compact_density, |d| d.py_0p5())
@@ -832,11 +867,13 @@ impl TableTab {
                     .child(
                         div()
                             .id(("table-hdr-filter", vis_col))
+                            .aria_label(format!("{}: {heading}", self.catalog.tr("grid-filters")))
                             .flex_shrink_0()
                             .p_0p5()
                             .rounded_sm()
                             .cursor_pointer()
                             .when(active, |d| d.text_color(accent))
+                            .pressable()
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_filter_for(key, window, cx);
                             }))
@@ -845,6 +882,8 @@ impl TableTab {
                     .child(handle)
             });
         h_flex()
+            .id("table-header")
+            .role(Role::Row)
             .min_w_full()
             .flex_shrink_0()
             .items_stretch()
@@ -877,7 +916,7 @@ impl Render for TableTab {
         if self.is_source_mode() {
             return v_flex()
                 .id("table-tab")
-                .track_focus(&self.focus_handle)
+                .holds_keyboard(&self.focus_handle)
                 .capture_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, true, w, cx)))
                 .on_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, false, w, cx)))
                 .size_full()
@@ -897,7 +936,7 @@ impl Render for TableTab {
             div()
                 .p_4()
                 .text_color(muted)
-                .child(self.catalog.tr("grid-no-matches"))
+                .child(said(self.catalog.tr("grid-no-matches")))
                 .into_any_element()
         } else {
             let rows = self
@@ -924,9 +963,11 @@ impl Render for TableTab {
 
         v_flex()
             .id("table-tab")
+            .role(Role::Group)
+            .aria_label(self.title.clone())
             .relative()
             .when(grid_keys, |d| d.key_context("Grid"))
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .capture_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, true, w, cx)))
             .on_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, false, w, cx)))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
@@ -965,6 +1006,10 @@ impl Render for TableTab {
                     .child(
                         v_flex()
                             .id("table-scroll")
+                            .role(Role::Grid)
+                            .aria_label(self.title.clone())
+                            .aria_row_count(self.filtered_indices.len())
+                            .aria_column_count(self.visible_cols.len())
                             .flex_1()
                             .min_w_0()
                             .h_full()
