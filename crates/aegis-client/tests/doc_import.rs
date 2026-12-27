@@ -72,3 +72,84 @@ fn hostile_empty_and_oversized_imports_are_refused_safely() {
         .expect_err("oversized document must be rejected");
     assert!(err.to_string().contains("larger than"), "{err}");
 }
+/// A Word file as Word writes it: column widths, a merged cell, two
+/// paragraphs and a list in one cell.
+#[test]
+fn a_word_table_keeps_its_content() {
+    const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    let p = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
+    let cell = |more: &str, body: &str| {
+        format!("<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>{more}</w:tcPr>{body}</w:tc>")
+    };
+    let row = |cells: &[String]| format!("<w:tr>{}</w:tr>", cells.concat());
+    let table = [
+        row(&[
+            cell("", &p("Asset")),
+            cell("", &p("Threat")),
+            cell("", &p("Notes")),
+        ]),
+        row(&[
+            cell("<w:vMerge w:val=\"restart\"/>", &p("Gateway")),
+            cell("", &p("Spoofing")),
+            cell("", &(p("First line.") + &p("Second line."))),
+        ]),
+        row(&[
+            cell("<w:vMerge/>", &p("")),
+            cell("", &p("Tampering")),
+            cell(
+                "",
+                "<w:p><w:r><w:t>a</w:t><w:br/><w:t>b | c</w:t></w:r></w:p>",
+            ),
+        ]),
+        row(&[
+            cell("<w:gridSpan w:val=\"2\"/>", &p("Wide")),
+            cell("", &p("end")),
+        ]),
+    ]
+    .concat();
+    let document = format!(
+        "<w:document xmlns:w=\"{W}\"><w:body>{}<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid>{table}</w:tbl>{}</w:body></w:document>",
+        p("Before"),
+        p("After")
+    );
+    let relations = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+    let types = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+    let file = crate::zip::zip(&[
+        ("[Content_Types].xml".into(), types.into()),
+        ("_rels/.rels".into(), relations.into()),
+        ("word/document.xml".into(), document.into_bytes()),
+    ]);
+    let text = import_document_bytes(ImportFormat::Docx, &file)
+        .expect("imports")
+        .markdown;
+    let rows: Vec<Vec<String>> = text
+        .lines()
+        .filter(|l| l.starts_with('|') && !l.contains("---"))
+        .map(|l| {
+            let l = l.trim_matches('|').replace("\\|", "¦");
+            l.split('|').map(|c| c.trim().replace('¦', "|")).collect()
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ["Asset", "Threat", "Notes"],
+            ["Gateway", "Spoofing", "First line. / Second line."],
+            ["Gateway", "Tampering", "a / b | c"],
+            ["Wide", "", "end"],
+        ],
+        "{text}"
+    );
+    assert!(text.contains("Before") && text.contains("After"));
+}
+#[test]
+fn formatting_and_importing_text_changes_no_content() {
+    let text = "CAN_RX_Buffer needs 5 V <br> now\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n";
+    assert_eq!(format_markdown_text(text).expect("formats"), text, "HTML");
+    let text = text.replace("<br> ", "");
+    let imported = import_document_bytes(ImportFormat::Markdown, text.as_bytes()).expect("imports");
+    for out in [&imported.markdown, &imported.chunks.concat()] {
+        assert!(out.contains("CAN_RX_Buffer needs 5 V now"), "{out}");
+        assert!(out.contains("| 1   | 2   |"), "{out}");
+    }
+}

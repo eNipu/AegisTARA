@@ -7536,7 +7536,7 @@ fn report_and_workbook_list_shared_blocks_with_where_they_are_used() {
         assert!(html.contains(wanted), "report lacks {wanted}");
     }
     let xlsx = report_workbook_xlsx(&ws);
-    let text = String::from_utf8_lossy(&xlsx);
+    let text = crate::zip::text_in(&xlsx);
     for wanted in [
         "name=\"Shared steps\"",
         "name=\"Fragments\"",
@@ -7548,5 +7548,5 @@ fn report_and_workbook_list_shared_blocks_with_where_they_are_used() {
     // A project without shared blocks gets neither section.
     let empty = Workspace::empty(Arc::clone(p.methodology()));
     assert!(!report_html(&empty, &ctx).contains("Fragments"));
-    assert!(!String::from_utf8_lossy(&report_workbook_xlsx(&empty)).contains("Fragments"));
+    assert!(!crate::zip::text_in(&report_workbook_xlsx(&empty)).contains("Fragments"));
 }

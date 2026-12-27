@@ -6,6 +6,8 @@
 mod fragments;
 #[path = "common/release_tara.rs"]
 mod release_tara;
+#[path = "common/zip.rs"]
+mod zip;
 
 #[path = "app_settings.rs"]
 mod app_settings;
@@ -57,6 +59,8 @@ mod configuration;
 mod connectors_and_ai;
 #[path = "control_presets.rs"]
 mod control_presets;
+#[path = "damaged_files.rs"]
+mod damaged_files;
 #[path = "demo.rs"]
 mod demo;
 #[path = "descriptions.rs"]
@@ -161,6 +165,8 @@ mod report_diagram;
 mod report_evidence;
 #[path = "report_language.rs"]
 mod report_language;
+#[path = "report_pictures.rs"]
+mod report_pictures;
 #[path = "reqif.rs"]
 mod reqif;
 #[path = "requirements.rs"]

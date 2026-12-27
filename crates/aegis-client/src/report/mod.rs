@@ -21,14 +21,15 @@ mod docx;
 pub mod headless;
 mod html;
 pub mod pdf;
+mod picture;
 pub mod preview;
 pub mod profile;
 mod trace_figure;
 pub mod xlsx;
 
 pub use csv::{risk_register_csv, tree_svg};
-pub use doc::{Block, Figure, Panel, ReportDoc, Style, report_doc, report_doc_with_options};
-pub use docx::{report_docx, report_markdown};
+pub use doc::{Block, Figure, Image, Panel, ReportDoc, Style, report_doc, report_doc_with_options};
+pub use docx::report_docx;
 pub use html::{report_html, report_html_with_options};
 pub use pdf::{MAX_PAGES, PdfError, report_pdf, report_pdf_with_options};
 pub use profile::{

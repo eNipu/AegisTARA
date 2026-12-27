@@ -1,7 +1,8 @@
 # Security review
 
-- Last review: 2026-12-26, before release 1.0
-- Before that: 2026-10-26 (findings SEC-01 to SEC-12)
+- Last review: 2026-12-27, files that come from outside (SEC-20, SEC-21)
+- Before that: 2026-12-26, the whole product before release 1.0 (SEC-13 to
+  SEC-19), and 2026-10-26 (SEC-01 to SEC-12)
 - Result: no open finding that blocks the release. No secret was found in the
   repository or in its history.
 
@@ -16,12 +17,20 @@ To report a weakness, see [SECURITY.md](../SECURITY.md).
 | Server: every call, login, roles, tokens, connectors, language model gateway, plugin access | Read by hand | SEC-13 to SEC-16 |
 | Build and release workflows | `actionlint` and read by hand | SEC-17 |
 | Files the app and server write | Read by hand | SEC-18 |
+| Files the app reads: Word, PDF, Excel, CSV, SARIF, JSON, ReqIF, Markdown, pictures, project folders | About a million damaged files, plus pictures made to use up time or memory (`crates/aegis-client/tests/damaged_files.rs`, `report_pictures.rs`; a short run is part of every build) | SEC-20 |
 
 Checked and found in order: SQL uses parameters only; exported tables cannot
 start a formula; text is escaped in HTML and SVG; links open only `http` and
 `https`; imports have size limits; updates are checked against a signature
 before they are used; no `unsafe` code; logs hold no password or token; every
 build action is pinned to one exact version.
+
+## Findings of 2026-12-27
+
+| ID | Severity | What was wrong | Fix |
+|---|---|---|---|
+| SEC-20 | Medium | An SVG figure with a colour such as `#é1234` closed the app when somebody exported a PDF, and a PNG that claims a huge size could use up the memory. A figure can come from anybody who may edit the project | Pictures are checked before they are drawn: size, number of elements with every copy written out, layers. SVG is drawn by the `resvg` library without files, addresses or pictures inside the picture. A picture that cannot be drawn leaves a line of text and never stops the export |
+| SEC-21 | Medium | The app told the server how confidential a project is before it asked the language model. A changed app could have sent a restricted project to a model outside the company | The server keeps that setting; only an administrator can change it, and every project starts as restricted |
 
 ## Findings of 2026-12-26
 

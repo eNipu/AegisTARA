@@ -2847,13 +2847,11 @@ component-with-parent = 親の { $parent } と同じ { $system } に所属
 component-with-parent-none = 親の { $parent } と同じく、どのシステムにも属さない
 # Lines a PDF, HTML or Word report adds around its content.
 report-figure-omitted = ほかの詳細図 { $n } 枚は省略しました。すべてのノードは下のアウトラインにあります。
-report-image-figure = 図: { $alt } ({ $n } バイト)
-report-image-logo = ロゴ: { $alt } ({ $n } バイト)
 report-cut-off = 1 つの PDF には長すぎるため、レポートをここで打ち切りました。
 report-page-of = { $n } / { $total } ページ
 report-html-contents = 目次
 report-figure-caption = 図: { $text }
-report-image-caption = 画像: { $text }
+report-image-missing = 表示できない画像があります: { $text }
 # Why the window could not convert an old folder, copy a project or save.
 convert-error-read = 旧プロジェクトフォルダーを読み取れません: { $error }
 convert-error-archive = アーカイブの内容が壊れているか、読み取れません
