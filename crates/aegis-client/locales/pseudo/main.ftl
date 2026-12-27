@@ -2848,13 +2848,11 @@ component-with-parent = ⟦În { $system }, wîth îts pârént { $parent }␣�
 component-with-parent-none = ⟦În nô sýstém, wîth îts pârént { $parent }␣⟧
 # Lines a PDF, HTML or Word report adds around its content.
 report-figure-omitted = ⟦{ $n } môré détâîl pânéls âré nôt drâwn. Thé ôûtlîné bélôw lîsts évérý nôdé.␣⟧
-report-image-figure = ⟦Fîgûré: { $alt } ({ $n } býtés)␣⟧
-report-image-logo = ⟦Lôgô: { $alt } ({ $n } býtés)␣⟧
 report-cut-off = ⟦Thé répôrt wâs cût ôff héré: ît îs tôô lông fôr ôné PDF.␣⟧
 report-page-of = ⟦Pâgé { $n } ôf { $total }␣⟧
 report-html-contents = ⟦Cônténts␣⟧
 report-figure-caption = ⟦Fîgûré: { $text }␣⟧
-report-image-caption = ⟦Îmâgé: { $text }␣⟧
+report-image-missing = ⟦Â pîctûré côûld nôt bé drâwn: { $text }␣⟧
 # Why the window could not convert an old folder, copy a project or save.
 convert-error-read = ⟦cânnôt réâd thé ôld prôjéct fôldér: { $error }␣⟧
 convert-error-archive = ⟦{ $detail }␣⟧

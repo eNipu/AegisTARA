@@ -2856,13 +2856,11 @@ component-with-parent = In { $system }, with its parent { $parent }
 component-with-parent-none = In no system, with its parent { $parent }
 # Lines a PDF, HTML or Word report adds around its content.
 report-figure-omitted = { $n } more detail panels are not drawn. The outline below lists every node.
-report-image-figure = Figure: { $alt } ({ $n } bytes)
-report-image-logo = Logo: { $alt } ({ $n } bytes)
 report-cut-off = The report was cut off here: it is too long for one PDF.
 report-page-of = Page { $n } of { $total }
 report-html-contents = Contents
 report-figure-caption = Figure: { $text }
-report-image-caption = Image: { $text }
+report-image-missing = A picture could not be drawn: { $text }
 # Why the window could not convert an old folder, copy a project or save.
 convert-error-read = cannot read the old project folder: { $error }
 convert-error-archive = { $detail }

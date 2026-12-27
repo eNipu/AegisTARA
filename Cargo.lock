@@ -127,6 +127,7 @@ dependencies = [
  "krilla",
  "proptest",
  "regex",
+ "resvg",
  "ring",
  "roxmltree 0.21.2",
  "rustls",

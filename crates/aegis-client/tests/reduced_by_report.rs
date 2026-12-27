@@ -536,7 +536,7 @@ fn names_that_look_like_formulas_stay_text() {
     assert_eq!(column(&s, "Bus flooded", "Reduced by"), "'@SUM(A1)");
 
     let bytes = report_workbook_xlsx(&f.ws);
-    let raw = String::from_utf8_lossy(&bytes);
+    let raw = crate::zip::text_in(&bytes);
     for needle in ["<t>'=HYPERLINK(", "<t>'+ECU", "<t>'@SUM(A1)"] {
         assert!(raw.contains(needle), "{needle}");
     }

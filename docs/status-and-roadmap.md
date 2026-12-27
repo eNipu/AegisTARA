@@ -48,7 +48,7 @@ The Release 1.0 queue at the top of [`factory/backlog.md`](../factory/backlog.md
 
 ## 4. After 1.0
 
-In backlog order: find in page, back and forward, and smaller screen gaps (255–259); a test plan for the penetration tester (268); for the AI suggestions, which 1.0 has as an option that is off by default, ideas rated by a security analyst, more settings, and a stored classification for each project before any cloud model is offered (271 to 273; the model and why it was chosen: [`ai-model-history.md`](ai-model-history.md)); then the Phase 6 and 7 lines further down the backlog. Company SSO for a specific provider, Polarion and JAMA connectors, and signed installers wait for a customer order or a certificate (`[waiting]` lines).
+In backlog order: find in page, back and forward, and smaller screen gaps (255–259); a test plan for the penetration tester (268); for the AI suggestions, which 1.0 has as an option that is off by default, ideas rated by a security analyst, and more settings (272, 273; the model and why it was chosen: [`ai-model-history.md`](ai-model-history.md)); then the Phase 6 and 7 lines further down the backlog. Company SSO for a specific provider, Polarion and JAMA connectors, and signed installers wait for a customer order or a certificate (`[waiting]` lines).
 
 ---
 

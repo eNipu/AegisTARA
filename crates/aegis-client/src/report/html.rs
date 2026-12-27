@@ -13,7 +13,7 @@ use aegis_canvas::{Size as CanvasSize, SvgOptions, to_svg};
 use crate::i18n::Catalog;
 use crate::workspace::Workspace;
 
-use super::doc::{Block, Figure, ReportDoc, Style};
+use super::doc::{Block, Figure, Image, ReportDoc, Style};
 use super::profile::ReportOptions;
 use super::{ReportContext, esc};
 
@@ -29,7 +29,7 @@ nav.toc ul{list-style:none;margin:0;padding:0}nav.toc li{margin:2px 0}
 .mark{position:fixed;bottom:6px;right:12px;font-size:11px;color:#5B6875}
 .svg{border:1px solid #C3CBD3;margin:8px 0;overflow:auto}.svg svg{max-width:100%;height:auto}
 pre{background:#F3F5F7;padding:8px;font-size:12px;white-space:pre-wrap}
-img.logo{max-height:120px;max-width:100%;margin:8px 0}
+figure.img{margin:8px 0}.img img{max-width:100%}.img img.logo{max-height:80px}
 @media print{h2{page-break-before:always}.svg{border:none}nav.toc{page-break-after:always}}
 ";
 
@@ -89,13 +89,17 @@ fn figure_html(figure: &Figure, words: &Catalog) -> String {
     out
 }
 
-fn image_html(media_type: &str, bytes: &[u8], alt: &str) -> String {
+fn image_html(image: &Image, words: &Catalog) -> String {
     use base64::Engine as _;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&image.bytes);
+    let caption = image.caption(true, words).map_or_else(String::new, |text| {
+        format!("<figcaption class=\"muted\">{}</figcaption>", esc(&text))
+    });
     format!(
-        "<figure class=\"img\"><img class=\"logo\" src=\"data:{media_type};base64,{b64}\" alt=\"{}\"><figcaption class=\"muted\">{}</figcaption></figure>\n",
-        esc(alt),
-        esc(alt)
+        "<figure class=\"img\"><img{} src=\"data:{};base64,{b64}\" alt=\"{}\">{caption}</figure>\n",
+        if image.logo { " class=\"logo\"" } else { "" },
+        esc(&image.media_type),
+        esc(&image.alt)
     )
 }
 
@@ -153,11 +157,7 @@ pub(super) fn render_html(doc: &ReportDoc) -> String {
                 let _ = writeln!(out, "<pre>{}</pre>", esc(text));
             }
             Block::Figure(figure) => out.push_str(&figure_html(figure, &words)),
-            Block::Image {
-                media_type,
-                bytes,
-                alt,
-            } => out.push_str(&image_html(media_type, bytes, alt)),
+            Block::Image(image) => out.push_str(&image_html(image, &words)),
         }
     }
     let _ = writeln!(

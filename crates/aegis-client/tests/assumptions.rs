@@ -1709,7 +1709,7 @@ fn xlsx_formula_injection_on_assumptions_and_links_is_escaped() {
             );
         }
     }
-    let raw_xml = String::from_utf8_lossy(&bytes);
+    let raw_xml = crate::zip::text_in(&bytes);
     for guarded in [
         "<t>'=cmd</t>",
         "<t>'+sum</t>",

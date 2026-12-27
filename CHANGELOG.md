@@ -20,6 +20,22 @@ changes are in [docs/adr](docs/adr).
   list. In our test two looks brought back 48% of the hidden entries, one look 38%.
 - The search for missing threats starts with the assets and kinds of attack that no threat
   covers yet.
+- The server, not the app, says how confidential a project is for the AI suggestions. Every
+  project counts as restricted, so it never leaves your machines, until an administrator
+  says otherwise.
+- **Word reports you can hand over.** Landscape A4 with real tables, headings, a footer
+  with the classification and page number, and the logo, figures and attack trees as
+  pictures. Before, tables came out as lines of `|` characters, pictures were missing and
+  names such as `CAN_RX_Buffer` lost their underscores.
+- **Tables in imported Word and PDF files arrive.** Before, each became the word `[TABLE]`.
+  A merged cell is repeated in every row it covers.
+- Figures in PDF reports show everything that is in the SVG file, also text and arrows, keep
+  their proportions and use the width of the page. In HTML reports they are no longer shrunk
+  to the height of a logo.
+- Fixed: an SVG figure with an unusual colour closed the app during the PDF export.
+- Fixed: **Format** turned HTML such as `<br>` into code. A text with HTML in it now stays as
+  it is.
+- Excel files are smaller, about a third of their former size for our sample project.
 - Fixed: in the inspector, a name or text being edited had no room and could not be read;
   **Add** for a CWE or CAPEC reference showed no field at all; after Enter the keyboard
   shortcuts did nothing until the next click. Escape now cancels.

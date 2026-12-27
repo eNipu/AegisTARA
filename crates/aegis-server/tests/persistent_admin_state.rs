@@ -262,6 +262,7 @@ async fn ai_gateway_persists_encrypted_provider_and_policies_across_restart() {
     let dir = TempDir::new("ai-gateway");
     let path = dir.path().join("ai_gateway.json");
     let api_key = "sk-ant-super-secret-provider-key-42";
+    let project = ProjectId::new_v7();
 
     {
         let key = GatewayKey::from_hex(TEST_KEY_HEX).expect("key");
@@ -297,6 +298,8 @@ async fn ai_gateway_persists_encrypted_provider_and_policies_across_restart() {
             },
         )
         .expect("set_policy");
+        gw.set_classification(&admin(), project, ProjectClassification::Internal)
+            .expect("set_classification");
     }
 
     // Raw file must never contain plaintext API key.
@@ -315,6 +318,14 @@ async fn ai_gateway_persists_encrypted_provider_and_policies_across_restart() {
     let providers = reloaded.list_providers(&admin()).expect("list");
     assert_eq!(providers.len(), 1);
     assert_eq!(providers[0].id, "local-vllm");
+    assert_eq!(
+        reloaded.classification(project),
+        ProjectClassification::Internal
+    );
+    assert_eq!(
+        reloaded.classification(ProjectId::new_v7()),
+        ProjectClassification::Restricted
+    );
 }
 
 #[tokio::test]
@@ -417,7 +428,6 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
         .draft_ai_damage(authed(
             pb::DraftAiDamageRequest {
                 project_id: pid.clone(),
-                classification: "internal".into(),
                 asset_name: "CAN Auth Key".into(),
                 hint: String::new(),
             },
@@ -459,6 +469,17 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
     assert!(listed.enabled);
     assert_eq!(listed.providers.len(), 1);
 
+    // Only an administrator says how confidential a project is.
+    let classify = |who: &Principal| {
+        let request = pb::SetAiClassificationRequest {
+            project_id: pid.clone(),
+            classification: "internal".into(),
+        };
+        service.set_ai_classification(authed(request, who))
+    };
+    let refused = classify(&author()).await.expect_err("not an admin");
+    assert_eq!(refused.code(), tonic::Code::PermissionDenied);
+    classify(&admin()).await.expect("set_ai_classification");
     for feature in [
         "damage_writer",
         "threat_suggestions",
@@ -485,14 +506,13 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
     let provider = of(AuditKind::AiProviderSet).next().expect("logged");
     assert_eq!(provider.target, "local-mock");
     assert!(!provider.detail.contains("sk-local-test"));
-    assert_eq!(of(AuditKind::AiPolicySet).count(), 4);
+    assert_eq!(of(AuditKind::AiPolicySet).count(), 5);
 
     // 1. DraftAiDamage
     let dmg = service
         .draft_ai_damage(authed(
             pb::DraftAiDamageRequest {
                 project_id: pid.clone(),
-                classification: "internal".into(),
                 asset_name: "CAN Auth Key".into(),
                 hint: "flash readout".into(),
             },
@@ -511,7 +531,6 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
         .draft_ai_report_summary(authed(
             pb::DraftAiReportSummaryRequest {
                 project_id: pid.clone(),
-                classification: "internal".into(),
             },
             &author(),
         ))
@@ -528,7 +547,6 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
         .suggest_ai_threats(authed(
             pb::SuggestAiThreatsRequest {
                 project_id: pid.clone(),
-                classification: "internal".into(),
                 scope_hint: String::new(),
             },
             &author(),
@@ -553,7 +571,6 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
         .translate_ai_description(authed(
             pb::TranslateAiDescriptionRequest {
                 project_id: pid.clone(),
-                classification: "internal".into(),
                 target_kind: "asset".into(),
                 target_id: asset_id.to_string(),
                 target_lang: "ja".into(),

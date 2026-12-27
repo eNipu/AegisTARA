@@ -93,7 +93,7 @@ fn report_texts(ws: &Workspace, opts: &ReportOptions) -> Vec<String> {
                     texts.extend(list.split('"').skip(1).step_by(2).map(str::to_owned));
                 }
             }
-            Block::Image { .. } => {}
+            Block::Image(_) => {}
         }
     }
     texts

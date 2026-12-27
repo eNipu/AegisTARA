@@ -243,7 +243,7 @@ fn the_xlsx_workbook_has_a_sheet_per_element_type_and_guards_formulas() {
     let ws = workspace();
     let bytes = report_workbook_xlsx(&ws);
     assert_eq!(&bytes[0..4], b"PK\x03\x04");
-    let text = String::from_utf8_lossy(&bytes);
+    let text = crate::zip::text_in(&bytes);
     for name in [
         "Risk register",
         "Assets",
@@ -434,7 +434,7 @@ fn figures_render_as_real_images_in_pdf_html_and_xlsx() {
     let image_blocks = doc
         .blocks
         .iter()
-        .filter(|b| matches!(b, Block::Image { .. }))
+        .filter(|b| matches!(b, Block::Image(_)))
         .count();
     assert_eq!(
         image_blocks, 2,

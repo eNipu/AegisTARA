@@ -807,6 +807,11 @@ pub fn format_markdown_text(text: &str) -> Result<String, Phrase> {
     let mut ctx = weavon::Context::pure();
     let res = weavon::fmt::format_markdown(text, &weavon::fmt::FmtOptions::default(), &mut ctx)
         .map_err(|e| Phrase::new("md-format-failed").with("detail", e))?;
+    // The formatter writes `<br>` as `` `<br>`{=html} ``, which only Pandoc
+    // understands; a text with HTML in it stays as it is.
+    if res.formatted.contains("{=html}") && !text.contains("{=html}") {
+        return Ok(text.to_owned());
+    }
     Ok(res.formatted)
 }
 
@@ -822,11 +827,9 @@ pub fn lint_markdown_text(text: &str) -> Vec<MarkdownDiagnostic> {
         return Vec::new();
     };
     let mut ctx = weavon::Context::pure();
-    let Ok(doc) = reader.read(
-        &weavon::Sources::from_text(text),
-        &weavon::ReaderOptions::default(),
-        &mut ctx,
-    ) else {
+    let mut read = weavon::ReaderOptions::default();
+    read.extensions = weavon::default_extensions("markdown");
+    let Ok(doc) = reader.read(&weavon::Sources::from_text(text), &read, &mut ctx) else {
         return Vec::new();
     };
     let opts = weavon::lint::LintOptions {

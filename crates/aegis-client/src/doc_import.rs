@@ -5,6 +5,8 @@
 //! (standard R3) on top of Weavon's internal work limits.
 
 use aegis_model::ElementRef;
+use weavon::ast::walk::{walk_blocks_mut, walk_inlines_mut};
+use weavon::ast::{Block, Cell, ColSpec, Inline, Pandoc, Row, Table};
 
 use crate::commands::Edit;
 use crate::explain::too_many_bytes;
@@ -48,11 +50,144 @@ fn invalid(format: &'static str, error: &dyn std::fmt::Display) -> Phrase {
         .with("detail", error)
 }
 
-fn write_markdown(doc: &weavon::ast::Pandoc, ctx: &mut weavon::Context) -> Result<String, Phrase> {
+/// The text of a table cell on one line; ` / ` stands between paragraphs,
+/// lines and list items.
+fn one_line(blocks: &[Block], out: &mut Vec<Inline>) {
+    let mut part = |inlines: &[Inline]| {
+        if !out.is_empty() && !inlines.is_empty() {
+            out.extend([Inline::Space, Inline::Str("/".into()), Inline::Space]);
+        }
+        out.extend_from_slice(inlines);
+    };
+    for block in blocks {
+        match block {
+            Block::Plain(text) | Block::Para(text) => {
+                text.split(|i| *i == Inline::LineBreak).for_each(&mut part);
+            }
+            Block::LineBlock(lines) => lines.iter().for_each(|line| part(line)),
+            Block::Header(header) => part(&header.2),
+            Block::CodeBlock(code) => {
+                let text = code.1.replace(['\r', '\n'], " ");
+                part(&[Inline::code(code.0.clone(), text.into())]);
+            }
+            Block::RawBlock(_) | Block::HorizontalRule => {}
+            nested => {
+                let mut inner = Vec::new();
+                match nested {
+                    Block::BlockQuote(blocks) => one_line(blocks, &mut inner),
+                    Block::Div(div) => one_line(&div.1, &mut inner),
+                    Block::Figure(figure) => one_line(&figure.2, &mut inner),
+                    Block::BulletList(items) => {
+                        items.iter().for_each(|item| one_line(item, &mut inner));
+                    }
+                    Block::OrderedList(list) => {
+                        list.1.iter().for_each(|item| one_line(item, &mut inner));
+                    }
+                    Block::DefinitionList(items) => {
+                        for (term, meanings) in items {
+                            one_line(&[Block::Plain(term.clone())], &mut inner);
+                            meanings.iter().for_each(|m| one_line(m, &mut inner));
+                        }
+                    }
+                    Block::Table(table) => rows_of(table).for_each(|row| {
+                        row.cells
+                            .iter()
+                            .for_each(|c| one_line(&c.content, &mut inner));
+                    }),
+                    _ => {}
+                }
+                part(&inner);
+            }
+        }
+    }
+}
+
+fn rows_of(table: &Table) -> impl Iterator<Item = &Row> {
+    let bodies = table
+        .bodies
+        .iter()
+        .flat_map(|b| b.head.iter().chain(&b.body));
+    table.head.rows.iter().chain(bodies).chain(&table.foot.rows)
+}
+
+/// One line of text for each cell of `rows`. A cell merged over several rows
+/// is written in each of them, so every row can be read alone; over several
+/// columns it is written in the first.
+fn plain_rows(rows: &mut [Row], columns: usize) {
+    // For each column: the rows still covered from above, and the text.
+    let mut above: Vec<(i64, Vec<Inline>)> = vec![(0, Vec::new()); columns];
+    for row in rows {
+        let mut cells = std::mem::take(&mut row.cells).into_iter();
+        let mut line: Vec<Vec<Inline>> = Vec::with_capacity(columns);
+        while line.len() < columns {
+            let column = line.len();
+            if above[column].0 > 0 {
+                above[column].0 -= 1;
+                line.push(above[column].1.clone());
+                continue;
+            }
+            let mut text = Vec::new();
+            let cell = cells.next().unwrap_or_default();
+            one_line(&cell.content, &mut text);
+            walk_inlines_mut(&mut text, |i| {
+                if matches!(i, Inline::LineBreak | Inline::SoftBreak) {
+                    *i = Inline::Space;
+                }
+            });
+            let width = usize::try_from(cell.col_span).unwrap_or(1).max(1);
+            for covered in &mut above[column..columns.min(column.saturating_add(width))] {
+                covered.0 = cell.row_span - 1;
+                covered.1 = std::mem::take(&mut text);
+                line.push(covered.1.clone());
+            }
+        }
+        row.cells = line
+            .into_iter()
+            .map(|text| Cell {
+                content: vec![Block::Plain(text)],
+                ..Cell::default()
+            })
+            .collect();
+    }
+}
+
+/// Markdown tables have one line per row and no merged cells. The writer puts
+/// `[TABLE]` in place of any other table, and nearly every table made in Word
+/// is such a table, so they are made plain first.
+fn plain_tables(doc: &mut Pandoc) {
+    walk_blocks_mut(doc, |block| {
+        let Block::Table(table) = block else {
+            return;
+        };
+        let columns = table.col_specs.len();
+        // Few tables say which row is their heading; it is the first one.
+        if table.head.rows.is_empty()
+            && let Some(body) = table.bodies.first_mut()
+            && !body.body.is_empty()
+        {
+            table.head.rows.push(body.body.remove(0));
+        }
+        for spec in &mut table.col_specs {
+            spec.width = ColSpec::default().width;
+        }
+        plain_rows(&mut table.head.rows, columns);
+        for body in &mut table.bodies {
+            plain_rows(&mut body.head, columns);
+            plain_rows(&mut body.body, columns);
+        }
+        plain_rows(&mut table.foot.rows, columns);
+    });
+}
+
+fn write_markdown(doc: &Pandoc, ctx: &mut weavon::Context) -> Result<String, Phrase> {
     let writer = weavon::formats::writer("gfm")
         .or_else(|| weavon::formats::writer("markdown"))
         .ok_or(NO_CONVERTER)?;
-    let opts = weavon::WriterOptions::default();
+    let mut opts = weavon::WriterOptions::default();
+    // Without these the writer has no tables, no strikethrough and no task
+    // lists. HTML stays off: the text view shows tags as text.
+    opts.extensions = weavon::default_extensions("gfm");
+    opts.extensions.disable(weavon::Extension::RawHtml);
     let out = match writer {
         weavon::Writer::Text(w) => w
             .write(doc, &opts, ctx)
@@ -68,7 +203,7 @@ fn write_markdown(doc: &weavon::ast::Pandoc, ctx: &mut weavon::Context) -> Resul
     Ok(out)
 }
 
-fn extract_chunks(doc: &weavon::ast::Pandoc, ctx: &mut weavon::Context) -> Vec<String> {
+fn extract_chunks(doc: &Pandoc, ctx: &mut weavon::Context) -> Vec<String> {
     let mut cleaned = doc.clone();
     weavon::rag::clean_ast_for_llm(&mut cleaned, None);
     match weavon::rag::chunk_document(&cleaned, &weavon::rag::ChunkOptions::default(), ctx) {
@@ -96,12 +231,17 @@ pub fn import_document_bytes(
     }
 
     let mut ctx = weavon::Context::pure();
-    let reader_opts = weavon::ReaderOptions::default();
+    let mut reader_opts = weavon::ReaderOptions::default();
+    reader_opts.extensions = weavon::default_extensions(match format {
+        ImportFormat::Docx => "docx",
+        ImportFormat::Pdf => "pdf",
+        ImportFormat::Markdown => "markdown",
+    });
 
     let (doc, markdown, mut diagnostics, scanned_pages) = match format {
         ImportFormat::Docx => {
             let reader = weavon::formats::reader("docx").ok_or(NO_CONVERTER)?;
-            let doc = match reader {
+            let mut doc = match reader {
                 weavon::Reader::Binary(r) => r
                     .read(bytes, &reader_opts, &mut ctx)
                     .map_err(|e| invalid("DOCX", &e))?,
@@ -111,6 +251,7 @@ pub fn import_document_bytes(
                         .map_err(|e| invalid("DOCX", &e))?
                 }
             };
+            plain_tables(&mut doc);
             let md = write_markdown(&doc, &mut ctx)?;
             let diags = ctx
                 .diagnostics()
@@ -120,7 +261,7 @@ pub fn import_document_bytes(
             (doc, md, diags, 0usize)
         }
         ImportFormat::Pdf => {
-            let doc =
+            let mut doc =
                 weavon::read_pdf(bytes, &reader_opts, &mut ctx).map_err(|e| invalid("PDF", &e))?;
             let mut scanned = 0usize;
             let mut diags = Vec::new();
@@ -130,6 +271,7 @@ pub fn import_document_bytes(
                 }
                 diags.push(format!("{}: {}", d.code, d.message));
             }
+            plain_tables(&mut doc);
             let md = write_markdown(&doc, &mut ctx)?;
             (doc, md, diags, scanned)
         }

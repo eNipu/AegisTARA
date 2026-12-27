@@ -1377,7 +1377,7 @@ fn through_and_attack_type_reach_the_report_and_the_workbook() {
     assert!(html.contains("Gateway ECU") && html.contains(&kind));
 
     let xlsx = aegis_client::report::report_workbook_xlsx(&t.ws);
-    let text = String::from_utf8_lossy(&xlsx);
+    let text = crate::zip::text_in(&xlsx);
     assert!(text.contains("Attack steps"), "sheet");
     assert!(text.contains("Gateway ECU") && text.contains(&kind));
     assert!(

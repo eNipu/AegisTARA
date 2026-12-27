@@ -1,6 +1,6 @@
 //! XLSX export (RPT-05): a risk-register sheet and a full workbook with one
 //! sheet per element type. Written by this crate's own minimal XLSX writer
-//! (a ZIP of stored XML parts) so no spreadsheet library joins the shipped
+//! (a ZIP of XML parts) so no spreadsheet library joins the shipped
 //! graph; `scripts/deny.sh` already covers the tree, and the writer adds no
 //! dependency.
 //!
@@ -11,6 +11,7 @@
 //! so a hostile project name cannot break the file.
 
 use std::fmt::Write as _;
+use std::io::Read as _;
 
 use crate::i18n::{Catalog, Language};
 use crate::pages;
@@ -36,8 +37,18 @@ fn guard(text: &str) -> String {
     }
 }
 
-/// Escapes XML text and drops control characters XML 1.0 forbids. O(len).
-fn xml_escape(text: &str) -> String {
+/// Whether XML 1.0 can hold `c`. Excel and Word call a file with any other
+/// character damaged and refuse it.
+pub(super) fn xml_allows(c: char) -> bool {
+    match c {
+        '\n' | '\r' | '\t' => true,
+        '\u{FFFE}' | '\u{FFFF}' => false,
+        c => !c.is_control(),
+    }
+}
+
+/// Escapes XML text and drops what XML 1.0 forbids. O(len).
+pub(super) fn xml_escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -45,8 +56,8 @@ fn xml_escape(text: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            c if c.is_control() && c != '\n' && c != '\r' && c != '\t' => {}
-            c => out.push(c),
+            c if xml_allows(c) => out.push(c),
+            _ => {}
         }
     }
     out
@@ -191,78 +202,51 @@ fn workbook_bytes(sheets: &[Sheet]) -> Vec<u8> {
 
     // Deterministic order: the XML parts, then the relationship parts, then
     // content types, matching how readers expect the archive laid out.
-    zip_stored(&parts)
+    zip(&parts)
 }
 
-// ---- the ZIP writer (stored entries only) ---------------------------------
+// ---- the ZIP writer --------------------------------------------------------
 
-fn crc32(data: &[u8]) -> u32 {
-    let mut table = [0u32; 256];
-    for (n, entry) in table.iter_mut().enumerate() {
-        let mut c = n as u32;
-        for _ in 0..8 {
-            c = if c & 1 != 0 {
-                0xEDB8_8320 ^ (c >> 1)
-            } else {
-                c >> 1
-            };
-        }
-        *entry = c;
-    }
-    let mut c = u32::MAX;
-    for byte in data {
-        c = table[((c ^ u32::from(*byte)) & 0xFF) as usize] ^ (c >> 8);
-    }
-    c ^ u32::MAX
+fn deflate(data: &[u8]) -> Vec<u8> {
+    let mut packed = Vec::new();
+    // Reading from memory cannot fail.
+    let _ = flate2::read::DeflateEncoder::new(data, flate2::Compression::default())
+        .read_to_end(&mut packed);
+    packed
 }
 
-/// A minimal ZIP with stored (uncompressed) entries, enough for XLSX. The
-/// names are ASCII, the sizes are small, and the output is deterministic.
-fn zip_stored(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+/// A minimal ZIP, enough for XLSX and DOCX. The names are ASCII, the sizes
+/// are small, and the output is deterministic.
+pub(super) fn zip(files: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
-    let mut offset = 0u32;
     for (name, data) in files {
-        let name_bytes = name.as_bytes();
-        let crc = crc32(data);
-        let len = u32::try_from(data.len()).unwrap_or(u32::MAX);
-        let name_len = u16::try_from(name_bytes.len()).unwrap_or(u16::MAX);
-        out.extend_from_slice(&[0x50, 0x4B, 0x03, 0x04]); // local file header
-        out.extend_from_slice(&20u16.to_le_bytes()); // version needed
-        out.extend_from_slice(&0u16.to_le_bytes()); // flags
-        out.extend_from_slice(&0u16.to_le_bytes()); // method: stored
-        out.extend_from_slice(&0u32.to_le_bytes()); // mod time/date
-        out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(&name_len.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes()); // extra length
-        out.extend_from_slice(name_bytes);
-        out.extend_from_slice(data);
+        let mut crc = flate2::Crc::new();
+        crc.update(data);
+        let packed = deflate(data);
+        let size = |bytes: &[u8]| u32::try_from(bytes.len()).unwrap_or(u32::MAX).to_le_bytes();
+        // The fields both headers share: version needed, flags, method 8
+        // (deflate), time and date, checksum, sizes, name and extra length.
+        let mut head = vec![20, 0, 0, 0, 8, 0, 0, 0, 0, 0];
+        head.extend_from_slice(&crc.sum().to_le_bytes());
+        head.extend_from_slice(&size(&packed));
+        head.extend_from_slice(&size(data));
+        head.extend_from_slice(&u16::try_from(name.len()).unwrap_or(u16::MAX).to_le_bytes());
+        head.extend_from_slice(&[0, 0]);
 
-        central.extend_from_slice(&[0x50, 0x4B, 0x01, 0x02]); // central directory
-        central.extend_from_slice(&20u16.to_le_bytes()); // version made by
-        central.extend_from_slice(&20u16.to_le_bytes()); // version needed
-        central.extend_from_slice(&0u16.to_le_bytes()); // flags
-        central.extend_from_slice(&0u16.to_le_bytes()); // method
-        central.extend_from_slice(&0u32.to_le_bytes()); // mod time/date
-        central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&len.to_le_bytes());
-        central.extend_from_slice(&len.to_le_bytes());
-        central.extend_from_slice(&name_len.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes()); // extra length
-        central.extend_from_slice(&0u16.to_le_bytes()); // comment length
-        central.extend_from_slice(&0u16.to_le_bytes()); // disk start
-        central.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
-        central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
-        central.extend_from_slice(&offset.to_le_bytes()); // local header offset
-        central.extend_from_slice(name_bytes);
+        central.extend_from_slice(b"PK\x01\x02\x14\x00");
+        central.extend_from_slice(&head);
+        // Comment length, disk, internal and external attributes.
+        central.extend_from_slice(&[0; 10]);
+        central.extend_from_slice(&size(&out)); // where the file starts
+        central.extend_from_slice(name.as_bytes());
 
-        offset = offset
-            .saturating_add(30)
-            .saturating_add(u32::from(name_len))
-            .saturating_add(len);
+        out.extend_from_slice(b"PK\x03\x04");
+        out.extend_from_slice(&head);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&packed);
     }
+    let offset = u32::try_from(out.len()).unwrap_or(u32::MAX);
     let central_len = u32::try_from(central.len()).unwrap_or(u32::MAX);
     let count = u16::try_from(files.len()).unwrap_or(u16::MAX);
     out.extend_from_slice(&central);
@@ -1409,13 +1393,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn crc32_matches_the_standard_vector() {
-        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
-        assert_eq!(crc32(b""), 0);
-        assert_ne!(crc32(b"a"), crc32(b"b"));
-    }
-
-    #[test]
     fn column_names_cover_a_to_zz() {
         assert_eq!(col_name(0), "A");
         assert_eq!(col_name(25), "Z");
@@ -1426,7 +1403,7 @@ mod tests {
 
     #[test]
     fn the_zip_has_the_expected_frame() {
-        let bytes = zip_stored(&[
+        let bytes = zip(&[
             ("a.txt".to_owned(), b"hello".to_vec()),
             ("b.txt".to_owned(), b"world".to_vec()),
         ]);
@@ -1445,7 +1422,7 @@ mod tests {
         assert_eq!(guard("@x"), "'@x");
         assert_eq!(guard("plain"), "plain");
         assert_eq!(xml_escape("<a & b>"), "&lt;a &amp; b&gt;");
-        assert_eq!(xml_escape("a\u{0000}b"), "ab");
+        assert_eq!(xml_escape("a\u{0000}\u{FFFF}b"), "ab");
         assert_eq!(cell_text("=cmd()"), "'=cmd()");
         assert_eq!(cell_text("<x>"), "&lt;x&gt;");
     }

@@ -717,10 +717,13 @@ async fn run_case<H: HttpClient>(
 ) -> Result<CaseRun, String> {
     let access = Access::new();
     let before = project.clone();
+    let project_id = ProjectId::new_v7();
+    gateway
+        .set_classification(who, project_id, ProjectClassification::Public)
+        .map_err(|e| e.to_string())?;
     let request = AiRequest {
         principal: who,
-        project_id: ProjectId::new_v7(),
-        classification: ProjectClassification::Public,
+        project_id,
         project: &before,
         access: &access,
         now_ms: crate::config::system_clock_ms(),

@@ -59,16 +59,35 @@ pub enum Block {
     Preformatted(String),
     /// A drawing: an attack tree as one or more panels.
     Figure(Figure),
-    /// A logo image (PNG, JPEG or sanitized SVG). The HTML renderer embeds
-    /// it; the PDF renderer prints a caption with the same alternative text.
-    Image {
-        /// MIME type, for example `image/png`.
-        media_type: String,
-        /// The bytes, capped by the profile.
-        bytes: Vec<u8>,
-        /// Alternative text.
-        alt: String,
-    },
+    /// The logo or an attached figure.
+    Image(Image),
+}
+
+/// A PNG, JPEG or SVG picture: the logo or an attached figure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    /// MIME type, for example `image/png`.
+    pub media_type: String,
+    /// The bytes, capped by the profile.
+    pub bytes: Vec<u8>,
+    /// Alternative text; empty for a figure without a caption.
+    pub alt: String,
+    /// The logo is small and has no caption.
+    pub logo: bool,
+}
+
+impl Image {
+    /// The line below the picture, if it needs one. With `drawn` false the
+    /// line says that a picture is missing.
+    #[must_use]
+    pub fn caption(&self, drawn: bool, words: &Catalog) -> Option<String> {
+        let text = [("text", self.alt.as_str())];
+        match drawn {
+            true if self.logo || self.alt.is_empty() => None,
+            true => Some(words.tr_with("report-figure-caption", &text)),
+            false => Some(words.tr_with("report-image-missing", &text)),
+        }
+    }
 }
 
 /// A drawing made of panels, each a canvas display list on its own frame.
@@ -566,15 +585,12 @@ fn push_target_figures(b: &mut Vec<Block>, figures: &[FigureAttachment], target:
             continue;
         };
         if t == target {
-            b.push(Block::Image {
+            b.push(Block::Image(Image {
                 media_type: f.media_type.clone(),
                 bytes: f.data.clone(),
-                alt: if f.caption.is_empty() {
-                    f.figure_id.clone()
-                } else {
-                    f.caption.clone()
-                },
-            });
+                alt: f.caption.clone(),
+                logo: false,
+            }));
         }
     }
 }
@@ -967,11 +983,12 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             ));
         }
         if let Some(logo) = &branding.logo {
-            b.push(Block::Image {
+            b.push(Block::Image(Image {
                 media_type: logo_media_type(logo),
                 bytes: logo.clone(),
                 alt: ctx.project.clone(),
-            });
+                logo: true,
+            }));
         }
     }
 
