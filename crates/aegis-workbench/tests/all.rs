@@ -46,6 +46,8 @@ mod item_schematic_view;
 mod item_text_view;
 #[path = "local.rs"]
 mod local;
+#[path = "many_rows.rs"]
+mod many_rows;
 #[path = "markdown_editor_view.rs"]
 mod markdown_editor_view;
 #[path = "misuse_cases_view.rs"]

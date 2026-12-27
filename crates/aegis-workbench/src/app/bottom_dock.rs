@@ -11,8 +11,8 @@ use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, Div, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    ListState, MouseButton, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, list, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
@@ -23,7 +23,8 @@ use gpui_component::{
 use super::color;
 use super::panels::dock_panel;
 use super::widgets::{
-    HoldsKeyboard as _, Pressable as _, hazard_pill, pill_box, said, section_heading,
+    HoldsKeyboard as _, Pressable as _, ROW_HEIGHT, fit_rows, hazard_pill, pill_box, reveal_row,
+    rows_in_view, said, section_heading,
 };
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
@@ -115,6 +116,8 @@ pub struct BottomPanel {
     filter: ProblemFilter,
     problems: Vec<ProblemRow>,
     selected_problem: Option<usize>,
+    /// Which of the visible problems are in view.
+    list: ListState,
     changes: ChangesSnapshot,
     catalog: Rc<Catalog>,
     light: Tokens,
@@ -141,6 +144,7 @@ impl BottomPanel {
             filter: ProblemFilter::All,
             problems: Vec::new(),
             selected_problem: None,
+            list: rows_in_view(),
             changes,
             catalog,
             light: light(),
@@ -256,13 +260,11 @@ impl BottomPanel {
         match ev.keystroke.key.as_str() {
             "down" => {
                 let next = self.selected_problem.map_or(0, |i| (i + 1).min(len - 1));
-                self.selected_problem = Some(next);
-                cx.notify();
+                self.show_problem(next, cx);
             }
             "up" => {
                 let next = self.selected_problem.map_or(0, |i| i.saturating_sub(1));
-                self.selected_problem = Some(next);
-                cx.notify();
+                self.show_problem(next, cx);
             }
             // On a button in the panel, Enter is for that button.
             "enter" if self.focus_handle.is_focused(window) => {
@@ -271,6 +273,12 @@ impl BottomPanel {
             }
             _ => {}
         }
+    }
+
+    fn show_problem(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.selected_problem = Some(ix);
+        reveal_row(&self.list, ix, ROW_HEIGHT);
+        cx.notify();
     }
 
     fn render_header(&self, tokens: &Tokens, dark_mode: bool, cx: &mut Context<Self>) -> Div {
@@ -373,19 +381,8 @@ impl BottomPanel {
             )
     }
 
-    fn render_problems(
-        &self,
-        tokens: &Tokens,
-        dark_mode: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let ink = color(&tokens.ink);
+    fn render_problems(&self, tokens: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let muted = color(&tokens.ink_muted);
-        let line = color(&tokens.line);
-        let wash = color(&tokens.accent_wash);
-        let err_col = color(&tokens.error);
-        let warn_col = color(&tokens.warning);
-
         let visible = self.visible_problems();
         if visible.is_empty() {
             let msg = if self.problems.is_empty() {
@@ -402,75 +399,90 @@ impl BottomPanel {
                 .into_any_element();
         }
 
-        let rows: Vec<_> = visible
-            .into_iter()
-            .enumerate()
-            .map(|(ix, row)| {
-                let selected = self.selected_problem == Some(ix);
-                let (badge_bg, badge_fg, kind_text) = match (row.error, dark_mode) {
-                    (true, false) => (color("#FDE6DC"), color("#8F2D00"), "dock-error"),
-                    (false, false) => (color("#FEF3D6"), color("#7A4D00"), "dock-warning"),
-                    (true, true) => (color("#451C0C"), color("#FF9E75"), "dock-error"),
-                    (false, true) => (color("#3D2B08"), color("#F5C451"), "dock-warning"),
-                };
-                let icon_name = if row.error {
-                    IconName::CircleX
-                } else {
-                    IconName::TriangleAlert
-                };
-                let icon_col = if row.error { err_col } else { warn_col };
-                let vid = row.visual_id.clone();
-                let text = row.text.clone();
-                let has_target = row.target.is_some();
+        fit_rows(&self.list, visible.len());
+        let row = cx.processor(|this, ix: usize, _, cx| {
+            let dark_mode = cx.theme().is_dark();
+            let tokens = if dark_mode { &this.dark } else { &this.light };
+            this.visible_problems().get(ix).map_or_else(
+                || div().into_any_element(),
+                |row| {
+                    this.render_problem(ix, row, tokens, dark_mode, cx)
+                        .into_any_element()
+                },
+            )
+        });
+        list(self.list.clone(), row).flex_1().into_any_element()
+    }
 
-                h_flex()
-                    .id(("bottom-problem-row", ix))
-                    .w_full()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(line)
-                    .when(selected, |d| d.bg(wash))
-                    .when(has_target, |d| d.cursor_pointer())
-                    .pressable()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_problem_target(ix, window, cx);
-                    }))
-                    .child(
-                        div()
-                            .text_color(icon_col)
-                            .child(Icon::new(icon_name).xsmall()),
-                    )
-                    .child(pill_box(badge_bg, badge_fg).child(said(self.catalog.tr(kind_text))))
-                    .when(!vid.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(muted)
-                                .child(said(vid)),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .text_xs()
-                            .text_color(ink)
-                            .child(said(text)),
-                    )
+    fn render_problem(
+        &self,
+        ix: usize,
+        row: &ProblemRow,
+        tokens: &Tokens,
+        dark_mode: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let ink = color(&tokens.ink);
+        let muted = color(&tokens.ink_muted);
+        let line = color(&tokens.line);
+        let wash = color(&tokens.accent_wash);
+        let err_col = color(&tokens.error);
+        let warn_col = color(&tokens.warning);
+        let selected = self.selected_problem == Some(ix);
+        let (badge_bg, badge_fg, kind_text) = match (row.error, dark_mode) {
+            (true, false) => (color("#FDE6DC"), color("#8F2D00"), "dock-error"),
+            (false, false) => (color("#FEF3D6"), color("#7A4D00"), "dock-warning"),
+            (true, true) => (color("#451C0C"), color("#FF9E75"), "dock-error"),
+            (false, true) => (color("#3D2B08"), color("#F5C451"), "dock-warning"),
+        };
+        let icon_name = if row.error {
+            IconName::CircleX
+        } else {
+            IconName::TriangleAlert
+        };
+        let icon_col = if row.error { err_col } else { warn_col };
+        let vid = row.visual_id.clone();
+        let text = row.text.clone();
+        let has_target = row.target.is_some();
+
+        h_flex()
+            .id(("bottom-problem-row", ix))
+            .w_full()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(line)
+            .when(selected, |d| d.bg(wash))
+            .when(has_target, |d| d.cursor_pointer())
+            .pressable()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_problem_target(ix, window, cx);
+            }))
+            .child(
+                div()
+                    .text_color(icon_col)
+                    .child(Icon::new(icon_name).xsmall()),
+            )
+            .child(pill_box(badge_bg, badge_fg).child(said(self.catalog.tr(kind_text))))
+            .when(!vid.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted)
+                        .child(said(vid)),
+                )
             })
-            .collect();
-
-        div()
-            .id("bottom-problems-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .children(rows)
-            .into_any_element()
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .text_xs()
+                    .text_color(ink)
+                    .child(said(text)),
+            )
     }
 
     fn render_changes(&self, tokens: &Tokens, dark_mode: bool) -> Stateful<Div> {
@@ -631,7 +643,7 @@ impl Render for BottomPanel {
         let dark_mode = cx.theme().is_dark();
         let tokens = if dark_mode { &self.dark } else { &self.light };
         let body: AnyElement = match self.active_tab {
-            BottomTab::Problems => self.render_problems(tokens, dark_mode, cx),
+            BottomTab::Problems => self.render_problems(tokens, cx),
             BottomTab::Changes => self.render_changes(tokens, dark_mode).into_any_element(),
         };
         v_flex()

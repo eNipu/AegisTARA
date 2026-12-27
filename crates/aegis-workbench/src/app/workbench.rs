@@ -1,6 +1,7 @@
 //! The `Workbench` view: top bar, dock area and status bar over the sample.
 //! It owns the workspace and the explorer state; the panels only render.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::fs::File;
@@ -223,6 +224,8 @@ pub struct Workbench {
     pub(super) note: Option<String>,
     /// Residual risk pills from the prior workspace state, for delta indicators.
     pub(super) prev_risks: Vec<RiskPill>,
+    /// What [`Self::counted`] made last, and of which revision.
+    counted: RefCell<Option<((u64, Language), StatusSnapshot)>>,
     light: Tokens,
     dark: Tokens,
     /// The open project folder; `None` for the in-memory sample.
@@ -541,17 +544,6 @@ impl Workbench {
         });
 
         let methodology = Arc::clone(project.methodology());
-        let init_status = StatusSnapshot::build(
-            shown.as_ref().unwrap_or(&workspace),
-            &catalog,
-            None,
-            false,
-            None,
-            None,
-            None,
-            None,
-            &[],
-        );
         // What had the keyboard is gone, such as a closed page: the nearest
         // thing around it takes over, else the page in the center.
         let lost = cx.on_focus_lost(window, |this: &mut Self, window, cx| {
@@ -605,7 +597,8 @@ impl Workbench {
             last_tree_selection: None,
             places: Places::default(),
             note: None,
-            prev_risks: init_status.risk_pills,
+            prev_risks: Vec::new(),
+            counted: RefCell::default(),
             light: light(),
             dark: dark(),
             folder: None,
@@ -628,6 +621,7 @@ impl Workbench {
             _skin: skin,
             _subscriptions: [changed, follow, filtered, lost],
         };
+        wb.prev_risks = wb.counted().risk_pills;
         wb.show_rows(cx);
         wb
     }
@@ -1684,15 +1678,17 @@ impl Workbench {
                     (Body::TreeFolder(_), ExplorerKey::Folder(owner, Folder::Trees)) => {
                         self.tree_folder_content(k, owner)?
                     }
-                    _ => self.content(k)?,
+                    (Body::List(_) | Body::TreeFolder(_) | Body::Element(_), _) => {
+                        self.content(k)?
+                    }
+                    // Refreshed below.
+                    _ => return None,
                 };
                 Some((k, content, &t.body))
             })
             .collect();
         for (key, (title, lines), body) in updates {
             match body {
-                Body::Overview(_) | Body::Table(_) | Body::Tree(_) => {}
-                Body::Item(_) | Body::Analysis(_) | Body::ProjectSettings(_) => {}
                 Body::List(e) if skip != Some(e.entity_id()) => {
                     e.update(cx, |t, cx| t.set(title, None, lines, cx));
                 }
@@ -1705,7 +1701,7 @@ impl Workbench {
                 Body::Element(e) if skip != Some(e.entity_id()) => {
                     e.update(cx, |t, cx| t.set(title, None, lines, cx));
                 }
-                Body::List(_) | Body::Element(_) | Body::TreeFolder(_) => {}
+                _ => {}
             }
         }
         let items: Vec<_> = self
@@ -1819,18 +1815,7 @@ impl Workbench {
     }
 
     pub(super) fn capture_prev_risks(&mut self) {
-        self.prev_risks = StatusSnapshot::build(
-            self.workspace(),
-            &self.catalog,
-            None,
-            false,
-            None,
-            None,
-            None,
-            None,
-            &[],
-        )
-        .risk_pills;
+        self.prev_risks = self.counted().risk_pills;
     }
 
     /// Applies `edit` to the workspace and refreshes open views, skipping
@@ -3933,6 +3918,21 @@ impl Workbench {
             .collect()
     }
 
+    /// The counts of the status bar, made once per change of the project.
+    pub(super) fn counted(&self) -> StatusSnapshot {
+        let ws = self.workspace();
+        let key = (ws.revision(), self.catalog.language());
+        let mut kept = self.counted.borrow_mut();
+        match &*kept {
+            Some((of, counts)) if *of == key => counts.clone(),
+            _ => {
+                let counts = StatusSnapshot::counted(ws, &self.catalog);
+                *kept = Some((key, counts.clone()));
+                counts
+            }
+        }
+    }
+
     /// Builds the live status-bar snapshot for rendering and headless tests.
     #[must_use]
     pub fn status_snapshot(&self, cx: &App) -> StatusSnapshot {
@@ -3948,8 +3948,7 @@ impl Workbench {
         });
         let table = self.active_table_tab(cx).map(|t| t.read(cx).telemetry());
         let tree_zoom = self.active_tree_tab(cx).map(|t| t.read(cx).zoom_percent());
-        let mut snapshot = StatusSnapshot::build(
-            self.workspace(),
+        let mut snapshot = self.counted().with_window(
             &self.catalog,
             folder_label,
             self.has_unsaved_changes(),

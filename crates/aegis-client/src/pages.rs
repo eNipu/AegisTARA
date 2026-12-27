@@ -2849,10 +2849,16 @@ pub fn problem(project: &Project, code: LintCode) -> ProblemRow {
 /// [`problem`] with its sentence in the language of `words`.
 #[must_use]
 pub fn problem_in(project: &Project, code: LintCode, words: &Catalog) -> ProblemRow {
+    problem_row(project, code, Some(words))
+}
+
+/// [`problem_in`]; without `words` it has no sentence, which is most of the
+/// work.
+fn problem_row(project: &Project, code: LintCode, words: Option<&Catalog>) -> ProblemRow {
     use LintCode as L;
     use Selection as S;
     let m = project.methodology();
-    let lang = words.language().code();
+    let lang = words.map_or("en", |w| w.language().code());
     let error = code.severity() == LintSeverity::Error;
     let step = |tree, node| vec![("node", node_label(project, tree, node))];
     let kind = |k| {
@@ -3036,20 +3042,23 @@ pub fn problem_in(project: &Project, code: LintCode, words: &Catalog) -> Problem
             let name = element_name(project, system);
             return ProblemRow {
                 error,
-                text: words.tr_with(
-                    "problem-system-name",
-                    &[("id", &visual_id), ("name", name), ("first", &first)],
-                ),
+                text: words.map_or_else(String::new, |w| {
+                    let args = [("id", &*visual_id), ("name", name), ("first", &first)];
+                    w.tr_with("problem-system-name", &args)
+                }),
                 visual_id,
                 target: None,
             };
         }
     };
-    args.push(("item", cited(project, s)));
+    let text = words.map_or_else(String::new, |w| {
+        args.push(("item", cited(project, s)));
+        w.tr_with(id, &args_ref(&with_names(m, lang, args)))
+    });
     ProblemRow {
         error,
         visual_id: selection_visual_id(project, s),
-        text: words.tr_with(id, &args_ref(&with_names(m, lang, args))),
+        text,
         target: Some(s),
     }
 }
@@ -3090,12 +3099,14 @@ fn element_problem(
     error: bool,
     element: ElementId,
     id: &str,
-    words: &Catalog,
+    words: Option<&Catalog>,
 ) -> ProblemRow {
     ProblemRow {
         error,
         visual_id: project.element_visual_id(element).unwrap_or_default(),
-        text: words.tr_with(id, &[("name", element_name(project, element))]),
+        text: words.map_or_else(String::new, |w| {
+            w.tr_with(id, &[("name", element_name(project, element))])
+        }),
         target: None,
     }
 }
@@ -3107,21 +3118,24 @@ fn trace_problem(
     from: aegis_model::ElementRef,
     to: aegis_model::ElementRef,
     id: &str,
-    words: &Catalog,
+    words: Option<&Catalog>,
 ) -> ProblemRow {
     let name = |t| {
         project.visual_id(t).unwrap_or_else(|| {
-            words.tr(match t {
+            let id = match t {
                 aegis_model::ElementRef::ItemDescription => "problem-place-description",
                 aegis_model::ElementRef::ItemScope => "problem-place-scope",
                 _ => "problem-place-project",
-            })
+            };
+            words.map_or_else(String::new, |w| w.tr(id))
         })
     };
     ProblemRow {
         error,
         visual_id: name(from),
-        text: words.tr_with(id, &[("from", &name(from)), ("to", &name(to))]),
+        text: words.map_or_else(String::new, |w| {
+            w.tr_with(id, &[("from", &name(from)), ("to", &name(to))])
+        }),
         target: crate::inspector::reason_target(aegis_model::Reason::OwnerExcluded(from)),
     }
 }
@@ -3135,11 +3149,20 @@ pub fn problems(ws: &Workspace) -> Vec<ProblemRow> {
 /// [`problems`] with its sentences in the language of `words`.
 #[must_use]
 pub fn problems_in(ws: &Workspace, words: &Catalog) -> Vec<ProblemRow> {
+    problem_rows(ws, Some(words))
+}
+
+/// [`problems`] without the sentences, for counting and for marks.
+pub(crate) fn wordless_problems(ws: &Workspace) -> Vec<ProblemRow> {
+    problem_rows(ws, None)
+}
+
+fn problem_rows(ws: &Workspace, words: Option<&Catalog>) -> Vec<ProblemRow> {
     let project = ws.project();
     let mut rows: Vec<ProblemRow> = project
         .lint()
         .iter()
-        .map(|f| problem_in(project, f.code(), words))
+        .map(|f| problem_row(project, f.code(), words))
         .collect();
     rows.sort_by_key(|r| !r.error);
     rows
@@ -3269,7 +3292,7 @@ pub fn overview_words(
             total
         }
     };
-    let mut rows = problems(ws);
+    let mut rows = wordless_problems(ws);
     if filtered {
         rows.retain(|r| {
             r.target
@@ -3429,7 +3452,7 @@ pub fn process_map(ws: &Workspace, baselines: usize) -> Vec<ProcessMapBox> {
 pub fn process_map_in(ws: &Workspace, baselines: usize, words: &Catalog) -> Vec<ProcessMapBox> {
     let project = ws.project();
     let methodology = project.methodology();
-    let rows = problems(ws);
+    let rows = wordless_problems(ws);
     let lint = rows.len();
     PageGroup::ALL
         .iter()

@@ -67,6 +67,10 @@ These are requirements. They are checked by benchmarks and tests (section 8) on 
 | PDF report | ≤ 10 s | typical |
 | Stored size | ≤ 150 bytes per node on average after compression | large |
 
+Measure the window (interaction and frame time) with
+`cargo run --release -p aegis-workbench --example speed`, on macOS. Lists that grow with the
+project draw only the rows in view (`rows_in_view` in `widgets.rs`).
+
 A budget may change only through a decision record that explains why.
 
 ---

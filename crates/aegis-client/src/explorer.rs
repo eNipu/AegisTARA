@@ -11,7 +11,7 @@ use aegis_model::{ElementId, ElementNameDef, ElementNamesDef, Project, SystemSet
 
 use crate::commands::Edit;
 use crate::i18n::Catalog;
-use crate::pages::problems;
+use crate::pages::wordless_problems;
 use crate::properties::{self, Command};
 use crate::systems::system_rows;
 use crate::view::{Page, Selection};
@@ -553,7 +553,7 @@ impl ExplorerIndex {
             .flat_map(|(f, list)| list.iter().map(|i| (i.sel, (*f, i.set))))
             .collect();
         let mut counts: HashMap<Owner, usize> = HashMap::new();
-        for row in problems(ws) {
+        for row in wordless_problems(ws) {
             let m = if row.error {
                 Mark::Error
             } else {
