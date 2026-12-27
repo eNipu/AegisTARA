@@ -43,6 +43,8 @@ harness = false
 
 [[bench]]
 name = "store_memory"
+# Its memory gates run with every `cargo test`.
+test = true
 harness = false
 
 [[bench]]

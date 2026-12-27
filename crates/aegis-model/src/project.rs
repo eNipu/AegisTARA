@@ -95,6 +95,19 @@ impl<Id: Copy + Ord, Idx: ArenaIndex, T> Arena<Id, Idx, T> {
         }
     }
 
+    /// Makes room for exactly `more` entities.
+    fn reserve(&mut self, more: usize) {
+        self.slots.reserve_exact(more);
+        self.ids.reserve_exact(more);
+        self.visuals.reserve_exact(more);
+    }
+
+    /// Rebuilds the index with full nodes: inserting IDs in order, as a load
+    /// does, leaves them half empty. O(n).
+    fn pack(&mut self) {
+        self.by_id = std::mem::take(&mut self.by_id).into_iter().collect();
+    }
+
     /// The live entity at `idx`. O(1).
     fn get(&self, idx: Idx) -> Option<&T> {
         self.slots.get(idx.position()).and_then(Option::as_ref)
@@ -3857,6 +3870,36 @@ impl Project {
             ElementRef::Condition(id) => self.condition_visual_id(self.condition_idx(&id)?),
             ElementRef::Party(id) => self.party_visual_id(self.party_idx(&id)?),
         }
+    }
+
+    /// Makes room for exactly `more` entities of a kind that comes in
+    /// thousands, before a load adds them.
+    pub(crate) fn reserve_for_load(&mut self, kind: EntityKind, more: usize) {
+        match kind {
+            EntityKind::Asset => {
+                self.assets.reserve(more);
+                self.refs.asset_properties.reserve_exact(more);
+                self.refs.assets.reserve_exact(more);
+            }
+            EntityKind::DamageScenario => {
+                self.damages.reserve(more);
+                self.refs.damages.reserve_exact(more);
+            }
+            EntityKind::ThreatScenario => self.threats.reserve(more),
+            EntityKind::AttackTree => {
+                self.trees.reserve(more);
+                self.refs.trees.reserve_exact(more);
+            }
+            _ => {}
+        }
+    }
+
+    /// Packs the indexes of the same kinds after a load.
+    pub(crate) fn pack_after_load(&mut self) {
+        self.assets.pack();
+        self.damages.pack();
+        self.threats.pack();
+        self.trees.pack();
     }
 
     pub(crate) fn set_asset_loaded_visual(&mut self, id: &AssetId, vis: u32, next: u32) {
@@ -9176,7 +9219,7 @@ impl Project {
                         if !text.is_empty() {
                             t.damage_rationales.insert(i, (dmg, text));
                         }
-                        Arc::from("")
+                        Arc::default()
                     }
                 };
                 let provenance = std::mem::replace(&mut t.provenance, provenance);
@@ -10376,7 +10419,7 @@ impl Project {
     ) -> Op {
         let old = self.descriptions.remove(&target);
         let (old_text, old_provenance, translations) = old.map_or_else(
-            || (Arc::<str>::from(""), Provenance::default(), Vec::new()),
+            || (Arc::<str>::default(), Provenance::default(), Vec::new()),
             |d| (d.text, d.provenance, d.translations),
         );
         self.description_bytes -= old_text.len();
@@ -10506,7 +10549,7 @@ impl Project {
         Op::SetDescriptionTranslation {
             target,
             lang,
-            text: old.unwrap_or_else(|| Arc::from("")),
+            text: old.unwrap_or_default(),
             provenance,
         }
     }
@@ -12545,7 +12588,7 @@ impl Project {
         let d = DamageScenario {
             name,
             impacts: slots.into_boxed_slice(),
-            impact_rationale: Arc::from(""),
+            impact_rationale: Arc::default(),
             provenance,
         };
         self.damages
@@ -12663,8 +12706,8 @@ impl Project {
             goals: Vec::new(),
             claim: None,
             scales: None,
-            scaling_reason: Arc::from(""),
-            feasibility_rationale: Arc::from(""),
+            scaling_reason: Arc::default(),
+            feasibility_rationale: Arc::default(),
             provenance,
         };
         let violates = self.methodology.violates(category);

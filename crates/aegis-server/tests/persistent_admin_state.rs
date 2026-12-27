@@ -349,11 +349,13 @@ async fn ai_gateway_grpc_rpcs_work_end_to_end() {
             model: "local-mock/test-model".into(),
         })
         .collect();
-    measured.save(&file, "2.0.0").expect("save");
-    let gate = Gate::load(&file, "2.0.0").expect("load");
     let gateway = Arc::new(
-        AiGateway::new(HyperClient::new(), key, AiAuditRetention::default()).with_golden_gate(gate),
+        AiGateway::new(HyperClient::new(), key, AiAuditRetention::default())
+            .with_golden_file(&file, "2.0.0")
+            .expect("no file yet"),
     );
+    // Measured while the server runs.
+    measured.save(&file, "2.0.0").expect("save");
     let events = EventLog::standalone(AccountBackend::Memory(MemoryAccounts::new()));
     let service = AegisService::new(Arc::clone(&registry))
         .with_event_log(events.clone())
@@ -674,4 +676,20 @@ fn the_local_model_is_registered_but_not_switched_on() {
     assert!(again.is_ready());
     assert!(!again.is_enabled());
     assert_eq!(again.list_providers(&admin()).expect("list").len(), 1);
+
+    // The gate file of a running server: a new run counts at once.
+    let file = dir.path().join("ai_golden_gate.json");
+    let live = open(Gate::default())
+        .with_golden_file(&file, "2")
+        .expect("no file yet");
+    assert!(!live.is_ready());
+    passed(AiFeature::MissedThreats)
+        .save(&file, "2")
+        .expect("passed");
+    assert!(live.is_ready());
+    Gate::default().save(&file, "2").expect("not passed");
+    assert!(!live.is_ready());
+    std::fs::write(&file, "{").expect("damaged");
+    assert!(!live.is_ready(), "a damaged file approves nothing");
+    assert!(open(Gate::default()).with_golden_file(&file, "2").is_err());
 }

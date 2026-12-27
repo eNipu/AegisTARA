@@ -185,7 +185,7 @@ Off by default. On a server project the desktop app offers "Find what is missing
 threat scenarios, damage scenarios and attack trees: the model proposes what the analysis does not
 have yet, each with its reason. "Improve the reasons" writes why the threats and damage scenarios
 that are there belong in the analysis. People accept or reject every proposal. The buttons appear
-after an administrator has switched the AI suggestions on (step 6). Only a model on the server's
+after an administrator has switched the AI suggestions on (step 5). Only a model on the server's
 own host is offered; there is no cloud provider.
 
 `deploy/compose.assist.yaml` adds a language model on the same host, so that no project data
@@ -213,16 +213,15 @@ leaves it:
      --gate-file /var/lib/aegis/ai_golden_gate.json
    ```
 
-5. Restart the server (`... restart server assist-link`); it reads the file at start.
-6. In the app, sign in as an administrator, open App settings, Administration, and tick
+5. In the app, sign in as an administrator, open App settings, Administration, and tick
    "Show the AI buttons to everyone on this server" under "AI suggestions". The line above the
-   box says whether the model has passed step 4. The switch is in the event log (`ai_switched`).
+   box says whether the model has passed step 4; **Refresh** reads it again, no restart needed. The switch is in the event log (`ai_switched`).
 
 - The model container is only on the `backend` network (`internal: true`) and publishes no port.
   The server speaks cleartext HTTP to its own loopback address only; the `assist-link` container
   forwards from there to the model.
 - An approval counts for one feature, prompt version, provider ID and model name. After a server
-  update that changes a prompt, or with another model, repeat steps 4 and 5.
+  update that changes a prompt, or with another model, repeat step 4.
 - With a graphics card of about the speed of an Apple M2 Max, eight ideas take about 20 seconds,
   and up to a minute when several people ask at once. Without one an answer can take minutes. A
   call ends after 5 minutes.

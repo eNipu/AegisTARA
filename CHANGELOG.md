@@ -23,6 +23,11 @@ changes are in [docs/adr](docs/adr).
   or an edit answered after 0.2 to 0.6 seconds; now after less than 0.05. The header of a
   table stays in place while you scroll, the arrow keys scroll along, and the Explorer shows
   the row of the page you open.
+- An open project needs less memory, on the server too: about 15% for an ordinary one, up to
+  45% for one with very many short entries. Fixed: opening a file with very many attack
+  trees and review marks took far too long.
+- The server takes up the result of a new check of the language model without a restart.
+- **Administration** says where the server's backups are made.
 - The icons above and below the Explorer have names. Fixed: the keyboard icon did nothing;
   it now shows the shortcuts.
 - Fixed: choosing a step from the problems list or a link, while its attack tree was already

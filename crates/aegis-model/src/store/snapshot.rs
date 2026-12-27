@@ -20,7 +20,7 @@ use super::wire::{
 };
 use crate::applicability::{MAX_ASSUMPTION_EXCLUDES, StepRef};
 use crate::element::{AttrValue, ElementKind};
-use crate::error::StoreError;
+use crate::error::{EntityKind, StoreError};
 use crate::id::{
     AssetId, AssumptionId, AssumptionIdx, ClaimId, ComponentId, ConditionId, ConditionIdx,
     ControlId, DamageId, DataFlowId, ElementId, GoalId, InterfaceId, NodeId, PartyId, PartyIdx,
@@ -1562,16 +1562,13 @@ impl Project {
     /// string) besides the project: the decoded entities hold names and
     /// 1-byte indices only. Measured heap, as a factor of the file size
     /// (`benches/store_memory.rs`, ADRs 0009 and 0010), as peak during the
-    /// load and kept (the returned project): 1.03x peak and 0.83x kept for
-    /// the typical project; 0.02x peak when keys are unknown, since the
-    /// load fails inside the first entity. The worst case is a file of
-    /// minimal entities of one kind, and it is mostly the loaded project,
-    /// not the decoder (the decoder adds at most about 0.9x). With the
-    /// built-in methodology it peaks at 2.73x (about 175 MiB at the 64 MiB
-    /// cap) and keeps at most 1.85x. With a methodology at every vocabulary
-    /// limit (64 properties, 32 impact categories) it peaks at 3.53x (about
-    /// 226 MiB) and keeps at most 2.65x, both from damage scenarios' one
-    /// rating slot per impact category. Kept stays within 3x for every
+    /// load and kept (the returned project): 1.53x peak and 1.01x kept for
+    /// the typical project; one 64 KiB buffer when keys are unknown, since
+    /// the load fails inside the first entity. The worst case is a file of
+    /// minimal entities of one kind, read whole before the project is built
+    /// from it: it peaks at 3.69x (about 236 MiB at the 64 MiB cap) and
+    /// keeps 2.71x, from damage scenarios' one rating slot for each of 32
+    /// impact categories. Kept stays within 3x for every
     /// shape measured.
     ///
     /// # Errors
@@ -1618,9 +1615,13 @@ impl Project {
         if input.exceeded() {
             return Err(StoreError::LimitExceeded(Limit::PROJECT_FILE));
         }
-        let snapshot = decoded?;
+        let mut snapshot = decoded?;
         let mut project = Project::new(methodology);
         project.set_methodology_pin(snapshot.methodology.digest);
+        snapshot.assets.shrink_to_fit();
+        snapshot.damage_scenarios.shrink_to_fit();
+        snapshot.threat_scenarios.shrink_to_fit();
+        snapshot.attack_trees.shrink_to_fit();
         // Add components in two passes (roots first, then parent links) so
         // parent-after-child ID ordering in snapshots never fails.
         let mut pending_parents = Vec::new();
@@ -1748,7 +1749,8 @@ impl Project {
             }
         }
         let (mut used, mut next_vis) = (std::collections::BTreeSet::new(), 0u32);
-        for (pos, a) in snapshot.assets.into_iter().enumerate() {
+        project.reserve_for_load(EntityKind::Asset, snapshot.assets.len());
+        for (pos, a) in spend(snapshot.assets).enumerate() {
             let vis = claim_visual(a.visual_id, pos, &mut used, &mut next_vis)?;
             let provenance = wire::unwrap_provenance(a.provenance);
             let id = a.id.0;
@@ -1769,7 +1771,8 @@ impl Project {
             }
         }
         let (mut used, mut next_vis) = (std::collections::BTreeSet::new(), 0u32);
-        for (pos, d) in snapshot.damage_scenarios.into_iter().enumerate() {
+        project.reserve_for_load(EntityKind::DamageScenario, snapshot.damage_scenarios.len());
+        for (pos, d) in spend(snapshot.damage_scenarios).enumerate() {
             let vis = claim_visual(d.visual_id, pos, &mut used, &mut next_vis)?;
             let id = d.id.0;
             let provenance = wire::unwrap_provenance(d.provenance);
@@ -1891,16 +1894,18 @@ impl Project {
             }
         }
         // Marks go on with their tree, under the tree's own provenance.
-        let mut marks: std::collections::BTreeSet<(crate::id::TreeId, crate::id::NodeId)> =
-            snapshot
-                .review_marks
-                .iter()
-                .map(|m| (m.tree.0, m.node.0))
-                .collect();
+        let mut marks: std::collections::BTreeMap<
+            crate::id::TreeId,
+            std::collections::BTreeSet<_>,
+        > = std::collections::BTreeMap::new();
+        for m in &snapshot.review_marks {
+            marks.entry(m.tree.0).or_default().insert(m.node.0);
+        }
         let mut pending_fragments: Vec<(crate::id::TreeId, crate::id::NodeId, crate::id::TreeId)> =
             Vec::new();
         let (mut used, mut next_vis) = (std::collections::BTreeSet::new(), 0u32);
-        for (pos, tr) in snapshot.attack_trees.into_iter().enumerate() {
+        project.reserve_for_load(EntityKind::AttackTree, snapshot.attack_trees.len());
+        for (pos, tr) in spend(snapshot.attack_trees).enumerate() {
             if tr.visual_id.as_ref().is_some_and(|v| v.1 != tr.role) {
                 return Err(StoreError::InvalidId);
             }
@@ -1981,11 +1986,9 @@ impl Project {
             for entry in tr.step_fragments.0 {
                 pending_fragments.push((id, entry.node.0, entry.fragment.0));
             }
-            let own: Vec<_> = marks.iter().filter(|(t, _)| *t == id).copied().collect();
-            for (tree, node) in own {
-                marks.remove(&(tree, node));
+            for node in marks.remove(&id).into_iter().flatten() {
                 project.apply(Op::SetReviewMark {
-                    tree,
+                    tree: id,
                     node,
                     marked: true,
                     provenance: provenance.clone(),
@@ -2015,7 +2018,8 @@ impl Project {
             })?;
         }
         let (mut used, mut next_vis) = (std::collections::BTreeSet::new(), 0u32);
-        for (pos, mut t) in snapshot.threat_scenarios.into_iter().enumerate() {
+        project.reserve_for_load(EntityKind::ThreatScenario, snapshot.threat_scenarios.len());
+        for (pos, mut t) in spend(snapshot.threat_scenarios).enumerate() {
             let vis = claim_visual(t.visual_id.take(), pos, &mut used, &mut next_vis)?;
             let id = t.id.0;
             apply_snapshot_threat(&mut project, t)?;
@@ -2050,7 +2054,8 @@ impl Project {
             })?;
         }
         // Marks that name no tree of this snapshot are refused by the model.
-        for (tree, node) in marks {
+        let left = marks.into_iter();
+        for (tree, node) in left.flat_map(|(t, nodes)| nodes.into_iter().map(move |n| (t, n))) {
             project.apply(Op::SetReviewMark {
                 tree,
                 node,
@@ -2077,7 +2082,7 @@ impl Project {
             project.apply(Op::AddCondition {
                 id,
                 name: c.name.0,
-                description: c.description.map_or_else(|| Arc::from(""), |d| d.0),
+                description: c.description.map_or_else(Arc::default, |d| d.0),
                 present: c.present,
                 provenance: wire::unwrap_provenance(c.provenance),
             })?;
@@ -2182,8 +2187,22 @@ impl Project {
                 })?;
             }
         }
+        project.pack_after_load();
         Ok(project)
     }
+}
+
+/// The items of `list` in order. Gives their memory back on the way, so the
+/// list as read and the project made from it are never both there in full.
+fn spend<T>(mut list: Vec<T>) -> impl Iterator<Item = T> {
+    list.reverse();
+    std::iter::from_fn(move || {
+        let next = list.pop();
+        if list.len() < list.capacity() / 2 {
+            list.shrink_to_fit();
+        }
+        next
+    })
 }
 
 fn claim_visual<K>(
@@ -2365,7 +2384,7 @@ fn apply_snapshot_threat(project: &mut Project, t: wire::ThreatWire) -> Result<(
         project.apply(Op::SetThreatScaling {
             threat: id,
             scales,
-            reason: scaling_reason.unwrap_or_else(|| Arc::from("")),
+            reason: scaling_reason.unwrap_or_default(),
             provenance: provenance.clone(),
         })?;
     }

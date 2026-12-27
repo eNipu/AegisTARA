@@ -298,7 +298,7 @@ AEGIS_AI_API_KEY=<key of the model server> cargo run --locked -p aegis-server --
   --gate-file <AEGIS_STATE_DIR>/ai_golden_gate.json
 ```
 The run asks every question of suite 2 through the real gateway and writes the approvals the
-server loads at start. Suite 1.0.0 (`--suite 1.0.0 --mode answers-file`, answers from
+server reads for every question, so they count without a restart. Suite 1.0.0 (`--suite 1.0.0 --mode answers-file`, answers from
 `eval_golden_mlx.py`) stays for comparison only.
 - Thresholds of suite 2, with the number of cases behind them:
   - open threats, damage drafts, rating reasons, summary, translation (53 cases): `990` for
