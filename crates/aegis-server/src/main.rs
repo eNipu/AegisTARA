@@ -79,7 +79,6 @@ use aegis_server::auth_layer::{
 use aegis_server::config::ServerConfig;
 use aegis_server::connector::ConnectorRegistry;
 use aegis_server::connector::secret::SecretKey;
-use aegis_server::golden::Gate;
 use aegis_server::golden_harness::builtin_suite;
 use aegis_server::license::system_clock_arc;
 use aegis_server::methodologies::Methodologies;
@@ -601,10 +600,10 @@ async fn start<S: ProjectStore>(
             )
             .map_err(|e| format!("AI gateway state load failed: {e}"))?
             // Without this file every AI feature is refused.
-            .with_golden_gate(Gate::load(
+            .with_golden_file(
                 &dir.join("ai_golden_gate.json"),
                 &builtin_suite()?.suite_version,
-            )?);
+            )?;
             tracing::info!(dir = %dir.display(), "admin state persistence enabled");
             (connectors, service_accounts, ai_gateway)
         }

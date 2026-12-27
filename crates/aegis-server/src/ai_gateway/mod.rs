@@ -24,7 +24,7 @@ pub mod wave1;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -469,7 +469,15 @@ struct State {
     policies: BTreeMap<(AiFeature, ProjectClassification), PolicyRule>,
     /// What an administrator said; every other project is restricted.
     classifications: BTreeMap<ProjectId, ProjectClassification>,
-    golden_gate: GoldenGate,
+}
+
+/// Where the approved feature versions come from.
+#[derive(Clone)]
+enum GateSource {
+    Fixed(Arc<GoldenGate>),
+    /// A file that `aegis-golden` writes for this suite. It is read for every
+    /// question, so that a new run counts at once, whether it passed or not.
+    File(Arc<Path>, Arc<str>),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -505,6 +513,7 @@ pub struct AiGateway<H> {
     state: Arc<RwLock<State>>,
     audit: AiAuditLog,
     backing_file: Option<Arc<PathBuf>>,
+    golden_gate: GateSource,
 }
 
 impl<H: HttpClient> AiGateway<H> {
@@ -519,10 +528,10 @@ impl<H: HttpClient> AiGateway<H> {
                 providers: BTreeMap::new(),
                 policies: BTreeMap::new(),
                 classifications: BTreeMap::new(),
-                golden_gate: GoldenGate::default(),
             })),
             audit: AiAuditLog::new(retention),
             backing_file: None,
+            golden_gate: GateSource::Fixed(Arc::default()),
         }
     }
 
@@ -543,7 +552,6 @@ impl<H: HttpClient> AiGateway<H> {
             providers: BTreeMap::new(),
             policies: BTreeMap::new(),
             classifications: BTreeMap::new(),
-            golden_gate: GoldenGate::default(),
         };
         if path.exists() {
             let raw = std::fs::read(&path)
@@ -568,6 +576,7 @@ impl<H: HttpClient> AiGateway<H> {
             state: Arc::new(RwLock::new(state)),
             audit: AiAuditLog::new(retention),
             backing_file: Some(Arc::new(path)),
+            golden_gate: GateSource::Fixed(Arc::default()),
         })
     }
 
@@ -808,6 +817,7 @@ impl<H: HttpClient> AiGateway<H> {
     /// passed golden run for a project nobody has classified.
     #[must_use]
     pub fn is_ready(&self) -> bool {
+        let gate = self.gate();
         let g = self
             .state
             .read()
@@ -819,7 +829,7 @@ impl<H: HttpClient> AiGateway<H> {
                 .and_then(|rule| g.providers.get(&rule.provider_id))
                 .is_some_and(|p| {
                     !p.summary.data_leaves_company
-                        && g.golden_gate.allows(&golden_version(feature, &p.summary))
+                        && gate.allows(&golden_version(feature, &p.summary))
                 })
         })
     }
@@ -827,12 +837,33 @@ impl<H: HttpClient> AiGateway<H> {
     /// Uses `gate` as the golden-set gate (AI-06, 090). A new gateway has an
     /// empty one, which refuses every feature.
     #[must_use]
-    pub fn with_golden_gate(self, gate: GoldenGate) -> Self {
-        self.state
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .golden_gate = gate;
+    pub fn with_golden_gate(mut self, gate: GoldenGate) -> Self {
+        self.golden_gate = GateSource::Fixed(Arc::new(gate));
         self
+    }
+
+    /// Uses the gate file at `path`, written by `aegis-golden` for `suite`.
+    /// Without the file every feature is refused, until there is one.
+    ///
+    /// # Errors
+    ///
+    /// When the file is there but cannot be read.
+    pub fn with_golden_file(mut self, path: &Path, suite: &str) -> Result<Self, String> {
+        GoldenGate::load(path, suite)?;
+        self.golden_gate = GateSource::File(path.into(), suite.into());
+        Ok(self)
+    }
+
+    /// What is approved now. A file damaged since the start approves nothing.
+    fn gate(&self) -> Arc<GoldenGate> {
+        match &self.golden_gate {
+            GateSource::Fixed(gate) => Arc::clone(gate),
+            GateSource::File(path, suite) => Arc::new(
+                GoldenGate::load(path, suite)
+                    .inspect_err(|error| tracing::error!(%error, "AI features are refused"))
+                    .unwrap_or_default(),
+            ),
+        }
     }
 
     /// Records the human accept or reject decision on a prior AI audit entry.
@@ -887,7 +918,7 @@ impl<H: HttpClient> AiGateway<H> {
         if provider.data_leaves_company && !external_allowed {
             return refuse(AiGatewayError::DataEgressBlocked);
         }
-        if !g.golden_gate.allows(&golden_version(feature, provider)) {
+        if !self.gate().allows(&golden_version(feature, provider)) {
             return refuse(AiGatewayError::GoldenGateBlocked);
         }
         match self.key.open(&provider.id, &stored.sealed_key) {

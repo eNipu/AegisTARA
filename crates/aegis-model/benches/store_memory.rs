@@ -39,48 +39,41 @@
 //! Each hostile file is about `HOSTILE_BYTES`; the factors do not depend
 //! on the size (load is linear), so the gates hold at the 64 MiB cap too.
 //!
-//! Gates (heap / file bytes). Load resolves every key while decoding,
-//! streams the input through a 64 KiB buffer, and keeps only names and
-//! 1-byte indices per entity, so the peak is the loaded project (kept)
-//! plus the decoded entity lists. Each gate is the measured factor plus
-//! about 35% headroom for allocator and `std` changes, rounded up to 0.1.
-//! A kept gate is capped at `SERVER_BUDGET` (3x, engineering standards
-//! section 2), and the bench fails if a case that loads has a kept gate
-//! above it. Measured again on 2026-11-04 (Rust 1.99.1, arm64 macOS) after
-//! the bench had been failing since the item definition model (an asset's
-//! component binding), human-readable visual IDs and the step via and
-//! control settings fields were added; only the gates that failed were
-//! raised, by the same rule:
+//! Gates (heap / file bytes). Load resolves every key while decoding and
+//! streams the input through a 64 KiB buffer, but it reads a whole list
+//! before it builds the project from it, so the peak is the project (kept)
+//! plus the largest list. Each gate is the measured factor plus about 15%,
+//! rounded up to 0.1: the profiler counts the bytes asked for, so the numbers
+//! are the same on every 64-bit machine and in every build. A kept gate is
+//! capped at `SERVER_BUDGET` (3x, engineering standards section 2), and the
+//! bench fails if a case that loads has a kept gate above it. Measured on
+//! 2026-12-27 (ADR 0010):
 //!
 //! | Case | Peak measured / gate | Kept measured / gate | What dominates |
 //! |---|---|---|---|
-//! | typical | 1.30 / 1.4 | 0.93 / 1.2 | the project |
-//! | short property keys | 0.83 / 1.2 | 0.46 / 0.6 | the project; 64 keys become one 8-byte set |
-//! | short impact keys | 0.93 / 1.1 | 0.59 / 0.8 | the project |
-//! | unknown keys (all three) | 0.02 / 0.1 | 0.00 / 0.1 | the read buffer: the load fails inside the first entity |
-//! | long names | 1.16 / 1.5 | 1.06 / 1.5 | the names, moved into the project |
-//! | one huge string | 1.02 / 1.4 | 0.00 / 0.1 | the parser's string buffer, which grows by doubling |
-//! | minimal entities (mixed kinds) | 2.75 / 2.9 | 1.94 / 2.3 | the project's fixed per-entity cost (arena slot, ID map, counts, visual ID) |
-//! | attack trees | 3.52 / 4.8 | 2.40 / 3.0 | the trees' node arenas, ID maps, and step ratings |
-//! | assets only, built-in / max vocabulary | 3.50 / 3.62, gates 4.8 / 4.9 | 2.00 / 2.09, gates 2.3 / 2.2 | the project's fixed per-asset cost; the empty count row is 16 bytes whatever the methodology |
-//! | damages only, built-in / max vocabulary | 3.46 / 4.26, gates 3.7 / 4.8 | 2.04 / 2.84, gates 2.5 / 3.0 | the project: per damage scenario, one rating slot per impact category |
-//! | threats only, built-in / max vocabulary | 2.83 / 2.85, gates 3.9 / 3.9 | 1.38 / 1.40, gates 1.5 / 1.6 | the project |
-//! | targeted narrow, built-in / max vocabulary | 3.63 / 3.67, gates 5.0 / 5.0 | 2.16 / 2.20, gates 2.4 / 2.4 | the project: per asset and threat, the fixed cost plus one 8-byte count entry |
-//! | targeted wide, max vocabulary | 1.85 / 2.2 | 1.47 / 1.9 | the project: per asset, a 64-entry count row (512 bytes) |
+//! | typical | 1.53 / 1.8 | 1.01 / 1.2 | the project |
+//! | short property keys | 0.49 / 0.6 | 0.28 / 0.4 | the project; 64 keys become one 8-byte set |
+//! | short impact keys | 0.77 / 0.9 | 0.50 / 0.6 | the project |
+//! | unknown keys (all three) | 0.06 / 0.1 | 0.00 / 0.1 | the read buffer: the load fails inside the first entity |
+//! | long names | 1.12 / 1.3 | 1.04 / 1.2 | the names, moved into the project |
+//! | one huge string | 1.06 / 1.2 | 0.00 / 0.1 | the parser's string buffer, which grows by doubling |
+//! | minimal entities (mixed kinds) | 2.94 / 3.4 | 1.93 / 2.3 | the project's fixed per-entity cost (arena slot, ID map, counts, visual ID) |
+//! | attack trees | 2.70 / 3.2 | 1.95 / 2.3 | the trees' node arenas, ID maps, and step ratings |
+//! | assets only, built-in / max vocabulary | 2.51 / 2.84, gates 2.9 / 3.3 | 1.45 / 1.63, gates 1.7 / 1.9 | the project's fixed per-asset cost |
+//! | damages only, built-in / max vocabulary | 3.29 / 3.69, gates 3.8 / 4.3 | 1.91 / 2.71, gates 2.2 / 3.0 | the project: per damage scenario, one rating slot per impact category |
+//! | threats only, built-in / max vocabulary | 3.15 / 3.27, gates 3.7 / 3.8 | 1.59 / 1.66, gates 1.9 / 1.9 | a threat takes 240 bytes as read and 184 in the project |
+//! | targeted narrow, built-in / max vocabulary | 2.82 / 2.87, gates 3.2 / 3.4 | 1.57 / 1.68, gates 1.9 / 2.0 | the project: per asset and threat, the fixed cost plus one 8-byte count entry |
+//! | targeted wide, max vocabulary | 1.62 / 1.9 | 1.49 / 1.8 | the project: per asset, a 64-entry count row (512 bytes) |
 //!
-//! The decoder's own share is the peak minus kept: up to about 1.5x the file
-//! in the dense shapes. The rest is the project, which any project of that
-//! many entities needs. Nine of the dense shapes peak above 3x while loading
-//! (the attack tree, asset, damage, threat and targeted cases); the budget
-//! limits the open project (kept), so those peaks are gated but not held to
-//! 3x (ADR 0010). `damages_only_max` keeps 2.84x of the 3x budget, so it has
-//! the least room left.
+//! The budget limits the open project (kept), so peaks above 3x are gated
+//! but not held to it (ADR 0010).
 //!
-//! Run: `cargo bench --bench store_memory` (also runs under
-//! `cargo test --benches`). Neither CI nor `scripts/ci.sh` runs it, so run it
-//! after changing what a stored entity holds. The profiler runs in testing
-//! mode, so it never writes `dhat-heap.json`. Fails if a case's peak or kept
-//! factor exceeds its gate. `STORE_MEMORY_CASE=<name>` runs one case.
+//! Runs with `cargo test`, so CI and `scripts/ci.sh` run it; alone:
+//! `cargo test -p aegis-model --bench store_memory`. The profiler runs in
+//! testing mode, so it never writes `dhat-heap.json`. Fails if a case's peak
+//! or kept factor exceeds its gate. `STORE_MEMORY_CASE=<name>` runs one case;
+//! `workspace_large` runs only that way, since it takes a minute and has no
+//! gate.
 
 #![forbid(unsafe_code)]
 
@@ -99,7 +92,7 @@ use aegis_model::{
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
 /// Size of each hostile snapshot, in bytes (about).
-const HOSTILE_BYTES: usize = 4 << 20;
+const HOSTILE_BYTES: usize = 1 << 20;
 
 /// One measured load.
 struct Case {
@@ -406,7 +399,7 @@ fn cases() -> Vec<Case> {
             methodology: typical_m,
             bytes: typical,
             loads: true,
-            max_factor: 1.4,
+            max_factor: 1.8,
             max_kept: 1.2,
         },
         Case {
@@ -420,8 +413,8 @@ fn cases() -> Vec<Case> {
                 )
             }),
             loads: true,
-            max_factor: 1.2,
-            max_kept: 0.6,
+            max_factor: 0.6,
+            max_kept: 0.4,
         },
         Case {
             name: "short_impact_keys",
@@ -434,8 +427,8 @@ fn cases() -> Vec<Case> {
                 )
             }),
             loads: true,
-            max_factor: 1.1,
-            max_kept: 0.8,
+            max_factor: 0.9,
+            max_kept: 0.6,
         },
         Case {
             name: "unknown_property_keys",
@@ -494,8 +487,8 @@ fn cases() -> Vec<Case> {
                 )
             }),
             loads: true,
-            max_factor: 1.5,
-            max_kept: 1.5,
+            max_factor: 1.3,
+            max_kept: 1.2,
         },
         Case {
             name: "one_huge_string",
@@ -508,7 +501,7 @@ fn cases() -> Vec<Case> {
                 )
             }),
             loads: false,
-            max_factor: 1.4,
+            max_factor: 1.2,
             max_kept: 0.1,
         },
         Case {
@@ -516,7 +509,7 @@ fn cases() -> Vec<Case> {
             methodology: Arc::clone(&short),
             bytes: minimal(),
             loads: true,
-            max_factor: 2.9,
+            max_factor: 3.4,
             max_kept: 2.3,
         },
         Case {
@@ -534,31 +527,31 @@ fn cases() -> Vec<Case> {
                 )
             }),
             loads: true,
-            max_factor: 4.8,
-            max_kept: 3.0,
+            max_factor: 3.2,
+            max_kept: 2.3,
         },
     ];
     let builtin = store_kit::methodology();
     // (name, methodology, kind, peak gate, kept gate)
     for (name, m, kind, max_factor, max_kept) in [
-        ("assets_only_builtin", &builtin, "assets", 4.8, 2.3),
-        ("assets_only_max", &short, "assets", 4.9, 2.2),
+        ("assets_only_builtin", &builtin, "assets", 2.9, 1.7),
+        ("assets_only_max", &short, "assets", 3.3, 1.9),
         (
             "damages_only_builtin",
             &builtin,
             "damage_scenarios",
-            3.7,
-            2.5,
+            3.8,
+            2.2,
         ),
-        ("damages_only_max", &short, "damage_scenarios", 4.8, 3.0),
+        ("damages_only_max", &short, "damage_scenarios", 4.3, 3.0),
         (
             "threats_only_builtin",
             &builtin,
             "threat_scenarios",
-            3.9,
-            1.5,
+            3.7,
+            1.9,
         ),
-        ("threats_only_max", &short, "threat_scenarios", 3.9, 1.6),
+        ("threats_only_max", &short, "threat_scenarios", 3.8, 1.9),
     ] {
         cases.push(Case {
             name,
@@ -576,11 +569,11 @@ fn cases() -> Vec<Case> {
             "targeted_narrow_builtin",
             &builtin,
             first(&builtin),
-            5.0,
-            2.4,
+            3.2,
+            1.9,
         ),
-        ("targeted_narrow_max", &short, first(&short), 5.0, 2.4),
-        ("targeted_wide_max", &short, all, 2.2, 1.9),
+        ("targeted_narrow_max", &short, first(&short), 3.4, 2.0),
+        ("targeted_wide_max", &short, all, 1.9, 1.8),
     ] {
         cases.push(Case {
             name,
@@ -631,7 +624,7 @@ fn workspace_large() {
 fn main() {
     let only = std::env::var("STORE_MEMORY_CASE").ok();
     let mut failed = Vec::new();
-    if only.as_deref().is_none_or(|o| o == "workspace_large") {
+    if only.as_deref() == Some("workspace_large") {
         workspace_large();
     }
     for case in cases() {

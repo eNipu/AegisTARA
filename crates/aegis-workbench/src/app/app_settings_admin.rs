@@ -250,6 +250,13 @@ impl AppSettingsView {
             .children(rows);
         let sessions = self.render_sessions(cx);
         let events = self.render_events(cx);
+        let backup = col()
+            .child(
+                div()
+                    .font_semibold()
+                    .child(said(self.tr("app-settings-backup"))),
+            )
+            .child(muted(cx, self.tr("app-settings-backup-about")));
         col()
             .child(row(refresh))
             .child(login)
@@ -257,6 +264,7 @@ impl AppSettingsView {
             .child(users)
             .child(sessions)
             .child(events)
+            .child(backup)
     }
 
     fn render_sessions(&self, cx: &mut Context<Self>) -> Div {

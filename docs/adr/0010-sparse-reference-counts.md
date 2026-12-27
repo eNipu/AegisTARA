@@ -208,6 +208,39 @@ shapes, up to 4.26x; the decoder's share (peak minus kept) is up to about 1.5x
 the file, against about 0.6x in job 011. That share was not investigated
 further here.
 
+### Re-measured on 2026-12-27, and now in every test run
+
+Nothing ran the bench after November, and the budget was broken:
+`damages_only_max` kept 3.32x, `targeted_narrow_max` 2.96x and
+`threats_only_builtin` 2.21x, with peaks up to 4.99x. The reasons for an
+impact, a feasibility and a scaling had been added to every damage scenario
+and threat, and each empty one took a heap allocation of its own besides its
+16-byte pointer.
+
+- Empty texts share one allocation (`Arc::default`).
+- A load reserves exactly the room it needs, and packs the ID maps at the end:
+  inserting sorted IDs one by one leaves a B-tree's nodes half empty.
+- The decoder's share, open since November: the file's lists are read whole
+  before the project is built from them, each optional field adds to every
+  entry as read (a threat is 240 bytes), the lists had grown by doubling, and
+  they were freed only after their last entry. Now they are trimmed and give
+  their memory back while the project grows.
+
+| Case | Before, peak / kept | After, peak / kept |
+|---|---|---|
+| `typical` | 1.69 / 1.19 | 1.53 / 1.01 |
+| `attack_trees` | 3.80 / 2.43 | 2.70 / 1.95 |
+| `assets_only_max` | 3.62 / 2.09 | 2.84 / 1.63 |
+| `damages_only_max` | 4.99 / 3.32 | 3.69 / 2.71 |
+| `threats_only_max` | 4.19 / 2.24 | 3.27 / 1.66 |
+| `targeted_narrow_max` | 4.94 / 2.96 | 2.87 / 1.68 |
+
+The bench now runs with `cargo test`, and so in CI and before every push. Its
+hostile files are 1 MiB instead of 4, which changes no factor and takes 6
+seconds. The gates are the measured factors plus 15% instead of 35%: the
+profiler counts requested bytes, which do not differ between machines or
+builds.
+
 ### Time (AC5)
 
 `cargo bench --bench store` (divan medians, 100 samples), run on the same
