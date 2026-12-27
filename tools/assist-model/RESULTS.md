@@ -146,6 +146,36 @@ What was tried on the attack paths of three analyses (43 hidden), before the cho
 - Checklists and thinking first did not help. For the same number of ideas they took up to 2.6 times as
   long.
 
+### Another model of the same size: Inkling-2-Mini (2026-12-27)
+
+66 of the 167 questions, 159 hidden entries: all questions about threats and damage scenarios, and every
+fourth about attack paths. Two looks for each question, the server's own prompts and checks, both models
+on the same M2 Max, the 35B as the judge.
+
+**Result: the 35B stays. Inkling has ideas of the same quality, but is more than three times as slow, and
+a quarter of its questions ran over the four minutes the app waits for an answer.**
+
+| | Qwen4-35B-A3B (`UD-IQ1_S`, 21.3 GB) | Inkling-2-Mini (`UD-Q4_K_M`, 16.6 GB) |
+|---|---:|---:|
+| Questions answered in time, of 66 | 66 | 49 |
+| Found again, of 159 | **90** | 56 |
+| Only the 49 questions both answered: found again, of 99 | 56 | 56 |
+| Attack paths found again, of 34 | 12 | 16 |
+| Ideas rated good | 467 of 662 (71%) | 322 of 416 (77%) |
+| Ideas rated wrong | 22 (3%) | 10 (2%) |
+| Reasons rated specific | 559 of 662 (84%) | 361 of 416 (87%) |
+| One answer, on average | 31 seconds, four at once | 104 seconds, two at once |
+
+- **It only works when it may think.** With thinking switched off (`--reasoning-budget 0`, what the app's
+  local setup does) it wrote empty thoughts until the limit; with `reasoning_effort` `none` it never came to an
+  end; with its usual effort it did not finish in four minutes. With `low` it answers.
+- Of the 17 questions without an answer 9 are about damage scenarios, 6 about threats and 2 about paths. The
+  tool counts both looks as lost when one runs over the time; the app would keep the first.
+- 16 against 12 attack paths is no proof of anything: 10 were found by Inkling only, 6 by the 35B only.
+- Together the two found 109 of 159. That is four looks instead of two, and it was not measured what four
+  looks of the 35B alone find. Two models of this size also need twice the memory.
+- The judge is the 35B, which may favour its own ideas. It rated Inkling's no worse.
+
 ### What tuning did
 
 - The practice answers are the 35B's own, without the ones that failed the gateway's checks or
