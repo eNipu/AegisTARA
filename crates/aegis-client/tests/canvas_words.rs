@@ -90,7 +90,7 @@ fn a_japanese_window_says_it_in_japanese() {
         parent_label: Some("親".into()),
         shared_from: 2,
         via: Some("経路".into()),
-        capped: Some("管理策".into()),
+        capped: Some("対策".into()),
         excluded: Some("理由。".into()),
         ..step()
     };
