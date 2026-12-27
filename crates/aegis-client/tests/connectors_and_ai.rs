@@ -268,8 +268,18 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
             .expect("set_ai_policy");
     }
 
+    // Only an administrator says how confidential a project is.
+    let refused = author
+        .set_ai_classification(&proj.project_id, "internal")
+        .await;
+    assert!(refused.is_err());
+    admin
+        .set_ai_classification(&proj.project_id, "internal")
+        .await
+        .expect("set_ai_classification");
+
     let summary = author
-        .draft_ai_report_summary(&proj.project_id, "internal")
+        .draft_ai_report_summary(&proj.project_id)
         .await
         .expect("draft_ai_report_summary");
     assert!(
@@ -280,13 +290,7 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
     assert_eq!(summary.engine_counts.expect("counts").assets, 1);
 
     let tr = author
-        .translate_ai_description(
-            &proj.project_id,
-            "internal",
-            "asset",
-            &asset_id.to_string(),
-            "ja",
-        )
+        .translate_ai_description(&proj.project_id, "asset", &asset_id.to_string(), "ja")
         .await
         .expect("translate_ai_description");
     assert_eq!(tr.target_lang, "ja");
@@ -294,7 +298,7 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
     assert!(!tr.encoded_op.is_empty());
 
     let missed = author
-        .propose_ai_missed(&proj.project_id, "internal", "threats", "", Vec::new())
+        .propose_ai_missed(&proj.project_id, "threats", "", Vec::new())
         .await
         .expect("propose_ai_missed");
     let [idea] = &missed.ideas[..] else {
@@ -308,7 +312,7 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
         .expect("the idea can be submitted as it is");
     for (kind, threat) in [("everything", ""), ("paths", "no-id")] {
         let refused = author
-            .propose_ai_missed(&proj.project_id, "internal", kind, threat, Vec::new())
+            .propose_ai_missed(&proj.project_id, kind, threat, Vec::new())
             .await;
         assert!(refused.is_err(), "{kind}");
     }

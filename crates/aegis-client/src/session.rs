@@ -3336,11 +3336,7 @@ impl<P: CredentialProvider> Actor<P> {
                 epoch,
                 place,
                 selected_node,
-                // A project has no classification yet, so the strictest one:
-                // its data only goes to a model inside the company.
-                result: conn
-                    .propose_ai_missed(&id, "restricted", kind, &threat, seen)
-                    .await,
+                result: conn.propose_ai_missed(&id, kind, &threat, seen).await,
             }
         });
         true

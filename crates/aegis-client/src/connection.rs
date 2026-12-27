@@ -1347,6 +1347,28 @@ impl<P: CredentialProvider> Connection<P> {
         Ok(())
     }
 
+    /// Admin only. Says how confidential a project is: `"public"`,
+    /// `"internal"`, `"confidential"` or `"restricted"`, which every project
+    /// is until then.
+    ///
+    /// # Errors
+    ///
+    /// Any [`ClientError`].
+    pub async fn set_ai_classification(
+        &self,
+        project_id: &str,
+        classification: &str,
+    ) -> Result<(), ClientError> {
+        self.client
+            .clone()
+            .set_ai_classification(pb::SetAiClassificationRequest {
+                project_id: project_id.to_owned(),
+                classification: classification.to_owned(),
+            })
+            .await?;
+        Ok(())
+    }
+
     /// Drafts a damage scenario proposal grounded in readable project context.
     ///
     /// # Errors
@@ -1355,7 +1377,6 @@ impl<P: CredentialProvider> Connection<P> {
     pub async fn draft_ai_damage(
         &self,
         project_id: &str,
-        classification: &str,
         asset_name: &str,
         hint: &str,
     ) -> Result<pb::DraftAiDamageResponse, ClientError> {
@@ -1364,7 +1385,6 @@ impl<P: CredentialProvider> Connection<P> {
             .clone()
             .draft_ai_damage(pb::DraftAiDamageRequest {
                 project_id: project_id.to_owned(),
-                classification: classification.to_owned(),
                 asset_name: asset_name.to_owned(),
                 hint: hint.to_owned(),
             })
@@ -1381,7 +1401,6 @@ impl<P: CredentialProvider> Connection<P> {
     pub async fn suggest_ai_threats(
         &self,
         project_id: &str,
-        classification: &str,
         scope_hint: &str,
     ) -> Result<pb::SuggestAiThreatsResponse, ClientError> {
         Ok(self
@@ -1389,7 +1408,6 @@ impl<P: CredentialProvider> Connection<P> {
             .clone()
             .suggest_ai_threats(pb::SuggestAiThreatsRequest {
                 project_id: project_id.to_owned(),
-                classification: classification.to_owned(),
                 scope_hint: scope_hint.to_owned(),
             })
             .await?
@@ -1407,7 +1425,6 @@ impl<P: CredentialProvider> Connection<P> {
     pub async fn propose_ai_missed(
         &self,
         project_id: &str,
-        classification: &str,
         kind: &str,
         threat_id: &str,
         seen: Vec<String>,
@@ -1417,7 +1434,6 @@ impl<P: CredentialProvider> Connection<P> {
             .clone()
             .propose_ai_missed(pb::ProposeAiMissedRequest {
                 project_id: project_id.to_owned(),
-                classification: classification.to_owned(),
                 kind: kind.to_owned(),
                 threat_id: threat_id.to_owned(),
                 seen,
@@ -1434,7 +1450,6 @@ impl<P: CredentialProvider> Connection<P> {
     pub async fn draft_ai_rating_rationale(
         &self,
         project_id: &str,
-        classification: &str,
         subject_name: &str,
         rating_summary: &str,
     ) -> Result<pb::DraftAiRatingRationaleResponse, ClientError> {
@@ -1443,7 +1458,6 @@ impl<P: CredentialProvider> Connection<P> {
             .clone()
             .draft_ai_rating_rationale(pb::DraftAiRatingRationaleRequest {
                 project_id: project_id.to_owned(),
-                classification: classification.to_owned(),
                 subject_name: subject_name.to_owned(),
                 rating_summary: rating_summary.to_owned(),
             })
@@ -1459,14 +1473,12 @@ impl<P: CredentialProvider> Connection<P> {
     pub async fn draft_ai_report_summary(
         &self,
         project_id: &str,
-        classification: &str,
     ) -> Result<pb::DraftAiReportSummaryResponse, ClientError> {
         Ok(self
             .client
             .clone()
             .draft_ai_report_summary(pb::DraftAiReportSummaryRequest {
                 project_id: project_id.to_owned(),
-                classification: classification.to_owned(),
             })
             .await?
             .into_inner())
@@ -1480,7 +1492,6 @@ impl<P: CredentialProvider> Connection<P> {
     pub async fn translate_ai_description(
         &self,
         project_id: &str,
-        classification: &str,
         target_kind: &str,
         target_id: &str,
         target_lang: &str,
@@ -1490,7 +1501,6 @@ impl<P: CredentialProvider> Connection<P> {
             .clone()
             .translate_ai_description(pb::TranslateAiDescriptionRequest {
                 project_id: project_id.to_owned(),
-                classification: classification.to_owned(),
                 target_kind: target_kind.to_owned(),
                 target_id: target_id.to_owned(),
                 target_lang: target_lang.to_owned(),

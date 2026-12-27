@@ -82,6 +82,6 @@ from a judge model and from a blind reading.
 
 - An edited prompt, another model or another suite version has no approval until measured again.
 - The recommended model needs a machine with 32 GB of memory or a graphics card with 24 GB.
-- The caller names the project's classification; the server does not know it. The app always sends
-  `restricted`. Until projects carry a classification, a rule that lets public projects use a cloud
-  model can be bypassed by a changed client.
+- The server keeps the classification of each project, not the caller (since backlog 271). Only an
+  administrator sets it, and a project nobody has classified is `restricted`, so a changed client
+  cannot send a project to a cloud model.

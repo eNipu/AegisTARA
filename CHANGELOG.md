@@ -20,6 +20,9 @@ changes are in [docs/adr](docs/adr).
   list. In our test two looks brought back 48% of the hidden entries, one look 38%.
 - The search for missing threats starts with the assets and kinds of attack that no threat
   covers yet.
+- The server, not the app, says how confidential a project is for the AI suggestions. Every
+  project counts as restricted, so it never leaves your machines, until an administrator
+  says otherwise.
 - Fixed: in the inspector, a name or text being edited had no room and could not be read;
   **Add** for a CWE or CAPEC reference showed no field at all; after Enter the keyboard
   shortcuts did nothing until the next click. Escape now cancels.

@@ -195,6 +195,7 @@ impl Setup {
         for feature in AiFeature::ALL {
             out.policy(feature, ProjectClassification::Internal, "local");
         }
+        out.classify(ProjectClassification::Internal);
         out
     }
 
@@ -209,6 +210,12 @@ impl Setup {
                 })
                 .collect(),
         )
+    }
+
+    fn classify(&self, classification: ProjectClassification) {
+        self.gateway
+            .set_classification(&self.admin, self.id, classification)
+            .expect("classification");
     }
 
     fn policy(&self, feature: AiFeature, classification: ProjectClassification, id: &str) {
@@ -226,7 +233,6 @@ impl Setup {
         AiRequest {
             principal,
             project_id: self.id,
-            classification: ProjectClassification::Internal,
             project: &self.project,
             access: &self.access,
             now_ms: NOW,
@@ -356,16 +362,21 @@ async fn the_switch_the_policy_the_reader_and_the_egress_rule_come_first() {
     assert_eq!(refused.map(drop), Err(AiGatewayError::Forbidden));
 
     // No rule for confidential projects.
-    let confidential = AiRequest {
-        classification: ProjectClassification::Confidential,
-        ..s.request(&s.alice)
-    };
-    let refused = draft_report_summary(&s.gateway, confidential).await;
+    s.classify(ProjectClassification::Confidential);
+    let refused = draft_report_summary(&s.gateway, s.request(&s.alice)).await;
     assert_eq!(refused.map(drop), Err(AiGatewayError::PolicyDenied));
 
-    // A restricted project stays in the company, whatever its rule says.
+    // Who asks has no say in how confidential the project is.
+    assert_eq!(
+        s.gateway
+            .set_classification(&s.alice, s.id, ProjectClassification::Public),
+        Err(AiGatewayError::Forbidden)
+    );
+
+    // A project nobody has classified is restricted, and a restricted project
+    // stays in the company, whatever its rule says.
     let restricted = AiRequest {
-        classification: ProjectClassification::Restricted,
+        project_id: ProjectId::new_v7(),
         ..s.request(&s.alice)
     };
     s.policy(
@@ -1069,7 +1080,7 @@ async fn a_call_dropped_while_the_model_works_is_in_the_log() {
         .set_policy(
             &s.admin,
             AiFeature::ReportSummary,
-            ProjectClassification::Internal,
+            ProjectClassification::Restricted,
             rule,
         )
         .expect("policy");

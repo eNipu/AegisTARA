@@ -2025,6 +2025,26 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
         Ok(Response::new(pb::SetAiPolicyResponse {}))
     }
 
+    async fn set_ai_classification(
+        &self,
+        request: Request<pb::SetAiClassificationRequest>,
+    ) -> Result<Response<pb::SetAiClassificationResponse>, Status> {
+        let id = project_id(&request.get_ref().project_id)?;
+        let who = self.require_access(&request, id, Permission::Read)?;
+        let gw = self
+            .ai_gateway
+            .as_ref()
+            .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?;
+        let req = request.into_inner();
+        let classification = parse_ai_classification(&req.classification)?;
+        gw.set_classification(&who, id, classification)
+            .map_err(ai_status)?;
+        let detail = format!("classification={}", req.classification);
+        self.audit(&who, AuditKind::AiPolicySet, &id.to_string(), &detail)
+            .await;
+        Ok(Response::new(pb::SetAiClassificationResponse {}))
+    }
+
     async fn draft_ai_damage(
         &self,
         request: Request<pb::DraftAiDamageRequest>,
@@ -2037,14 +2057,12 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
             .clone();
         let req = request.into_inner();
-        let classification = parse_ai_classification(&req.classification)?;
         let (project, meth) = self.load_project_snapshot(id).await?;
         let draft = wave1::draft_damage_scenario(
             &gw,
             AiRequest {
                 principal: &who,
                 project_id: id,
-                classification,
                 project: &project,
                 access: &self.access,
                 now_ms: crate::config::system_clock_ms(),
@@ -2076,14 +2094,12 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
             .clone();
         let req = request.into_inner();
-        let classification = parse_ai_classification(&req.classification)?;
         let (project, meth) = self.load_project_snapshot(id).await?;
         let draft = wave1::suggest_threats(
             &gw,
             AiRequest {
                 principal: &who,
                 project_id: id,
-                classification,
                 project: &project,
                 access: &self.access,
                 now_ms: crate::config::system_clock_ms(),
@@ -2127,7 +2143,6 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
             .clone();
         let req = request.into_inner();
-        let classification = parse_ai_classification(&req.classification)?;
         let what = match &*req.kind {
             "threats" => Missed::Threats,
             "damages" => Missed::Damages,
@@ -2146,7 +2161,6 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             AiRequest {
                 principal: &who,
                 project_id: id,
-                classification,
                 project: &project,
                 access: &self.access,
                 now_ms: crate::config::system_clock_ms(),
@@ -2189,14 +2203,12 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
             .clone();
         let req = request.into_inner();
-        let classification = parse_ai_classification(&req.classification)?;
         let (project, _) = self.load_project_snapshot(id).await?;
         let draft = wave1::draft_rating_rationale(
             &gw,
             AiRequest {
                 principal: &who,
                 project_id: id,
-                classification,
                 project: &project,
                 access: &self.access,
                 now_ms: crate::config::system_clock_ms(),
@@ -2224,15 +2236,12 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .as_ref()
             .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
             .clone();
-        let req = request.into_inner();
-        let classification = parse_ai_classification(&req.classification)?;
         let (project, _) = self.load_project_snapshot(id).await?;
         let draft = wave1::draft_report_summary(
             &gw,
             AiRequest {
                 principal: &who,
                 project_id: id,
-                classification,
                 project: &project,
                 access: &self.access,
                 now_ms: crate::config::system_clock_ms(),
@@ -2267,7 +2276,6 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             .ok_or_else(|| Status::failed_precondition("AI gateway not configured"))?
             .clone();
         let req = request.into_inner();
-        let classification = parse_ai_classification(&req.classification)?;
         let target = parse_element_ref(&req.target_kind, &req.target_id)?;
         let (project, meth) = self.load_project_snapshot(id).await?;
         let proposal = translate::translate_element_description(
@@ -2275,7 +2283,6 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
             AiRequest {
                 principal: &who,
                 project_id: id,
-                classification,
                 project: &project,
                 access: &self.access,
                 now_ms: crate::config::system_clock_ms(),

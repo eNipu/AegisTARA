@@ -440,8 +440,6 @@ pub struct AiRequest<'a> {
     pub principal: &'a Principal,
     /// The project's ID.
     pub project_id: ProjectId,
-    /// Its classification, which picks the policy rule.
-    pub classification: ProjectClassification,
     /// The project as the caller sees it.
     pub project: &'a Project,
     /// The access table.
@@ -469,6 +467,8 @@ struct State {
     enabled: bool,
     providers: BTreeMap<String, StoredProvider>,
     policies: BTreeMap<(AiFeature, ProjectClassification), PolicyRule>,
+    /// What an administrator said; every other project is restricted.
+    classifications: BTreeMap<ProjectId, ProjectClassification>,
     golden_gate: GoldenGate,
 }
 
@@ -479,11 +479,22 @@ struct DiskPolicy {
     rule: PolicyRule,
 }
 
+impl State {
+    fn classification(&self, project: ProjectId) -> ProjectClassification {
+        self.classifications
+            .get(&project)
+            .copied()
+            .unwrap_or(ProjectClassification::Restricted)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct DiskGatewayState {
     enabled: bool,
     providers: BTreeMap<String, StoredProvider>,
     policies: Vec<DiskPolicy>,
+    #[serde(default)]
+    classifications: BTreeMap<String, ProjectClassification>,
 }
 
 /// Server-side AI gateway, **off by default** (AI-01 to AI-05).
@@ -507,6 +518,7 @@ impl<H: HttpClient> AiGateway<H> {
                 enabled: false,
                 providers: BTreeMap::new(),
                 policies: BTreeMap::new(),
+                classifications: BTreeMap::new(),
                 golden_gate: GoldenGate::default(),
             })),
             audit: AiAuditLog::new(retention),
@@ -530,6 +542,7 @@ impl<H: HttpClient> AiGateway<H> {
             enabled: false,
             providers: BTreeMap::new(),
             policies: BTreeMap::new(),
+            classifications: BTreeMap::new(),
             golden_gate: GoldenGate::default(),
         };
         if path.exists() {
@@ -541,6 +554,12 @@ impl<H: HttpClient> AiGateway<H> {
             state.providers = disk.providers;
             for p in disk.policies {
                 state.policies.insert((p.feature, p.classification), p.rule);
+            }
+            for (id, classification) in disk.classifications {
+                let id = id
+                    .parse()
+                    .map_err(|_| AiGatewayError::InvalidInput("corrupt AI gateway state file"))?;
+                state.classifications.insert(id, classification);
             }
         }
         Ok(Self {
@@ -567,6 +586,11 @@ impl<H: HttpClient> AiGateway<H> {
                     classification,
                     rule: rule.clone(),
                 })
+                .collect(),
+            classifications: state
+                .classifications
+                .iter()
+                .map(|(id, c)| (id.to_string(), *c))
                 .collect(),
         };
         let bytes = serde_json::to_vec_pretty(&disk).map_err(|_| AiGatewayError::Crypto)?;
@@ -712,6 +736,41 @@ impl<H: HttpClient> AiGateway<H> {
         Ok(())
     }
 
+    /// Says how confidential a project is, which picks its policy rules. A
+    /// project nobody has classified is [`ProjectClassification::Restricted`].
+    /// Admin only: whoever asks the model has no say in where the project may
+    /// go.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AiGatewayError::Forbidden`] for non-admins.
+    pub fn set_classification(
+        &self,
+        principal: &Principal,
+        project: ProjectId,
+        classification: ProjectClassification,
+    ) -> Result<(), AiGatewayError> {
+        if !principal.admin {
+            return Err(AiGatewayError::Forbidden);
+        }
+        let mut g = self
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        g.classifications.insert(project, classification);
+        self.persist_locked(&g)
+    }
+
+    /// How confidential a project is.
+    #[must_use]
+    pub fn classification(&self, project: ProjectId) -> ProjectClassification {
+        let g = self
+            .state
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        g.classification(project)
+    }
+
     /// Uses the model that runs next to this server (`deploy/compose.assist.yaml`)
     /// for [`AiFeature::MISSED`], for every classification, since no data
     /// leaves the host. A rule an administrator has set stays as it is. This
@@ -746,7 +805,7 @@ impl<H: HttpClient> AiGateway<H> {
 
     /// Whether the app's buttons would get an answer once the gateway is on:
     /// some feature of [`AiFeature::MISSED`] has a rule, a provider and a
-    /// passed golden run for the classification the app sends.
+    /// passed golden run for a project nobody has classified.
     #[must_use]
     pub fn is_ready(&self) -> bool {
         let g = self
@@ -796,11 +855,7 @@ impl<H: HttpClient> AiGateway<H> {
         request: &AiRequest<'_>,
         feature: AiFeature,
     ) -> Result<(ProviderSummary, String), Refusal> {
-        let AiRequest {
-            principal,
-            classification,
-            ..
-        } = *request;
+        let principal = request.principal;
         if principal.method != AuthMethod::Development
             && !request
                 .access
@@ -815,6 +870,7 @@ impl<H: HttpClient> AiGateway<H> {
         if !g.enabled {
             return Err((AiGatewayError::Disabled, None));
         }
+        let classification = g.classification(request.project_id);
         let rule = g
             .policies
             .get(&(feature, classification))

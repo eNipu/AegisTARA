@@ -57,9 +57,9 @@ All are fixed. The full text is in the git history
 
 ## Known limits
 
-- The app tells the server how confidential a project is when it asks the
-  language model. It always says `restricted`. Before a language model outside
-  the company can be used, the server has to decide this (backlog 271).
+- The server decides how confidential a project is for the language model. A
+  project is `restricted` until an administrator says otherwise, and there is
+  no screen for that yet (backlog 272).
 - A user name can be blocked for up to 15 minutes by somebody who types wrong
   passwords for it. That is the price of slowing down guesses. Company login
   does not have it.

@@ -193,6 +193,9 @@ service Aegis {
   rpc ListAiProviders(ListAiProvidersRequest) returns (ListAiProvidersResponse);
   // Admin only. Configures a routing policy rule (classification + feature -> provider).
   rpc SetAiPolicy(SetAiPolicyRequest) returns (SetAiPolicyResponse);
+  // Admin only. Says how confidential a project is, which picks its policy
+  // rules. A project nobody has classified is "restricted".
+  rpc SetAiClassification(SetAiClassificationRequest) returns (SetAiClassificationResponse);
   // Drafts a damage scenario proposal grounded in readable project context.
   rpc DraftAiDamage(DraftAiDamageRequest) returns (DraftAiDamageResponse);
   // Suggests threat scenarios with STRIDE categories and catalog citations.
@@ -1006,10 +1009,17 @@ message SetAiPolicyRequest {
 
 message SetAiPolicyResponse {}
 
-message DraftAiDamageRequest {
+message SetAiClassificationRequest {
   string project_id = 1;
   // "public", "internal", "confidential", or "restricted".
   string classification = 2;
+}
+
+message SetAiClassificationResponse {}
+
+message DraftAiDamageRequest {
+  string project_id = 1;
+  reserved 2;
   string asset_name = 3;
   string hint = 4;
 }
@@ -1026,7 +1036,7 @@ message DraftAiDamageResponse {
 
 message SuggestAiThreatsRequest {
   string project_id = 1;
-  string classification = 2;
+  reserved 2;
   string scope_hint = 3;
 }
 
@@ -1058,7 +1068,7 @@ message SuggestAiThreatsResponse {
 
 message DraftAiRatingRationaleRequest {
   string project_id = 1;
-  string classification = 2;
+  reserved 2;
   string subject_name = 3;
   // The ratings to explain, "factor: level" by key or label, separated by
   // ";" or line breaks, e.g. "Expertise: Expert; Equipment: Bespoke".
@@ -1073,7 +1083,7 @@ message DraftAiRatingRationaleResponse {
 
 message DraftAiReportSummaryRequest {
   string project_id = 1;
-  string classification = 2;
+  reserved 2;
 }
 
 message AiEngineCounts {
@@ -1094,7 +1104,7 @@ message DraftAiReportSummaryResponse {
 
 message TranslateAiDescriptionRequest {
   string project_id = 1;
-  string classification = 2;
+  reserved 2;
   // Element kind: "project", "item_description", "item_scope", "asset", "damage",
   // "threat", "tree", "control", "goal", "claim", "assumption", "shared_step",
   // "component", "interface", "data_flow", "trust_boundary", "element", "condition", "party".
@@ -1115,7 +1125,7 @@ message TranslateAiDescriptionResponse {
 
 message ProposeAiMissedRequest {
   string project_id = 1;
-  string classification = 2;
+  reserved 2;
   // "threats", "damages" or "paths"; "threat_reasons" or "damage_reasons" for
   // the reasons of entries that say least about why they are there.
   string kind = 3;
