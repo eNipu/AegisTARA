@@ -27,7 +27,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on master finishes: the Windows tests take three quarters of an
+  # hour, and a second merge in that time must not hide their result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always

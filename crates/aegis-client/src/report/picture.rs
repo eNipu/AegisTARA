@@ -39,6 +39,19 @@ pub(super) struct Picture {
     pub size: (f32, f32),
 }
 
+/// Whether a picture of this size is drawn.
+fn drawable((w, h): (u32, u32)) -> bool {
+    w > 0 && h > 0 && u64::from(w) * u64::from(h) <= MAX_PIXELS
+}
+
+/// The size in the header of a PNG, which has to be its first chunk.
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let header = bytes.get(12..24)?.strip_prefix(b"IHDR")?;
+    let (w, h) = header.split_first_chunk::<4>()?;
+    let h = h.first_chunk::<4>()?;
+    Some((u32::from_be_bytes(*w), u32::from_be_bytes(*h)))
+}
+
 impl Picture {
     fn new(
         bytes: Vec<u8>,
@@ -52,7 +65,7 @@ impl Picture {
         }
         .ok()?;
         let (w, h) = image.size();
-        if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PIXELS {
+        if !drawable((w, h)) {
             return None;
         }
         #[allow(clippy::cast_precision_loss)]
@@ -69,6 +82,11 @@ impl Picture {
     /// somebody gave it. O(pixels).
     pub fn read(bytes: &[u8]) -> Option<Picture> {
         if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            // Before anything is decoded: the decoder takes memory for the
+            // size the header claims, and asking for too much ends the app.
+            if !png_size(bytes).is_some_and(drawable) {
+                return None;
+            }
             let picture = Picture::new(bytes.to_vec(), "image/png", None)?;
             // The PDF writer decodes at the very end and a damaged picture
             // would lose the whole report, so decode it here once.
