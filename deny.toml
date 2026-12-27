@@ -78,6 +78,13 @@ ignore = [
     # Re-check at each GPUI bump.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; via gpui, no safe upgrade" },
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained; via gpui-pre and gpui-component > resvg > usvg (SVG text), no safe upgrade" },
+    # Reviewed 2026-12-27: a vulnerability, Linux desktop only. A program of the
+    # same user can cut the app off from D-Bus: file dialogs and the keyring
+    # then fail until the app is started again. No data is read or changed, and
+    # the server has no zbus. zbus 6 is updated to the fixed 6.9.0; zbus 5 has
+    # no fix and comes with ashpd 0.13 and oo7 0.6, which GPUI pins.
+    # Remove this line as soon as GPUI takes ashpd 0.14 and oo7 0.7.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5 stops at unknown header fields; via gpui > ashpd, oo7 (Linux D-Bus), no safe upgrade" },
 ]
 
 [bans]
