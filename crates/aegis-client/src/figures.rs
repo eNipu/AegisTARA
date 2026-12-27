@@ -192,6 +192,13 @@ pub fn target_label(
     }
 }
 
+/// The format of a picture as people call it: `"SVG"` for `image/svg+xml`.
+#[must_use]
+pub fn format_name(media_type: &str) -> String {
+    let name = media_type.trim_start_matches("image/");
+    name.split('+').next().unwrap_or(name).to_uppercase()
+}
+
 /// The selected element offered as a figure target: its wire target and
 /// label, or `None` when nothing attachable and live is selected.
 #[must_use]

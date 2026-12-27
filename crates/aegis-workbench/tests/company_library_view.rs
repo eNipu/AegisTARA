@@ -42,11 +42,16 @@ fn pump(
     cx: &mut VisualTestContext,
     mut ready: impl FnMut(&mut VisualTestContext) -> bool,
 ) {
-    until(|| {
+    fn show(wb: &Entity<Workbench>, cx: &mut VisualTestContext) {
         wb.update_in(cx, |w, window, cx| w.pump_hosted(window, cx));
         cx.run_until_parked();
+    }
+    until(|| {
+        show(wb, cx);
         ready(cx)
     });
+    // `ready` may have asked a session that is ahead of the window.
+    show(wb, cx);
 }
 
 fn gate(project: &Project) -> (TreeId, NodeId) {

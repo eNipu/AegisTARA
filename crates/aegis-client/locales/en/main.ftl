@@ -114,7 +114,6 @@ to-interface = To interface
 members = Members
 figures = Figures
 caption = Caption
-target = Target
 format = Format
 dimensions = Dimensions
 size-bytes = Size (bytes)
@@ -1312,7 +1311,6 @@ xlsx-needed-by = Needed by
 xlsx-parties = Parties
 xlsx-figure-id = Figure ID
 xlsx-updated-by = Updated by
-xlsx-project = project
 
 # Problems: one sentence per finding.
 problem-asset-no-threats = { $Asset } { $item } has no { $threats }.

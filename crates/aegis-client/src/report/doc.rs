@@ -1051,7 +1051,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         b.push(table(
             &[
                 catalog.tr("caption"),
-                catalog.tr("target"),
+                catalog.tr("figures-target"),
                 catalog.tr("format"),
                 catalog.tr("dimensions"),
             ],
@@ -1060,16 +1060,12 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
                 .map(|f| {
                     vec![
                         if f.caption.is_empty() {
-                            f.figure_id.clone()
+                            catalog.tr("figures-no-caption")
                         } else {
                             f.caption.clone()
                         },
-                        if f.target.is_empty() {
-                            "project".to_owned()
-                        } else {
-                            f.target.clone()
-                        },
-                        f.media_type.clone(),
+                        crate::figures::target_label(&f.target, project, names, &catalog),
+                        crate::figures::format_name(&f.media_type),
                         format!("{}x{}", f.width_px, f.height_px),
                     ]
                 })

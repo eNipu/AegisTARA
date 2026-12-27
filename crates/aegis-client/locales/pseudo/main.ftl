@@ -107,7 +107,6 @@ to-interface = ⟦Tô întérfâcé␣⟧
 members = ⟦Mémbérs␣⟧
 figures = ⟦Fîgûrés␣⟧
 caption = ⟦Câptîôn␣⟧
-target = ⟦Târgét␣⟧
 format = ⟦Fôrmât␣⟧
 dimensions = ⟦Dîménsîôns␣⟧
 size-bytes = ⟦Sîzé (býtés)␣⟧
@@ -1304,7 +1303,6 @@ xlsx-needed-by = ⟦Néédéd bý␣⟧
 xlsx-parties = ⟦Pârtîés␣⟧
 xlsx-figure-id = ⟦Fîgûré ÎD␣⟧
 xlsx-updated-by = ⟦Ûpdâtéd bý␣⟧
-xlsx-project = ⟦prôjéct␣⟧
 
 # Problems: one sentence per finding.
 problem-asset-no-threats = ⟦{ $Asset } { $item } hâs nô { $threats }.␣⟧

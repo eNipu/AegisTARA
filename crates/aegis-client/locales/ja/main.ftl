@@ -106,7 +106,6 @@ to-interface = 送信先インターフェース
 members = メンバー
 figures = 図表
 caption = キャプション
-target = 対象
 format = 形式
 dimensions = サイズ
 size-bytes = バイト数
@@ -1303,7 +1302,6 @@ xlsx-needed-by = 必要とする要素数
 xlsx-parties = 当事者
 xlsx-figure-id = 図 ID
 xlsx-updated-by = 更新者
-xlsx-project = プロジェクト
 
 # Problems: one sentence per finding.
 problem-asset-no-threats = { $Asset } { $item } には{ $threats }がありません。

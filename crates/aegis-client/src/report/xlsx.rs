@@ -1356,7 +1356,7 @@ pub(super) fn workbook_xlsx(
         let mut fig_rows = vec![vec![
             words.tr("xlsx-figure-id"),
             words.tr("caption"),
-            words.tr("target"),
+            words.tr("figures-target"),
             words.tr("format"),
             words.tr("dimensions"),
             words.tr("size-bytes"),
@@ -1366,12 +1366,8 @@ pub(super) fn workbook_xlsx(
             fig_rows.push(vec![
                 f.figure_id.clone(),
                 f.caption.clone(),
-                if f.target.is_empty() {
-                    words.tr("xlsx-project")
-                } else {
-                    f.target.clone()
-                },
-                f.media_type.clone(),
+                crate::figures::target_label(&f.target, p, names, words),
+                crate::figures::format_name(&f.media_type),
                 format!("{}x{}", f.width_px, f.height_px),
                 f.size_bytes.to_string(),
                 f.updated_by.clone(),
