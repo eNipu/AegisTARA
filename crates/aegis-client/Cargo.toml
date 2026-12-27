@@ -25,6 +25,7 @@ serde_json.workspace = true
 http.workspace = true
 krilla.workspace = true
 skrifa.workspace = true
+unicode-linebreak.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 hyper-rustls.workspace = true

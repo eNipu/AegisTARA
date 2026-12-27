@@ -20,6 +20,7 @@ pub mod doc;
 mod docx;
 pub mod headless;
 mod html;
+pub(crate) mod markdown;
 pub mod pdf;
 mod picture;
 pub mod preview;

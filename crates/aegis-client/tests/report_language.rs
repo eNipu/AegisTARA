@@ -76,10 +76,19 @@ fn leaks<'a>(texts: impl IntoIterator<Item = &'a str>) -> BTreeMap<String, Strin
 
 fn report_texts(ws: &Workspace, opts: &ReportOptions) -> Vec<String> {
     let mut texts = Vec::new();
-    for block in report_doc_with_options(ws, &ctx(), opts).blocks {
+    collect(report_doc_with_options(ws, &ctx(), opts).blocks, &mut texts);
+    texts
+}
+
+fn collect(blocks: Vec<Block>, texts: &mut Vec<String>) {
+    for block in blocks {
         match block {
             Block::Heading(_, t) | Block::Paragraph(t, _) | Block::Preformatted(t) => {
                 texts.push(t);
+            }
+            Block::Text(runs) => texts.push(runs.into_iter().map(|r| r.text).collect()),
+            Block::List { items, .. } => {
+                items.into_iter().for_each(|item| collect(item, texts));
             }
             Block::Table { headers, rows } => {
                 texts.extend(headers);
@@ -96,7 +105,6 @@ fn report_texts(ws: &Workspace, opts: &ReportOptions) -> Vec<String> {
             Block::Image(_) => {}
         }
     }
-    texts
 }
 
 /// The sample as a draft: no goals and no decisions, so it has problems.

@@ -31,6 +31,15 @@ changes are in [docs/adr](docs/adr).
   paragraphs, and footnote marks no longer stick to words.
 - The hints below a text are in plain words, and choosing one selects the place it is about.
   Fixed: links to numbered headings were reported as broken.
+- **Reports show the formatting of your descriptions.** Bold, lists, tables and links look
+  like that in Word, PDF and HTML, instead of being printed as `**` and `|` marks. A link
+  shows its address, so it is still there on paper.
+- PDF reports have bookmarks, and a heading stays on the page of its drawing.
+- **Japanese reports are easier to read.** The PDF uses the normal and bold weight of the
+  font instead of its thinnest, lines break where Japanese allows it, and long names stay
+  inside the boxes of attack trees and diagrams, in the app too.
+- Fixed: the shield of a control was printed as "?" in attack trees of reports, and lines
+  ran through the names of data flows.
 - Fixed: closing a server project with **Don't save** while the network was down could still
   save the change, if the network came back within seconds.
 - The server takes up the result of a new check of the language model without a restart.

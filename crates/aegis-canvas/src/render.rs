@@ -22,7 +22,7 @@ use crate::display::{Align, DisplayList, Item};
 use crate::geometry::{Point, Rect};
 use crate::scene::{NodeKind, Scene};
 use crate::style::{Paint, Stroke, Tone};
-use crate::text::{chars_that_fit, wrap};
+use crate::text::{chars_that_fit, width, wrap};
 use crate::viewport::Viewport;
 use aegis_model::GateKind;
 
@@ -274,42 +274,35 @@ fn push_node(
         push_detail_rows(items, detail, world, view, level, ghost);
     }
     let base = rect.origin.y + (world.size.h - 8.0) * z;
-    let capped = style.and_then(|s| s.capped.as_deref()).is_some() && !ghost;
-    let hatch_text = style
-        .and_then(|s| s.excluded_label.as_deref())
-        .unwrap_or(words.excluded);
-    if excluded {
+    let capped = !excluded && !ghost && style.and_then(|s| s.capped.as_deref()).is_some();
+    let status = if excluded {
+        style
+            .and_then(|s| s.excluded_label.as_deref())
+            .or(Some(words.excluded))
+    } else {
+        style.and_then(|s| s.score.as_deref())
+    };
+    let paint = match (excluded, ghost) {
+        (true, _) => Paint::Graphite,
+        (_, true) => Paint::Accent,
+        _ => Paint::Ink,
+    };
+    // How much of the last line is taken, in world units.
+    let mut taken = 0.0;
+    if let Some(status) = status {
         items.push(Item::Text {
             at: Point::new(text_left, base),
-            text: hatch_text.to_owned(),
+            text: status.to_owned(),
             size: FONT * z,
             bold: true,
-            paint: Paint::Graphite,
+            paint,
             align: Align::Start,
         });
-    } else if let Some(score) = style.and_then(|s| s.score.as_deref()) {
-        let text = if capped {
-            format!("{score} \u{1f6e1}")
-        } else {
-            score.to_owned()
-        };
-        items.push(Item::Text {
-            at: Point::new(text_left, base),
-            text,
-            size: FONT * z,
-            bold: true,
-            paint: if ghost { Paint::Accent } else { Paint::Ink },
-            align: Align::Start,
-        });
-    } else if capped {
-        items.push(Item::Text {
-            at: Point::new(text_left, base),
-            text: "\u{1f6e1}".to_owned(),
-            size: FONT * z,
-            bold: true,
-            paint: Paint::Ink,
-            align: Align::Start,
-        });
+        taken = width(status, FONT) + 5.0;
+    }
+    if capped {
+        items.push(shield(Point::new(text_left + taken * z, base), z, paint));
+        taken += 14.0;
     }
     // The via chip takes the kind's place on a step and is cut first when
     // the node is narrow (the score keeps its room).
@@ -317,23 +310,10 @@ fn push_node(
         .and_then(|s| s.via.as_deref())
         .filter(|_| !ghost)
         .map(|via| {
-            let score_chars = if excluded {
-                hatch_text.chars().count()
-            } else {
-                style
-                    .and_then(|s| s.score.as_deref())
-                    .map_or(0, |s| s.chars().count())
-                    + usize::from(capped) * 2
-            };
-            let room =
-                chars_that_fit(world.size.w - 26.0, FONT_SMALL).saturating_sub(score_chars + 2);
-            let text = format!("\u{27f6} {via}");
-            if text.chars().count() <= room {
-                text
-            } else {
-                let cut: String = text.chars().take(room.saturating_sub(1)).collect();
-                format!("{cut}\u{2026}")
-            }
+            let room = chars_that_fit(world.size.w - 32.0 - taken, FONT_SMALL);
+            // The arrow stays with the first word.
+            let text = format!("\u{27f6}\u{a0}{via}");
+            wrap(&text, room, 1).pop().unwrap_or_default()
         });
     items.push(Item::Text {
         at: Point::new(rect.right() - 10.0 * z, base),
@@ -405,6 +385,29 @@ fn push_detail_rows(
         }
         push(label, 16.0, baseline, width);
         baseline += FACTOR_ROW_HEIGHT;
+    }
+}
+
+/// A small shield on the baseline at `at`: a control limits this step. It is
+/// drawn, because most fonts lack the sign.
+fn shield(at: Point, z: f32, paint: Paint) -> Item {
+    let outline = [
+        (0.0, -9.5),
+        (4.5, -11.0),
+        (9.0, -9.5),
+        (9.0, -5.0),
+        (7.5, -2.0),
+        (4.5, 0.0),
+        (1.5, -2.0),
+        (0.0, -5.0),
+        (0.0, -9.5),
+    ];
+    Item::Polyline {
+        points: outline
+            .iter()
+            .map(|(x, y)| Point::new(at.x + x * z, at.y + y * z))
+            .collect(),
+        stroke: Stroke::solid(paint, 1.5 * z),
     }
 }
 

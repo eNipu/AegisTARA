@@ -16,6 +16,7 @@ use crate::view::Selection;
 use crate::workspace::Workspace;
 
 use super::doc::description_of;
+use super::markdown::plain;
 
 /// The position of the status column.
 pub(super) const STATUS: usize = 6;
@@ -99,7 +100,7 @@ pub(super) fn rows(ws: &Workspace, view: &SystemView, words: &Catalog) -> Vec<Ve
         }
         let visual_id = project.visual_id(element).unwrap_or_default();
         let mut task = vec![words.tr("test-plan-check")];
-        task.extend(description_of(ws, element, words.language()));
+        task.extend(description_of(ws, element, words.language()).map(|text| plain(&text)));
         out.push(row(
             &visual_id,
             requirement.name(),
