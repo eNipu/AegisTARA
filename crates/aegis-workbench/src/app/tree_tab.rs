@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
+    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, canvas, div,
     point, px,
@@ -37,6 +37,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::color;
+use super::find_bar::{FindBar, FindEvent};
 use super::panels::dock_panel;
 use super::tree_edit::{NodeMenu, Rename};
 use super::widgets::{
@@ -79,6 +80,7 @@ pub struct TreeTab {
     pub(super) suggestion_branch: Option<SuggestionId>,
     pub(super) suggestion_rows: Vec<SuggestionRow>,
     library_search: Option<(Entity<InputState>, Subscription)>,
+    find: Option<(Entity<FindBar>, Subscription)>,
     library_ratings: bool,
     company: company_library::CompanyDrawer,
     pub(super) rename: Option<Rename>,
@@ -144,6 +146,7 @@ impl TreeTab {
             suggestion_branch: None,
             suggestion_rows: Vec::new(),
             library_search: None,
+            find: None,
             library_ratings: false,
             company: company_library::CompanyDrawer::default(),
             rename: None,
@@ -472,6 +475,67 @@ impl TreeTab {
         }
     }
 
+    /// Opens the search line, or gives it the keyboard when it is open.
+    pub fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((bar, _)) = &self.find {
+            let bar = bar.clone();
+            bar.update(cx, |bar, cx| bar.focus(window, cx));
+            return;
+        }
+        let catalog = Rc::clone(&self.catalog);
+        let bar = cx.new(|cx| FindBar::new(catalog, window, cx));
+        let sub = cx.subscribe_in(&bar, window, |this, bar, ev: &FindEvent, window, cx| {
+            if *ev == FindEvent::Close {
+                this.find = None;
+                window.focus(&this.focus_handle, cx);
+                cx.notify();
+                return;
+            }
+            let hits = this.found(cx);
+            // Enter goes on; while typing the selection stays on a step that
+            // still matches.
+            let at = this.selected.and_then(|id| this.position(id));
+            let from = match ev {
+                FindEvent::Next => at.map_or(0, |p| p + 1),
+                _ => at.unwrap_or(0),
+            };
+            let next = hits.iter().find(|&&p| p >= from).or(hits.first());
+            if let Some(&p) = next {
+                this.show_node(p, cx);
+            }
+            let all = this.node_ids.len();
+            bar.update(cx, |bar, cx| bar.set_hits(hits.len(), all, cx));
+        });
+        self.find = Some((bar, sub));
+        cx.notify();
+    }
+
+    /// The open search line, if any.
+    #[must_use]
+    pub fn find_bar(&self) -> Option<&Entity<FindBar>> {
+        self.find.as_ref().map(|(bar, _)| bar)
+    }
+
+    /// The positions of the steps whose words match the search line.
+    fn found(&self, cx: &App) -> Vec<u32> {
+        let bar = self.find_bar().map(|bar| bar.read(cx));
+        let Some(find) = bar.and_then(FindBar::find) else {
+            return Vec::new();
+        };
+        let all = u32::try_from(self.scene.len()).unwrap_or(u32::MAX);
+        (0..all)
+            .filter(|&p| find.hit(&[self.scene.label(p)]))
+            .collect()
+    }
+
+    /// Selects the step at `position` and scrolls it into view.
+    fn show_node(&mut self, position: u32, cx: &mut Context<Self>) {
+        self.scroll_to(position);
+        if let Some(id) = self.node_id_at(position as usize) {
+            self.select_node(id, cx);
+        }
+    }
+
     /// Pans by a screen distance.
     pub fn pan(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
         self.zoom_anim = None;
@@ -600,6 +664,22 @@ impl TreeTab {
         )
     }
 
+    /// Shows `node`, which the workbench has selected, and scrolls to it.
+    pub(super) fn follow(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        if let Some(position) = self.position(node) {
+            self.set_selected(Some(node), cx);
+            self.scroll_to(position);
+            cx.notify();
+        }
+    }
+
+    fn scroll_to(&mut self, position: u32) {
+        let node = self.scene.node_idx(position);
+        if let Some(rect) = node.and_then(|i| self.scene.node_rect(i)) {
+            self.viewport.reveal(rect, 24.0);
+        }
+    }
+
     /// Focuses a proposal or selects a committed node for the inspector.
     pub fn select_node(&mut self, node_id: NodeId, cx: &mut Context<Self>) {
         if let Some(ghost) = self.ghosts.values().find(|ghost| ghost.node_id == node_id) {
@@ -615,9 +695,7 @@ impl TreeTab {
         if self.position(node_id).is_none() {
             return;
         }
-        self.focused_ghost = None;
-        self.selected = Some(node_id);
-        self.company_selection_changed();
+        self.set_selected(Some(node_id), cx);
         let tree_id = self.tree_id;
         let wb = self.workbench.clone();
         let _ = wb.update(cx, |w, cx| {
@@ -1669,6 +1747,7 @@ impl Render for TreeTab {
             .text_color(color(&t.ink))
             .child(breadcrumb_bar(&self.breadcrumb, sys_color, &t))
             .child(toolbar)
+            .children(self.find_bar().cloned())
             .children(self.fragment_save_bar(cx))
             .child(
                 h_flex()

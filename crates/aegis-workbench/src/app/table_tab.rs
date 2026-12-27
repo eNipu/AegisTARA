@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::{rc::Rc, sync::Arc};
 
 use aegis_client::explorer::Owner;
+use aegis_client::find::Find;
 use aegis_client::grid::GridSelection;
 use aegis_client::i18n::Catalog;
 use aegis_client::pages::vocabulary_for_lang;
@@ -16,8 +17,8 @@ use aegis_client::workspace::Workspace;
 use aegis_model::SuggestionId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EntityId, FocusHandle, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EntityId, FocusHandle,
+    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
@@ -28,6 +29,7 @@ use gpui_component::{
 };
 
 use super::color;
+use super::find_bar::{FindBar, FindEvent};
 use super::panels::dock_panel;
 use super::review_state::OpenTargets;
 use super::status_bar::TableTelemetry;
@@ -147,6 +149,10 @@ pub struct TableTab {
     /// The drawn width of each column, which is larger than
     /// [`TableTab::width_of`] while it takes free space.
     pub(super) drawn_widths: Rc<RefCell<BTreeMap<&'static str, f32>>>,
+    pub(super) find: Option<(Entity<FindBar>, Subscription)>,
+    /// What [`Self::find`] looks for, kept here because rows are matched
+    /// where no other entity can be read.
+    pub(super) finding: Option<Find>,
     pub(super) filter_col: Option<&'static str>,
     pub(super) filter_input: Entity<InputState>,
     pub(super) syncing_filter: bool,
@@ -227,6 +233,8 @@ impl TableTab {
             widths: BTreeMap::new(),
             drawn_widths: Rc::default(),
             col_resize: None,
+            find: None,
+            finding: None,
             filter_col: None,
             filter_input,
             syncing_filter: false,
@@ -262,7 +270,7 @@ impl TableTab {
             selected_rows,
             shown_rows: self.filtered_indices.len(),
             total_rows: self.rows.len(),
-            filtered: self.filters.is_active(),
+            filtered: self.filters.is_active() || self.finding.is_some(),
         }
     }
 
@@ -346,6 +354,15 @@ impl TableTab {
                     .is_some_and(|target| self.open_targets.contains(&target_for_selection(target)))
             });
         }
+        if let Some(find) = &self.finding {
+            self.filtered_indices.retain(|&i| {
+                let cells = &self.rows[i].cells;
+                let texts = cells.iter().map(|c| c.text.as_str());
+                let chips = cells.iter().flat_map(|c| &c.chips);
+                let texts: Vec<&str> = texts.chain(chips.map(|c| c.label.as_str())).collect();
+                find.hit(&texts)
+            });
+        }
         let [anchor, active] = selected.map(|target| {
             let target = target?;
             self.filtered_indices
@@ -357,6 +374,50 @@ impl TableTab {
             sel.active_row = active.unwrap_or(sel.active_row);
         }
         self.clamp_selection();
+    }
+
+    /// Opens the search line, or gives it the keyboard when it is open.
+    pub fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((bar, _)) = &self.find {
+            let bar = bar.clone();
+            bar.update(cx, |bar, cx| bar.focus(window, cx));
+            return;
+        }
+        let catalog = Rc::clone(&self.catalog);
+        let bar = cx.new(|cx| FindBar::new(catalog, window, cx));
+        let sub = cx.subscribe_in(&bar, window, |this, bar, ev: &FindEvent, window, cx| {
+            match ev {
+                FindEvent::Changed => this.finding = bar.read(cx).find().cloned(),
+                FindEvent::Next => {
+                    window.focus(&this.focus_handle, cx);
+                    if this.selection.is_none() && !this.filtered_indices.is_empty() {
+                        this.set_selection(Some(GridSelection::single(0, 0)), cx);
+                    }
+                }
+                FindEvent::Close => {
+                    this.find = None;
+                    this.finding = None;
+                    window.focus(&this.focus_handle, cx);
+                }
+            }
+            this.recompute_filtered(cx);
+            let hits = (this.filtered_indices.len(), this.rows.len());
+            bar.update(cx, |bar, cx| bar.set_hits(hits.0, hits.1, cx));
+        });
+        self.find = Some((bar, sub));
+        cx.notify();
+    }
+
+    /// The open search line, if any.
+    #[must_use]
+    pub fn find_bar(&self) -> Option<&Entity<FindBar>> {
+        self.find.as_ref().map(|(bar, _)| bar)
+    }
+
+    /// Whether the user types in the search line now.
+    pub(super) fn find_has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.find_bar()
+            .is_some_and(|bar| bar.read(cx).has_keys(window, cx))
     }
 
     pub(super) fn clamp_selection(&mut self) {
@@ -438,6 +499,15 @@ impl TableTab {
         self.selection = sel;
         self.clamp_selection();
         cx.notify();
+    }
+
+    /// Selects the row of `target`, if it is among the visible ones.
+    pub(super) fn select_target(&mut self, target: Selection, cx: &mut Context<Self>) {
+        let row = (0..self.visible_row_count())
+            .find(|&r| self.displayed_row(r).and_then(|row| row.target) == Some(target));
+        if let Some(row) = row {
+            self.set_selection(Some(GridSelection::single(row, 0)), cx);
+        }
     }
 
     /// The shared column-filter text input entity.
@@ -790,13 +860,14 @@ impl TableTab {
 }
 
 impl Render for TableTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = if cx.theme().is_dark() {
             &self.dark
         } else {
             &self.light
         };
         let muted = color(&t.ink_muted);
+        let grid_keys = self.grid_keys_active() && !self.find_has_keys(window, cx);
         let sys_color = self
             .system_slot
             .and_then(|s| t.systems.get(usize::from(s).saturating_sub(1)))
@@ -854,7 +925,7 @@ impl Render for TableTab {
         v_flex()
             .id("table-tab")
             .relative()
-            .when(self.grid_keys_active(), |d| d.key_context("Grid"))
+            .when(grid_keys, |d| d.key_context("Grid"))
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, true, w, cx)))
             .on_key_down(cx.listener(|t, ev, w, cx| t.handle_key_event(ev, false, w, cx)))
@@ -885,6 +956,7 @@ impl Render for TableTab {
             .child(self.render_toolbar(cx))
             .children(self.render_chooser(cx))
             .children(self.render_filter_panel(cx))
+            .children(self.find_bar().cloned())
             .child(
                 h_flex()
                     .flex_1()

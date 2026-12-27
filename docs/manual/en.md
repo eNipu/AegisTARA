@@ -182,6 +182,17 @@ of the analysis:
 
 *Figure 3 — The built-in "Sample project"'s attack tree linked to its threat: a single OR root with one rated child step, content visible.*
 
+### Find something, and go back
+
+- **Find in page** (⌘F on a Mac, Ctrl+F elsewhere) opens a search line over the
+  open table or attack tree. A table shows only the rows that match, by ID, name
+  or any other text in the row. In an attack tree, **Enter** goes from one
+  matching step to the next. The **.\*** button reads the text as a regular
+  expression. **Escape** closes the line and shows everything again.
+- **Back** and **Forward**, the arrows at the top right, return to the page and
+  the entry you were at before (⌘[ and ⌘] on a Mac, Alt+← and Alt+→ elsewhere).
+  A page you closed in the meantime opens again.
+
 ### Systems, and the menu of a row
 
 A right-click on a row of the Explorer, or the **…** button of the selected row,

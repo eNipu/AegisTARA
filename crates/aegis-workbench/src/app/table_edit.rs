@@ -698,7 +698,7 @@ impl TableTab {
         cx: &mut Context<Self>,
     ) {
         let m = ev.keystroke.modifiers;
-        if m.control || m.alt || m.platform || m.function {
+        if m.control || m.alt || m.platform || m.function || self.find_has_keys(w, cx) {
             return;
         }
         let key = ev.keystroke.key.as_str();

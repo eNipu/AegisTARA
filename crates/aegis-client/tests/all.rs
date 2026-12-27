@@ -2,6 +2,49 @@
 //! once per file saves most of the time of a test run. A new file needs its two
 //! lines here; `scripts/ci.sh` fails when they are missing.
 
+use std::alloc::{GlobalAlloc, Layout, System};
+
+/// Refuses requests of more than 1 GiB. A damaged file can claim any size:
+/// Linux and Windows then refuse the memory and the program ends, but macOS
+/// grants it, so the mistake would go unseen there.
+struct Strict;
+
+#[global_allocator]
+static ALLOCATOR: Strict = Strict;
+
+const fn too_much(size: usize) -> bool {
+    size > 1 << 30
+}
+
+// SAFETY: each call goes to the system allocator as it is, or fails with a
+// null pointer, which the trait allows.
+unsafe impl GlobalAlloc for Strict {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if too_much(layout.size()) {
+            return std::ptr::null_mut();
+        }
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if too_much(layout.size()) {
+            return std::ptr::null_mut();
+        }
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if too_much(size) {
+            return std::ptr::null_mut();
+        }
+        unsafe { System.realloc(block, layout, size) }
+    }
+
+    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(block, layout) }
+    }
+}
+
 #[path = "common/fragments.rs"]
 mod fragments;
 #[path = "common/release_tara.rs"]
