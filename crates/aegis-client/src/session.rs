@@ -262,6 +262,7 @@ impl Session {
             notices: VecDeque::new(),
             next_notice: 1,
             epoch: 0,
+            saving: None,
             renew: None,
             check: None,
             me: None,
@@ -665,6 +666,8 @@ struct Actor<P: CredentialProvider> {
     notices: VecDeque<Notice>,
     next_notice: u64,
     epoch: u64,
+    /// The save on its way to the server, if any.
+    saving: Option<tokio::task::AbortHandle>,
     renew: Option<tokio::time::Interval>,
     /// Asks a read-only client's server for a newer version.
     check: Option<tokio::time::Interval>,
@@ -829,22 +832,21 @@ impl<P: CredentialProvider> Actor<P> {
     }
 
     /// Runs `work` in a task and delivers its result as an event.
-    fn spawn<F, Fut>(&self, work: F)
+    fn spawn<F, Fut>(&self, work: F) -> Option<tokio::task::AbortHandle>
     where
         F: FnOnce(Connection<P>) -> Fut,
         Fut: std::future::Future<Output = Internal<P>> + Send + 'static,
         P: 'static,
     {
-        let Some(conn) = self.conn.clone() else {
-            return;
-        };
+        let conn = self.conn.clone()?;
         let events = self.events.clone();
         let fut = work(conn);
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let event = fut.await;
             // The actor may be gone; then nobody wants the result.
             let _ = events.send(event).await;
         });
+        Some(task.abort_handle())
     }
 
     fn after(&self, delay: Duration, event: Internal<P>)
@@ -2683,7 +2685,7 @@ impl<P: CredentialProvider> Actor<P> {
             submission.base_seq,
         );
         let uses = submission.company_library_item_ids.clone();
-        self.spawn(move |conn| async move {
+        self.saving = self.spawn(move |conn| async move {
             Internal::Submitted {
                 epoch,
                 result: conn
@@ -2871,6 +2873,11 @@ impl<P: CredentialProvider> Actor<P> {
             }
             Command::DiscardAndClose => {
                 self.take_leave_drain();
+                // A save that still waits for the network must not get through
+                // once the network is back.
+                if let Some(saving) = self.saving.take() {
+                    saving.abort();
+                }
                 if let Some(open) = self.open.as_mut() {
                     let lost = open.ws.on_rejected();
                     if lost > 0 {
