@@ -12,6 +12,13 @@ changes are in [docs/adr](docs/adr).
   row): open, add, duplicate, remove.
 - A control can limit one single attack step. A new limit, also one for an attack type,
   starts where it changes nothing, so no risk drops before you have chosen a level.
+- **Find in page** (⌘F or Ctrl+F) in every table and attack tree, also with a regular
+  expression.
+- **Back and forward** to the pages and entries you were at (⌘[ and ⌘], or Alt+← and Alt+→).
+- The risk counts, problems, zoom and the other parts of the status bar can be reached and
+  used with the keyboard.
+- Fixed: choosing a step from the problems list or a link, while its attack tree was already
+  open, did not show the step.
 - The Japanese text of a description, printed in Japanese reports, can be typed in the
   inspector.
 - **AI suggestions: ask again and get new ideas.** The model knows which ideas you have

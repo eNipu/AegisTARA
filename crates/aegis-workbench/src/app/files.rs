@@ -437,6 +437,7 @@ impl Workbench {
                 Body::Element(e) => remove(&self.area, e, window, cx),
             }
         }
+        self.places = super::places::Places::default();
         self.select_element(None, cx);
         self.renamed(window, cx);
     }

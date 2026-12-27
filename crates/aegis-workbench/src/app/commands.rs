@@ -79,6 +79,9 @@ command_actions! {
     "begin-edit" => BeginEdit,
     "end-edit" => EndEdit,
     "reload-project" => ReloadProject,
+    "go-back" => GoBack,
+    "go-forward" => GoForward,
+    "find-in-page" => FindInPage,
     "new-system" => NewSystem,
     "toggle-system-kind" => ToggleSystemKind,
     "app-settings" => OpenAppSettings,
@@ -205,7 +208,13 @@ pub fn set_menus(catalog: &Catalog, cx: &App) {
         ),
         menu(
             &catalog.tr(CommandGroup::Navigate.name_id()),
-            &["palette", "go-to-cause"],
+            &[
+                "go-back",
+                "go-forward",
+                "find-in-page",
+                "palette",
+                "go-to-cause",
+            ],
         ),
     ]);
 }

@@ -14,8 +14,8 @@ use aegis_client::explorer::{
     ExplorerIndex, ExplorerKey, ExplorerMode, ExplorerRow, ExplorerState, Folder, Owner, drop_edit,
 };
 use aegis_client::folder::WorkspaceFolder;
-use aegis_client::grid::GridSelection;
 use aegis_client::i18n::{Catalog, Language};
+use aegis_client::inspector::inspector_view;
 use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{ProjectListKind, problems_in, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
@@ -72,6 +72,7 @@ use super::panels::{
     CloseAllTabs, CloseOtherTabsFor, CloseTabByEntity, ElementTab, ExplorerPanel, ListTab,
     ShortcutGroup, ShortcutsTab,
 };
+use super::places::{CenterPage, Place, Places};
 use super::project_settings_tab::ProjectSettingsTab;
 use super::reports_tab::ReportsTab;
 use super::review_state::ReviewReportState;
@@ -104,7 +105,9 @@ pub(super) const ATTACKER_PROFILE: ExplorerKey =
 /// The most results the palette shows.
 const PALETTE_LIMIT: usize = 12;
 /// The commands of the toolbar, left to right.
-const TOOLBAR: [&str; 6] = [
+const TOOLBAR: [&str; 8] = [
+    "go-back",
+    "go-forward",
     "palette",
     "undo",
     "redo",
@@ -214,6 +217,8 @@ pub struct Workbench {
     pub(super) compact_density: bool,
     pub(super) picked: Option<(ExplorerKey, String)>,
     pub(super) last_tree_selection: Option<Selection>,
+    /// Where back and forward go.
+    pub(super) places: Places,
     pub(super) note: Option<String>,
     /// Residual risk pills from the prior workspace state, for delta indicators.
     pub(super) prev_risks: Vec<RiskPill>,
@@ -293,6 +298,14 @@ fn all_rows(index: &ExplorerIndex) -> Vec<ExplorerRow> {
             return rows;
         }
         state.expanded.extend(closed);
+    }
+}
+
+/// What the explorer has a row for: a step is shown by its tree.
+fn row_of(sel: Selection) -> Selection {
+    match sel {
+        Selection::TreeNode(tree, _) => Selection::Tree(tree),
+        other => other,
     }
 }
 
@@ -438,6 +451,8 @@ impl Workbench {
         });
         let changed = cx.subscribe(&area, |this, _, ev: &DockEvent, cx| {
             if let DockEvent::LayoutChanged = ev {
+                let selection = this.places.current().and_then(|p| p.selection);
+                this.note_place(selection, cx);
                 let area = this.area.read(cx);
                 this.tabs.retain(|_, tab| {
                     !matches!(&tab.body, Body::Analysis(_) | Body::ProjectSettings(_))
@@ -578,6 +593,7 @@ impl Workbench {
             compact_density: settings.compact_density(),
             picked: None,
             last_tree_selection: None,
+            places: Places::default(),
             note: None,
             prev_risks: init_status.risk_pills,
             light: light(),
@@ -1133,6 +1149,81 @@ impl Workbench {
             });
         }
         self.figures_selected(sel, cx);
+        self.note_place(sel, cx);
+    }
+
+    /// Remembers the page on show and `selection` for back and forward.
+    fn note_place(&mut self, selection: Option<Selection>, cx: &mut Context<Self>) {
+        let Some((panels, at)) = self.center_tabs(cx) else {
+            return;
+        };
+        let Some(&id) = panels.get(at) else { return };
+        let mut tabs = self.tabs.iter();
+        let row = tabs.find(|(_, t)| t.handle.panel_id(cx) == id);
+        let page = row.map_or(CenterPage::Panel(id), |(key, _)| CenterPage::Row(*key));
+        self.places.visit(Place { page, selection });
+        cx.notify();
+    }
+
+    /// Goes back (`-1`) or forward (`1`) to the next place that still exists.
+    fn step_place(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.places.current();
+        while let Some(place) = self.places.step(by) {
+            // A closed page or a removed entry can leave two equal places.
+            if Some(place) != before && self.show_place(place, window, cx) {
+                return;
+            }
+        }
+        // Nothing left in this direction.
+        while self.places.current() != before && self.places.step(-by).is_some() {}
+    }
+
+    fn show_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let selection = place.selection;
+        let gone = |s| inspector_view(self.workspace(), s, &self.catalog).is_none();
+        if selection.is_some_and(gone) {
+            return false;
+        }
+        match place.page {
+            CenterPage::Row(key) => {
+                self.open(key, window, cx);
+                if !self.tabs.contains_key(&key) {
+                    return false;
+                }
+            }
+            CenterPage::Panel(id) if self.area.read(cx).panel(id).is_none() => return false,
+            CenterPage::Panel(id) => {
+                self.area.update(cx, |a, cx| {
+                    a.select_panel(id, window, cx);
+                });
+            }
+        }
+        if let Some(sel) = selection {
+            self.reveal(row_of(sel), cx);
+            self.show_in_page(sel, cx);
+        }
+        self.select_element(selection, cx);
+        true
+    }
+
+    /// Shows `sel` as selected in the table or the attack tree of the center.
+    fn show_in_page(&self, sel: Selection, cx: &mut Context<Self>) {
+        match (self.active_body(cx), sel) {
+            (Some(Body::Table(table)), _) => {
+                let table = table.clone();
+                cx.defer(move |cx| {
+                    table.update(cx, |t, cx| t.select_target(sel, cx));
+                });
+            }
+            (Some(Body::Tree(tree)), Selection::TreeNode(_, node)) => {
+                let tree = tree.clone();
+                // The tree may be what asked for this.
+                cx.defer(move |cx| {
+                    tree.update(cx, |t, cx| t.follow(node, cx));
+                });
+            }
+            _ => {}
+        }
     }
 
     /// The most recently selected live attack tree or tree node, if it still exists.
@@ -1498,13 +1589,7 @@ impl Workbench {
         if let Some(target) = target
             && let Some(tab) = self.table_tab(key)
         {
-            tab.update(cx, |t, cx| {
-                let row = (0..t.visible_row_count())
-                    .find(|&r| t.displayed_row(r).and_then(|row| row.target) == Some(target));
-                if let Some(row) = row {
-                    t.set_selection(Some(GridSelection::single(row, 0)), cx);
-                }
-            });
+            tab.update(cx, |t, cx| t.select_target(target, cx));
         }
     }
 
@@ -1788,10 +1873,7 @@ impl Workbench {
         if matches!(sel, Selection::MisuseCase(_)) && !self.can_open(MISUSE_CASES) {
             return;
         }
-        let row_sel = match sel {
-            Selection::TreeNode(tree_id, _) => Selection::Tree(tree_id),
-            other => other,
-        };
+        let row_sel = row_of(sel);
         self.reveal(row_sel, cx);
         if let Some(key) = all_rows(&self.index).into_iter().find_map(|r| match r.key {
             key @ ExplorerKey::Element(_, _, s) if s == row_sel => Some(key),
@@ -1800,6 +1882,7 @@ impl Workbench {
             self.state.select(key);
             self.show_rows(cx);
             self.open(key, window, cx);
+            self.show_in_page(sel, cx);
         }
         self.select_element_skipping(Some(sel), skip, cx);
     }
@@ -1960,6 +2043,9 @@ impl Workbench {
                     self.drop_on(dragged, target, cx);
                 }
             }
+            "find-in-page" => self.find_in_page(window, cx),
+            "go-back" => self.step_place(-1, window, cx),
+            "go-forward" => self.step_place(1, window, cx),
             "close-tab" => self.close_tab(window, cx),
             "next-tab" => self.step_tab(1, window, cx),
             "previous-tab" => self.step_tab(-1, window, cx),
@@ -2152,16 +2238,29 @@ impl Workbench {
         found
     }
 
-    fn active_table_tab(&self, cx: &App) -> Option<Entity<TableTab>> {
+    fn active_body(&self, cx: &App) -> Option<&Body> {
         let (panels, at) = self.center_tabs(cx)?;
         let id = *panels.get(at)?;
-        self.tabs
-            .values()
-            .find(|t| t.handle.panel_id(cx) == id)
-            .and_then(|t| match &t.body {
-                Body::Table(e) => Some(e.clone()),
-                _ => None,
-            })
+        let mut tabs = self.tabs.values();
+        let tab = tabs.find(|t| t.handle.panel_id(cx) == id)?;
+        Some(&tab.body)
+    }
+
+    fn active_table_tab(&self, cx: &App) -> Option<Entity<TableTab>> {
+        match self.active_body(cx)? {
+            Body::Table(e) => Some(e.clone()),
+            _ => None,
+        }
+    }
+
+    /// Opens the search line of the page in the center. A page without one
+    /// has its entries in "Go to anything".
+    fn find_in_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.active_body(cx) {
+            Some(Body::Table(e)) => e.clone().update(cx, |t, cx| t.open_find(window, cx)),
+            Some(Body::Tree(e)) => e.clone().update(cx, |t, cx| t.open_find(window, cx)),
+            _ => self.run("palette", window, cx),
+        }
     }
 
     fn run_grid_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -3755,7 +3854,13 @@ impl Workbench {
                     Some(link) => (link.status.can_undo, link.status.can_redo),
                     None => (self.workspace.can_undo(), self.workspace.can_redo()),
                 };
-                let off = (id == "undo" && !can_undo) || (id == "redo" && !can_redo);
+                let off = match id {
+                    "undo" => !can_undo,
+                    "redo" => !can_redo,
+                    "go-back" => !self.places.can_step(-1),
+                    "go-forward" => !self.places.can_step(1),
+                    _ => false,
+                };
                 let button = Button::new(id)
                     .ghost()
                     .small()

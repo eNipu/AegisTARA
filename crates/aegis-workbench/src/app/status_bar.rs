@@ -14,7 +14,7 @@ use aegis_client::workspace::Workspace;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
@@ -331,6 +331,9 @@ pub(super) fn render_status_bar(
     let line = color(&tokens.line);
     let err_col = color(&tokens.error);
     let warn_col = color(&tokens.warning);
+    let accent = color(&tokens.accent);
+    // The part of the bar the keyboard is on; Enter or Space clicks it.
+    let ring = move |s: StyleRefinement| s.bg(accent.opacity(0.25));
 
     let risk_pills: Vec<_> = snap
         .risk_pills
@@ -352,6 +355,9 @@ pub(super) fn render_status_bar(
             let level = pill.label.clone();
             div()
                 .id(("status-risk-pill", ix))
+                .tab_index(0)
+                .focus_visible(ring)
+                .rounded_sm()
                 .cursor_pointer()
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_click(cx.listener(move |w, _, window, cx| {
@@ -373,6 +379,8 @@ pub(super) fn render_status_bar(
 
     let diagnostics = h_flex()
         .id("status-diagnostics")
+        .tab_index(0)
+        .focus_visible(ring)
         .items_center()
         .gap_1()
         .px_1p5()
@@ -453,6 +461,8 @@ pub(super) fn render_status_bar(
             d.child(bar_sep(line)).child(
                 div()
                     .id("status-attacker-filter")
+                    .tab_index(0)
+                    .focus_visible(ring)
                     .cursor_pointer()
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .on_click(cx.listener(|w, _, window, cx| w.open(ATTACKER_PROFILE, window, cx)))
@@ -480,6 +490,8 @@ pub(super) fn render_status_bar(
             d.child(
                 div()
                     .id("status-tree-zoom")
+                    .tab_index(0)
+                    .focus_visible(ring)
                     .cursor_pointer()
                     .text_color(muted)
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -491,6 +503,8 @@ pub(super) fn render_status_bar(
         .child(
             div()
                 .id("status-toggle-dock")
+                .tab_index(0)
+                .focus_visible(ring)
                 .cursor_pointer()
                 .px_1()
                 .rounded_sm()
@@ -501,6 +515,8 @@ pub(super) fn render_status_bar(
         .child(
             div()
                 .id("status-toggle-theme")
+                .tab_index(0)
+                .focus_visible(ring)
                 .cursor_pointer()
                 .px_1()
                 .rounded_sm()

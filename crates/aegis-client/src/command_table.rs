@@ -114,7 +114,7 @@ macro_rules! command_table {
     };
 }
 
-static COMMANDS: [CommandSpec; 58] = command_table! {
+static COMMANDS: [CommandSpec; 61] = command_table! {
     "palette"            General  "search"           -          "cmd-k"          -        false;
     "open-folder"        File     "folder-open"      -          "cmd-o"          -        true;
     "save"               File     "hard-drive"       -          "cmd-s"          -        true;
@@ -134,6 +134,9 @@ static COMMANDS: [CommandSpec; 58] = command_table! {
     "open-selected"      Navigate "external-link"    "Explorer" "enter"          -        false;
     "pick-up"            Edit     "copy"             "Explorer" "cmd-x"          -        false;
     "drop-here"          Edit     "inbox"            "Explorer" "cmd-v"          -        false;
+    "go-back"            Navigate "arrow-left"       -          "cmd-["          "alt-left"  true;
+    "go-forward"         Navigate "arrow-right"      -          "cmd-]"          "alt-right" true;
+    "find-in-page"       Navigate "search"           -          "cmd-f"          -        true;
     "close-tab"          View     "close"            -          "cmd-w"          -        true;
     "next-tab"           View     "arrow-right"      -          "ctrl-tab"       -        true;
     "previous-tab"       View     "arrow-left"       -          "ctrl-shift-tab" -        true;

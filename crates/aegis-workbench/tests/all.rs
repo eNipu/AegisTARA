@@ -50,6 +50,8 @@ mod local;
 mod markdown_editor_view;
 #[path = "misuse_cases_view.rs"]
 mod misuse_cases_view;
+#[path = "navigate_view.rs"]
+mod navigate_view;
 #[path = "palette_view.rs"]
 mod palette_view;
 #[path = "picker_view.rs"]
