@@ -71,7 +71,8 @@ pub struct FindingsFile {
     pub sha256: String,
     /// The findings, in file order, each identifier once.
     pub findings: Vec<Finding>,
-    /// Entries that are no findings: false positives, duplicates, notes.
+    /// Entries that are no findings: not tested, false positives, duplicates,
+    /// notes.
     pub left_out: usize,
 }
 
@@ -350,8 +351,12 @@ impl Raw {
                     | "informational"
                     | "info"
                     | "notapplicable"
+                    | "nottested"
+                    | "untested"
                     | "誤検知"
                     | "重複"
+                    | "未実施"
+                    | "未テスト"
             )
         };
         if title.is_empty() || no_finding(&status_text) || no_finding(get(Field::Kind)) {

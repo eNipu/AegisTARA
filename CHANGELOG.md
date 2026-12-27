@@ -19,6 +19,14 @@ changes are in [docs/adr](docs/adr).
   used with the keyboard.
 - Fixed: choosing a step from the problems list or a link, while its attack tree was already
   open, did not show the step.
+- **A test plan for your penetration tester.** One Excel file with every threat and
+  requirement: what to try, the easiest way in, what should stop it. The tester fills in the
+  result, and the import links each answer to its threat, controls and requirement.
+- Excel files open with a fixed header row, columns as wide as their text, and wrapped lines.
+- Fixed: Excel files could not be opened by the Python library `openpyxl` (and pandas),
+  because the part with the cell styles was incomplete.
+- A finding whose test did not get through is now called **Passed** in the import too, as in
+  the reports.
 - The Japanese text of a description, printed in Japanese reports, can be typed in the
   inspector.
 - **AI suggestions: ask again and get new ideas.** The model knows which ideas you have

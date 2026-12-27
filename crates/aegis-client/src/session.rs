@@ -1868,6 +1868,7 @@ impl<P: CredentialProvider> Actor<P> {
                     | ExportKind::ReportPdf
                     | ExportKind::ReportDocx
                     | ExportKind::ReportXlsx
+                    | ExportKind::TestPlan
             )
         {
             let missing =

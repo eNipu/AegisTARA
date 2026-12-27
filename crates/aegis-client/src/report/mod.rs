@@ -24,6 +24,7 @@ pub mod pdf;
 mod picture;
 pub mod preview;
 pub mod profile;
+mod test_plan;
 mod trace_figure;
 pub mod xlsx;
 
@@ -60,6 +61,9 @@ pub enum ExportKind {
     ReportXlsx,
     /// The CSV risk register.
     RiskRegister,
+    /// What a tester should try, as an XLSX workbook the import of findings
+    /// reads again.
+    TestPlan,
     /// The SVG of the tree on the canvas.
     TreeSvg,
 }
@@ -74,6 +78,7 @@ impl ExportKind {
             ExportKind::ReportDocx => "docx-report",
             ExportKind::ReportXlsx => "xlsx-report",
             ExportKind::RiskRegister => "csv-risk-register",
+            ExportKind::TestPlan => "xlsx-test-plan",
             ExportKind::TreeSvg => "svg-attack-tree",
         }
     }
@@ -85,7 +90,7 @@ impl ExportKind {
             ExportKind::Report => "html",
             ExportKind::ReportPdf => "pdf",
             ExportKind::ReportDocx => "docx",
-            ExportKind::ReportXlsx => "xlsx",
+            ExportKind::ReportXlsx | ExportKind::TestPlan => "xlsx",
             ExportKind::RiskRegister => "csv",
             ExportKind::TreeSvg => "svg",
         }
@@ -201,6 +206,7 @@ pub fn export_evidence_bytes(
             ws, ctx, opts, rows, &words,
         ))?),
         ExportKind::ReportXlsx => Ok(workbook(ws, ctx, opts, &view, Some(rows))),
+        ExportKind::TestPlan => Ok(test_plan(ws, opts, &view, Some(rows))),
         ExportKind::RiskRegister => Ok(csv::evidence_csv(ws, ctx, &view, &rows).into_bytes()),
         ExportKind::TreeSvg => Err("Tree SVG does not support evidence exports".into()),
     }
@@ -227,6 +233,19 @@ fn workbook(
         note.as_deref(),
         evidence,
     )
+}
+
+/// The test plan in the profile's (first) language.
+fn test_plan(
+    ws: &Workspace,
+    opts: &ReportOptions,
+    view: &crate::systems::SystemView,
+    evidence: Option<Vec<Vec<String>>>,
+) -> Vec<u8> {
+    let lang = opts.languages().first().copied().unwrap_or_default();
+    let local = ws.in_language(lang.code());
+    let words = crate::i18n::shared(lang);
+    xlsx::test_plan_xlsx(local.as_ref().unwrap_or(ws), view, &words, evidence)
 }
 
 /// Builds the file of one export. `tree` and `residual` pick what
@@ -274,6 +293,11 @@ pub(crate) fn export_bytes(
             let systems = &opts.profile.filters.systems;
             let view = crate::systems::view_of_names(ws.project(), systems);
             Some(workbook(ws, ctx, opts, &view, None))
+        }
+        ExportKind::TestPlan => {
+            let systems = &opts.profile.filters.systems;
+            let view = crate::systems::view_of_names(ws.project(), systems);
+            Some(test_plan(ws, opts, &view, None))
         }
         ExportKind::RiskRegister => Some(risk_register_csv(ws, ctx).into_bytes()),
         ExportKind::TreeSvg => tree

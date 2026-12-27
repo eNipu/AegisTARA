@@ -252,6 +252,19 @@ click its role to set it. The parties can then be chosen as responsible for a
 cybersecurity goal or claim. Removing a party also takes it off the goals and
 claims that name it, as one undo step.
 
+### A test plan for the tester
+
+Before the test, open **Reports** and choose **Test plan**. The Excel file has one
+row for each threat, worst risk first, and for each requirement: what to try, the
+easiest way in you know of, what should stop it, and what it leads to. What does not
+apply is left out, and so are other systems when you chose one on the tab.
+
+The tester sets **Status** in each row they tried: *Vulnerable* when the attack
+worked, *Passed* when it did not, *Unclear* when they could not say. They add
+severity, description and evidence in the same row. Rows that still say *Not tested*
+are left out of the import. The **TARA ID** column links each answer to its threat,
+controls and requirement, so please leave it as it is.
+
 ### Findings of a security test
 
 When a penetration tester has looked at the product, **File** → **Import test
@@ -288,7 +301,8 @@ project after every edit. On the same tab you choose which sections to print,
 which systems the report covers, and a classification mark.
 
 The export buttons write the report as **HTML**, **PDF**, **DOCX** (Word) or
-**XLSX** (Excel), or the risk register as **CSV**. Each asks where to save the
+**XLSX** (Excel), the risk register as **CSV**, or a **Test plan** for the tester
+(see section 6). Each asks where to save the
 file. PDF, Word and HTML show the logo, the attached figures and the attack
 trees as pictures; the classification mark is on every page. For a project on a company server, each export is recorded in the
 server's event log.
