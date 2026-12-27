@@ -15,6 +15,7 @@ use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 
 use super::app_settings::{AppSettingsView, col, field, muted, row, set_input};
+use super::widgets::said;
 
 impl AppSettingsView {
     /// The server's users, as last loaded.
@@ -237,9 +238,13 @@ impl AppSettingsView {
             .map(|(ix, u)| self.render_user(ix, u, cx))
             .collect();
         let users = col()
-            .child(div().font_semibold().child(self.tr("app-settings-users")))
+            .child(
+                div()
+                    .font_semibold()
+                    .child(said(self.tr("app-settings-users"))),
+            )
             .children(self.admin_text().map(|t| muted(cx, t)))
-            .children(error.map(|e| div().text_color(danger).child(e)))
+            .children(error.map(|e| div().text_color(danger).child(said(e))))
             .child(form)
             .child(reset)
             .children(rows);
@@ -277,7 +282,7 @@ impl AppSettingsView {
                     .danger()
                     .label(self.tr("app-settings-revoke-session"))
                     .on_click(cx.listener(move |v, _, _, cx| v.ask_revoke(&id, cx)));
-                row(div().font_semibold().child(s.user))
+                row(div().font_semibold().child(said(s.user)))
                     .child(muted(cx, facts).flex_1())
                     .child(end)
             })
@@ -286,7 +291,7 @@ impl AppSettingsView {
             .child(
                 div()
                     .font_semibold()
-                    .child(self.tr("app-settings-sessions")),
+                    .child(said(self.tr("app-settings-sessions"))),
             )
             .children(rows)
             .children(empty)
@@ -320,15 +325,15 @@ impl AppSettingsView {
         };
         let rows = events.into_iter().map(|e| {
             row(muted(cx, e.when))
-                .child(div().font_semibold().child(e.who))
-                .child(div().flex_1().child(e.what))
+                .child(div().font_semibold().child(said(e.who)))
+                .child(div().flex_1().child(said(e.what)))
                 .child(muted(cx, e.about))
         });
         col()
             .child(
                 div()
                     .font_semibold()
-                    .child(self.tr("app-settings-event-log")),
+                    .child(said(self.tr("app-settings-event-log"))),
             )
             .child(div().flex().gap_2().children(chips))
             .children(rows)
@@ -362,7 +367,7 @@ impl AppSettingsView {
             .child(
                 div()
                     .font_semibold()
-                    .child(self.tr("app-settings-password-login")),
+                    .child(said(self.tr("app-settings-password-login"))),
             )
             .children(settings.map(|_| muted(cx, self.tr(state))))
             .children(settings.map(|_| muted(cx, self.tr(company_id))))
@@ -393,7 +398,11 @@ impl AppSettingsView {
             .on_click(cx.listener(|s, on: &bool, _, cx| s.set_ai(*on, cx)));
         Some(
             col()
-                .child(div().font_semibold().child(self.tr("app-settings-ai")))
+                .child(
+                    div()
+                        .font_semibold()
+                        .child(said(self.tr("app-settings-ai"))),
+                )
                 .child(muted(cx, self.tr("app-settings-ai-about")))
                 .child(muted(cx, state))
                 .child(row(switch)),
@@ -413,7 +422,7 @@ impl AppSettingsView {
                 .border_1()
                 .border_color(cx.theme().border)
                 .text_xs()
-                .child(self.tr(id))
+                .child(said(self.tr(id)))
         };
         let pills = [
             user.admin.then(|| pill("app-settings-administrator")),
@@ -459,8 +468,8 @@ impl AppSettingsView {
             .danger()
             .on_click(cx.listener(move |s, _, _, cx| s.ask_delete(&name, cx)));
         let display: SharedString = user.display_name.clone().into();
-        let head = row(div().font_semibold().child(user.username.clone()))
-            .child(display)
+        let head = row(div().font_semibold().child(said(user.username.clone())))
+            .child(said(display))
             .children(pills.into_iter().flatten());
         col()
             .gap_1()

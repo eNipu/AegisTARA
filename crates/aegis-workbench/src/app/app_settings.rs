@@ -27,6 +27,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _};
 
 use super::updates::Updates;
+use super::widgets::said;
 
 /// What the App settings window reads from the main window.
 #[derive(Clone, Default)]
@@ -399,7 +400,7 @@ impl AppSettingsView {
             col()
                 .children(fields.map(|(id, input)| field(self.tr(id), Input::new(input))))
                 .child(row(change))
-                .children(error.map(|e| div().text_color(danger).child(e)))
+                .children(error.map(|e| div().text_color(danger).child(said(e))))
                 .children(self.last_notice().map(|n| muted(cx, n)))
         });
         let close_first = (self.signed_in() && self.source.server_project)
@@ -415,7 +416,7 @@ impl AppSettingsView {
     }
 
     fn render_pending(&self, confirm: &Confirm, cx: &mut Context<Self>) -> Div {
-        let strip = row(div().flex_1().child(confirm.title(&self.catalog)))
+        let strip = row(div().flex_1().child(said(confirm.title(&self.catalog))))
             .p_2()
             .border_1()
             .border_color(cx.theme().danger);
@@ -472,7 +473,11 @@ impl Render for AppSettingsView {
             .min_w_0()
             .overflow_y_scroll()
             .p_4()
-            .child(div().text_lg().child(self.tr(self.category.label_id())))
+            .child(
+                div()
+                    .text_lg()
+                    .child(said(self.tr(self.category.label_id()))),
+            )
             .children(pending)
             .child(body);
         div()
@@ -497,11 +502,16 @@ pub(super) fn muted(cx: &App, text: impl Into<SharedString>) -> Div {
     div()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
-        .child(text.into())
+        .child(said(text.into()))
 }
 
 pub(super) fn field(label: SharedString, input: impl IntoElement) -> Div {
-    div().flex().flex_col().gap_1().child(label).child(input)
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(said(label))
+        .child(input)
 }
 
 pub(super) fn set_input(input: &Entity<InputState>, text: &str, window: &mut Window, cx: &mut App) {

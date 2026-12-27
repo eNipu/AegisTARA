@@ -11,6 +11,7 @@ use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 
 use super::app_settings::{AppSettingsEvent, AppSettingsView, col, field, muted};
+use super::widgets::said;
 
 const THEMES: [(&str, Appearance); 3] = [
     ("app-settings-system", Appearance::System),
@@ -158,11 +159,11 @@ impl AppSettingsView {
     fn preference_status(&self, cx: &Context<Self>) -> Div {
         col()
             .child(muted(cx, self.tr("app-settings-preference-restart")))
-            .children(
-                self.preference_error
-                    .as_ref()
-                    .map(|error| div().text_color(cx.theme().danger).child(error.clone())),
-            )
+            .children(self.preference_error.as_ref().map(|error| {
+                div()
+                    .text_color(cx.theme().danger)
+                    .child(said(error.clone()))
+            }))
     }
 
     pub(super) fn render_appearance(&self, cx: &mut Context<Self>) -> Div {

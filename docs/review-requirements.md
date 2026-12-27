@@ -406,7 +406,7 @@ callback with hostile values while the window changes size.
 | O4 | Goals and claims | The goals and claims tables share the height 50 / 50 and leave a gap between them |
 | O5 | Risks at 980 | Seven columns need 694 px, so the table scrolls sideways |
 | O6 | Notices | Info notices stack at the bottom right and cover content (the last History row) until dismissed; consider timing them out |
-| O7 | Whole app | No hands-on pass with a screen reader and no keyboard-only walk through every page yet (G14) |
+| O7 | Whole app | No hands-on pass with a screen reader yet (G14); every page can be entered and used with the keyboard since 269 |
 
 ### Does it crash?
 

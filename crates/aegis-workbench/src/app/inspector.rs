@@ -39,7 +39,8 @@ use super::panels::dock_panel;
 use super::picker_view::MultiLinkPickerView;
 use super::review_thread::ReviewThreadBody;
 use super::widgets::{
-    Segment, chip_box, pill_box, section_heading, segment, segments, tone_pill_colors,
+    HoldsKeyboard as _, Pressable as _, Segment, chip_box, pill_box, said, section_heading,
+    segment, segments, tone_pill_colors,
 };
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
@@ -464,7 +465,7 @@ impl InspectorPanel {
                     div()
                         .flex_shrink_0()
                         .text_color(muted)
-                        .child(format!("{}:", cause.role)),
+                        .child(said(format!("{}:", cause.role))),
                 )
             })
             .when(!cause.visual_id.is_empty(), |d| {
@@ -472,12 +473,13 @@ impl InspectorPanel {
                     div()
                         .flex_shrink_0()
                         .text_color(muted)
-                        .child(cause.visual_id.clone()),
+                        .child(said(cause.visual_id.clone())),
                 )
             })
-            .child(div().min_w_0().truncate().child(cause.label.clone()))
+            .child(div().min_w_0().truncate().child(said(cause.label.clone())))
             .max_w_full()
             .tooltip(tip(&cause.label))
+            .pressable()
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_chip(target, window, cx);
             }))
@@ -494,7 +496,7 @@ impl InspectorPanel {
             chip_box(cx.theme())
                 .id("inspector-excluded-badge")
                 .text_color(muted)
-                .child(self.catalog.tr("grid-excluded-badge"))
+                .child(said(self.catalog.tr("grid-excluded-badge")))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         });
         let meta = h_flex()
@@ -503,15 +505,15 @@ impl InspectorPanel {
             .text_xs()
             .text_color(muted)
             .when(!view.visual_id.is_empty(), |d| {
-                d.child(view.visual_id.clone())
+                d.child(said(view.visual_id.clone()))
             })
-            .when(!view.kind.is_empty(), |d| d.child(view.kind.clone()))
+            .when(!view.kind.is_empty(), |d| d.child(said(view.kind.clone())))
             .children(badge);
         let title = div()
             .text_base()
             .font_semibold()
             .text_color(fg)
-            .child(view.name.clone());
+            .child(said(view.name.clone()));
         let excl_causes: Vec<_> = view
             .exclusion_causes
             .iter()
@@ -531,14 +533,14 @@ impl InspectorPanel {
                     self.catalog.tr("inspector-used-in"),
                     view.systems.join(", ")
                 );
-                d.child(div().text_xs().text_color(muted).child(text))
+                d.child(div().text_xs().text_color(muted).child(said(text)))
             })
             .when(!view.changed.is_empty(), |d| {
                 d.child(
                     div()
                         .text_xs()
                         .text_color(muted)
-                        .child(view.changed.clone()),
+                        .child(said(view.changed.clone())),
                 )
             })
             .when(!view.description.is_empty(), |d| {
@@ -546,7 +548,7 @@ impl InspectorPanel {
                     div()
                         .text_xs()
                         .text_color(fg)
-                        .child(view.description.clone()),
+                        .child(said(view.description.clone())),
                 )
             })
             .when(!excl_causes.is_empty(), |d| {
@@ -562,7 +564,7 @@ impl InspectorPanel {
             let val = match f.tone {
                 Some(tone) => {
                     let (bg, pill_fg) = tone_pill_colors(tone, is_dark, tokens);
-                    pill_box(bg, pill_fg).child(f.value.clone())
+                    pill_box(bg, pill_fg).child(said(f.value.clone()))
                 }
                 None => div()
                     .flex_1()
@@ -570,7 +572,7 @@ impl InspectorPanel {
                     .text_right()
                     .text_xs()
                     .text_color(fg)
-                    .child(f.value.clone()),
+                    .child(said(f.value.clone())),
             };
             h_flex()
                 .justify_between()
@@ -582,7 +584,7 @@ impl InspectorPanel {
                         .flex_shrink_0()
                         .text_xs()
                         .text_color(muted)
-                        .child(f.label.clone()),
+                        .child(said(f.label.clone())),
                 )
                 .child(val)
         });
@@ -672,7 +674,7 @@ impl InspectorPanel {
                     .justify_between()
                     .items_center()
                     .gap_2()
-                    .child(div().text_xs().text_color(fg).child(text))
+                    .child(div().text_xs().text_color(fg).child(said(text)))
                     .children(button)
             })
             .collect();
@@ -708,7 +710,7 @@ impl InspectorPanel {
                 h_flex()
                     .justify_between()
                     .gap_2()
-                    .child(div().text_xs().text_color(muted).child(line))
+                    .child(div().text_xs().text_color(muted).child(said(line)))
                     .children(button)
             })
             .collect();
@@ -727,21 +729,21 @@ impl InspectorPanel {
                 h_flex()
                     .justify_between()
                     .gap_2()
-                    .child(div().text_xs().text_color(muted).child(line))
+                    .child(div().text_xs().text_color(muted).child(said(line)))
                     .child(button)
             })
             .collect();
         let own = (info.own > 0).then(|| {
             let line = c.tr_with("inspector-base-own", &[("count", &info.own.to_string())]);
-            div().text_xs().text_color(muted).child(line)
+            div().text_xs().text_color(muted).child(said(line))
         });
         v_flex()
             .id("inspector-base")
             .debug_selector(|| String::from("inspector-base"))
             .gap_1p5()
             .child(section_heading(c.tr("inspector-base-title"), muted))
-            .child(div().text_xs().text_color(fg).child(from))
-            .child(div().text_xs().text_color(muted).child(state))
+            .child(div().text_xs().text_color(fg).child(said(from)))
+            .child(div().text_xs().text_color(muted).child(said(state)))
             .children(rows)
             .children(removed)
             .children(own)
@@ -767,12 +769,12 @@ impl InspectorPanel {
                 .map_or_else(|| self.catalog.tr("not-rated"), |r| r.label.clone())
         };
         let rows = what.changes.iter().map(|c| {
-            div().text_xs().text_color(fg).child(format!(
+            div().text_xs().text_color(fg).child(said(format!(
                 "{}: {} → {}",
                 c.name,
                 label(&c.residual.0),
                 label(&c.residual.1)
-            ))
+            )))
         });
         let button = Button::new("inspector-switch-off")
             .ghost()
@@ -790,7 +792,7 @@ impl InspectorPanel {
                     .child(section_heading(self.catalog.tr("inspector-if-off"), muted))
                     .child(button),
             )
-            .child(div().text_xs().text_color(fg).child(summary))
+            .child(div().text_xs().text_color(fg).child(said(summary)))
             .children(rows)
     }
 
@@ -823,7 +825,7 @@ impl InspectorPanel {
         let lines = explain
             .lines
             .iter()
-            .map(|l| div().text_xs().text_color(fg).child(l.clone()));
+            .map(|l| div().text_xs().text_color(fg).child(said(l.clone())));
         let causes: Vec<_> = explain
             .causes
             .iter()
@@ -879,6 +881,11 @@ impl InspectorPanel {
                 .xsmall()
                 .icon(IconName::ExternalLink)
                 .tooltip(self.catalog.tr("picker-edit-links"))
+                .accessibility_label(format!(
+                    "{}: {}",
+                    self.catalog.tr("picker-edit-links"),
+                    row.label
+                ))
                 .disabled(read_only)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if is_active {
@@ -901,12 +908,13 @@ impl InspectorPanel {
                         div()
                             .flex_shrink_0()
                             .text_color(muted)
-                            .child(chip.visual_id.clone()),
+                            .child(said(chip.visual_id.clone())),
                     )
                 })
-                .child(div().min_w_0().truncate().child(chip.label.clone()))
+                .child(div().min_w_0().truncate().child(said(chip.label.clone())))
                 .max_w_full()
                 .tooltip(tip(&chip.label))
+                .pressable()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_chip(target, window, cx);
                 }))
@@ -915,7 +923,7 @@ impl InspectorPanel {
             .flex_1()
             .text_xs()
             .text_color(muted)
-            .child(row.label.clone());
+            .child(said(row.label.clone()));
         let head = h_flex()
             .justify_between()
             .gap_1()
@@ -973,7 +981,7 @@ impl InspectorPanel {
                 .flex_shrink_0()
                 .text_xs()
                 .text_color(muted)
-                .child(p.label.clone());
+                .child(said(p.label.clone()));
             let body: AnyElement = match &p.value {
                 // A binary choice (yes/no, present/holds) uses the library
                 // Switch; `items[0]` is the "on" option by construction in
@@ -1013,6 +1021,7 @@ impl InspectorPanel {
                         .map(|(ix, item)| {
                             let edit = item.edit.clone();
                             let seg = segment(
+                                SharedString::from(format!("prop-{key}-{ix}")),
                                 item.label.clone(),
                                 if item.on {
                                     Segment::Current
@@ -1020,8 +1029,7 @@ impl InspectorPanel {
                                     Segment::Other
                                 },
                                 tokens,
-                            )
-                            .id(SharedString::from(format!("prop-{key}-{ix}")));
+                            );
                             let seg = match item.tone {
                                 Some(tone) => {
                                     let (bg, pill_fg) = tone_pill_colors(tone, is_dark, tokens);
@@ -1067,7 +1075,7 @@ impl InspectorPanel {
                                     .truncate()
                                     .text_xs()
                                     .text_color(fg)
-                                    .child(shown),
+                                    .child(said(shown)),
                             )
                             .when(!read_only, |d| {
                                 d.child(
@@ -1075,6 +1083,11 @@ impl InspectorPanel {
                                         .ghost()
                                         .xsmall()
                                         .label(self.catalog.tr("inspector-edit"))
+                                        .accessibility_label(format!(
+                                            "{}: {}",
+                                            self.catalog.tr("inspector-edit"),
+                                            p.label
+                                        ))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.begin_text_edit(&key, field, &text, window, cx);
                                         })),
@@ -1101,7 +1114,7 @@ impl InspectorPanel {
                                         .truncate()
                                         .text_xs()
                                         .text_color(fg)
-                                        .child(text.clone()),
+                                        .child(said(text.clone())),
                                 )
                                 .child(
                                     Button::new(SharedString::from(format!("prop-{key}-rm-{ix}")))
@@ -1201,7 +1214,7 @@ impl Render for InspectorPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = v_flex()
             .id("inspector-panel")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 if this.text_draft.is_some() && ev.keystroke.key == "escape" {
                     this.cancel_text_edit(cx);
@@ -1216,7 +1229,7 @@ impl Render for InspectorPanel {
         let Some(view) = self.view.as_ref() else {
             return root
                 .text_color(cx.theme().muted_foreground)
-                .child(self.catalog.tr("workbench-inspector-empty"));
+                .child(said(self.catalog.tr("workbench-inspector-empty")));
         };
         let read_only = self
             .workbench
@@ -1234,7 +1247,7 @@ impl Render for InspectorPanel {
                 .rounded_md()
                 .px_2()
                 .py_1()
-                .child(note.clone())
+                .child(said(note.clone()))
         });
         let fields = (!view.fields.is_empty()).then(|| self.render_fields(&view.fields, cx));
         let props = (!view.properties.is_empty())

@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use super::widgets::said;
 use aegis_client::find::{Find, FindError};
 use aegis_client::i18n::Catalog;
 use gpui::{
@@ -149,7 +150,7 @@ impl Render for FindBar {
             }))
             .child(div().w(px(280.)).child(Input::new(&self.input).small()))
             .child(regex)
-            .child(div().flex_1().text_xs().text_color(ink).child(note))
+            .child(div().flex_1().text_xs().text_color(ink).child(said(note)))
             .child(close)
     }
 }

@@ -14,6 +14,7 @@ use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{Disableable as _, Sizable as _, h_flex, v_flex};
 
+use super::widgets::said;
 use super::{trace_targets::find_targets, workbench::Workbench};
 
 struct Draft {
@@ -214,7 +215,7 @@ impl TraceLinksEditor {
             .max_h(px(125.0))
             .overflow_y_scroll()
             .when(matches.is_empty(), |d| {
-                d.child(self.catalog.tr("picker-empty"))
+                d.child(said(self.catalog.tr("picker-empty")))
             })
             .children(matches.into_iter().map(|(target, label)| {
                 let role = if exclude.is_some() {
@@ -287,13 +288,13 @@ impl TraceLinksEditor {
         v_flex()
             .id("trace-links-draft")
             .gap_1()
-            .child(self.catalog.tr("trace-target"))
-            .child(
+            .child(said(self.catalog.tr("trace-target")))
+            .child(said(
                 draft
                     .to
                     .and_then(|to| trace_target_label(project, to, &self.catalog))
                     .unwrap_or_else(|| self.catalog.tr("trace-links-pick-target")),
-            )
+            ))
             .children(draft.search.as_ref().map(|search| {
                 v_flex()
                     .id("trace-links-target-picker")
@@ -304,7 +305,7 @@ impl TraceLinksEditor {
                     ))
                     .child(self.targets(project, search, Some(draft.from), read_only, cx))
             }))
-            .child(self.catalog.tr("trace-links-relation-key"))
+            .child(said(self.catalog.tr("trace-links-relation-key")))
             .child(h_flex().flex_wrap().gap_1().children(choices))
             .child(control(
                 "trace-links-kind",
@@ -372,7 +373,10 @@ impl Render for TraceLinksEditor {
                     .flex_wrap()
                     .gap_2()
                     .child(control(format!("trace-links-value-{relation}"), relation))
-                    .child(format!("{}: {target}", self.catalog.tr("trace-target")))
+                    .child(said(format!(
+                        "{}: {target}",
+                        self.catalog.tr("trace-target")
+                    )))
                     .child(control(format!("trace-links-status-{status}"), status))
                     .child(
                         self.button("trace-links-edit", "cmd-begin-edit", disabled)
@@ -406,7 +410,7 @@ impl Render for TraceLinksEditor {
                 v_flex()
                     .w(px(250.0))
                     .gap_1()
-                    .child(self.catalog.tr("trace-source"))
+                    .child(said(self.catalog.tr("trace-source")))
                     .child(control(
                         "trace-links-source-search",
                         Input::new(&self.search).small(),
@@ -421,10 +425,10 @@ impl Render for TraceLinksEditor {
                     .h_full()
                     .overflow_y_scroll()
                     .gap_2()
-                    .child(source.as_ref().map_or_else(
+                    .child(said(source.as_ref().map_or_else(
                         || self.catalog.tr("trace-links-pick-source"),
                         |(_, label)| label.clone(),
-                    ))
+                    )))
                     .child(
                         h_flex().child(
                             self.button(

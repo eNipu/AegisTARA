@@ -26,7 +26,9 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, columns, section_heading, styled_chip};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, columns, said, section_heading, styled_chip,
+};
 use super::workbench::{Workbench, remove};
 use crate::theme::{Tokens, dark, light};
 
@@ -231,19 +233,21 @@ impl Render for FiguresTab {
             .overflow_y_scroll()
             .p_3();
         if self.rows.is_empty() {
-            list = list.child(div().text_color(muted).child(tr("figures-empty")));
+            list = list.child(div().text_color(muted).child(said(tr("figures-empty"))));
         } else {
             let selected = self.selected.as_deref();
             let rows = self.rows.iter().enumerate().map(|(ix, r)| {
                 let on = selected == Some(r.figure_id.as_str());
                 let id = r.figure_id.clone();
                 let caption = if r.caption.is_empty() {
-                    div().text_color(muted).child(tr("figures-no-caption"))
+                    div()
+                        .text_color(muted)
+                        .child(said(tr("figures-no-caption")))
                 } else {
-                    div().child(r.caption.clone())
+                    div().child(said(r.caption.clone()))
                 };
                 let facts = [&r.target_label, &r.format, &r.dimensions, &r.size]
-                    .map(|s| div().text_color(muted).child(s.clone()));
+                    .map(|s| div().text_color(muted).child(said(s.clone())));
                 h_flex()
                     .id(SharedString::from(format!("figure-row-{ix}")))
                     .cursor_pointer()
@@ -255,6 +259,8 @@ impl Render for FiguresTab {
                     .when(on, |d| d.bg(wash))
                     .child(caption.flex_1().min_w_0())
                     .children(facts)
+                    .pressable()
+                    .aria_toggled(on.into())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.select(&id, window, cx);
                     }))
@@ -286,7 +292,9 @@ impl Render for FiguresTab {
             base.id(id)
                 .cursor_pointer()
                 .text_color(if on { ink } else { muted })
-                .child(label)
+                .child(said(label))
+                .pressable()
+                .aria_toggled(on.into())
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_target(&wire, cx)))
         };
         let element_wire = self.element.as_ref().map(|(w, _)| w.as_str());
@@ -323,7 +331,7 @@ impl Render for FiguresTab {
             .children(
                 self.read_only
                     .as_ref()
-                    .map(|r| div().text_color(muted).child(r.clone())),
+                    .map(|r| div().text_color(muted).child(said(r.clone()))),
             )
             .child(section_heading(tr("figures-caption"), muted))
             .child(Input::new(&self.caption))
@@ -377,6 +385,7 @@ impl Render for FiguresTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("figures-tab")
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .text_sm()
             .text_color(ink)

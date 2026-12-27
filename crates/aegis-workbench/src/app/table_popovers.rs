@@ -14,6 +14,7 @@ use gpui_component::{
 
 use super::table_edit::ActiveEditor;
 use super::table_tab::TableTab;
+use super::widgets::{Pressable as _, said};
 
 fn check_slot(checked: bool, fg: Hsla) -> Div {
     div()
@@ -146,7 +147,8 @@ impl TableTab {
                 .text_sm()
                 .when(is_sel, |d| d.bg(active_bg))
                 .child(check_slot(is_sel, primary))
-                .child(div().flex_1().truncate().child(opt.clone()))
+                .child(div().flex_1().truncate().child(said(opt.clone())))
+                .pressable()
                 .on_click(cx.listener(move |this, _, w, cx| {
                     this.commit_input(CellInput::SingleChoice(Some(ix)), w, cx);
                 }))
@@ -176,7 +178,8 @@ impl TableTab {
                                     .justify_center()
                                     .child(Icon::new(IconName::Close).xsmall()),
                             )
-                            .child(self.catalog.tr("grid-clear"))
+                            .child(said(self.catalog.tr("grid-clear")))
+                            .pressable()
                             .on_click(cx.listener(|this, _, w, cx| {
                                 this.commit_input(CellInput::SingleChoice(None), w, cx);
                             })),
@@ -204,7 +207,8 @@ impl TableTab {
                 .cursor_pointer()
                 .text_sm()
                 .child(checkbox_box(*checked, primary, border, accent))
-                .child(div().flex_1().truncate().child(label.clone()))
+                .child(div().flex_1().truncate().child(said(label.clone())))
+                .pressable()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_multi_choice_option(ix, cx);
                 }))
@@ -263,7 +267,8 @@ impl TableTab {
                         .text_color(if is_sel { primary } else { fg })
                         .when(is_sel, |d| d.font_semibold())
                         .cursor_pointer()
-                        .child(lvl_label.clone())
+                        .child(said(lvl_label.clone()))
+                        .pressable()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_impact_editor_level(cat_ix, Some(lvl_ix), cx);
                         }))
@@ -274,7 +279,12 @@ impl TableTab {
                         h_flex()
                             .justify_between()
                             .items_center()
-                            .child(div().text_xs().font_semibold().child(cat_label.clone()))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .child(said(cat_label.clone())),
+                            )
                             .child(
                                 Button::new(("table-impact-clear", cat_ix))
                                     .ghost()

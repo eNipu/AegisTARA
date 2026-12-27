@@ -14,7 +14,7 @@ use aegis_model::library::LibraryPack;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    Keystroke, MouseButton, ParentElement as _, Render, SharedString, Stateful,
+    Keystroke, MouseButton, ParentElement as _, Render, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -25,6 +25,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt a
 
 use super::color;
 use super::icons::{explorer_row_icon, lucide_icon};
+use super::widgets::{HoldsKeyboard as _, Pressable as _, said};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -75,7 +76,7 @@ pub(super) fn render_center_tab_title(
             menu.separator()
                 .menu(word("tab-close-all", cx), Box::new(CloseAllTabs))
         })
-        .child(title)
+        .child(said(title))
 }
 
 /// Adds "Close Others" and "Close All" to the tab bar's `...` dropdown menu.
@@ -200,7 +201,7 @@ impl ExplorerPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             title,
             filter,
             mode: ExplorerMode::Project,
@@ -328,6 +329,7 @@ impl ExplorerPanel {
                     })
                     .xsmall(),
                 )
+                .pressable()
                 .on_click(cx.listener(|p, _, _, cx| {
                     p.base_expanded = !p.base_expanded;
                     cx.notify();
@@ -339,31 +341,31 @@ impl ExplorerPanel {
         let weak = self.workbench.clone();
         let mut contents = div()
             .pl_4()
-            .child(div().px_2().text_xs().child(
+            .child(div().px_2().text_xs().child(said(
                 catalog.tr_with("explorer-base-version", &[("version", pack.pack_version())]),
-            ))
-            .child(base_button("base-load", tr("explorer-base-load")).on_click(
-                move |_, window, cx| {
-                    on_workbench(&weak, window, cx, Workbench::prompt_base_library)
-                },
-            ))
+            )))
+            .child(
+                base_button("base-load", tr("explorer-base-load"))
+                    .pressable()
+                    .on_click(move |_, window, cx| {
+                        on_workbench(&weak, window, cx, Workbench::prompt_base_library)
+                    }),
+            )
             .children(self.base_entries.iter().map(|(item, label)| {
                 let item = *item;
                 let pack = Arc::clone(pack);
                 base_button(("base-template", item), label.clone())
                     .when(self.base_selected == Some(item), |d| d.font_semibold())
+                    .pressable()
                     .on_click(
                         cx.listener(move |p, _, _, cx| p.select_base_template(&pack, item, cx)),
                     )
             }));
         let target = workbench.base_target();
         if let Some((_, name)) = target {
-            contents = contents.child(
-                div()
-                    .px_2()
-                    .text_xs()
-                    .child(catalog.tr_with("explorer-base-target", &[("name", name)])),
-            );
+            contents = contents.child(div().px_2().text_xs().child(said(
+                catalog.tr_with("explorer-base-target", &[("name", name)]),
+            )));
         }
         if workbench.read_only().is_none() {
             if let Some(item) = self.base_selected {
@@ -416,7 +418,12 @@ impl ExplorerPanel {
                                 w.derive_into_system(item, system, cx);
                             },
                         ))
-                        .child(div().px_2().text_xs().child(tr("explorer-base-copies")));
+                        .child(
+                            div()
+                                .px_2()
+                                .text_xs()
+                                .child(said(tr("explorer-base-copies"))),
+                        );
                 }
             }
         }
@@ -432,13 +439,15 @@ impl ExplorerPanel {
     ) -> Stateful<Div> {
         let wb = self.workbench.clone();
         let pack = Arc::clone(pack);
-        base_button(id, label).on_click(move |_, window, cx| {
-            on_workbench(&wb, window, cx, |w, _, cx| {
-                if Arc::ptr_eq(w.library(), &pack) {
-                    action(w, cx);
-                }
-            });
-        })
+        base_button(id, label)
+            .pressable()
+            .on_click(move |_, window, cx| {
+                on_workbench(&wb, window, cx, |w, _, cx| {
+                    if Arc::ptr_eq(w.library(), &pack) {
+                        action(w, cx);
+                    }
+                });
+            })
     }
 }
 
@@ -450,7 +459,7 @@ fn base_button(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -
         .px_2()
         .py_0p5()
         .cursor_pointer()
-        .child(label.into())
+        .child(said(label.into()))
 }
 
 /// What a dragged component looks like under the pointer.
@@ -466,7 +475,7 @@ impl Render for DragLabel {
             .bg(theme.background)
             .border_1()
             .border_color(theme.border)
-            .child(self.0.clone())
+            .child(said(self.0.clone()))
     }
 }
 
@@ -600,9 +609,19 @@ fn row(
             .justify_center()
             .child(div().w(px(1.)).h_full().bg(guide_color))
     });
+    let words = match r.count {
+        Some(n) => format!("{label}, {n}"),
+        None => label.to_string(),
+    };
     div()
         .id(ix)
         .debug_selector(|| format!("explorer-row-{ix}"))
+        .role(Role::TreeItem)
+        .aria_label(words)
+        .aria_level(usize::from(r.depth) + 1)
+        .aria_selected(selected)
+        .when(r.has_children, |d| d.aria_expanded(r.expanded))
+        .when(selected, |d| d.aria_active_descendant())
         .flex()
         .items_center()
         .gap_1()
@@ -705,8 +724,10 @@ impl Render for ExplorerPanel {
         let filter_entity = self.filter.clone();
         let tree = div()
             .id("explorer")
+            .role(Role::Tree)
+            .aria_label(word("workbench-explorer", cx))
             .key_context("Explorer")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -734,9 +755,15 @@ impl Render for ExplorerPanel {
         let hover_util = color(&t.raised);
         let line_color = color(&t.line);
         let has_filter = !self.filter.read(cx).value().is_empty();
-        let util_btn = |id: &'static str, icon_el: Icon| {
+        let util_btn = |id: &'static str, name: &str, icon_el: Icon| {
+            let name = SharedString::from(word(name, cx));
             div()
                 .id(id)
+                .pressable()
+                .aria_label(name.clone())
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(name.clone()).build(window, cx)
+                })
                 .p_1()
                 .rounded_sm()
                 .cursor_pointer()
@@ -755,33 +782,47 @@ impl Render for ExplorerPanel {
             .gap_1()
             .items_center()
             .child(
-                util_btn("explorer-expand-all", lucide_icon("chevrons-up-down")).on_click(
-                    move |_, window, cx| {
-                        on_workbench(&wb_expand, window, cx, |w, _, cx| {
-                            w.expand_all_explorer(cx);
-                        });
-                    },
-                ),
+                util_btn(
+                    "explorer-expand-all",
+                    "explorer-expand-all",
+                    lucide_icon("chevrons-up-down"),
+                )
+                .pressable()
+                .on_click(move |_, window, cx| {
+                    on_workbench(&wb_expand, window, cx, |w, _, cx| {
+                        w.expand_all_explorer(cx);
+                    });
+                }),
             )
             .child(
-                util_btn("explorer-collapse-all", lucide_icon("chevrons-down-up")).on_click(
-                    move |_, window, cx| {
-                        on_workbench(&wb_collapse, window, cx, |w, _, cx| {
-                            w.collapse_all_explorer(cx);
-                        });
-                    },
-                ),
+                util_btn(
+                    "explorer-collapse-all",
+                    "explorer-collapse-all",
+                    lucide_icon("chevrons-down-up"),
+                )
+                .pressable()
+                .on_click(move |_, window, cx| {
+                    on_workbench(&wb_collapse, window, cx, |w, _, cx| {
+                        w.collapse_all_explorer(cx);
+                    });
+                }),
             )
             .child(div().flex_1())
             .child(
                 util_btn(
                     "explorer-filter-toggle",
                     if has_filter {
+                        "grid-clear-filters"
+                    } else {
+                        "cmd-filter-explorer"
+                    },
+                    if has_filter {
                         Icon::new(IconName::Close)
                     } else {
                         Icon::new(IconName::Search)
                     },
                 )
+                .pressable()
                 .on_click(move |_, window, cx| {
                     on_workbench(&wb_filter, window, cx, move |w, window, cx| {
                         if has_filter {
@@ -805,29 +846,39 @@ impl Render for ExplorerPanel {
             .border_t_1()
             .border_color(line_color)
             .child(
-                util_btn("explorer-footer-palette", lucide_icon("search")).on_click(
-                    move |_, window, cx| {
-                        on_workbench(&wb_palette, window, cx, |w, window, cx| {
-                            w.run("palette", window, cx);
-                        });
-                    },
-                ),
+                util_btn(
+                    "explorer-footer-palette",
+                    "cmd-palette",
+                    lucide_icon("search"),
+                )
+                .pressable()
+                .on_click(move |_, window, cx| {
+                    on_workbench(&wb_palette, window, cx, |w, window, cx| {
+                        w.run("palette", window, cx);
+                    });
+                }),
             )
             .child(
-                util_btn("explorer-footer-shortcuts", lucide_icon("keyboard")).on_click(
-                    move |_, window, cx| {
-                        on_workbench(&wb_keys, window, cx, |w, window, cx| {
-                            w.run("shortcuts", window, cx);
-                        });
-                    },
-                ),
+                util_btn(
+                    "explorer-footer-shortcuts",
+                    "cmd-show-shortcuts",
+                    lucide_icon("keyboard"),
+                )
+                .pressable()
+                .on_click(move |_, window, cx| {
+                    on_workbench(&wb_keys, window, cx, |w, window, cx| {
+                        w.run("show-shortcuts", window, cx);
+                    });
+                }),
             )
             .child(div().flex_1())
             .child(
                 util_btn(
                     "explorer-footer-theme",
+                    "cmd-toggle-theme",
                     lucide_icon(if is_dark { "sun" } else { "moon" }),
                 )
+                .pressable()
                 .on_click(move |_, window, cx| {
                     on_workbench(&wb_theme, window, cx, |w, window, cx| {
                         w.run("toggle-theme", window, cx);
@@ -851,10 +902,12 @@ impl Render for ExplorerPanel {
                     d.bg(accent).text_color(gpui::white()).font_semibold()
                 })
                 .when(!active, |d| d.bg(surface).text_color(ink))
+                .pressable()
+                .aria_toggled(active.into())
                 .on_click(move |_, window, cx| {
                     on_workbench(&wb, window, cx, |w, _, cx| w.set_explorer_mode(target, cx));
                 })
-                .child(label)
+                .child(said(label))
         };
         let mode_bar = h_flex()
             .mx_1()
@@ -914,7 +967,7 @@ impl Render for ShortcutsTab {
                     .items_center()
                     .gap_2()
                     .child(Icon::new(icon.clone()).small())
-                    .child(div().flex_1().child(label.clone()));
+                    .child(div().flex_1().child(said(label.clone())));
                 match keys {
                     Some(k) => row.child(Kbd::new(k.clone())),
                     None => row,
@@ -924,7 +977,11 @@ impl Render for ShortcutsTab {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_color(theme.muted_foreground).child(name.clone()))
+                .child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .child(said(name.clone())),
+                )
                 .children(rows)
         });
         div()
@@ -999,7 +1056,7 @@ text_panel!(
 
 fn text_body(heading: Option<SharedString>, lines: &[SharedString], cx: &gpui::App) -> gpui::Div {
     let theme = cx.theme();
-    let heading = heading.map(|h| div().text_lg().text_color(theme.foreground).child(h));
+    let heading = heading.map(|h| div().text_lg().text_color(theme.foreground).child(said(h)));
     div()
         .size_full()
         .p_3()
@@ -1009,5 +1066,5 @@ fn text_body(heading: Option<SharedString>, lines: &[SharedString], cx: &gpui::A
         .text_sm()
         .text_color(theme.muted_foreground)
         .children(heading)
-        .children(lines.iter().map(|l| div().child(l.clone())))
+        .children(lines.iter().map(|l| div().child(said(l.clone()))))
 }

@@ -21,7 +21,9 @@ use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, pill_box, section_heading, tone_pill_colors};
+use super::widgets::{
+    HoldsKeyboard as _, breadcrumb_bar, pill_box, said, section_heading, tone_pill_colors,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -293,22 +295,27 @@ fn matrix(m: &RiskMatrix, t: &Tokens, is_dark: bool) -> gpui::Div {
                 .w(px(130.))
                 .flex_shrink_0()
                 .text_color(muted)
-                .child(m.axis.clone()),
+                .child(said(m.axis.clone())),
         )
         .children(
             m.columns
                 .iter()
-                .map(|label| cell().text_color(muted).child(label.clone())),
+                .map(|label| cell().text_color(muted).child(said(label.clone()))),
         );
     let rows = m.rows.iter().map(|(impact, cells)| {
         h_flex()
             .w_full()
             .border_t_1()
             .border_color(line)
-            .child(div().w(px(130.)).flex_shrink_0().child(impact.clone()))
+            .child(
+                div()
+                    .w(px(130.))
+                    .flex_shrink_0()
+                    .child(said(impact.clone())),
+            )
             .children(cells.iter().map(|(label, tone)| {
                 let (bg, fg) = tone_pill_colors(*tone, is_dark, t);
-                cell().child(pill_box(bg, fg).text_center().child(label.clone()))
+                cell().child(pill_box(bg, fg).text_center().child(said(label.clone())))
             }))
     });
     v_flex()
@@ -317,7 +324,11 @@ fn matrix(m: &RiskMatrix, t: &Tokens, is_dark: bool) -> gpui::Div {
         .text_xs()
         .pt_2()
         .gap_1()
-        .child(div().font_semibold().child(m.categories.join(" \u{b7} ")))
+        .child(
+            div()
+                .font_semibold()
+                .child(said(m.categories.join(" \u{b7} "))),
+        )
         .child(head)
         .children(rows)
 }
@@ -378,7 +389,7 @@ fn section(title: String, rows: Vec<String>, t: &Tokens) -> gpui::Div {
         .child(section_heading(title, color(&t.ink)))
         .children(
             rows.into_iter()
-                .map(|row| div().w_full().text_sm().child(row)),
+                .map(|row| div().w_full().text_sm().child(said(row))),
         )
 }
 
@@ -422,7 +433,7 @@ impl Render for ProjectSettingsTab {
             .child(
                 div()
                     .id("project-settings-tab")
-                    .track_focus(&self.focus_handle)
+                    .holds_keyboard(&self.focus_handle)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()

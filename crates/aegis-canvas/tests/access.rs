@@ -6,8 +6,8 @@
 
 mod common;
 
-use aegis_canvas::access::{describe, visible};
-use aegis_canvas::{LayoutConfig, NodeKind, NodeStyle, Point, Scene, Size, Tone, Viewport};
+use aegis_canvas::access::describe;
+use aegis_canvas::{LayoutConfig, NodeKind, NodeStyle, Scene, Tone};
 
 fn scene() -> Scene {
     let tree = common::sample();
@@ -66,53 +66,6 @@ fn a_shared_step_says_it_is_reached_from_another_gate() {
 fn a_node_that_does_not_exist_has_no_description() {
     let s = scene();
     assert!(describe(&s, 99).is_none());
-}
-
-#[test]
-fn only_the_nodes_on_screen_are_offered_with_their_screen_boxes() {
-    let s = scene();
-    // The whole tree fits: every node, in node order, at its screen place.
-    let mut view = Viewport::new(Size::new(1600.0, 700.0));
-    view.fit(s.bounds(), 10.0);
-    let all = visible(&s, &view);
-    assert_eq!(
-        all.iter().map(|n| n.access.node).collect::<Vec<_>>(),
-        (0..8).collect::<Vec<_>>()
-    );
-    let root = &all[0];
-    let rect = s.node_rect(s.node_idx(0).expect("idx")).expect("rect");
-    let at = view.to_screen(Point::new(rect.origin.x, rect.origin.y));
-    assert!((root.x - at.x).abs() < 0.01 && (root.y - at.y).abs() < 0.01);
-    assert!((root.w - rect.size.w * view.zoom).abs() < 0.01);
-
-    // Zoomed on the root only, the rest is not offered (off screen means
-    // not in the accessible list, and keyboard navigation reveals the node
-    // it moves to).
-    let mut close = Viewport::new(Size::new(300.0, 100.0));
-    close.fit(rect, 5.0);
-    let few = visible(&s, &close);
-    assert!(
-        few.len() < 8 && few.iter().any(|n| n.access.node == 0),
-        "{}",
-        few.len()
-    );
-}
-
-#[test]
-fn a_big_tree_is_described_in_time_for_what_is_visible_only() {
-    // 5000 nodes; a small viewport must not describe them all (A9).
-    let tree = common::wide(5000, 4);
-    let s = Scene::from_tree(&tree, LayoutConfig::default(), |_| NodeStyle::default());
-    let mut view = Viewport::new(Size::new(800.0, 600.0));
-    view.fit(aegis_canvas::Rect::new(0.0, 0.0, 400.0, 300.0), 0.0);
-    let started = std::time::Instant::now();
-    let few = visible(&s, &view);
-    assert!(few.len() < 60, "{}", few.len());
-    assert!(
-        started.elapsed() < std::time::Duration::from_millis(50),
-        "{:?}",
-        started.elapsed()
-    );
 }
 
 #[test]

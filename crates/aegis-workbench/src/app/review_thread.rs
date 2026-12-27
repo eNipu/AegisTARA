@@ -14,6 +14,7 @@ use gpui_component::button::Button;
 use gpui_component::input::{Input, InputState};
 use gpui_component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 
+use super::widgets::said;
 use super::workbench::Workbench;
 
 enum ThreadScope {
@@ -199,7 +200,7 @@ impl Render for ReviewThreadBody {
         let tr = |key| self.catalog.tr(key);
         let mut body = v_flex()
             .gap_2()
-            .child(div().font_semibold().child(tr("review-discussion")));
+            .child(div().font_semibold().child(said(tr("review-discussion"))));
         let Some(wb) = self.workbench.upgrade() else {
             return body;
         };
@@ -240,17 +241,16 @@ impl Render for ReviewThreadBody {
                     body = body.child(
                         v_flex()
                             .gap_1()
-                            .child(div().font_semibold().child(tr(status)))
+                            .child(div().font_semibold().child(said(tr(status))))
                             .children(thread.notes.iter().map(|note| {
                                 let status = self.note_change_label(workbench, &note.entry_id);
                                 let when = format_ms_lang(note.created_ms, self.catalog.language());
                                 v_flex()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .child(format!("{} · {when} · {status}", note.author)),
-                                    )
-                                    .child(div().child(note.text.clone()))
+                                    .child(div().text_xs().child(said(format!(
+                                        "{} · {when} · {status}",
+                                        note.author
+                                    ))))
+                                    .child(div().child(said(note.text.clone())))
                             }))
                             .child(
                                 h_flex()
@@ -278,7 +278,11 @@ impl Render for ReviewThreadBody {
                 }
             }
             Err(error) => {
-                body = body.child(div().child(tr("review-read-error")).child(error.to_owned()));
+                body = body.child(
+                    div()
+                        .child(said(tr("review-read-error")))
+                        .child(said(error.to_owned())),
+                );
             }
         }
         if workbench.review_threads().is_err() || self.error.is_some() {
@@ -326,6 +330,6 @@ impl Render for ReviewThreadBody {
                     .on_click(cx.listener(|body, _, window, cx| body.compose(None, window, cx))),
             );
         }
-        body.children(self.error.clone().map(|error| div().child(error)))
+        body.children(self.error.clone().map(|error| div().child(said(error))))
     }
 }

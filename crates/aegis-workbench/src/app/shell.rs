@@ -535,7 +535,8 @@ fn create(folder: &Path, rules: &str) -> Result<(), Phrase> {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        super::widgets::begin_texts(window, cx);
         let body = div().size_full();
         match &self.screen {
             Screen::Start(s) => body.child(s.clone()),

@@ -17,7 +17,7 @@ use gpui_component::{Disableable as _, Sizable as _, h_flex};
 
 use super::color;
 use super::item_tab::ItemTab;
-use super::widgets::{section_heading, styled_chip};
+use super::widgets::{Pressable as _, said, section_heading, styled_chip};
 use crate::theme::Tokens;
 
 impl ItemTab {
@@ -313,7 +313,7 @@ impl ItemTab {
                         .id("item-connect-hint")
                         .text_xs()
                         .text_color(color(&t.ink_muted))
-                        .child(self.catalog.tr("item-connect-hint")),
+                        .child(said(self.catalog.tr("item-connect-hint"))),
                 )
             })
     }
@@ -330,7 +330,7 @@ impl ItemTab {
                 .text_xs()
                 .border_b_1()
                 .border_color(line)
-                .child(div().flex_1().child(label))
+                .child(div().flex_1().child(said(label)))
                 .child(
                     Button::new(SharedString::from(format!("item-flow-remove-{n}")))
                         .ghost()
@@ -354,7 +354,8 @@ impl ItemTab {
                 base.id(SharedString::from(format!("item-boundary-{n}")))
                     .cursor_pointer()
                     .text_color(if on { ink } else { muted })
-                    .child(name)
+                    .child(said(name))
+                    .pressable()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_member(id, !on, cx);
                     }))

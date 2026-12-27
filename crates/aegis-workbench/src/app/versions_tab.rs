@@ -34,7 +34,9 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, columns, section_heading, styled_chip};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, columns, said, section_heading, styled_chip,
+};
 use super::workbench::{Workbench, now_ms, remove};
 use crate::theme::{Tokens, dark, light};
 
@@ -291,7 +293,7 @@ impl Render for VersionsTab {
             .overflow_y_scroll()
             .p_3();
         if self.rows.is_empty() {
-            list = list.child(div().text_color(muted).child(tr("versions-empty")));
+            list = list.child(div().text_color(muted).child(said(tr("versions-empty"))));
         } else {
             let selected = self.selected.as_deref();
             let rows = self.rows.iter().enumerate().map(|(ix, r)| {
@@ -300,11 +302,11 @@ impl Render for VersionsTab {
                 let chips = r
                     .baselines
                     .iter()
-                    .map(|b| styled_chip(wash, accent).child(b.clone()));
+                    .map(|b| styled_chip(wash, accent).child(said(b.clone())));
                 let extra = [&r.note, &r.why_not]
                     .into_iter()
                     .flatten()
-                    .map(|s| div().text_color(muted).child(s.clone()));
+                    .map(|s| div().text_color(muted).child(said(s.clone())));
                 v_flex()
                     .id(SharedString::from(format!("version-row-{ix}")))
                     .cursor_pointer()
@@ -314,18 +316,25 @@ impl Render for VersionsTab {
                     .border_b_1()
                     .border_color(line)
                     .when(on, |d| d.bg(wash))
-                    .child(div().child(r.name.clone()))
+                    .child(div().child(said(r.name.clone())))
                     .child(
                         div()
                             .text_color(muted)
-                            .child(format!("{} · {}", r.when, r.who)),
+                            .child(said(format!("{} · {}", r.when, r.who))),
                     )
-                    .child(div().text_color(muted).child(r.status.clone()))
-                    .child(div().text_xs().text_color(muted).child(r.identity.clone()))
+                    .child(div().text_color(muted).child(said(r.status.clone())))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(said(r.identity.clone())),
+                    )
                     .when(!r.baselines.is_empty(), |d| {
                         d.child(h_flex().flex_wrap().gap_1().children(chips))
                     })
                     .children(extra)
+                    .pressable()
+                    .aria_toggled(on.into())
                     .on_click(cx.listener(move |this, _, _, cx| this.select(&id, cx)))
             });
             list = list.children(rows);
@@ -343,20 +352,20 @@ impl Render for VersionsTab {
             .children(
                 self.banner
                     .as_ref()
-                    .map(|b| div().text_color(muted).child(b.clone())),
+                    .map(|b| div().text_color(muted).child(said(b.clone()))),
             )
             .child(section_heading(tr("versions-name"), muted))
             .child(Input::new(&self.name))
             .children(
                 self.selected()
                     .and_then(|r| r.why_not.clone())
-                    .map(|w| div().text_color(muted).child(w)),
+                    .map(|w| div().text_color(muted).child(said(w))),
             )
             .when(self.hosted, |d| {
                 d.child(
                     div()
                         .text_color(muted)
-                        .child(tr("versions-server-no-restore")),
+                        .child(said(tr("versions-server-no-restore"))),
                 )
             });
 
@@ -369,13 +378,13 @@ impl Render for VersionsTab {
                     .py_1()
                     .border_b_1()
                     .border_color(line)
-                    .child(div().child(r.name.clone()))
+                    .child(div().child(said(r.name.clone())))
                     .child(
                         div()
                             .text_color(muted)
-                            .child(format!("{} · {}", r.when, r.who)),
+                            .child(said(format!("{} · {}", r.when, r.who))),
                     )
-                    .child(div().text_color(muted).child(r.status.clone()))
+                    .child(div().text_color(muted).child(said(r.status.clone())))
             });
             v_flex()
                 .id("versions-changes")
@@ -401,8 +410,8 @@ impl Render for VersionsTab {
             let lines = c.lines.iter().map(|l| {
                 h_flex()
                     .gap_2()
-                    .child(styled_chip(wash, accent).child(l.kind.clone()))
-                    .child(div().min_w_0().child(l.text.clone()))
+                    .child(styled_chip(wash, accent).child(said(l.kind.clone())))
+                    .child(div().min_w_0().child(said(l.text.clone())))
             });
             v_flex()
                 .id("versions-comparison")
@@ -432,7 +441,7 @@ impl Render for VersionsTab {
                                 ),
                         ),
                 )
-                .child(div().text_color(muted).child(c.summary.clone()))
+                .child(div().text_color(muted).child(said(c.summary.clone())))
                 .children(lines)
         });
 
@@ -508,6 +517,7 @@ impl Render for VersionsTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("versions-tab")
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .text_sm()
             .text_color(ink)

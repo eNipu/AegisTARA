@@ -21,7 +21,10 @@ use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{Segment, breadcrumb_bar, section_heading, segment, segments, styled_chip};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, Segment, breadcrumb_bar, said, section_heading, segment,
+    segments, styled_chip,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -171,7 +174,7 @@ impl Render for SettingsTab {
             base.id(id)
                 .cursor_pointer()
                 .text_color(if on { ink } else { muted })
-                .child(label.to_owned())
+                .child(said(label.to_owned()))
         };
         let a = &self.views.attacker;
 
@@ -182,6 +185,7 @@ impl Render for SettingsTab {
                 &self.catalog.tr("attacker-profile-all"),
                 col.all_selected,
             )
+            .pressable()
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run(|p| select_all_factor_edit(p, factor), cx);
             }));
@@ -192,6 +196,7 @@ impl Render for SettingsTab {
                     &lv.label,
                     lv.included,
                 )
+                .pressable()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.run(|p| toggle_chip_edit(p, factor, level), cx);
                 }))
@@ -208,6 +213,7 @@ impl Render for SettingsTab {
                 &ty.label,
                 ty.included,
             )
+            .pressable()
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run(|p| toggle_attacker_type_edit(p, at), cx);
             }))
@@ -219,6 +225,7 @@ impl Render for SettingsTab {
                 &o.label,
                 o.selected,
             )
+            .pressable()
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run(|p| scalability_edit(p, mode), cx);
             }))
@@ -228,20 +235,27 @@ impl Render for SettingsTab {
             &self.catalog.tr("attacker-profile-reset"),
             false,
         )
+        .pressable()
         .on_click(cx.listener(|this, _, _, cx| this.run(|_| reset_edit(), cx)));
         let all_types = chip(
             "attacker-type-all".into(),
             &self.catalog.tr("attacker-profile-all"),
             a.all_attacker_types_selected,
         )
+        .pressable()
         .on_click(cx.listener(|this, _, _, cx| {
             this.run(select_all_attacker_types_edit, cx);
         }));
 
         let attacker = v_flex()
             .gap_2()
-            .child(div().text_base().font_semibold().child(self.title.clone()))
-            .child(div().text_color(muted).child(a.explainer.clone()))
+            .child(
+                div()
+                    .text_base()
+                    .font_semibold()
+                    .child(said(self.title.clone())),
+            )
+            .child(div().text_color(muted).child(said(a.explainer.clone())))
             .children(factors)
             .child(section_heading(
                 a.attacker_types_label.to_uppercase(),
@@ -266,10 +280,10 @@ impl Render for SettingsTab {
                     div()
                         .text_xs()
                         .text_color(muted)
-                        .child(self.catalog.tr_with(
+                        .child(said(self.catalog.tr_with(
                             "attacker-profile-excluded",
                             &[("n", &a.excluded_total.to_string())],
-                        )),
+                        ))),
                 ),
             );
 
@@ -281,10 +295,9 @@ impl Render for SettingsTab {
                 } else {
                     Segment::Other
                 };
-                segment(self.catalog.tr(key), state, &t).id(SharedString::from(format!(
-                    "switch-{visual}-{}",
-                    if value { "on" } else { "off" }
-                )))
+                let value = if value { "on" } else { "off" };
+                let id = SharedString::from(format!("switch-{visual}-{value}"));
+                segment(id, self.catalog.tr(key), state, &t)
             })
         };
         let row = |visual: &str, name: &str, note: String, control: gpui::Div| {
@@ -299,14 +312,14 @@ impl Render for SettingsTab {
                         .w(px(44.))
                         .flex_shrink_0()
                         .text_color(muted)
-                        .child(visual.to_owned()),
+                        .child(said(visual.to_owned())),
                 )
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(div().child(name.to_owned()))
-                        .child(div().text_xs().text_color(muted).child(note)),
+                        .child(div().child(said(name.to_owned())))
+                        .child(div().text_xs().text_color(muted).child(said(note))),
                 )
                 .child(control)
         };
@@ -367,7 +380,7 @@ impl Render for SettingsTab {
             )
         });
         let empty = |none: bool, key: &str| {
-            none.then(|| div().text_color(muted).child(self.catalog.tr(key)))
+            none.then(|| div().text_color(muted).child(said(self.catalog.tr(key))))
         };
         let part = |key: &str, text: &str| {
             v_flex()
@@ -376,9 +389,9 @@ impl Render for SettingsTab {
                     div()
                         .text_base()
                         .font_semibold()
-                        .child(self.catalog.tr(key)),
+                        .child(said(self.catalog.tr(key))),
                 )
-                .child(div().text_color(muted).child(text.to_owned()))
+                .child(div().text_color(muted).child(said(text.to_owned())))
         };
         let conditions = v_flex()
             .gap_6()
@@ -399,6 +412,7 @@ impl Render for SettingsTab {
 
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .bg(surface)
             .child(breadcrumb_bar(&crumbs, None, &t))

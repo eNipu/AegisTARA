@@ -28,7 +28,7 @@ use super::color;
 use super::external_refs_editor::ExternalRefsEditor;
 use super::panels::dock_panel;
 use super::trace_links_editor::TraceLinksEditor;
-use super::widgets::{breadcrumb_bar, styled_chip};
+use super::widgets::{HoldsKeyboard as _, Pressable as _, breadcrumb_bar, said, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -452,7 +452,7 @@ impl TraceTab {
             .child(
                 div()
                     .text_xs()
-                    .child(self.catalog.tr("workbench-trace-system-filter")),
+                    .child(said(self.catalog.tr("workbench-trace-system-filter"))),
             )
             .child(all)
             .children(systems)
@@ -534,10 +534,11 @@ impl TraceTab {
                     .text_xs()
                     .cursor_pointer()
                     .when_some(mark, |d, key| {
-                        d.child(div().truncate().child(label.clone()))
-                            .child(div().font_semibold().child(self.catalog.tr(key)))
+                        d.child(div().truncate().child(said(label.clone())))
+                            .child(div().font_semibold().child(said(self.catalog.tr(key))))
                     })
-                    .when(mark.is_none(), |d| d.child(label.clone()))
+                    .when(mark.is_none(), |d| d.child(said(label.clone())))
+                    .pressable()
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
                         window.focus(&this.focus_handle, cx);
                         if ev.click_count() == 2 {
@@ -566,8 +567,14 @@ impl TraceTab {
                     .text_xs()
                     .font_semibold()
                     .gap_1()
-                    .child(div().min_w_0().flex_1().truncate().child(title.clone()))
-                    .child(div().flex_shrink_0().child(format!("{on}/{all}")))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .child(said(title.clone())),
+                    )
+                    .child(div().flex_shrink_0().child(said(format!("{on}/{all}"))))
             });
         div()
             .id("trace-graph")
@@ -605,7 +612,8 @@ impl TraceTab {
         match ev.keystroke.key.as_str() {
             "down" => self.selected = last.map(|l| self.selected.map_or(0, |r| (r + 1).min(l))),
             "up" => self.selected = last.map(|_| self.selected.map_or(0, |r| r.saturating_sub(1))),
-            "enter" => {
+            // On a button in the page, Enter is for that button.
+            "enter" if self.focus_handle.is_focused(window) => {
                 if let Some(row) = self.selected {
                     self.open_row(row, window, cx);
                 }
@@ -649,12 +657,12 @@ impl Render for TraceTab {
         }
         .clone();
         let coverage = self.view.matrix.coverage.iter().map(|c| {
-            styled_chip(color(&t.surface), color(&t.line)).child(format!(
+            styled_chip(color(&t.surface), color(&t.line)).child(said(format!(
                 "{}: {}/{}",
                 self.catalog.tr(c.label),
                 c.covered,
                 c.total
-            ))
+            )))
         });
         // The threat column is wider than the ID columns.
         let line = |texts: [String; 7]| {
@@ -671,7 +679,7 @@ impl Render for TraceTab {
                     } else {
                         cell.flex_basis(gpui::relative(0.12))
                     };
-                    cell.flex_grow(1.0).child(text)
+                    cell.flex_grow(1.0).child(said(text))
                 }))
         };
         let header = line(HEADERS.map(|key| self.catalog.tr(key)))
@@ -686,6 +694,7 @@ impl Render for TraceTab {
                 .border_b_1()
                 .border_color(color(&t.line))
                 .when(self.selected == Some(i), |d| d.bg(color(&t.accent_wash)))
+                .pressable()
                 .on_click(cx.listener(move |this, _, window, cx| this.open_row(i, window, cx)))
         });
         let mode_chip = |id: &'static str, key: &str, on: bool| {
@@ -697,7 +706,7 @@ impl Render for TraceTab {
             base.id(id)
                 .debug_selector(|| id.into())
                 .cursor_pointer()
-                .child(self.catalog.tr(key))
+                .child(said(self.catalog.tr(key)))
         };
         let graph = self.mode == TraceMode::Graph;
         let modes = h_flex()
@@ -710,6 +719,7 @@ impl Render for TraceTab {
                     "workbench-trace-matrix",
                     self.mode == TraceMode::Matrix,
                 )
+                .pressable()
                 .on_click(cx.listener(|this, _, _, cx| this.set_graph_mode(false, cx))),
             )
             .child(
@@ -722,6 +732,7 @@ impl Render for TraceTab {
                     "requirements",
                     self.mode == TraceMode::Requirements,
                 )
+                .pressable()
                 .on_click(cx.listener(|this, _, _, cx| this.show_requirements(cx))),
             )
             .child(
@@ -730,6 +741,7 @@ impl Render for TraceTab {
                     "section-external-refs",
                     self.mode == TraceMode::ExternalRefs,
                 )
+                .pressable()
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.set_external_refs_mode(window, cx);
                 })),
@@ -741,6 +753,7 @@ impl Render for TraceTab {
                     self.mode == TraceMode::TraceLinks,
                 )
                 .debug_selector(|| "trace-mode-links".into())
+                .pressable()
                 .on_click(cx.listener(|this, _, window, cx| this.show_trace_links(window, cx))),
             );
         let body = match self.mode {
@@ -772,7 +785,7 @@ impl Render for TraceTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("trace-tab")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key))
             .size_full()
             .bg(color(&t.sidebar))
@@ -785,10 +798,10 @@ impl Render for TraceTab {
             })
             .when(graph, |d| {
                 d.children(self.baseline_name().map(|name| {
-                    div().px_3().pt_2().text_xs().child(
+                    div().px_3().pt_2().text_xs().child(said(
                         self.catalog
                             .tr_with("versions-compared-with", &[("name", name)]),
-                    )
+                    ))
                 }))
             })
             .when(self.mode == TraceMode::Matrix, |d| {

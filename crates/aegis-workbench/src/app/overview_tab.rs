@@ -23,7 +23,10 @@ use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, pill_box, section_heading, tone_pill_colors};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, pill_box, said, section_heading,
+    tone_pill_colors,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -163,7 +166,7 @@ impl OverviewTab {
                     div()
                         .w(px(82.))
                         .flex_shrink_0()
-                        .child(pill_box(bg, fg).child(c.label.clone())),
+                        .child(pill_box(bg, fg).child(said(c.label.clone()))),
                 )
                 .child(
                     div()
@@ -182,7 +185,7 @@ impl OverviewTab {
                         .text_xs()
                         .font_semibold()
                         .text_color(ink)
-                        .child(c.count.to_string()),
+                        .child(said(c.count.to_string())),
                 )
         });
 
@@ -197,6 +200,7 @@ impl OverviewTab {
             .border_1()
             .border_color(line)
             .cursor_pointer()
+            .pressable()
             .on_click(move |_, window, cx| {
                 let _ = wb.update(cx, |w, cx| {
                     w.open(
@@ -212,10 +216,10 @@ impl OverviewTab {
                     .justify_between()
                     .child(section_heading(heading, muted))
                     .child(
-                        div().text_xs().text_color(muted).child(
+                        div().text_xs().text_color(muted).child(said(
                             self.catalog
                                 .tr_with("overview-threats", &[("n", &total.to_string())]),
-                        ),
+                        )),
                     ),
             )
             .children(bars)
@@ -264,6 +268,7 @@ impl OverviewTab {
                 .border_1()
                 .border_color(line)
                 .cursor_pointer()
+                .pressable()
                 .on_click(move |_, window, cx| {
                     let _ = wb.update(cx, |w, cx| {
                         w.open(ExplorerKey::Folder(Owner::Project, folder), window, cx);
@@ -280,14 +285,14 @@ impl OverviewTab {
                                 .font_semibold()
                                 .text_color(ink)
                                 .truncate()
-                                .child(b.label.clone()),
+                                .child(said(b.label.clone())),
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(mark_col)
-                                .child(b.mark.clone()),
+                                .child(said(b.mark.clone())),
                         ),
                 )
                 .child(
@@ -295,10 +300,16 @@ impl OverviewTab {
                         .text_base()
                         .font_semibold()
                         .text_color(ink)
-                        .child(b.count.to_string()),
+                        .child(said(b.count.to_string())),
                 )
                 .when(!clauses.is_empty(), |d| {
-                    d.child(div().text_xs().text_color(muted).truncate().child(clauses))
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .truncate()
+                            .child(said(clauses)),
+                    )
                 })
                 .when(is_outputs, |d| {
                     d.child(
@@ -314,13 +325,14 @@ impl OverviewTab {
                             .border_color(line)
                             .text_xs()
                             .text_color(ink)
+                            .pressable()
                             .on_click(cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
                                 let _ = this.workbench.update(cx, |w, cx| {
                                     w.run("show-glossary-documents", window, cx);
                                 });
                             }))
-                            .child(glossary_label),
+                            .child(said(glossary_label)),
                     )
                 })
         });
@@ -379,6 +391,7 @@ impl OverviewTab {
                     .border_b_1()
                     .border_color(line)
                     .cursor_pointer()
+                    .pressable()
                     .on_click(move |_, window, cx| {
                         let _ = wb.update(cx, |w, cx| w.open_target(sel, window, cx));
                     })
@@ -389,7 +402,7 @@ impl OverviewTab {
                             .text_xs()
                             .font_semibold()
                             .text_color(muted)
-                            .child(r.visual_id.clone()),
+                            .child(said(r.visual_id.clone())),
                     )
                     .child(
                         v_flex()
@@ -401,7 +414,7 @@ impl OverviewTab {
                                     .font_semibold()
                                     .text_color(ink)
                                     .truncate()
-                                    .child(r.threat.clone()),
+                                    .child(said(r.threat.clone())),
                             )
                             .when(!r.asset.is_empty(), |d| {
                                 d.child(
@@ -409,13 +422,13 @@ impl OverviewTab {
                                         .text_xs()
                                         .text_color(muted)
                                         .truncate()
-                                        .child(r.asset.clone()),
+                                        .child(said(r.asset.clone())),
                                 )
                             }),
                     )
-                    .child(pill_box(inh_bg, inh_fg).child(inh_label))
+                    .child(pill_box(inh_bg, inh_fg).child(said(inh_label)))
                     .child(div().text_xs().text_color(muted).child("→"))
-                    .child(pill_box(res_bg, res_fg).child(res_label))
+                    .child(pill_box(res_bg, res_fg).child(said(res_label)))
                     .when(!r.treatment.is_empty(), |d| {
                         d.child(
                             div()
@@ -424,7 +437,7 @@ impl OverviewTab {
                                 .text_xs()
                                 .text_color(muted)
                                 .truncate()
-                                .child(r.treatment.clone()),
+                                .child(said(r.treatment.clone())),
                         )
                     })
             });
@@ -434,7 +447,7 @@ impl OverviewTab {
                 .p_3()
                 .text_xs()
                 .text_color(muted)
-                .child(self.catalog.tr("overview-no-risks"))
+                .child(said(self.catalog.tr("overview-no-risks")))
         } else {
             v_flex().children(rows)
         };
@@ -478,12 +491,12 @@ impl Render for OverviewTab {
                 .border_1()
                 .border_color(line)
                 .text_xs()
-                .child(div().text_color(muted).child(c.label.clone()))
+                .child(div().text_color(muted).child(said(c.label.clone())))
                 .child(
                     div()
                         .font_semibold()
                         .text_color(ink)
-                        .child(c.count.to_string()),
+                        .child(said(c.count.to_string())),
                 )
         });
 
@@ -496,7 +509,7 @@ impl Render for OverviewTab {
 
         v_flex()
             .id("overview-tab")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .bg(color(&tokens.sidebar))
             .text_color(ink)
@@ -519,7 +532,7 @@ impl Render for OverviewTab {
                                     .text_lg()
                                     .font_semibold()
                                     .text_color(ink)
-                                    .child(self.project_name.clone()),
+                                    .child(said(self.project_name.clone())),
                             )
                             .child(
                                 div()
@@ -529,7 +542,7 @@ impl Render for OverviewTab {
                                     .bg(color(&tokens.raised))
                                     .text_xs()
                                     .text_color(muted)
-                                    .child(self.methodology.clone()),
+                                    .child(said(self.methodology.clone())),
                             )
                             .children(self.sample_offer.clone().map(|label| {
                                 div()
@@ -543,12 +556,13 @@ impl Render for OverviewTab {
                                     .border_color(line)
                                     .text_xs()
                                     .text_color(ink)
+                                    .pressable()
                                     .on_click(move |_, window, cx| {
                                         let _ = wb_sample.update(cx, |w, cx| {
                                             w.run("add-sample", window, cx);
                                         });
                                     })
-                                    .child(label)
+                                    .child(said(label))
                             }))
                             .child(div().flex_1())
                             .child(
@@ -569,12 +583,13 @@ impl Render for OverviewTab {
                                     } else {
                                         muted
                                     })
+                                    .pressable()
                                     .on_click(move |_, window, cx| {
                                         let _ = wb_diag.update(cx, |w, cx| {
                                             w.open_bottom_problems(window, cx);
                                         });
                                     })
-                                    .child(diag_label),
+                                    .child(said(diag_label)),
                             ),
                     )
                     .child(h_flex().flex_wrap().gap_1p5().children(counts))

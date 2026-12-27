@@ -11,7 +11,7 @@ use aegis_canvas::{
     NodeStyle, Paint, Point, RenderOptions, Scene, Size, Tone, Viewport, render_detail,
 };
 use aegis_client::base::BaseMark;
-use aegis_client::canvas_words::CanvasWords;
+use aegis_client::canvas_words::{CanvasWords, node_sentence};
 use aegis_client::commands::Edit;
 use aegis_client::i18n::Catalog;
 use aegis_client::library::{InsertMode, InsertOptions, LibraryView};
@@ -25,7 +25,7 @@ use std::time::Instant;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
+    IntoElement, MouseButton, ParentElement as _, PathBuilder, Pixels, Render, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, canvas, div,
     point, px,
 };
@@ -41,7 +41,8 @@ use super::find_bar::{FindBar, FindEvent};
 use super::panels::dock_panel;
 use super::tree_edit::{NodeMenu, Rename};
 use super::widgets::{
-    ZOOM_ANIM_MS, bar_sep, breadcrumb_bar, ease_out_quint, styled_chip, tone_pill_colors,
+    HoldsKeyboard as _, Pressable as _, ZOOM_ANIM_MS, bar_sep, breadcrumb_bar, ease_out_quint,
+    said, speaking, styled_chip, tone_pill_colors,
 };
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
@@ -121,7 +122,7 @@ impl TreeTab {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut tab = Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             tree_id,
             title: SharedString::from(catalog.tr("tree-caption")),
             breadcrumb,
@@ -1008,13 +1009,14 @@ impl Render for TreeTab {
         let tool_btn = |id: &'static str, label: &str, enabled: bool| {
             let mut el = div()
                 .id(id)
+                .pressable()
                 .px_2()
                 .py_0p5()
                 .rounded_sm()
                 .border_1()
                 .border_color(color(&t.line_strong))
                 .text_xs()
-                .child(label.to_owned());
+                .child(said(label.to_owned()));
             if enabled {
                 el = el
                     .bg(color(&t.surface))
@@ -1106,15 +1108,17 @@ impl Render for TreeTab {
             .child(
                 styled_chip(color(&t.surface), color(&t.line))
                     .text_color(color(&t.ink_muted))
-                    .child(
-                        self.catalog
-                            .tr_with("tree-nodes", &[("n", &self.scene.len().to_string())]),
-                    ),
+                    .child(said(self.catalog.tr_with(
+                        "tree-nodes",
+                        &[("n", &self.scene.len().to_string())],
+                    ))),
             )
             .child(
-                tool_btn("tree-zoom-out", "-", true).on_click(cx.listener(|this, _, _, cx| {
-                    this.zoom_out(cx);
-                })),
+                tool_btn("tree-zoom-out", "-", true)
+                    .aria_label(tr("tree-zoom-out"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.zoom_out(cx);
+                    })),
             )
             .child(
                 div()
@@ -1124,15 +1128,18 @@ impl Render for TreeTab {
                     .text_xs()
                     .text_color(color(&t.ink))
                     .cursor_pointer()
+                    .pressable()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.zoom_reset(cx);
                     }))
-                    .child(format!("{zoom_pct}%")),
+                    .child(said(format!("{zoom_pct}%"))),
             )
             .child(
-                tool_btn("tree-zoom-in", "+", true).on_click(cx.listener(|this, _, _, cx| {
-                    this.zoom_in(cx);
-                })),
+                tool_btn("tree-zoom-in", "+", true)
+                    .aria_label(tr("tree-zoom-in"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.zoom_in(cx);
+                    })),
             )
             .child(
                 tool_btn("tree-zoom-fit", &tr("tree-fit"), true).on_click(cx.listener(
@@ -1144,6 +1151,7 @@ impl Render for TreeTab {
             .child(
                 tool_btn("tree-detail-mode", &detail_label, true)
                     .debug_selector(|| "tree-detail-mode".to_owned())
+                    .pressable()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.detail_mode = match this.detail_mode {
                             DetailMode::Auto => DetailMode::Pinned(DetailLevel::Compact),
@@ -1176,9 +1184,10 @@ impl Render for TreeTab {
                         styled_chip(color(&t.surface), color(&t.line))
                     };
                     base.id(id)
+                        .aria_toggled(on.into())
                         .cursor_pointer()
                         .text_color(color(&t.ink))
-                        .child(label)
+                        .child(said(label))
                 };
                 let facets =
                     l.facet_choices(&self.catalog)
@@ -1186,9 +1195,11 @@ impl Render for TreeTab {
                         .enumerate()
                         .map(|(i, name)| {
                             let on = name.starts_with('✓');
-                            chip(format!("library-facet-{i}").into(), name, on).on_click(
-                                cx.listener(move |this, _, _, cx| this.library_toggle_facet(i, cx)),
-                            )
+                            chip(format!("library-facet-{i}").into(), name, on)
+                                .pressable()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.library_toggle_facet(i, cx)
+                                }))
                         });
                 let picked = l.picked_row();
                 let rows = l
@@ -1205,7 +1216,9 @@ impl Render for TreeTab {
                             .border_b_1()
                             .border_color(color(&t.line))
                             .when(picked == Some(i), |d| d.bg(color(&t.accent_wash)))
-                            .child(cells.join("  ·  "))
+                            .child(said(cells.join("  ·  ")))
+                            .pressable()
+                            .aria_toggled((picked == Some(i)).into())
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.library_pick(Some(i), cx)),
                             )
@@ -1220,6 +1233,7 @@ impl Render for TreeTab {
                     tr("tree-library-ratings"),
                     self.library_ratings,
                 )
+                .pressable()
                 .on_click(cx.listener(|this, _, _, cx| {
                     let on = !this.library_ratings;
                     this.library_set_ratings(on, cx);
@@ -1238,7 +1252,12 @@ impl Render for TreeTab {
                     .border_l_1()
                     .border_color(color(&t.line))
                     .text_color(color(&t.ink))
-                    .child(div().text_sm().font_semibold().child(tr("tree-library")))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .child(said(tr("tree-library"))),
+                    )
                     .children(self.company_switch(cx))
                     .children(self.library_search.as_ref().map(|(s, _)| Input::new(s)))
                     .child(h_flex().flex_wrap().gap_1().children(facets))
@@ -1247,7 +1266,7 @@ impl Render for TreeTab {
                         div()
                             .text_xs()
                             .text_color(color(&t.ink_muted))
-                            .child(l.preview(&self.catalog)),
+                            .child(said(l.preview(&self.catalog))),
                     )
                     .child(h_flex().gap_1().child(ratings).child(insert))
             });
@@ -1395,7 +1414,7 @@ impl Render for TreeTab {
                                     format!("tree-detail-factor-{node_id}-{index}")
                                 })
                                 .flex_1()
-                                .child(factor.clone()),
+                                .child(said(factor.clone())),
                         );
                     }
                     if pair.len() == 1 {
@@ -1416,7 +1435,7 @@ impl Render for TreeTab {
                                         format!("tree-detail-{group}-{node_id}-{index}")
                                     })
                                     .flex_none()
-                                    .child(text.clone())
+                                    .child(said(text.clone()))
                                     .into_any_element(),
                             );
                         }
@@ -1441,8 +1460,22 @@ impl Render for TreeTab {
                 s
             };
 
+            let words = speaking()
+                .then(|| aegis_canvas::access::describe(&self.scene, *v))
+                .flatten();
             let card = div()
                 .id(("tree-node", pos))
+                .when_some(words, |d, node| {
+                    let mut text = node_sentence(&node, false, &self.catalog);
+                    if is_ghost {
+                        text = format!("{} {text}", self.catalog.tr("workbench-tree-proposed"));
+                    }
+                    d.role(Role::TreeItem)
+                        .aria_label(text)
+                        .aria_level(node.depth as usize + 1)
+                        .aria_selected(is_sel)
+                        .when(is_sel, |d| d.aria_active_descendant())
+                })
                 .tooltip(move |window, cx| {
                     Tooltip::new(SharedString::from(tip_text.clone())).build(window, cx)
                 })
@@ -1636,7 +1669,8 @@ impl Render for TreeTab {
                         .text_xs()
                         .cursor_pointer()
                         .when(i == menu.highlight, |d| d.bg(color(&t.accent_wash)))
-                        .child(self.catalog.tr(action.text_key()))
+                        .child(said(self.catalog.tr(action.text_key())))
+                        .role(Role::Button)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.run_action(action, window, cx);
                         }))
@@ -1732,7 +1766,9 @@ impl Render for TreeTab {
 
         div()
             .id("tree-tab")
-            .track_focus(&self.focus_handle)
+            .role(Role::Group)
+            .aria_label(self.title.clone())
+            .holds_keyboard(&self.focus_handle)
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" && this.dismiss_escape(window, cx) {
                     cx.stop_propagation();
@@ -1756,6 +1792,8 @@ impl Render for TreeTab {
                     .child(
                         div()
                             .id("tree-canvas-viewport")
+                            .role(Role::Tree)
+                            .aria_label(self.title.clone())
                             .debug_selector(|| "tree-canvas".to_owned())
                             .on_pinch(cx.listener(|this, ev: &gpui::PinchEvent, _, cx| {
                                 this.zoom_by_pinch(ev.delta, cx);

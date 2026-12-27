@@ -21,7 +21,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v
 
 use super::color;
 use super::trace_targets::find_targets;
-use super::widgets::styled_chip;
+use super::widgets::{Pressable as _, said, styled_chip};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -410,7 +410,8 @@ impl ExternalRefsEditor {
                 styled_chip(bg, bd)
                     .id(("external-ref-system", i))
                     .cursor_pointer()
-                    .child(system_label(sys, &self.catalog))
+                    .child(said(system_label(sys, &self.catalog)))
+                    .pressable()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(dr) = &mut this.draft {
                             dr.system = sys;
@@ -436,7 +437,7 @@ impl ExternalRefsEditor {
                     .child(Input::new(&d.url).small()),
             )
             .when_some(d.error.clone(), |el, msg| {
-                el.child(div().text_xs().text_color(color(&t.error)).child(msg))
+                el.child(div().text_xs().text_color(color(&t.error)).child(said(msg)))
             })
             .child(
                 h_flex()
@@ -484,7 +485,8 @@ impl Render for ExternalRefsEditor {
                     .when(self.selected == Some(target), |d| {
                         d.bg(color(&t.accent_wash))
                     })
-                    .child(label.clone())
+                    .child(said(label.clone()))
+                    .pressable()
                     .on_click(cx.listener(move |this, _, _, cx| this.select_owner(target, cx)))
             })
             .collect();
@@ -505,11 +507,11 @@ impl Render for ExternalRefsEditor {
                     .px_2()
                     .py_1()
                     .text_xs()
-                    .child(system_label(r.system, &self.catalog))
-                    .child(r.key.to_string())
-                    .child(r.title.to_string())
-                    .child(r.url.to_string())
-                    .child(div().text_color(color(&t.ink_muted)).child(sync))
+                    .child(said(system_label(r.system, &self.catalog)))
+                    .child(said(r.key.to_string()))
+                    .child(said(r.title.to_string()))
+                    .child(said(r.url.to_string()))
+                    .child(div().text_color(color(&t.ink_muted)).child(said(sync)))
                     .child(
                         Button::new(("external-ref-edit", i))
                             .ghost()
@@ -542,7 +544,7 @@ impl Render for ExternalRefsEditor {
                 .p_2()
                 .text_xs()
                 .text_color(color(&t.ink_muted))
-                .child(self.catalog.tr(k))
+                .child(said(self.catalog.tr(k)))
         };
 
         h_flex()
@@ -578,7 +580,7 @@ impl Render for ExternalRefsEditor {
                         h_flex()
                             .id("external-refs-selected")
                             .justify_between()
-                            .child(div().text_sm().child(heading))
+                            .child(div().text_sm().child(said(heading)))
                             .child(
                                 Button::new("external-refs-add")
                                     .primary()

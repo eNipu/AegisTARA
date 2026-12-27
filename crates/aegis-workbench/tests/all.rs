@@ -64,6 +64,8 @@ mod release_e2e;
 mod review_views;
 #[path = "sample.rs"]
 mod sample;
+#[path = "screen_reader.rs"]
+mod screen_reader;
 #[path = "server_projects.rs"]
 mod server_projects;
 #[path = "server_sample.rs"]

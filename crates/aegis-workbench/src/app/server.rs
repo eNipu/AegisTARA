@@ -20,6 +20,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
 
 use super::start::{RuleSet, ServerSetup, StartConfig, rule_sets};
+use super::widgets::said;
 
 /// What the server pane asks the shell to show.
 #[derive(Clone)]
@@ -479,7 +480,7 @@ impl ServerPane {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().flex_1().truncate().child(p.name.clone()))
+                        .child(div().flex_1().truncate().child(said(p.name.clone())))
                         .child(open)
                         .children(delete)
                 }))
@@ -497,7 +498,7 @@ impl ServerPane {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().flex_1().child(self.tr("server-projects")))
+            .child(div().flex_1().child(said(self.tr("server-projects"))))
             .child(
                 self.btn("server-refresh", cx, |s, _, cx| s.refresh(cx))
                     .small(),
@@ -544,11 +545,11 @@ impl Render for ServerPane {
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_lg().child(self.tr("server-title")))
+            .child(div().text_lg().child(said(self.tr("server-title"))))
             .children(name)
             .child(muted(cx, view.status))
             .children(body)
-            .children(view.error.map(|e| div().text_color(danger).child(e)))
+            .children(view.error.map(|e| div().text_color(danger).child(said(e))))
             .children(change)
     }
 }
@@ -565,11 +566,16 @@ fn muted(cx: &App, text: impl Into<SharedString>) -> Div {
     div()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
-        .child(text.into())
+        .child(said(text.into()))
 }
 
 fn field(label: SharedString, input: impl IntoElement) -> Div {
-    div().flex().flex_col().gap_1().child(label).child(input)
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(said(label))
+        .child(input)
 }
 
 /// A row of buttons of which one is picked.

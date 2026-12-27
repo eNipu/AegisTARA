@@ -11,7 +11,7 @@ use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::breadcrumb_bar;
+use super::widgets::{HoldsKeyboard as _, breadcrumb_bar, said};
 use crate::theme::{Tokens, dark, light};
 
 /// The executive summary, read only.
@@ -69,7 +69,7 @@ fn draw(block: &Block, t: &Tokens) -> Option<AnyElement> {
         h_flex().w_full().items_start().gap_2().py_1().children(
             cells
                 .iter()
-                .map(|c| div().flex_1().min_w_0().text_xs().child(c.clone())),
+                .map(|c| div().flex_1().min_w_0().text_xs().child(said(c.clone()))),
         )
     };
     Some(match block {
@@ -77,10 +77,10 @@ fn draw(block: &Block, t: &Tokens) -> Option<AnyElement> {
             .pt_2()
             .text_sm()
             .font_semibold()
-            .child(text.clone())
+            .child(said(text.clone()))
             .into_any_element(),
         Block::Paragraph(text, style) => {
-            let p = div().text_xs().child(text.clone());
+            let p = div().text_xs().child(said(text.clone()));
             match style {
                 Style::Muted => p.text_color(muted),
                 Style::Draft => p.font_semibold(),
@@ -117,7 +117,7 @@ impl Render for SummaryTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("summary-tab")
-            .track_focus(&self.focus_handle)
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .bg(color(&t.sidebar))
             .text_color(color(&t.ink))

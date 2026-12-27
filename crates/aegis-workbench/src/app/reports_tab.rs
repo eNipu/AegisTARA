@@ -24,7 +24,9 @@ use gpui_component::{
 
 use super::color;
 use super::panels::dock_panel;
-use super::widgets::{breadcrumb_bar, columns, section_heading, styled_chip};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, columns, said, section_heading, styled_chip,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -245,9 +247,10 @@ impl Render for ReportsTab {
                 styled_chip(color(&t.surface), line)
             };
             base.id(id)
+                .aria_toggled(on.into())
                 .cursor_pointer()
                 .text_color(if on { ink } else { muted })
-                .child(label.to_owned())
+                .child(said(label.to_owned()))
         };
 
         let sections = SECTION_SWITCHES.iter().map(|(key, label)| {
@@ -258,6 +261,7 @@ impl Render for ReportsTab {
                 &self.catalog.tr(label),
                 on,
             )
+            .pressable()
             .on_click(cx.listener(move |this, _, _, cx| {
                 let now = section_enabled(&this.profile.sections, key).unwrap_or(false);
                 this.set_section(key, !now, cx);
@@ -270,6 +274,7 @@ impl Render for ReportsTab {
                 &self.catalog.tr(label),
                 self.profile.language == l,
             )
+            .pressable()
             .on_click(cx.listener(move |this, _, _, cx| this.set_language(l, cx)))
         });
         let review_notes_label = self.catalog.tr("section-review-notes");
@@ -278,6 +283,7 @@ impl Render for ReportsTab {
             &review_notes_label,
             self.profile.review_notes,
         )
+        .pressable()
         .on_click(
             cx.listener(|this, _, _, cx| this.set_review_notes(!this.profile.review_notes, cx)),
         );
@@ -288,6 +294,7 @@ impl Render for ReportsTab {
                 &self.catalog.tr(label),
                 self.profile.branding.classification == c,
             )
+            .pressable()
             .on_click(cx.listener(move |this, _, _, cx| this.set_classification(c, cx)))
         });
         let all_systems = chip(
@@ -295,6 +302,7 @@ impl Render for ReportsTab {
             &self.catalog.tr("report-all-systems"),
             self.profile.filters.systems.is_empty(),
         )
+        .pressable()
         .on_click(cx.listener(|this, _, _, cx| this.clear_systems(cx)));
         let unavailable = self
             .profile
@@ -312,6 +320,7 @@ impl Render for ReportsTab {
                 let selected = self.profile.filters.systems.iter().any(|s| s == name);
                 let sys_name = name.clone();
                 chip(format!("report-system-{ix}").into(), name, selected)
+                    .pressable()
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_system(&sys_name, cx)))
             });
         let export_buttons = EXPORTS.iter().map(|(label, kind)| {
@@ -362,7 +371,7 @@ impl Render for ReportsTab {
             .children(
                 self.source_status
                     .iter()
-                    .map(|status| div().text_color(muted).child(status.clone())),
+                    .map(|status| div().text_color(muted).child(said(status.clone()))),
             );
 
         let rows = self.preview.sections.iter().map(|s| {
@@ -371,14 +380,14 @@ impl Render for ReportsTab {
                 .py_1()
                 .border_b_1()
                 .border_color(line)
-                .child(div().flex_1().child(s.title.clone()))
-                .child(div().text_color(muted).child(self.catalog.tr_with(
+                .child(div().flex_1().child(said(s.title.clone())))
+                .child(div().text_color(muted).child(said(self.catalog.tr_with(
                     "report-section-size",
                     &[
                         ("blocks", &s.blocks.to_string()),
                         ("rows", &s.rows.to_string()),
                     ],
-                )))
+                ))))
         });
         let preview = v_flex()
             .id("report-preview")
@@ -390,19 +399,20 @@ impl Render for ReportsTab {
                 div()
                     .text_lg()
                     .font_semibold()
-                    .child(self.preview.title.clone()),
+                    .child(said(self.preview.title.clone())),
             )
             .child(
                 div()
                     .text_xs()
                     .text_color(muted)
-                    .child(self.preview.watermark.clone()),
+                    .child(said(self.preview.watermark.clone())),
             )
             .children(rows);
 
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("reports-tab")
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .text_sm()
             .text_color(ink)

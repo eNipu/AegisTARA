@@ -193,6 +193,19 @@ of the analysis:
   the entry you were at before (⌘[ and ⌘] on a Mac, Alt+← and Alt+→ elsewhere).
   A page you closed in the meantime opens again.
 
+### Without a mouse, and with a screen reader
+
+- ⌘⇧E (Ctrl+Shift+E elsewhere) goes to the Explorer. The arrow keys move through
+  it, and **Enter** opens a page and takes you into it. In a table the arrow keys
+  go from cell to cell, in an attack tree from step to step.
+- **Tab** goes on to the next button or field, Shift+Tab back. A blue ring shows
+  where you are. **Enter** or **Space** presses the button.
+- A screen reader such as VoiceOver or Narrator reads the rows of the Explorer,
+  the cells of a table with the name of their column, and each step of an attack
+  tree with its place, its rating and whether it is on the deciding path.
+- Not named yet: the small icons that belong to the frame of the panels, such as
+  **…** and the cross that closes a tab. Closing works with ⌘W or Ctrl+W.
+
 ### Systems, and the menu of a row
 
 A right-click on a row of the Explorer, or the **…** button of the selected row,

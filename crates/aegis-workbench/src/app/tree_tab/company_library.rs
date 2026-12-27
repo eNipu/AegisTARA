@@ -17,6 +17,7 @@ use aegis_server::pb::{CompanyLibraryState as State, CompanyLibrarySummary as Ro
 use gpui::{AnyElement, ClickEvent};
 use gpui_component::input::{Textarea, TextareaState};
 
+use super::super::widgets::said;
 use super::*;
 
 #[derive(Default)]
@@ -662,16 +663,16 @@ impl TreeTab {
                 .flex()
                 .flex_col()
                 .gap_1p5()
-                .child(div().text_xs().font_semibold().child(format!(
+                .child(div().text_xs().font_semibold().child(said(format!(
                     "{} · {}",
                     self.catalog.tr("company-catalog"),
                     self.title
-                )))
+                ))))
                 .child(
                     div()
                         .text_xs()
                         .text_color(color(&t.ink_muted))
-                        .child(self.catalog.tr("tree-save-fragment-scope")),
+                        .child(said(self.catalog.tr("tree-save-fragment-scope"))),
                 )
                 .child(
                     h_flex()
@@ -682,14 +683,15 @@ impl TreeTab {
                                 .id("tree-save-fragment-ratings")
                                 .cursor_pointer()
                                 .text_xs()
+                                .pressable()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.set_save_fragment_ratings(!with_ratings, cx);
                                 }))
-                                .child(format!(
+                                .child(said(format!(
                                     "[{}] {}",
                                     if with_ratings { "x" } else { " " },
                                     self.catalog.tr("tree-save-fragment-ratings")
-                                )),
+                                ))),
                         )
                         .child(self.company_button(
                             "tree-save-fragment-confirm",
@@ -720,9 +722,9 @@ impl TreeTab {
         let t = self.tokens(cx);
         styled_chip(color(&t.surface), color(&t.line))
             .id(key)
-            .child(self.catalog.tr(key))
+            .child(said(self.catalog.tr(key)))
             .when(enabled, |d| {
-                d.cursor_pointer().on_click(
+                d.cursor_pointer().pressable().on_click(
                     cx.listener(move |this, _: &ClickEvent, window, cx| action(this, window, cx)),
                 )
             })
@@ -784,7 +786,8 @@ impl TreeTab {
                 .when(self.company.picked.as_deref() == Some(id), |d| {
                     d.bg(color(&t.accent_wash))
                 })
-                .child(title)
+                .child(said(title))
+                .pressable()
                 .on_click(cx.listener(move |this, _, _, cx| this.company_pick(item_id.clone(), cx)))
         };
         let busy = self.company.write.is_some() || self.company.view.writing;
@@ -819,15 +822,15 @@ impl TreeTab {
                     )),
             );
         match &self.company.view.list {
-            Load::Loading => panel = panel.child(self.catalog.tr("company-loading")),
-            Load::Failed(error) => panel = panel.child(error.clone()),
+            Load::Loading => panel = panel.child(said(self.catalog.tr("company-loading"))),
+            Load::Failed(error) => panel = panel.child(said(error.clone())),
             _ => {}
         }
         if !self.company.suggestions.is_empty() {
             panel = panel.child(
                 div()
                     .font_semibold()
-                    .child(self.catalog.tr("company-suggestions")),
+                    .child(said(self.catalog.tr("company-suggestions"))),
             );
             for suggestion in &self.company.suggestions {
                 let pairs = suggestion
@@ -847,7 +850,9 @@ impl TreeTab {
                     .join(", ");
                 panel = panel.child(
                     row("suggestion", &suggestion.item_id, suggestion.name.clone()).child(
-                        div().child(self.catalog.tr_with("company-why", &[("matches", &pairs)])),
+                        div().child(said(
+                            self.catalog.tr_with("company-why", &[("matches", &pairs)]),
+                        )),
                     ),
                 );
             }
@@ -886,7 +891,7 @@ impl TreeTab {
             match self.company.item() {
                 Some(Load::Failed(error)) => {
                     let id = entry.item_id.clone();
-                    panel = panel.child(error.clone()).child(self.company_button(
+                    panel = panel.child(said(error.clone())).child(self.company_button(
                         "company-retry-preview",
                         true,
                         move |this, _, cx| this.company_pick(id.clone(), cx),
@@ -898,7 +903,8 @@ impl TreeTab {
                         panel = panel.child(div().child(preview(&item.tree, 0)));
                     }
                     for (key, input) in &self.company.slots {
-                        panel = panel.child(div().child(key.clone()).child(Input::new(input)));
+                        panel =
+                            panel.child(div().child(said(key.clone())).child(Input::new(input)));
                     }
                     panel = panel
                         .child(button(
@@ -926,7 +932,7 @@ impl TreeTab {
                             },
                         ));
                 }
-                _ => panel = panel.child(self.catalog.tr("company-loading")),
+                _ => panel = panel.child(said(self.catalog.tr("company-loading"))),
             }
         }
         if let Some(draft) = &self.company.draft {
@@ -935,37 +941,41 @@ impl TreeTab {
                 .child(
                     div()
                         .font_semibold()
-                        .child(self.catalog.tr("company-review")),
+                        .child(said(self.catalog.tr("company-review"))),
                 )
-                .child(self.catalog.tr("company-discarded"))
+                .child(said(self.catalog.tr("company-discarded")))
                 .child(preview(&item.tree, 0))
                 .child(
                     div()
-                        .child(self.catalog.tr("company-name"))
+                        .child(said(self.catalog.tr("company-name")))
                         .child(Input::new(&draft.name)),
                 )
                 .child(
                     div()
-                        .child(self.catalog.tr("company-root"))
+                        .child(said(self.catalog.tr("company-root")))
                         .child(Input::new(&draft.root)),
                 )
-                .child(self.catalog.tr("company-template"))
-                .child(self.catalog.tr("company-tag-hint"));
+                .child(said(self.catalog.tr("company-template")))
+                .child(said(self.catalog.tr("company-tag-hint")));
             match company::slot_keys(&item) {
                 Ok(keys) if !keys.is_empty() => {
-                    panel = panel.child(keys.into_iter().collect::<Vec<_>>().join(", "))
+                    panel = panel.child(said(keys.into_iter().collect::<Vec<_>>().join(", ")))
                 }
-                Err(error) => panel = panel.child(error.text_in(&self.catalog)),
+                Err(error) => panel = panel.child(said(error.text_in(&self.catalog))),
                 _ => {}
             }
             for ((_, label), input) in FACETS.iter().zip(&draft.tags) {
-                panel = panel.child(div().child(self.catalog.tr(label)).child(Input::new(input)));
+                panel = panel.child(
+                    div()
+                        .child(said(self.catalog.tr(label)))
+                        .child(Input::new(input)),
+                );
             }
             panel = panel
                 .child(
                     div()
-                        .child(self.catalog.tr("company-attribution"))
-                        .child(draft.origins.clone())
+                        .child(said(self.catalog.tr("company-attribution")))
+                        .child(said(draft.origins.clone()))
                         .child(Textarea::new(&draft.attribution)),
                 )
                 .child(button(
@@ -1003,6 +1013,6 @@ impl TreeTab {
 fn preview(node: &aegis_model::library::ItemNode, depth: usize) -> gpui::Div {
     div()
         .pl(px(if depth == 0 { 0. } else { 10. }))
-        .child(node.label.clone())
+        .child(said(node.label.clone()))
         .children(node.children.iter().map(|child| preview(child, depth + 1)))
 }

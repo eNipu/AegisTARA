@@ -13,6 +13,7 @@ use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _};
 
 use super::app_settings::{AppSettingsView, col, muted, row, set_input};
+use super::widgets::said;
 
 /// The role a member gets when the stored choice is out of range: the least
 /// capable one.
@@ -212,7 +213,7 @@ impl AppSettingsView {
         let error = self
             .members_error()
             .or_else(|| self.form_error.clone())
-            .map(|e| div().text_color(danger).child(e));
+            .map(|e| div().text_color(danger).child(said(e)));
         let form = col()
             .child(Input::new(&self.member_name))
             .child(row(group_box))
@@ -221,7 +222,11 @@ impl AppSettingsView {
         let mut body = col()
             .child(
                 col()
-                    .child(div().font_semibold().child(self.tr("app-settings-members")))
+                    .child(
+                        div()
+                            .font_semibold()
+                            .child(said(self.tr("app-settings-members"))),
+                    )
                     .children(error)
                     .children(rows)
                     .children(empty)
@@ -248,12 +253,12 @@ impl AppSettingsView {
         let error = self
             .form_error
             .clone()
-            .map(|e| div().text_color(danger).child(e));
+            .map(|e| div().text_color(danger).child(said(e)));
         col()
             .child(
                 div()
                     .font_semibold()
-                    .child(self.tr("app-settings-project-name")),
+                    .child(said(self.tr("app-settings-project-name"))),
             )
             .child(Input::new(&self.project_name))
             .child(row(rename))
@@ -280,7 +285,7 @@ impl AppSettingsView {
             .p_2()
             .border_1()
             .border_color(cx.theme().border)
-            .child(row(div().font_semibold().flex_1().child(m.name)).child(remove))
+            .child(row(div().font_semibold().flex_1().child(said(m.name))).child(remove))
             .child(roles)
     }
 
@@ -296,7 +301,7 @@ impl AppSettingsView {
             .child(
                 div()
                     .font_semibold()
-                    .child(self.tr("app-settings-edit-lock")),
+                    .child(said(self.tr("app-settings-edit-lock"))),
             )
             .child(muted(cx, self.lock_line()))
             .child(row(break_lock));
@@ -304,7 +309,7 @@ impl AppSettingsView {
             .child(
                 div()
                     .font_semibold()
-                    .child(self.tr("app-settings-audit-check")),
+                    .child(said(self.tr("app-settings-audit-check"))),
             )
             .child(row(check))
             .children(self.admin_text().map(|t| muted(cx, t)));
@@ -316,7 +321,7 @@ impl AppSettingsView {
             .child(
                 div()
                     .font_semibold()
-                    .child(self.tr("app-settings-delete-project")),
+                    .child(said(self.tr("app-settings-delete-project"))),
             )
             .child(muted(cx, self.tr("app-settings-delete-project-note")))
             .child(row(delete));

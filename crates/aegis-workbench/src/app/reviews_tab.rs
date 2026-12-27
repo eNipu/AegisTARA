@@ -22,7 +22,9 @@ use gpui_component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_f
 use super::color;
 use super::panels::dock_panel;
 use super::review_thread::ReviewThreadBody;
-use super::widgets::{breadcrumb_bar, columns, section_heading};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, columns, said, section_heading,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -379,11 +381,12 @@ impl Render for ReviewsTab {
                 .p_2()
                 .border_b_1()
                 .border_color(line)
+                .pressable()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.activate_item(&item, window, cx);
                 }))
-                .child(div().font_semibold().child(label))
-                .child(div().text_xs().text_color(muted).child(summary))
+                .child(div().font_semibold().child(said(label)))
+                .child(div().text_xs().text_color(muted).child(said(summary)))
         };
 
         let open_rows = self
@@ -400,10 +403,10 @@ impl Render for ReviewsTab {
         let (matches, more) = self.matching_targets(&query);
         let more = (more > 0).then(|| {
             let count = more.to_string();
-            div().text_xs().text_color(muted).child(
+            div().text_xs().text_color(muted).child(said(
                 self.catalog
                     .tr_with("review-more-targets", &[("count", &count)]),
-            )
+            ))
         });
         let picker_rows = matches.into_iter().enumerate().map(|(i, choice)| {
             let target = choice.target;
@@ -415,7 +418,8 @@ impl Render for ReviewsTab {
                 .rounded_sm()
                 .truncate()
                 .hover(|d| d.bg(color(&t.accent_wash)))
-                .child(choice.label.clone())
+                .child(said(choice.label.clone()))
+                .pressable()
                 .on_click(cx.listener(move |this, _, _, cx| this.open_picker_target(target, cx)))
         });
 
@@ -442,11 +446,11 @@ impl Render for ReviewsTab {
             .children(self.read_error.as_ref().map(|err| {
                 div()
                     .text_color(color(&t.error))
-                    .child(format!("{}: {err}", tr("review-read-error")))
+                    .child(said(format!("{}: {err}", tr("review-read-error"))))
             }))
             .when(
                 self.read_error.is_none() && self.open_items.is_empty(),
-                |d| d.child(div().text_color(muted).child(tr("review-empty"))),
+                |d| d.child(div().text_color(muted).child(said(tr("review-empty")))),
             )
             .children(open_rows)
             .when(!self.resolved_fallback.is_empty(), |d| {
@@ -480,6 +484,7 @@ impl Render for ReviewsTab {
         let crumbs = [self.project_name.clone(), self.title.clone()];
         v_flex()
             .id("reviews-tab")
+            .holds_keyboard(&self.focus_handle)
             .size_full()
             .text_sm()
             .text_color(ink)
