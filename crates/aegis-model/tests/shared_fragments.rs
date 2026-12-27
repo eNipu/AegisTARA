@@ -1,9 +1,8 @@
 //! Tests of shared fragment trees: the immutable tree role, its visual ID
 //! prefix, undo, and persistence in snapshots, op logs and workspace files.
 
-mod common;
-#[path = "common/fragment_oracle.rs"]
-mod fragment_oracle;
+use crate::common;
+use crate::fragment_oracle;
 
 use std::sync::Arc;
 

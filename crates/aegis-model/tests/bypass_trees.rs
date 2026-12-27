@@ -1,9 +1,8 @@
 //! Integration and property tests for security control bypass tree evaluation,
 //! `StepCeiling::bypass`, `Project::diff` closure, and `ProjectEvalCache` updates (143b).
 
-mod common;
-#[path = "common/fragment_oracle.rs"]
-mod fragment_oracle;
+use crate::common;
+use crate::fragment_oracle;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

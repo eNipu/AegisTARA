@@ -11,7 +11,7 @@
 //! handed out by the built-in methodology, which are out of range here, are
 //! rejected.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

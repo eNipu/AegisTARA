@@ -9,6 +9,7 @@
 #   directories, checks each of them on its own, inside its directory.
 #
 # Steps:
+#   test-list  every file in tests/ is in tests/all.rs (whole workspace only)
 #   fmt     cargo fmt --check
 #   clippy  cargo clippy --locked --all-targets -- -D warnings
 #   test    cargo test --locked
@@ -63,6 +64,22 @@ run_step() {
     fi
 }
 
+# Prints each test file that tests/all.rs of its crate does not list, so that
+# would never run.
+unlisted_tests() {
+    ut_found=0
+    for ut_file in "$repo_root"/crates/*/tests/*.rs; do
+        ut_all=$(dirname "$ut_file")/all.rs
+        ut_name=$(basename "$ut_file")
+        if [ -f "$ut_all" ] && [ "$ut_name" != all.rs ] &&
+            ! grep -qF "#[path = \"$ut_name\"]" "$ut_all"; then
+            echo "$ut_file is not listed in $ut_all"
+            ut_found=1
+        fi
+    done
+    return $ut_found
+}
+
 # check_crate DIR
 # Runs every step for the crate in DIR, even after an earlier step failed.
 check_crate() {
@@ -96,6 +113,7 @@ else
     done
     if [ "$checked" -gt 0 ]; then
         [ "$in_actions" = true ] && echo "::group::workspace"
+        run_step workspace "$repo_root" test-list unlisted_tests
         run_step workspace "$repo_root" fmt cargo fmt --all --check
         run_step workspace "$repo_root" clippy cargo clippy --locked --workspace --all-targets -- -D warnings
         run_step workspace "$repo_root" test cargo test --locked --workspace

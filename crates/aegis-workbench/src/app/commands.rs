@@ -79,6 +79,7 @@ command_actions! {
     "begin-edit" => BeginEdit,
     "end-edit" => EndEdit,
     "reload-project" => ReloadProject,
+    "new-system" => NewSystem,
     "toggle-system-kind" => ToggleSystemKind,
     "app-settings" => OpenAppSettings,
     "check-for-updates" => CheckForUpdates,

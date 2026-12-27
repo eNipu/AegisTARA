@@ -1,7 +1,7 @@
 //! Methodology pack files (job 012): the second methodology as a pack
 //! (AC6) and the strict v1 format (AC8).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

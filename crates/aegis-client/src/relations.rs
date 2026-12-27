@@ -122,6 +122,8 @@ impl ElementKind {
             Selection::Condition(_) => Self::Condition,
             Selection::Assumption(_) => Self::Assumption,
             Selection::MisuseCase(_) => Self::MisuseCase,
+            // What a system uses is listed with its folders, not as links.
+            Selection::System(_) => return None,
         })
     }
 }

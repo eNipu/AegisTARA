@@ -133,7 +133,8 @@ pub fn figure_target(sel: Selection) -> Option<ElementRef> {
         | Selection::Party(_)
         | Selection::Condition(_)
         | Selection::Assumption(_)
-        | Selection::MisuseCase(_) => None,
+        | Selection::MisuseCase(_)
+        | Selection::System(_) => None,
     }
 }
 

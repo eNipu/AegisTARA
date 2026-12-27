@@ -202,6 +202,63 @@ fn toggle_system_kind_marks_the_selected_system_and_undo_restores(cx: &mut TestA
     assert_eq!(icon(cx), Some("square"));
 }
 
+fn system_names(view: &Entity<Workbench>, cx: &mut VisualTestContext) -> Vec<String> {
+    let rows = cx.update(|_, cx| system_rows(view.read(cx).workspace()));
+    rows.into_iter().map(|r| r.name).collect()
+}
+
+fn redraw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+fn a_new_system_is_named_right_away(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let before = system_names(&view, cx).len();
+    cx.update(|window, cx| view.update(cx, |w, cx| w.run("new-system", window, cx)));
+    redraw(cx);
+    cx.simulate_input("Camera");
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    let names = system_names(&view, cx);
+    assert_eq!(names.len(), before + 1);
+    assert!(names.contains(&"Camera".to_owned()), "{names:?}");
+    // The name and the system are two undo steps.
+    press(cx, "undo");
+    press(cx, "undo");
+    assert_eq!(system_names(&view, cx).len(), before);
+
+    // Escape keeps the name the system was made with.
+    cx.update(|window, cx| view.update(cx, |w, cx| w.run("new-system", window, cx)));
+    redraw(cx);
+    cx.simulate_input("Radar");
+    cx.simulate_keystrokes("escape");
+    redraw(cx);
+    let names = system_names(&view, cx);
+    assert_eq!(names.len(), before + 1);
+    assert!(!names.contains(&"Radar".to_owned()), "{names:?}");
+    press(cx, "undo");
+    assert_eq!(system_names(&view, cx).len(), before);
+}
+
+#[gpui::test]
+fn the_menu_of_a_row_opens_on_a_right_click_and_runs_its_command(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let before = system_names(&view, cx).len();
+    // The first row is the project: Open, then New system.
+    let row = cx.debug_bounds("explorer-row-0").expect("the project row");
+    let at = row.center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    redraw(cx);
+    let selected = cx.update(|_, cx| view.read(cx).state().selected);
+    assert_eq!(selected, Some(ExplorerKey::Root));
+    cx.simulate_keystrokes("down down enter");
+    redraw(cx);
+    assert_eq!(system_names(&view, cx).len(), before + 1);
+}
+
 #[gpui::test]
 fn close_other_and_close_all_tabs_preserve_side_docks(cx: &mut TestAppContext) {
     use gpui_component::dock::DockPlacement;

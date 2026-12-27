@@ -4,7 +4,7 @@
 //! reviewer can see about the project afterwards (IDs, actors, times, the
 //! audit chain, baselines) must be what the folder held.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

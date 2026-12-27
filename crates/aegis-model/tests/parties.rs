@@ -1,8 +1,6 @@
 //! Tests of the typed `Party` element: ids, arena, ops, guards, diff and
 //! op-log round-trips.
 
-mod common;
-
 use std::sync::Arc;
 
 use aegis_model::{

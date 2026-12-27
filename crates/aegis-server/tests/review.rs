@@ -1,6 +1,6 @@
 //! Review notes in the stores that need no database (REV-01, REV-02).
 
-mod common;
+use crate::common;
 
 use aegis_server::{FolderStore, MemoryStore};
 

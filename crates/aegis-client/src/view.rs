@@ -910,6 +910,8 @@ pub enum Selection {
     Assumption(AssumptionId),
     /// A misuse case (FND-13).
     MisuseCase(aegis_model::ElementId),
+    /// A system of the project.
+    System(aegis_model::ElementId),
 }
 
 /// A user administration request (admins, password login).

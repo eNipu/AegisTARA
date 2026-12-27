@@ -1,6 +1,6 @@
 //! Who may add review notes, and what the server records (REV-01, REV-02).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

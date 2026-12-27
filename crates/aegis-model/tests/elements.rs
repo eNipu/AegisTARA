@@ -1,6 +1,6 @@
 //! Tests of the generic element kind table, `ElementId` and the element ops.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

@@ -7,7 +7,7 @@
 //! throwaway database. Without the variable every test prints a notice and
 //! passes, so a plain `cargo test` works anywhere. CI sets the variable.
 
-mod common;
+use crate::common;
 
 use std::str::FromStr;
 use std::sync::Arc;

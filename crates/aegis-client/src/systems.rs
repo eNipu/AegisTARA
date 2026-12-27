@@ -113,6 +113,32 @@ pub fn system_choices(project: &Project) -> Vec<Choice<ElementId>> {
 /// means Internal, the default (210b).
 pub const SYSTEM_KIND_KEY: &str = "system-kind";
 
+/// Whether `id` is a system of `project` now.
+#[must_use]
+pub fn is_system(project: &Project, id: ElementId) -> bool {
+    project
+        .element(id)
+        .is_some_and(|e| e.kind() == ElementKind::System)
+}
+
+/// `base`, or `base (2)`, `base (3)`, … when a system already has the name.
+/// Time O(systems) for each name tried.
+#[must_use]
+pub fn free_system_name(project: &Project, base: &str) -> String {
+    let taken = |n: &str| {
+        project
+            .elements(ElementKind::System)
+            .any(|(_, e)| e.name() == n)
+    };
+    let mut name = base.to_owned();
+    let mut n = 2;
+    while taken(&name) {
+        name = format!("{base} ({n})");
+        n += 1;
+    }
+    name
+}
+
 /// Whether `system` is a live system marked External.
 #[must_use]
 pub fn is_external(project: &Project, system: ElementId) -> bool {
@@ -462,7 +488,10 @@ pub fn selection_systems(
         Selection::Claim(id) => Some(usage.claim(project.cybersecurity_claim_idx(&id)?)),
         Selection::SharedStep(id) => Some(usage.shared_step(project.shared_step_idx(&id)?)),
         Selection::Party(_) => None,
-        Selection::Condition(_) | Selection::Assumption(_) | Selection::MisuseCase(_) => None,
+        Selection::Condition(_)
+        | Selection::Assumption(_)
+        | Selection::MisuseCase(_)
+        | Selection::System(_) => None,
     }
 }
 

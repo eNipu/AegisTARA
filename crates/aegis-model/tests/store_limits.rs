@@ -3,7 +3,7 @@
 //! project the model accepts, even at every model limit at once, saves,
 //! loads, and logs.
 
-mod common;
+use crate::common;
 
 use std::io::Read;
 use std::sync::Arc;

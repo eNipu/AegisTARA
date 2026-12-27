@@ -1,7 +1,7 @@
 //! Attacker types in methodology packs (APL-07, slice 139a) and on attack
 //! steps and shared steps (slice 139b).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

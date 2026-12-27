@@ -1,8 +1,7 @@
 //! Inspector core types, Fluent keys, explain-why causes, and `primary_cause`
 //! resolution (WBX-06, WBX-11).
 
-#[path = "common/fragments.rs"]
-mod fragments;
+use crate::fragments;
 
 use std::sync::Arc;
 

@@ -1,7 +1,7 @@
 //! Tests for `AttackFilter`, `ScalabilityFilter`, `Op::SetAttackFilter`,
 //! `ProjectDiff::attack_filter_changed`, and wire persistence (job 137a).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

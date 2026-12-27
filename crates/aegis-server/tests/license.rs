@@ -1,7 +1,7 @@
 //! The license gate against a real server: who may edit, and what still
 //! works when the license is over.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

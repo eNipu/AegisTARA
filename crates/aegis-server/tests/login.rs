@@ -1,7 +1,7 @@
 //! Login end to end: mock identity provider, real client session and signing
 //! layer, real server authentication layer, over loopback.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;

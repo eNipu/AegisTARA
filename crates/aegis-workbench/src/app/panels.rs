@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use aegis_client::base::{BaseField, BaseMark, missing_system_parts};
-use aegis_client::explorer::{ExplorerKey, ExplorerMode, ExplorerRow, Folder, Mark};
+use aegis_client::explorer::{ExplorerKey, ExplorerMode, ExplorerRow, Folder, Mark, row_commands};
 use aegis_client::i18n::Catalog;
 use aegis_client::templates::template_of;
 use aegis_client::view::Selection;
@@ -17,8 +17,10 @@ use gpui::{
     Keystroke, MouseButton, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::kbd::Kbd;
+use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex};
 
 use super::color;
@@ -478,18 +480,60 @@ fn on_workbench(
     let _ = wb.update(cx, |w, cx| f(w, window, cx));
 }
 
+fn menu_item(
+    wb: &WeakEntity<Workbench>,
+    label: String,
+    f: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static,
+) -> PopupMenuItem {
+    let wb = wb.clone();
+    PopupMenuItem::new(label).on_click(move |_, window, cx| on_workbench(&wb, window, cx, &f))
+}
+
+/// What can be done with row `key`: open it, or one of its commands.
+fn row_menu(
+    mut menu: PopupMenu,
+    key: ExplorerKey,
+    wb: &WeakEntity<Workbench>,
+    cx: &App,
+) -> PopupMenu {
+    let Some(entity) = wb.upgrade() else {
+        return menu;
+    };
+    let w = entity.read(cx);
+    if !matches!(key, ExplorerKey::System(_) | ExplorerKey::Unassigned) {
+        let label = w.catalog.tr("cmd-open-selected");
+        menu = menu.item(menu_item(wb, label, move |w, window, cx| {
+            w.open(key, window, cx);
+        }));
+    }
+    if w.read_only().is_some() {
+        return menu;
+    }
+    for (label, c) in row_commands(w.workspace().project(), key, &w.catalog) {
+        let removes = c.removes;
+        let entry = menu_item(wb, label, move |w, window, cx| {
+            w.run_command(&c, window, cx);
+        });
+        menu = menu.item(if removes { entry.danger() } else { entry });
+    }
+    menu
+}
+
 /// One explorer line: chevron, icon, label, link mark, base mark, system square,
-/// lint dot and count.
+/// lint dot, count and, on the selected line, the button of its menu, which
+/// is called `menu`.
 fn row(
     ix: usize,
     r: &ExplorerRow,
-    selected: bool,
+    menu: Option<SharedString>,
     base: Option<BaseMark>,
     subtotals: Vec<String>,
     t: &Tokens,
     wb: &WeakEntity<Workbench>,
-) -> Stateful<Div> {
+) -> impl IntoElement + use<> {
     let key = r.key;
+    let selected = menu.is_some();
+    let (menu_wb, more_wb, pick) = (wb.clone(), wb.clone(), wb.clone());
     let ink = color(&t.ink);
     let grey = color(&t.line_strong);
     let chevron = div().w(px(14.)).flex_none().when(r.has_children, |d| {
@@ -558,6 +602,7 @@ fn row(
     });
     div()
         .id(ix)
+        .debug_selector(|| format!("explorer-row-{ix}"))
         .flex()
         .items_center()
         .gap_1()
@@ -592,6 +637,17 @@ fn row(
                 .child(text)
         }))
         .children(count)
+        .children(menu.map(|name| {
+            Button::new("explorer-row-menu")
+                .ghost()
+                .xsmall()
+                .icon(IconName::Ellipsis)
+                .accessibility_label(name)
+                .dropdown_menu(move |menu, _, cx| row_menu(menu, key, &more_wb, cx))
+        }))
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+            on_workbench(&pick, window, cx, |w, _, cx| w.select(key, cx));
+        })
         .on_click(move |ev, window, cx| {
             let open = ev.click_count() >= 2;
             on_workbench(&click, window, cx, |w, window, cx| {
@@ -612,6 +668,7 @@ fn row(
                     on_workbench(&drop, window, cx, |w, _, cx| w.drop_on(dragged, key, cx));
                 })
         })
+        .context_menu(move |menu, _, cx| row_menu(menu, key, &menu_wb, cx))
 }
 
 impl Render for ExplorerPanel {
@@ -623,12 +680,14 @@ impl Render for ExplorerPanel {
         };
         let workbench = self.workbench.upgrade();
         let catalog = workbench.as_ref().map(|w| &w.read(cx).catalog);
+        let menu_label =
+            catalog.map_or_else(SharedString::default, |c| c.tr("explorer-row-menu").into());
         let rows = self.rows.iter().enumerate().map(|(ix, r)| {
             let base = match r.key {
                 ExplorerKey::Element(_, _, sel) => self.base_mark(sel),
                 _ => None,
             };
-            let selected = self.selected == Some(r.key);
+            let menu = (self.selected == Some(r.key)).then(|| menu_label.clone());
             let (inherited, overridden) = self.base_counts(r.key);
             let subtotals = [
                 ("base-count-inherited", inherited),
@@ -640,7 +699,7 @@ impl Render for ExplorerPanel {
                 Some(catalog?.tr_with(key, &[("count", &count.to_string())]))
             })
             .collect();
-            row(ix, r, selected, base, subtotals, t, &self.workbench)
+            row(ix, r, menu, base, subtotals, t, &self.workbench)
         });
         let wb = self.workbench.clone();
         let filter_entity = self.filter.clone();

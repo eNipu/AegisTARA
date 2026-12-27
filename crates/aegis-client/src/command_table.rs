@@ -114,7 +114,7 @@ macro_rules! command_table {
     };
 }
 
-static COMMANDS: [CommandSpec; 57] = command_table! {
+static COMMANDS: [CommandSpec; 58] = command_table! {
     "palette"            General  "search"           -          "cmd-k"          -        false;
     "open-folder"        File     "folder-open"      -          "cmd-o"          -        true;
     "save"               File     "hard-drive"       -          "cmd-s"          -        true;
@@ -157,6 +157,7 @@ static COMMANDS: [CommandSpec; 57] = command_table! {
     "begin-edit"              Edit "check"           -          -                -             true;
     "end-edit"                Edit "eye"             -          -                -             true;
     "reload-project"          File "refresh-cw"      -          -                -             true;
+    "new-system"              Edit "plus"            -          -                -             true;
     "toggle-system-kind"      Edit "external-link"   -          -                -             true;
     "app-settings"            General "settings-2"   -          "cmd-,"          -             true;
     "check-for-updates"       General "refresh-cw"   -          -                -             true;

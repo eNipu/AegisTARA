@@ -276,24 +276,8 @@ impl TableTab {
         if !self.can_run_grid_command() || self.table == TableId::Problems {
             return Err(GridError::NotEditable);
         }
-        let n = project.methodology().element_names();
-        let fragment_noun = self.catalog.tr("fragment");
-        let misuse_case_noun = self.catalog.tr("misuse-case");
-        let shared_step_noun = self.catalog.tr("shared-step");
-        let singular: &str = match self.table {
-            TableId::Assets => &n.asset.singular,
-            TableId::Damage => &n.damage_scenario.singular,
-            TableId::Threats | TableId::Risks => &n.threat_scenario.singular,
-            TableId::Controls => &n.security_control.singular,
-            TableId::Goals => &n.cybersecurity_goal.singular,
-            TableId::Claims => &n.cybersecurity_claim.singular,
-            TableId::SharedSteps => &shared_step_noun,
-            TableId::Fragments => &fragment_noun,
-            TableId::MisuseCases => &misuse_case_noun,
-            TableId::Problems => return Err(GridError::NotEditable),
-        };
-        let name = self.catalog.tr_with("grid-new-row", &[("kind", singular)]);
-        grid::add_row_edit(project, self.table, self.owner, name)
+        let (_, c) = grid::new_row(project, self.table, self.owner, &self.catalog)?;
+        Ok((c.edit, c.then.ok_or(GridError::NotEditable)?))
     }
 
     pub(super) fn prepare_delete_selected(&self) -> Option<Edit> {

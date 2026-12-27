@@ -1,7 +1,7 @@
 //! Tests of `Project::applicability`: one hand-built test per rule, and a
 //! property test against an oracle that walks owner chains upward.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;

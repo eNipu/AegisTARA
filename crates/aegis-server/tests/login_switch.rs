@@ -2,7 +2,7 @@
 //! password login side by side, an admin turning the password form off and
 //! on, over loopback with the real authentication layer.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

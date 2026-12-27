@@ -23,8 +23,9 @@ use aegis_model::{ElementId, NodeId, TreeId};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Div, Element as _, Entity, EntityId, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -260,7 +261,8 @@ impl InspectorPanel {
     }
 
     /// Opens the inline text editor for the property `key` with `field`,
-    /// refusing in read-only mode. Enter applies, the buttons apply/cancel.
+    /// refusing in read-only mode. Enter applies and Escape cancels, as the
+    /// buttons do.
     pub fn begin_text_edit(
         &mut self,
         key: &str,
@@ -283,9 +285,11 @@ impl InspectorPanel {
             s.focus(window, cx);
             s.select_all(window, cx);
         });
-        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
+        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { .. } = ev {
                 this.apply_text_edit(cx);
+                // The field is gone; without a new focus no shortcut works.
+                window.focus(&this.focus_handle, cx);
             }
         });
         self.text_draft = Some((key.to_owned(), field, input, sub));
@@ -925,6 +929,33 @@ impl InspectorPanel {
             .children(active_view)
     }
 
+    /// The field of the open text draft with its buttons, when the draft is
+    /// for `key`.
+    fn text_editor(&self, key: &str, cx: &mut Context<Self>) -> Option<Div> {
+        let (_, _, input, _) = self.text_draft.as_ref().filter(|(k, ..)| k == key)?;
+        let field = div().debug_selector(|| String::from("inspector-text-field"));
+        let editor = h_flex()
+            .w_full()
+            .gap_1()
+            .items_center()
+            .child(field.flex_1().min_w_0().child(Input::new(input).small()))
+            .child(
+                Button::new(SharedString::from(format!("prop-apply-{key}")))
+                    .ghost()
+                    .xsmall()
+                    .label(self.catalog.tr("grid-apply"))
+                    .on_click(cx.listener(|this, _, _, cx| this.apply_text_edit(cx))),
+            )
+            .child(
+                Button::new(SharedString::from(format!("prop-cancel-{key}")))
+                    .ghost()
+                    .xsmall()
+                    .label(self.catalog.tr("app-settings-cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel_text_edit(cx))),
+            );
+        Some(editor)
+    }
+
     /// The editable values of the selection (242): choices as segments, text
     /// as an inline editor, lists with remove and add.
     fn render_properties(
@@ -1017,39 +1048,8 @@ impl InspectorPanel {
                     let key = p.key.clone();
                     let field = *field;
                     let text = text.clone();
-                    let editing = self
-                        .text_draft
-                        .as_ref()
-                        .is_some_and(|(k, _, _, _)| *k == p.key);
-                    if editing {
-                        let input = self
-                            .text_draft
-                            .as_ref()
-                            .map(|(_, _, input, _)| input.clone())
-                            .unwrap();
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .child(div().flex_1().min_w_0().child(Input::new(&input).small()))
-                            .child(
-                                Button::new(SharedString::from(format!("prop-apply-{key}")))
-                                    .ghost()
-                                    .xsmall()
-                                    .label(self.catalog.tr("grid-apply"))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.apply_text_edit(cx)),
-                                    ),
-                            )
-                            .child(
-                                Button::new(SharedString::from(format!("prop-cancel-{key}")))
-                                    .ghost()
-                                    .xsmall()
-                                    .label(self.catalog.tr("app-settings-cancel"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.cancel_text_edit(cx);
-                                    })),
-                            )
-                            .into_any()
+                    if let Some(editor) = self.text_editor(&key, cx) {
+                        editor.into_any()
                     } else {
                         let shown = if text.is_empty() {
                             self.catalog.tr("property-unset")
@@ -1119,6 +1119,7 @@ impl InspectorPanel {
                     v_flex()
                         .gap_1()
                         .children(rows)
+                        .children(self.text_editor(&add_key, cx))
                         .when(!read_only, |d| {
                             d.child(
                                 Button::new(SharedString::from(format!("prop-add-{key}")))
@@ -1133,9 +1134,16 @@ impl InspectorPanel {
                         .into_any()
                 }
             };
-            h_flex()
-                .justify_between()
-                .items_start()
+            // While it is edited a text has the whole width, under its label.
+            let editing = self.text_draft.as_ref().is_some_and(|(key, ..)| {
+                *key == p.key || key.strip_suffix("-add") == Some(p.key.as_str())
+            });
+            div()
+                .flex()
+                .map(|d| match editing {
+                    true => d.flex_col(),
+                    false => d.justify_between().items_start(),
+                })
                 .gap_2()
                 .child(label)
                 .child(body)
@@ -1194,6 +1202,12 @@ impl Render for InspectorPanel {
         let root = v_flex()
             .id("inspector-panel")
             .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                if this.text_draft.is_some() && ev.keystroke.key == "escape" {
+                    this.cancel_text_edit(cx);
+                    window.focus(&this.focus_handle, cx);
+                }
+            }))
             .size_full()
             .overflow_y_scroll()
             .p_3()

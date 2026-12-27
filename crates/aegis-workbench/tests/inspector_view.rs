@@ -924,3 +924,28 @@ fn condition_inspector_renders_a_binary_switch_for_presence(cx: &mut TestAppCont
         }
     });
 }
+
+#[gpui::test]
+fn a_text_being_edited_has_room_and_the_add_field_of_a_list_shows(cx: &mut TestAppContext) {
+    use aegis_client::properties::TextField;
+
+    let fx = build_fixture();
+    let (wb, inspector, vcx) = open_workbench(cx, Language::En, Appearance::Light);
+    wb.update_in(vcx, |w, window, cx| {
+        w.show_project(fx.project, "Text test", None, window, cx);
+        w.select_element(Some(Selection::Threat(fx.threat)), cx);
+    });
+    let cases = [
+        ("property-name", TextField::Name),
+        ("catalog-0-add", TextField::CatalogRef(0)),
+    ];
+    for (key, field) in cases {
+        inspector.update_in(vcx, |i, window, cx| {
+            i.begin_text_edit(key, field, "", window, cx);
+        });
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        let shown = vcx.debug_bounds("inspector-text-field").expect(key);
+        assert!(shown.size.width > gpui::px(100.), "{key}: {shown:?}");
+        inspector.update(vcx, |i, cx| i.cancel_text_edit(cx));
+    }
+}

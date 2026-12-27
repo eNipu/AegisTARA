@@ -12,6 +12,7 @@ use aegis_model::{ElementId, ElementNameDef, ElementNamesDef, Project, SystemSet
 use crate::commands::Edit;
 use crate::i18n::Catalog;
 use crate::pages::problems;
+use crate::properties::{self, Command};
 use crate::systems::system_rows;
 use crate::view::{Page, Selection};
 use crate::workspace::Workspace;
@@ -888,6 +889,10 @@ impl ExplorerIndex {
 
     /// The first element node holding `sel`, depth first.
     fn find(&self, sel: Selection) -> Option<ExplorerKey> {
+        if let Selection::System(id) = sel {
+            let key = ExplorerKey::System(id);
+            return self.nodes.contains_key(&key).then_some(key);
+        }
         let mut stack = vec![ExplorerKey::Root];
         while let Some(key) = stack.pop() {
             if let ExplorerKey::Element(_, _, s) = key
@@ -1017,7 +1022,7 @@ impl ExplorerState {
         self.selected = Some(key);
     }
 
-    /// Selects the first element row holding `sel` and expands its
+    /// Selects the first row of `sel` and expands its
     /// ancestors; does nothing when no row holds it. Time O(tree).
     pub fn reveal(&mut self, index: &ExplorerIndex, sel: Selection) {
         let Some(key) = index.find(sel) else {
@@ -1030,6 +1035,40 @@ impl ExplorerState {
         }
         self.selected = Some(key);
     }
+}
+
+/// What the menu of row `key` offers besides opening it, with its words: a
+/// new system on the project, a new row on a folder that holds elements, and
+/// the commands of the element itself on every other row.
+#[must_use]
+pub fn row_commands(
+    project: &Project,
+    key: ExplorerKey,
+    catalog: &Catalog,
+) -> Vec<(String, Command)> {
+    let named = |c: Command| (catalog.tr(c.key), c);
+    let sel = match key {
+        ExplorerKey::Root | ExplorerKey::Folder(_, F::Systems) => {
+            return vec![named(properties::new_system(project, catalog))];
+        }
+        ExplorerKey::Folder(owner, F::Components) => {
+            let system = match owner {
+                Owner::System(id) => Some(id),
+                Owner::Project | Owner::Unassigned => None,
+            };
+            return vec![named(properties::new_component(system, catalog))];
+        }
+        ExplorerKey::Folder(owner, folder) => {
+            let table = crate::table::table_for_folder(folder);
+            let row = table.and_then(|t| crate::grid::new_row(project, t, owner, catalog).ok());
+            return row.into_iter().collect();
+        }
+        ExplorerKey::Unassigned => return Vec::new(),
+        ExplorerKey::System(id) => Selection::System(id),
+        ExplorerKey::Element(_, _, sel) => sel,
+    };
+    let commands = properties::commands(project, sel, catalog);
+    commands.into_iter().map(named).collect()
 }
 
 /// The edit for dropping `dragged` on `target`: a top-level component onto

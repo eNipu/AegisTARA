@@ -52,6 +52,7 @@ pub fn mention_href(sel: Selection) -> Option<String> {
         S::Condition(i) => ("condition", i.to_string()),
         S::Assumption(i) => ("assumption", i.to_string()),
         S::MisuseCase(i) => ("misuse-case", i.to_string()),
+        S::System(i) => ("system", i.to_string()),
     };
     Some(format!("{SCHEME}{kind}/{id}"))
 }
@@ -84,6 +85,7 @@ pub fn parse_mention(href: &str) -> Option<Selection> {
         "condition" => S::Condition(id.parse().ok()?),
         "assumption" => S::Assumption(id.parse().ok()?),
         "misuse-case" => S::MisuseCase(id.parse().ok()?),
+        "system" => S::System(id.parse().ok()?),
         _ => return None,
     })
 }

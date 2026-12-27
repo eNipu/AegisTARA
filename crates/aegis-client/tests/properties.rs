@@ -505,6 +505,10 @@ fn the_first_analysis_of_the_manual_can_be_made_in_the_window() {
         "Limit another attack type",
         "Wireless proximity",
     );
+    // Until its level is chosen the limit changes nothing.
+    let limited = p.evaluate_residual_risk(id).expect("rated").max_risk();
+    assert_eq!(limited, before);
+    choose(p, control, "Limits \"Wireless proximity\" to", "Very low");
     let after = p.evaluate_residual_risk(id).expect("rated").max_risk();
     assert!(after < before, "{after:?} is not below {before:?}");
 

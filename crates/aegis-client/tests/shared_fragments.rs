@@ -1,6 +1,5 @@
 //! Typed fragment edits and structure-preserving loaded-project undo.
-#[path = "common/fragments.rs"]
-mod fragments;
+use crate::fragments;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

@@ -2,7 +2,7 @@
 //! 134c): a condition switch re-evaluates only the steps and threats it
 //! touches, and the cache equals a full evaluation in any switch order.
 
-mod common;
+use crate::common;
 
 use aegis_model::{
     AttackTree, ConditionId, ElementRef, GateKind, ItemRef, Node, NodeId, Op, Project,

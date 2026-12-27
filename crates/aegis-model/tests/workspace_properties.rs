@@ -1,7 +1,7 @@
 //! Property tests for reading workspace files back: a random project
 //! written as workspace files and read again saves to the same bytes.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

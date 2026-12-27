@@ -1,7 +1,7 @@
 //! Evaluation with applicability (job 134, slice 134b): excluded steps are
 //! left out of attack tree and risk evaluation, cached or not.
 
-mod common;
+use crate::common;
 
 use aegis_model::{
     AssetId, AttackTree, ConditionId, Derivation, ElementRef, GateKind, ModelError, Node, NodeId,

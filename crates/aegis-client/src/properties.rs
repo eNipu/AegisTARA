@@ -7,15 +7,16 @@
 
 use aegis_canvas::Tone;
 use aegis_model::{
-    ComponentId, ControlStatus, DamageId, ElementRef, FactorLevel, FeasibilityFactor,
-    FeasibilityLevel, GateKind, InterfaceId, Methodology, Node, NodeId, Project, SharedStepId,
-    StepTarget, ThreatId, TreeId,
+    ComponentId, ControlStatus, DamageId, ElementId, ElementRef, FactorLevel, FeasibilityFactor,
+    FeasibilityLevel, GateKind, InterfaceId, LinkTarget, Methodology, Node, NodeId, Project,
+    SharedStepId, StepMitigation, StepTarget, ThreatId, TreeId,
 };
 
 use crate::commands::{Edit, TREATMENTS, step_op_target};
 use crate::i18n::Catalog;
 use crate::inspector::{feasibility_text, feasibility_tone};
 use crate::pages::{self, Vocabulary};
+use crate::systems::{free_system_name, is_external, system_choices};
 use crate::table::selection_element_ref;
 use crate::view::Selection;
 
@@ -85,6 +86,8 @@ pub enum TextField {
     ScalingReason,
     /// A reference into the catalog scheme at this position.
     CatalogRef(usize),
+    /// The description in a Japanese report.
+    Japanese,
 }
 
 /// Something that can be done to the whole element.
@@ -100,7 +103,7 @@ pub struct Command {
     pub removes: bool,
 }
 
-fn command(key: &'static str, edit: Edit, then: Option<Selection>) -> Command {
+pub(crate) fn command(key: &'static str, edit: Edit, then: Option<Selection>) -> Command {
     Command {
         key,
         edit,
@@ -341,6 +344,12 @@ pub fn properties(project: &Project, sel: Selection, catalog: &Catalog) -> Vec<P
     if let Some(target) = described(sel) {
         let text = project.description(target).unwrap_or_default();
         b.text("description", text, TextField::Description, true);
+        // Japanese is the only second language a report is written in.
+        let japanese = project.description_translation(target, "ja");
+        if !text.is_empty() && (lang == "ja" || japanese.is_some()) {
+            let japanese = japanese.unwrap_or_default();
+            b.text("property-japanese", japanese, TextField::Japanese, true);
+        }
     }
     b.out
 }
@@ -355,7 +364,10 @@ pub fn element_of(sel: Selection) -> Option<ElementRef> {
 /// have none of their own.
 fn described(sel: Selection) -> Option<ElementRef> {
     match sel {
-        Selection::TreeNode(..) | Selection::Condition(_) | Selection::MisuseCase(_) => None,
+        Selection::TreeNode(..)
+        | Selection::Condition(_)
+        | Selection::MisuseCase(_)
+        | Selection::System(_) => None,
         _ => selection_element_ref(sel),
     }
 }
@@ -396,6 +408,19 @@ fn fill(b: &mut Builder<'_>, p: &Project, sel: Selection) -> Option<()> {
                     Edit::SetComponentParent {
                         component: id,
                         parent: pick.map(|i| hosts[i].0),
+                    }
+                });
+            }
+            // A component inside another one follows it.
+            let systems = system_choices(p);
+            if c.parent().is_none() && !systems.is_empty() {
+                let labels: Vec<String> = systems.iter().map(|s| s.name.clone()).collect();
+                let current = systems.iter().position(|s| Some(s.id) == c.system());
+                let label = tr("system");
+                b.choice("system", label, &labels, current, true, |pick| {
+                    Edit::MoveToSystem {
+                        components: vec![id],
+                        system: pick.map(|i| systems[i].id),
                     }
                 });
             }
@@ -464,6 +489,7 @@ fn fill(b: &mut Builder<'_>, p: &Project, sel: Selection) -> Option<()> {
             }
             let text = d.impact_rationale();
             b.text("rationale", text, TextField::ImpactRationale, true);
+            used_by(b, p, LinkTarget::Damage(id));
         }
         Selection::Threat(id) => threat(b, p, id)?,
         Selection::Tree(id) => {
@@ -501,7 +527,7 @@ fn fill(b: &mut Builder<'_>, p: &Project, sel: Selection) -> Option<()> {
                 attack_type: i,
                 level,
             };
-            let mut free = Vec::new();
+            let (top, mut free) = (no_limit(m), Vec::new());
             for (i, attack) in m.attack_types().enumerate() {
                 match c.rules().iter().find(|r| r.attack_type() == attack) {
                     Some(r) => b.levels(
@@ -515,7 +541,7 @@ fn fill(b: &mut Builder<'_>, p: &Project, sel: Selection) -> Option<()> {
                         label: attacks[i].clone(),
                         on: false,
                         tone: None,
-                        edit: rule(i, Some(0)),
+                        edit: rule(i, top),
                     }),
                 }
             }
@@ -523,13 +549,18 @@ fn fill(b: &mut Builder<'_>, p: &Project, sel: Selection) -> Option<()> {
                 let label = b.catalog.tr("property-limit-add");
                 b.push("rule-add", label, Value::Choice(free));
             }
+            used_by(b, p, LinkTarget::Control(id));
         }
-        Selection::Goal(id) => b.name(p.cybersecurity_goal(p.cybersecurity_goal_idx(&id)?)?.name()),
+        Selection::Goal(id) => {
+            b.name(p.cybersecurity_goal(p.cybersecurity_goal_idx(&id)?)?.name());
+            used_by(b, p, LinkTarget::Goal(id));
+        }
         Selection::Claim(id) => {
             b.name(
                 p.cybersecurity_claim(p.cybersecurity_claim_idx(&id)?)?
                     .name(),
             );
+            used_by(b, p, LinkTarget::Claim(id));
         }
         Selection::Party(id) => {
             let x = p.party(p.party_idx(&id)?)?;
@@ -578,8 +609,49 @@ fn fill(b: &mut Builder<'_>, p: &Project, sel: Selection) -> Option<()> {
             };
             b.text("description", &text, TextField::Description, true);
         }
+        Selection::System(id) => {
+            let e = p
+                .element(id)
+                .filter(|e| e.kind() == aegis_model::ElementKind::System)?;
+            b.name(e.name());
+            let words = ["system-internal", "system-external"].map(tr);
+            let current = Some(usize::from(is_external(p, id)));
+            let label = tr("property-system-kind");
+            b.choice("system-kind", label, &words, current, false, |pick| {
+                Edit::SetSystemKind {
+                    system: id,
+                    external: pick == Some(1),
+                }
+            });
+        }
     }
     Some(())
+}
+
+/// The systems that use a damage scenario, control, goal or claim of the
+/// project, each one to switch on or off.
+fn used_by(b: &mut Builder<'_>, p: &Project, target: LinkTarget) {
+    let items: Vec<Item> = system_choices(p)
+        .into_iter()
+        .map(|s| {
+            let on = p.element(s.id).is_some_and(|e| e.links().contains(&target));
+            let system = s.id;
+            Item {
+                label: s.name,
+                on,
+                tone: None,
+                edit: if on {
+                    Edit::UnlinkFromSystem { system, target }
+                } else {
+                    Edit::LinkToSystem { system, target }
+                },
+            }
+        })
+        .collect();
+    if !items.is_empty() {
+        let label = b.catalog.tr("property-used-by-systems");
+        b.push("systems", label, Value::Toggles(items));
+    }
 }
 
 fn threat(b: &mut Builder<'_>, p: &Project, id: ThreatId) -> Option<()> {
@@ -772,7 +844,56 @@ fn tree_node(b: &mut Builder<'_>, p: &Project, tree: TreeId, node: NodeId) -> Op
             },
         );
     }
+    step_limits(b, p, tree, node, p.step_mitigations(t, n));
     Some(())
+}
+
+/// The level a new limit starts at: the top, where it changes nothing. How much
+/// the control helps is the analyst's call.
+fn no_limit(m: &Methodology) -> Option<usize> {
+    m.feasibility_levels().count().checked_sub(1)
+}
+
+/// The controls that hold down this one step, each with its limit, and the
+/// ones that could.
+fn step_limits(
+    b: &mut Builder<'_>,
+    p: &Project,
+    tree: TreeId,
+    node: NodeId,
+    attached: &[StepMitigation],
+) {
+    let limit = |control, level| Edit::SetStepMitigation {
+        tree,
+        node,
+        control,
+        level,
+    };
+    let top = no_limit(b.m);
+    let mut free = Vec::new();
+    for (i, id, c) in p.security_controls() {
+        let visual = p.security_control_visual_id(i).unwrap_or_default();
+        let name = format!("{visual} · {}", c.name());
+        match attached.iter().find(|m| m.control() == i) {
+            Some(m) => b.levels(
+                format!("limit-{id}"),
+                b.catalog
+                    .tr_with("property-step-limit", &[("control", &name)]),
+                Some(m.feasibility()),
+                |pick| limit(id, pick.map(|(level, _)| level)),
+            ),
+            None => free.push(Item {
+                label: name,
+                on: false,
+                tone: None,
+                edit: limit(id, top),
+            }),
+        }
+    }
+    if !free.is_empty() {
+        let label = b.catalog.tr("property-step-limit-add");
+        b.push("limit-add", label, Value::Choice(free));
+    }
 }
 
 fn shared_step(b: &mut Builder<'_>, p: &Project, id: SharedStepId) -> Option<()> {
@@ -827,6 +948,11 @@ pub fn text_edit(p: &Project, sel: Selection, field: TextField, text: &str) -> O
         }
         (TextField::Description, _) => Edit::SetDescription {
             target: described(sel)?,
+            text,
+        },
+        (TextField::Japanese, _) => Edit::SetDescriptionTranslation {
+            target: described(sel)?,
+            lang: "ja".to_owned(),
             text,
         },
         (TextField::ImpactRationale, Selection::Damage(damage)) => {
@@ -892,8 +1018,38 @@ fn rename(p: &Project, sel: Selection, name: String) -> Option<Edit> {
         Selection::Condition(condition) => Edit::RenameCondition { condition, name },
         Selection::Assumption(assumption) => Edit::RenameAssumption { assumption, name },
         Selection::MisuseCase(id) => Edit::RenameMisuseCase { id, name },
+        Selection::System(system) => Edit::RenameSystem { system, name },
         Selection::Party(party) => Edit::RenameParty { party, name },
     })
+}
+
+/// Adds a system by hand; its name is free in the project.
+#[must_use]
+pub fn new_system(p: &Project, catalog: &Catalog) -> Command {
+    let id = ElementId::new_v7();
+    let kind = catalog.tr("system");
+    let name = catalog.tr_with("grid-new-row", &[("kind", &kind)]);
+    let edit = Edit::AddSystem {
+        id,
+        name: free_system_name(p, &name),
+    };
+    command("cmd-new-system", edit, Some(Selection::System(id)))
+}
+
+/// Adds a component to `system`, or to none.
+#[must_use]
+pub fn new_component(system: Option<ElementId>, catalog: &Catalog) -> Command {
+    let id = ComponentId::new_v7();
+    let edit = Edit::AddSystemComponent {
+        id,
+        name: catalog.tr("item-new-component"),
+        system,
+    };
+    command(
+        "property-add-component",
+        edit,
+        Some(Selection::Component(id)),
+    )
 }
 
 /// What can be done to the whole element `sel`, removing it last.
@@ -1011,6 +1167,10 @@ pub fn commands(p: &Project, sel: Selection, catalog: &Catalog) -> Vec<Command> 
         Selection::Condition(id) => vec![remove(Edit::RemoveCondition { condition: id })],
         Selection::Assumption(id) => vec![remove(Edit::RemoveAssumption { assumption: id })],
         Selection::MisuseCase(id) => vec![remove(Edit::RemoveMisuseCase { id })],
+        Selection::System(id) => vec![
+            new_component(Some(id), catalog),
+            remove(Edit::RemoveSystem { system: id }),
+        ],
     }
 }
 

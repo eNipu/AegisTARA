@@ -1,6 +1,6 @@
 //! End-to-end gRPC service tests for external connectors (INT-03, INT-04, 094c).
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::io::Cursor;

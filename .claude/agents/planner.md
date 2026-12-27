@@ -45,7 +45,7 @@ aim for 3 to 5 per job, and never cut a slice under 150 changed lines unless it 
     "allow": ["crates/aegis-model/src/store/*", "crates/aegis-model/src/lib.rs", "crates/aegis-model/tests/*"],
     "max_lines": 400, "new_deps": false,
     "ci": ["crates/aegis-model"],
-    "checks": ["cargo test --locked -p aegis-model --test workspace"]
+    "checks": ["cargo test --locked -p aegis-model --test all workspace::"]
   } ] }
 ```
 - `tier`: `small` (mechanical: renames, wiring, docs, a test for existing code), `standard`

@@ -46,10 +46,10 @@ This checks the evaluation engine over random DAGs with shared subtrees; it is
 not an exhaustive proof, and it does not cover rendering, reports, or storage.
 By default the small-plan property runs 256 cases and the large-plan property
 32 cases per invocation; `PROPTEST_CASES` overrides the count for a longer soak
-(`PROPTEST_CASES=10000 cargo test --release --test eval_properties`).
+(`PROPTEST_CASES=10000 cargo test --release --test all eval_properties::`).
 
 ```sh
-cargo test --locked -p aegis-model --test eval_properties
+cargo test --locked -p aegis-model --test all eval_properties::
 ```
 
 The explain-why trace is held to the same policy by `trace_deterministic_and_deep`
@@ -103,7 +103,7 @@ fresh full evaluation on every node's value and derivation, for all three
 domains.
 
 ```sh
-cargo test --locked -p aegis-model --test eval_properties
+cargo test --locked -p aegis-model --test all eval_properties::
 ```
 
 Failures shrink to a small plan and are recorded in
@@ -166,8 +166,8 @@ This is view-model evidence: the same derivations the property tests check
 against the naive oracle are what the explain-why view presents and navigates.
 
 ```sh
-cargo test --locked -p aegis-model --test explain explain_contents -- --exact
-cargo test --locked -p aegis-client --test inspector_view primary_cause_resolves_threat_tree_gate_step_damage_and_condition -- --exact
+cargo test --locked -p aegis-model --test all explain::explain_contents -- --exact
+cargo test --locked -p aegis-client --test all inspector_view::primary_cause_resolves_threat_tree_gate_step_damage_and_condition -- --exact
 ```
 
 ## Benchmarks

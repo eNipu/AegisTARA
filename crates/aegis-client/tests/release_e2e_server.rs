@@ -6,8 +6,7 @@
 //! the workbench sends to its session (`Session::send_and_wait`), so this
 //! half runs on Linux CI, where the window does not.
 
-#[path = "common/release_tara.rs"]
-mod release_tara;
+use crate::release_tara;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

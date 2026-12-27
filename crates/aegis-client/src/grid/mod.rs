@@ -11,6 +11,8 @@ use aegis_model::{
 
 use crate::commands::Edit;
 use crate::explorer::Owner;
+use crate::i18n::Catalog;
+use crate::properties::{Command, command};
 use crate::view::{Selection, TableId};
 
 mod edit;
@@ -339,6 +341,36 @@ pub fn add_row_edit(
         }
         TableId::Problems | TableId::MisuseCases => Err(GridError::NotEditable),
     }
+}
+
+/// The command that adds a row named "New threat scenario" and so on to
+/// `table` under `owner`, with its words.
+///
+/// # Errors
+///
+/// As [`add_row_edit`].
+pub fn new_row(
+    project: &Project,
+    table: TableId,
+    owner: Owner,
+    catalog: &Catalog,
+) -> Result<(String, Command), GridError> {
+    let n = project.methodology().element_names();
+    let kind = match table {
+        TableId::Assets => n.asset.singular.to_string(),
+        TableId::Damage => n.damage_scenario.singular.to_string(),
+        TableId::Threats | TableId::Risks => n.threat_scenario.singular.to_string(),
+        TableId::Controls => n.security_control.singular.to_string(),
+        TableId::Goals => n.cybersecurity_goal.singular.to_string(),
+        TableId::Claims => n.cybersecurity_claim.singular.to_string(),
+        TableId::SharedSteps => catalog.tr("shared-step"),
+        TableId::Fragments => catalog.tr("fragment"),
+        TableId::MisuseCases => catalog.tr("misuse-case"),
+        TableId::Problems => return Err(GridError::NotEditable),
+    };
+    let name = catalog.tr_with("grid-new-row", &[("kind", &kind)]);
+    let (edit, sel) = add_row_edit(project, table, owner, name.clone())?;
+    Ok((name, command("grid-new-row", edit, Some(sel))))
 }
 
 /// `edit`, followed by linking `target` to the system when `owner` is one.

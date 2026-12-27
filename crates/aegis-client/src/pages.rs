@@ -2735,6 +2735,9 @@ pub fn selection_visual_id(project: &Project, s: Selection) -> String {
             .element(id)
             .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
             .and_then(|_| project.element_visual_id(id)),
+        Selection::System(id) => crate::systems::is_system(project, id)
+            .then(|| project.element_visual_id(id))
+            .flatten(),
     }
     .unwrap_or_default()
 }
@@ -2810,6 +2813,10 @@ fn named(project: &Project, s: Selection) -> &str {
         Selection::MisuseCase(id) => project
             .element(id)
             .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
+            .map(aegis_model::Element::name),
+        Selection::System(id) => project
+            .element(id)
+            .filter(|e| e.kind() == aegis_model::ElementKind::System)
             .map(aegis_model::Element::name),
     }
     .unwrap_or("?")
@@ -3521,7 +3528,8 @@ pub fn page_of(s: Selection) -> crate::view::Page {
         Selection::Component(_)
         | Selection::Interface(_)
         | Selection::DataFlow(_)
-        | Selection::TrustBoundary(_) => Page::Item,
+        | Selection::TrustBoundary(_)
+        | Selection::System(_) => Page::Item,
         Selection::Asset(_) => Page::Assets,
         Selection::Damage(_) => Page::Damage,
         Selection::Threat(_) => Page::Threats,
@@ -3571,7 +3579,7 @@ pub fn select(ui: &mut UiState, s: Selection) {
             ui.page = Page::SharedBlocks;
         }
         Selection::Condition(id) => ui.selected_condition = Some(id),
-        Selection::MisuseCase(_) => {}
+        Selection::MisuseCase(_) | Selection::System(_) => {}
     }
 }
 
@@ -3609,6 +3617,16 @@ pub fn palette_elements(ws: &Workspace) -> Vec<PaletteElement> {
                 }),
         );
     }
+    out.extend(
+        crate::systems::system_choices(p)
+            .into_iter()
+            .map(|row| PaletteElement {
+                visual_id: row.visual_id,
+                name: row.name,
+                kind: "System".to_owned(),
+                target: Selection::System(row.id),
+            }),
+    );
     for (idx, id, a) in p.assets() {
         out.push(PaletteElement {
             visual_id: p.asset_visual_id(idx).unwrap_or_default(),
