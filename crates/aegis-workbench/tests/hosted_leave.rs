@@ -496,7 +496,8 @@ fn cancel_keeps_the_project_open_and_saves_later(cx: &mut TestAppContext) {
     w.answer("Cancel");
     w.pump();
     assert!(w.workbench().is_some(), "still shown after Cancel");
-    assert_eq!(w.leaving(), LeaveView::Staying);
+    // The session gets the cancel as a message, so its view follows later.
+    w.until("staying", |w| w.leaving() == LeaveView::Staying);
     assert!(w.apply(&add_asset("Second Asset")), "editing again");
 
     let task = srv.serve(&rt);
