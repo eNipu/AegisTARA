@@ -8,6 +8,7 @@ use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,7 +24,7 @@ use aegis_license::TrustedKeys;
 use aegis_model::{AssetId, Project};
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
 use aegis_server::accounts::{AccountBackend, Accounts, AccountsConfig, MemoryAccounts};
-use aegis_server::auth_layer::{AuthLayer, PasswordAuthn};
+use aegis_server::auth_layer::{AuthLayer, Authn, PasswordAuthn, RequestInfo};
 use aegis_server::config::ServerConfig;
 use aegis_server::methodologies::Methodologies;
 use aegis_server::{AegisService, MemoryStore, Principal, ProjectId, Registry, server};
@@ -52,6 +53,7 @@ struct TestServer {
     registry: Arc<Registry<MemoryStore>>,
     accounts: Arc<Accounts>,
     addr: SocketAddr,
+    saves: Arc<AtomicUsize>,
 }
 
 /// Shuts down every connection a run accepted when the run is aborted:
@@ -66,6 +68,18 @@ impl Drop for Connections {
                 let _ = c.shutdown(std::net::Shutdown::Both);
             }
         }
+    }
+}
+
+/// Checks passwords and counts the calls that save changes.
+struct Counting(PasswordAuthn, Arc<AtomicUsize>);
+
+impl Authn for Counting {
+    async fn authenticate(&self, request: &RequestInfo) -> Result<Principal, String> {
+        if request.url.ends_with("/SubmitOps") {
+            self.1.fetch_add(1, Ordering::Relaxed);
+        }
+        self.0.authenticate(request).await
     }
 }
 
@@ -95,6 +109,7 @@ impl TestServer {
             registry,
             accounts,
             addr,
+            saves: Arc::default(),
         }
     }
 
@@ -105,10 +120,11 @@ impl TestServer {
     /// Listens on the address (retrying for up to 2 s while it is still in
     /// use) and serves until the returned task is aborted.
     fn serve(&self, rt: &Runtime) -> JoinHandle<()> {
-        let (registry, accounts, addr) = (
+        let (registry, accounts, addr, saves) = (
             Arc::clone(&self.registry),
             Arc::clone(&self.accounts),
             self.addr,
+            Arc::clone(&self.saves),
         );
         let listener = rt.block_on(async move {
             let deadline = Instant::now() + Duration::from_secs(2);
@@ -141,7 +157,10 @@ impl TestServer {
                 Some(Arc::clone(&accounts)),
                 LoginOptions::password("Test server"),
             );
-            let auth = AuthLayer::new(Arc::new(PasswordAuthn(Arc::clone(&accounts))), "");
+            let auth = AuthLayer::new(
+                Arc::new(Counting(PasswordAuthn(Arc::clone(&accounts)), saves)),
+                "",
+            );
             server::router(service, public, auth)
                 .serve_with_incoming_shutdown(incoming, std::future::pending())
                 .await
@@ -164,6 +183,21 @@ impl TestServer {
 fn disconnect(handle: &JoinHandle<()>) {
     handle.abort();
     std::thread::sleep(Duration::from_millis(100));
+}
+
+/// Takes the free `addr` and lets new connections wait without an answer
+/// until it is dropped, as an interrupted network does.
+fn unanswered(rt: &Runtime, addr: SocketAddr) -> (TcpListener, Vec<std::net::TcpStream>) {
+    let _in = rt.enter();
+    let socket = tokio::net::TcpSocket::new_v4().expect("socket");
+    socket.set_reuseaddr(true).expect("reuse");
+    socket.bind(addr).expect("bind");
+    let listener = socket.listen(1).expect("listen");
+    let mut waiting = Vec::new();
+    while let Ok(c) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(50)) {
+        waiting.push(c);
+    }
+    (listener, waiting)
 }
 
 fn has(project: &Project, name: &str) -> bool {
@@ -521,14 +555,19 @@ fn dont_save_discards_what_the_server_has_not_confirmed(cx: &mut TestAppContext)
     w.set_leave_timeout(Duration::from_millis(200));
 
     disconnect(&task);
+    let network = unanswered(&rt, srv.addr);
     assert!(w.apply(&add_asset("Dropped Asset")));
     w.run("back-to-start");
     w.until("asked", Window::prompt);
     w.answer("Don't save");
     w.until("back at start", |w| w.workbench().is_none());
 
+    drop(network);
     let task = srv.serve(&rt);
     w.until("online again", |w| w.view().stage == Stage::Online);
+    // The save was still waiting for an answer; it must not get through now.
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(srv.saves.load(Ordering::Relaxed), 1, "only the first edit");
     w.reopen(&id);
     assert!(w.shows("Saved Asset"), "confirmed edits stay");
     assert!(!w.shows("Dropped Asset"));

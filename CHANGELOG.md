@@ -31,6 +31,8 @@ changes are in [docs/adr](docs/adr).
   paragraphs, and footnote marks no longer stick to words.
 - The hints below a text are in plain words, and choosing one selects the place it is about.
   Fixed: links to numbered headings were reported as broken.
+- Fixed: closing a server project with **Don't save** while the network was down could still
+  save the change, if the network came back within seconds.
 - The server takes up the result of a new check of the language model without a restart.
 - **Administration** says where the server's backups are made.
 - The icons above and below the Explorer have names. Fixed: the keyboard icon did nothing;
