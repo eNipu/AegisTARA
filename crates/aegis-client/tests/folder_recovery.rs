@@ -262,3 +262,20 @@ fn an_oversized_journal_is_refused() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A program that was just started keeps a released lock for an instant.
+#[test]
+fn a_lock_that_is_gone_a_moment_later_refuses_nothing() {
+    let dir = scratch("moment");
+    let (m, ws) = sample();
+    drop(WorkspaceFolder::create(&dir, ws.project()).expect("create"));
+    let lock = File::open(dir.join(".aegis.lock")).expect("lock file");
+    lock.try_lock().expect("free");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        drop(lock);
+    });
+    WorkspaceFolder::open(&dir, m).expect("opens");
+    release.join().expect("released");
+    let _ = fs::remove_dir_all(&dir);
+}

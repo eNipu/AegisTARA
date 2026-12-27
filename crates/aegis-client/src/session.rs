@@ -2303,12 +2303,8 @@ impl<P: CredentialProvider> Actor<P> {
 
     fn begin_edit(&mut self) {
         if !self.engine_ok() {
-            let reason = self.engine_incompatibility().map_or_else(
-                || {
-                    Phrase::Fixed(
-                        "Editing is off because this app is incompatible with the server.",
-                    )
-                },
+            let reason = self.engine_incompatibility().map_or(
+                Phrase::Fixed("Editing is off because this app is incompatible with the server."),
                 |e| e.phrase(),
             );
             self.notice(Severity::Warning, reason);

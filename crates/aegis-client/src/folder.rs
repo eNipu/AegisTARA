@@ -6,6 +6,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use aegis_model::{
     MAX_PROJECT_FILE_BYTES, MAX_WORKSPACE_FILE_BYTES, MAX_WORKSPACE_FILES, Methodology, Project,
@@ -639,11 +640,16 @@ fn take_lock(root: &Path) -> Result<File, FolderError> {
         .truncate(false)
         .open(root.join(LOCK))
         .map_err(io_at(LOCK))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(FolderError::Locked { path: shown(root) }),
-        Err(TryLockError::Error(e)) => Err(io_at(LOCK)(e)),
+    // A program that is just being started holds a copy of every open file for
+    // an instant, a lock released meanwhile included. So try for 0.1 seconds.
+    for _ in 0..10 {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+            Err(TryLockError::Error(e)) => return Err(io_at(LOCK)(e)),
+        }
     }
+    Err(FolderError::Locked { path: shown(root) })
 }
 
 fn skipped(name: &str) -> bool {

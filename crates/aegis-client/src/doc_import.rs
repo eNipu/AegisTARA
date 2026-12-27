@@ -1,5 +1,5 @@
-//! Document import (DOCX, born-digital PDF, and Markdown → canonical Markdown +
-//! RAG chunks) powered by `weavon` (D45, job 237).
+//! Document import (DOCX, born-digital PDF, and Markdown → canonical Markdown)
+//! powered by `weavon` (D45, job 237).
 //!
 //! All inputs are treated as untrusted and bounded by [`MAX_DOC_IMPORT_BYTES`]
 //! (standard R3) on top of Weavon's internal work limits.
@@ -27,13 +27,11 @@ pub enum ImportFormat {
     Markdown,
 }
 
-/// Result of converting an external document into Markdown and RAG chunks.
+/// Result of converting an external document into Markdown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportedDocument {
     /// Clean canonical Markdown ready for element descriptions or item definition.
     pub markdown: String,
-    /// Heading-aware RAG chunks extracted via `weavon::rag::chunk_document`.
-    pub chunks: Vec<String>,
     /// Non-fatal diagnostics (e.g. scanned PDF pages or structural lint warnings).
     pub diagnostics: Vec<String>,
     /// Count of PDF pages that contained no extractable text (`SCANNED_PAGE`).
@@ -203,17 +201,8 @@ fn write_markdown(doc: &Pandoc, ctx: &mut weavon::Context) -> Result<String, Phr
     Ok(out)
 }
 
-fn extract_chunks(doc: &Pandoc, ctx: &mut weavon::Context) -> Vec<String> {
-    let mut cleaned = doc.clone();
-    weavon::rag::clean_ast_for_llm(&mut cleaned, None);
-    match weavon::rag::chunk_document(&cleaned, &weavon::rag::ChunkOptions::default(), ctx) {
-        Ok(chunks) => chunks.into_iter().map(|c| c.markdown).collect(),
-        Err(_) => Vec::new(),
-    }
-}
-
-/// Converts untrusted `bytes` of `format` into clean canonical Markdown and
-/// heading-aware RAG chunks using Weavon (D45).
+/// Converts untrusted `bytes` of `format` into clean canonical Markdown using
+/// Weavon (D45).
 ///
 /// # Errors
 ///
@@ -238,7 +227,7 @@ pub fn import_document_bytes(
         ImportFormat::Markdown => "markdown",
     });
 
-    let (doc, markdown, mut diagnostics, scanned_pages) = match format {
+    let (markdown, mut diagnostics, scanned_pages) = match format {
         ImportFormat::Docx => {
             let reader = weavon::formats::reader("docx").ok_or(NO_CONVERTER)?;
             let mut doc = match reader {
@@ -258,7 +247,7 @@ pub fn import_document_bytes(
                 .iter()
                 .map(|d| format!("{}: {}", d.code, d.message))
                 .collect();
-            (doc, md, diags, 0usize)
+            (md, diags, 0usize)
         }
         ImportFormat::Pdf => {
             let mut doc =
@@ -273,30 +262,21 @@ pub fn import_document_bytes(
             }
             plain_tables(&mut doc);
             let md = write_markdown(&doc, &mut ctx)?;
-            (doc, md, diags, scanned)
+            (md, diags, scanned)
         }
         ImportFormat::Markdown => {
             let text = std::str::from_utf8(bytes).map_err(|e| invalid("Markdown", &e))?;
             // Tidying is a courtesy: where it could change the meaning, the
             // text comes in as it is.
             let formatted = format_markdown_text(text).unwrap_or_else(|_| text.to_owned());
-            let reader = weavon::formats::text_reader("markdown").ok_or(NO_CONVERTER)?;
-            let doc = reader
-                .read(
-                    &weavon::Sources::from_text(&formatted),
-                    &reader_opts,
-                    &mut ctx,
-                )
-                .map_err(|e| invalid("Markdown", &e))?;
             let diags = lint_markdown_text(&formatted)
                 .into_iter()
                 .map(|d| format!("{}: {}", d.code, d.message))
                 .collect();
-            (doc, formatted, diags, 0usize)
+            (formatted, diags, 0usize)
         }
     };
 
-    let chunks = extract_chunks(&doc, &mut ctx);
     if scanned_pages > 0 {
         diagnostics.push(format!(
             "{scanned_pages} scanned PDF page(s) had no extractable text"
@@ -305,7 +285,6 @@ pub fn import_document_bytes(
 
     Ok(ImportedDocument {
         markdown,
-        chunks,
         diagnostics,
         scanned_pages,
     })

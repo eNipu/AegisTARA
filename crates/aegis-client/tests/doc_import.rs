@@ -34,7 +34,6 @@ fn a_text_that_cannot_be_tidied_is_imported_as_it_is() {
     assert!(format_markdown_text(text).is_err(), "still refused");
     let imported = import_document_bytes(ImportFormat::Markdown, text.as_bytes()).expect("imports");
     assert_eq!(imported.markdown, text);
-    assert!(imported.chunks.concat().contains("together"));
 }
 
 #[test]
@@ -72,7 +71,18 @@ fn docx_export_and_import_roundtrip_preserves_en_and_ja_content() {
     assert!(imported.markdown.contains("ブレーキECU"));
     assert!(imported.markdown.contains("ファームウェア改ざん防止"));
     assert!(imported.markdown.contains("CAN-FD Spoofing"));
-    assert!(!imported.chunks.is_empty(), "RAG chunks extracted");
+}
+
+/// Twice the brackets took four times as long: minutes for a text like this.
+#[test]
+fn many_open_brackets_do_not_stall_an_import() {
+    let start = std::time::Instant::now();
+    for open in ["[", "![", "[^", "[a]("] {
+        let text = open.repeat(400_000 / open.len());
+        let _ = import_document_bytes(ImportFormat::Markdown, text.as_bytes());
+        let _ = lint_markdown_text(&text);
+    }
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
 
 #[test]
@@ -162,8 +172,7 @@ fn formatting_and_importing_text_changes_no_content() {
     assert_eq!(format_markdown_text(text).expect("formats"), text, "HTML");
     let text = text.replace("<br> ", "");
     let imported = import_document_bytes(ImportFormat::Markdown, text.as_bytes()).expect("imports");
-    for out in [&imported.markdown, &imported.chunks.concat()] {
-        assert!(out.contains("CAN_RX_Buffer needs 5 V now"), "{out}");
-        assert!(out.contains("| 1   | 2   |"), "{out}");
-    }
+    let out = imported.markdown;
+    assert!(out.contains("CAN_RX_Buffer needs 5 V now"), "{out}");
+    assert!(out.contains("| 1   | 2   |"), "{out}");
 }
