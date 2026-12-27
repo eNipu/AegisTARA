@@ -1,6 +1,6 @@
 //! Folder-backed ProjectStore conformance and recovery tests.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

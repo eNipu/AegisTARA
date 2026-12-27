@@ -1,7 +1,7 @@
 //! Public plugin API tests (INT-07, D20, D36): scoped service account tokens,
 //! admin RPC lifecycle, audit logging, and the GitHub Issues mirror bridge.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

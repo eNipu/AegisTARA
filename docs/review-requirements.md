@@ -93,11 +93,11 @@ tools/deny-fixtures/run.sh         # license policy fixtures
 docker run -d --name pg -e POSTGRES_USER=aegis -e POSTGRES_PASSWORD=aegis \
   -e POSTGRES_DB=aegis_test -p 5432:5432 postgres:16
 AEGIS_TEST_DATABASE_URL=postgres://aegis:aegis@127.0.0.1:5432/aegis_test \
-  cargo test -p aegis-server --test postgres
+  cargo test -p aegis-server --test all postgres::
 
 # Optional: a TLS-only database for the TLS test
 AEGIS_TEST_TLS_DATABASE_URL=postgres://aegis:aegis@localhost:5433/aegis_test \
-  cargo test -p aegis-server --test postgres tls
+  cargo test -p aegis-server --test all postgres::tls
 
 # Screenshots of every page and the login screens
 cargo test -p aegis-shell
@@ -345,7 +345,7 @@ What each added job needs from each review, besides the lists above.
 - [ ] 047: the numbers mark in the project header at 1100 px width.
 - [ ] 049: the event table columns and the tab buttons.
 - [ ] 050: open `target/report-samples/tara-report.pdf` (made by
-      `cargo test -p aegis-client --test pages`) and check page 1 to the end.
+      `cargo test -p aegis-client --test all pages::`) and check page 1 to the end.
 
 ---
 

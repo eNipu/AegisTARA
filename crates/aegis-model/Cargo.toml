@@ -6,6 +6,12 @@ rust-version.workspace = true
 publish.workspace = true
 description = "AegisTARA domain model: arena-based attack trees with typed IDs."
 license.workspace = true
+# All in one program, see tests/all.rs.
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 serde.workspace = true

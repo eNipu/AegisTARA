@@ -204,7 +204,7 @@ the overhead is in the fold and the result allocation, as expected.
 From `crates/aegis-model/`:
 
 ```
-cargo test --test explain             # derivations, ties, state machine, explain, why_path, naive agreement
+cargo test --test all explain::             # derivations, ties, state machine, explain, why_path, naive agreement
 cargo test --lib kept_matches_plain   # built-in *_kept equal the plain methods
 cargo test --lib derivation_size      # Derivation <= 8 bytes
 cargo bench --bench eval              # before and after medians

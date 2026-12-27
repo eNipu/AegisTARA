@@ -4,7 +4,7 @@
 //! blank-actor refusal, the removal guard, and op log and snapshot round
 //! trips with untrusted input.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

@@ -2,7 +2,7 @@
 //! controls, goals and claims it uses, with exact inverses, in the snapshot,
 //! the op log and workspace files, and `system_use` counts them (210a).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

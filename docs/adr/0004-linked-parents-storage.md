@@ -187,7 +187,7 @@ From `crates/aegis-model/`:
 ```
 cargo bench --bench parents_memory   # Markdown memory table, exits non-zero if (a) or (b) fails
 cargo bench --bench parents_time     # divan tree: link and parents_all, plus attack_tree_link_1000
-cargo test --test parents_storage    # the stores agree with each other and with AttackTree
+cargo test --test all parents_storage::    # the stores agree with each other and with AttackTree
 cargo test --benches                 # both benches, every case once (smoke test)
 ```
 

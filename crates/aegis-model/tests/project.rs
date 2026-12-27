@@ -3,7 +3,7 @@
 //! integrity, inverse round trips, deterministic order, and errors that
 //! never contain names.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

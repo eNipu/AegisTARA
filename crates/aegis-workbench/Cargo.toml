@@ -6,6 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 description = "AegisTARA workbench: the GPUI window over the client core."
 license.workspace = true
+# All in one program, see tests/all.rs.
+autotests = false
 
 [lib]
 path = "src/lib.rs"
@@ -13,6 +15,10 @@ path = "src/lib.rs"
 [[bin]]
 name = "aegis-workbench"
 path = "src/main.rs"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 aegis-canvas.workspace = true

@@ -2,7 +2,7 @@
 //! out, with an exact inverse, in the snapshot, the op log and workspace
 //! files (119b).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

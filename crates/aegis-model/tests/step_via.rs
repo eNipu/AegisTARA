@@ -1,7 +1,7 @@
 //! Attack step "through" item and attack type (jobs 122, CFG-01 and CFG-02):
 //! the rules of the two ops, what blocks removals, and the store round trip.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

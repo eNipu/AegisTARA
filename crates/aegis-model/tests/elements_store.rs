@@ -1,6 +1,6 @@
 //! Generic elements in the `aegis-project` snapshot and in workspace files.
 
-mod common;
+use crate::common;
 
 use std::fmt;
 use std::sync::Arc;

@@ -7,7 +7,7 @@
 //! `write_pack` output, and the vocabulary itself (moved here from the
 //! unit tests of `iso21434.rs`).
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

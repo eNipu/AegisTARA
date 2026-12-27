@@ -4,9 +4,8 @@
 //! restores the previous project; all inverses in reverse give an empty
 //! project.
 
-mod common;
-#[path = "common/fragment_oracle.rs"]
-mod fragment_oracle;
+use crate::common;
+use crate::fragment_oracle;
 
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestRunner};

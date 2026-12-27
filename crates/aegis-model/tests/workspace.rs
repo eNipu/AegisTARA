@@ -1,6 +1,6 @@
 //! `Project::to_workspace_files`: layout, determinism, small diffs.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

@@ -1,6 +1,6 @@
 //! End-to-end tests: a real gRPC server on a loopback port, real clients.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

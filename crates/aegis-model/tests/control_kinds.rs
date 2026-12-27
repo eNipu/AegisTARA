@@ -1,6 +1,6 @@
 //! Setting presets (control kinds) in a methodology definition (CFG-06).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

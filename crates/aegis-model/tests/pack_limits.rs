@@ -6,7 +6,7 @@
 //! Over-cap packs are built by breaking a valid definition and writing it
 //! with `write_pack`, which does not validate.
 
-mod common;
+use crate::common;
 
 use std::io::Read;
 use std::sync::Arc;

@@ -202,6 +202,6 @@ From `crates/aegis-model/`:
 
 ```
 cargo bench --bench eval    # evaluate_max_min and topological_order_only at both sizes
-cargo test --test eval      # values, order, exactly-once, ladder, errors, naive agreement
+cargo test --test all eval::      # values, order, exactly-once, ladder, errors, naive agreement
 cargo test --benches        # every bench once (smoke test)
 ```

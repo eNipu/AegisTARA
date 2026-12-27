@@ -2,7 +2,7 @@
 //! systems it belongs to or is used by, from the links the project already
 //! has.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

@@ -2,7 +2,7 @@
 //! methodology, keys only on disk, the golden v1 files, op log sequencing,
 //! framing and header errors, and errors that never contain names.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

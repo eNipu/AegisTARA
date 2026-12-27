@@ -6,6 +6,12 @@ rust-version.workspace = true
 publish.workspace = true
 description = "AegisTARA client core: optimistic editing, undo, sync, and the view model. No UI toolkit."
 license.workspace = true
+# All in one program, see tests/all.rs.
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 aegis-auth.workspace = true

@@ -1,7 +1,7 @@
 //! `Project::from_workspace_files` on hostile input: caps, path rules,
 //! refusals, and which file an error names.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

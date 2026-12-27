@@ -18,8 +18,6 @@
 //!   permutations of settings/mitigations/via/attack-type ops, and incremental
 //!   `ProjectEvalCache` agreement with full evaluation.
 
-mod common;
-
 use std::sync::Arc;
 
 use aegis_model::{

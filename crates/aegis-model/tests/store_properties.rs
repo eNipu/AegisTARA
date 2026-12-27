@@ -3,7 +3,7 @@
 //! (AC7), replay from a log and from a snapshot plus a log tail (AC8), and
 //! hostile input that must never panic (AC13).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

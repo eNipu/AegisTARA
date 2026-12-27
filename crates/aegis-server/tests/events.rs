@@ -2,7 +2,7 @@
 //! exports, admin actions) through `ListEvents`. Password login server, real
 //! authentication layer, over loopback.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

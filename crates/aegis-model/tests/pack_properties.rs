@@ -2,7 +2,7 @@
 //! round-trips through `write_pack` and `read_pack` (AC7), and hostile
 //! input never panics (AC12).
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

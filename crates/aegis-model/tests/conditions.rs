@@ -2,8 +2,6 @@
 //! round-trips and diff. Conditions have no snapshot fields in this slice, so
 //! inverse checks compare `save()` bytes (L06) as well as the in-memory state.
 
-mod common;
-
 use std::sync::Arc;
 
 use aegis_model::{
