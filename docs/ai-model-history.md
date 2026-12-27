@@ -83,11 +83,16 @@ stays in `tools/aegis-ai`.
 **Gear 2, tuning a very small language model (135M to 500M) on attack trees: never measured.** The
 scripts exist, no result does. Frozen.
 
+**Inkling-2-Mini, untuned: ideas just as good, but too slow.** On 66 questions (2026-12-27) it answered 49 within
+the four minutes the app waits; on those it found as many hidden entries as the 35B (56 of 99 each), and its ideas
+were rated as good. It must think before it answers, which takes more than three times as long: 104 seconds for an
+answer instead of 31. With thinking switched off it gives no usable answer. On a faster machine it would be worth another
+look, best together with the 35B: each finds entries the other misses.
+
 **Not measured at all:**
 
 - **A cloud model** (Claude, for example). It needs an account and sends the customer's analysis out of
   the company, so it is the owner's decision. It may well be better than the 35B; we do not know.
-- **Inkling-2-Mini**, which is on the owner's machine. Nothing here says it is worse.
 - Other models named in `tools/assist-model/README.md` (Gemma, Phi, Granite, Ministral). They are of
   the small size that did not do well here.
 

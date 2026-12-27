@@ -334,8 +334,12 @@ impl ExplorerPanel {
             ExplorerKey::Element(_, _, sel) => self.base_mark(sel),
             _ => None,
         };
-        let menu = (self.selected == Some(r.key))
-            .then(|| SharedString::from(word("explorer-row-menu", cx)));
+        let picked = (self.selected == Some(r.key)).then(|| {
+            let beside =
+                |rows: &[ExplorerRow]| rows.iter().filter(|o| o.parent == r.parent).count();
+            let place = (beside(&self.rows[..=ix]), beside(&self.rows));
+            (SharedString::from(word("explorer-row-menu", cx)), place)
+        });
         let (inherited, overridden) = self.base_counts(r.key);
         let subtotals = [
             ("base-count-inherited", inherited),
@@ -348,7 +352,7 @@ impl ExplorerPanel {
             Some(words.tr_with(key, &[("count", &count.to_string())]))
         })
         .collect();
-        row(ix, r, menu, base, subtotals, t, &self.workbench)
+        row(ix, r, picked, base, subtotals, t, &self.workbench)
     }
 
     fn base_folder(&self, cx: &Context<Self>) -> Option<Div> {
@@ -570,19 +574,20 @@ fn row_menu(
 }
 
 /// One explorer line: chevron, icon, label, link mark, base mark, system square,
-/// lint dot, count and, on the selected line, the button of its menu, which
-/// is called `menu`.
+/// lint dot, count and, on the selected line, the button of its menu. `picked`
+/// is what that button is called, and which of how many lines beside each other
+/// this is; a screen reader reads out the selected line only.
 fn row(
     ix: usize,
     r: &ExplorerRow,
-    menu: Option<SharedString>,
+    picked: Option<(SharedString, (usize, usize))>,
     base: Option<BaseMark>,
     subtotals: Vec<String>,
     t: &Tokens,
     wb: &WeakEntity<Workbench>,
 ) -> impl IntoElement + use<> {
     let key = r.key;
-    let selected = menu.is_some();
+    let selected = picked.is_some();
     let (menu_wb, more_wb, pick) = (wb.clone(), wb.clone(), wb.clone());
     let ink = color(&t.ink);
     let grey = color(&t.line_strong);
@@ -662,7 +667,11 @@ fn row(
         .aria_level(usize::from(r.depth) + 1)
         .aria_selected(selected)
         .when(r.has_children, |d| d.aria_expanded(r.expanded))
-        .when(selected, |d| d.aria_active_descendant())
+        .when_some(picked.as_ref(), |d, (_, (at, of))| {
+            d.aria_active_descendant()
+                .aria_position_in_set(*at)
+                .aria_size_of_set(*of)
+        })
         .flex()
         .items_center()
         .gap_1()
@@ -697,7 +706,7 @@ fn row(
                 .child(text)
         }))
         .children(count)
-        .children(menu.map(|name| {
+        .children(picked.map(|(name, _)| {
             Button::new("explorer-row-menu")
                 .ghost()
                 .xsmall()

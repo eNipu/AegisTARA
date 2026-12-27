@@ -177,6 +177,18 @@ fn the_cell_and_the_node_in_use_are_read_out(cx: &mut TestAppContext) {
     assert_eq!(hear(&wb, vcx).names("GridCell"), cells);
     let rows = heard.names("TreeItem");
     assert!(rows.contains(&"Harms, 8".to_owned()), "{rows:?}");
+    let controls = ExplorerKey::Folder(Owner::Project, Folder::Controls);
+    wb.update_in(vcx, |w, _, cx| w.select(controls, cx));
+    let heard = hear(&wb, vcx);
+    let (_, picked) = heard
+        .nodes()
+        .find(|(_, n)| n["aria"]["role"] == "TreeItem" && n["aria"]["selected"] == true)
+        .expect("the selected row");
+    let place = (
+        &picked["aria"]["position_in_set"],
+        &picked["aria"]["size_of_set"],
+    );
+    assert_eq!(place, (&2.into(), &6.into()), "{}", heard.name(picked));
 
     let (tree, root) = vcx.read_entity(&wb, |w, _| first_tree(w.workspace().project()));
     let tab = wb.update_in(vcx, |w, window, cx| {

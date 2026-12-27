@@ -96,7 +96,6 @@ tree-summary = { $nodes } nodes. { $Pack-feasibility } at the root: { $feasibili
 tree-caption = Attack tree
 tree-overview-caption = Overview of the whole tree. Detail panels follow.
 tree-detail-caption = Detail: row { $row } of { $rows }, column { $col } of { $cols }
-tree-omitted = { $count } more detail panels are not drawn. The outline below lists every node.
 
 # Risk register sheet and workbook (XLSX).
 sheet-overview = Overview
@@ -126,7 +125,6 @@ classification-none = (none)
 classification-internal = Internal
 classification-confidential = Confidential
 classification-secret = Secret
-approver = Approver
 approvers = Approvers
 revision = Revision
 document-id = Document ID
@@ -352,7 +350,6 @@ explorer-problems = Problems
 # Workbench window (job 182)
 workbench-overview = Overview
 workbench-inspector-empty = Select an element to see its details.
-workbench-bottom-empty = Problems, changes and task output appear here in a later version.
 workbench-status-unsaved = Sample project in memory: changes are not saved.
 workbench-status-saved = Saved
 workbench-status-changed = Unsaved changes
@@ -853,7 +850,6 @@ workbench-what-if-apply = Apply
 workbench-what-if-discard = Discard
 workbench-what-if-pick = Pick a change to see its effect.
 workbench-what-if-none = No risk would change.
-workbench-what-if-change = Change
 what-if-controls = Security controls
 inspector-if-off = If switched off
 inspector-switch-off = Switch off
@@ -1256,7 +1252,6 @@ risk-why = { $what }: { $risk } = { $category } impact "{ $damage }" ({ $level }
 risk-why-missing = { $what }: cannot be computed yet. It needs a { $pack-feasibility } (an attack tree or a direct rating) and at least one rated { $pack-damage-scenario }.
 risk-why-unlinked = { $what }: no rated { $pack-damage-scenario } is linked.
 risk-why-tree-decides = The attack tree decides the { $pack-feasibility }; the direct rating is kept but not used.
-step-capped = Step "{ $step }" is capped at { $level } by { $control }.
 step-capped-here = Step "{ $step }" is capped at { $level } by { $control } (on this step).
 step-capped-from = Step "{ $step }" is capped at { $level } by { $control } (from { $from }).
 step-capped-bypass = Step "{ $step }" is capped at bypass { $level } by { $control }.

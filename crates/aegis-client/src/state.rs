@@ -661,6 +661,21 @@ pub struct ViewModel {
     pub membership_error: Option<String>,
 }
 
+/// The find filter as the window shows it (UI-16).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FindView {
+    /// The text as typed.
+    pub text: String,
+    /// The text is a regular expression.
+    pub regex: bool,
+    /// Why nothing can match (an invalid or oversized expression).
+    pub error: Option<crate::find::FindError>,
+    /// Rows shown on the page.
+    pub shown: usize,
+    /// Rows the page has without the filter.
+    pub total: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use aegis_proto::LicenseInfo;
@@ -753,19 +768,4 @@ mod tests {
         assert_eq!(at(105, State::Grace).map(|r| r.0), Some(Severity::Warning));
         assert_eq!(at(130, State::Expired).map(|r| r.0), Some(Severity::Error));
     }
-}
-
-/// The find filter as the window shows it (UI-16).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FindView {
-    /// The text as typed.
-    pub text: String,
-    /// The text is a regular expression.
-    pub regex: bool,
-    /// Why nothing can match (an invalid or oversized expression).
-    pub error: Option<crate::find::FindError>,
-    /// Rows shown on the page.
-    pub shown: usize,
-    /// Rows the page has without the filter.
-    pub total: usize,
 }

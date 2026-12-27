@@ -1,6 +1,6 @@
 # Security review
 
-- Last review: 2026-12-27, files that come from outside (SEC-20, SEC-21)
+- Last review: 2026-12-27, files that come from outside (SEC-20 to SEC-22)
 - Before that: 2026-12-26, the whole product before release 1.0 (SEC-13 to
   SEC-19), and 2026-10-26 (SEC-01 to SEC-12)
 - Result: no open finding that blocks the release. No secret was found in the
@@ -31,6 +31,7 @@ build action is pinned to one exact version.
 |---|---|---|---|
 | SEC-20 | Medium | An SVG figure with a colour such as `#é1234` closed the app when somebody exported a PDF, and a PNG that claims a huge size closed it on Linux, where the system refuses such a request for memory (macOS grants it, so the first round of tests did not see it). A figure can come from anybody who may edit the project | Pictures are checked before they are drawn: size (from the header, before anything is decoded), number of elements with every copy written out, layers. SVG is drawn by the `resvg` library without files, addresses or pictures inside the picture. A picture that cannot be drawn leaves a line of text and never stops the export |
 | SEC-21 | Medium | The app told the server how confidential a project is before it asked the language model. A changed app could have sent a restricted project to a model outside the company | The server keeps that setting; only an administrator can change it, and every project starts as restricted |
+| SEC-22 | Low | A Markdown file with very many opening brackets in a row kept an import busy: a second for 28 KB, and four times as long for twice the length. The window stayed usable, but one processor core did not | The step that took the time prepared the text for a use the app does not have; it is gone. Test: `many_open_brackets_do_not_stall_an_import` |
 
 ## Findings of 2026-12-26
 

@@ -137,8 +137,8 @@ impl Terms {
         let words = match language {
             Language::Ja => [
                 "損害",
-                "損害シナリオ",
-                "損害シナリオ",
+                "ダメージシナリオ",
+                "ダメージシナリオ",
                 "実現可能性",
                 "目標",
                 "目標",
