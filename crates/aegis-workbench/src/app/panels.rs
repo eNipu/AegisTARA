@@ -14,18 +14,22 @@ use aegis_model::library::LibraryPack;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    Keystroke, MouseButton, ParentElement as _, Render, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    Keystroke, ListState, MouseButton, ParentElement as _, Render, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, list, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::kbd::Kbd;
 use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex};
+use gpui_component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 
 use super::color;
 use super::icons::{explorer_row_icon, lucide_icon};
-use super::widgets::{HoldsKeyboard as _, Pressable as _, said};
+use super::widgets::{
+    HoldsKeyboard as _, Pressable as _, ROW_HEIGHT, fit_rows, reveal_row, rows_in_view, said,
+};
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
 
@@ -181,6 +185,8 @@ pub struct ExplorerPanel {
     filter: Entity<InputState>,
     mode: ExplorerMode,
     rows: Vec<ExplorerRow>,
+    /// Which of the rows, and the Base library below them, are in view.
+    list: ListState,
     selected: Option<ExplorerKey>,
     base_marks: Arc<HashMap<Selection, BaseMark>>,
     base_counts: HashMap<ExplorerKey, (usize, usize)>,
@@ -206,6 +212,7 @@ impl ExplorerPanel {
             filter,
             mode: ExplorerMode::Project,
             rows: Vec::new(),
+            list: rows_in_view(),
             selected: None,
             base_marks: Arc::default(),
             base_counts: HashMap::new(),
@@ -229,6 +236,12 @@ impl ExplorerPanel {
     ) {
         self.mode = mode;
         self.rows = rows;
+        fit_rows(&self.list, self.rows.len() + 1);
+        if self.selected != selected
+            && let Some(ix) = self.rows.iter().position(|r| Some(r.key) == selected)
+        {
+            reveal_row(&self.list, ix, ROW_HEIGHT);
+        }
         self.selected = selected;
         cx.notify();
     }
@@ -308,6 +321,34 @@ impl ExplorerPanel {
     /// Selected system template in the Base folder.
     pub fn base_selection(&self) -> Option<usize> {
         self.base_selected
+    }
+
+    /// Row `ix` of the Explorer.
+    fn line(&self, ix: usize, r: &ExplorerRow, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let t = if cx.theme().is_dark() {
+            &self.dark
+        } else {
+            &self.light
+        };
+        let base = match r.key {
+            ExplorerKey::Element(_, _, sel) => self.base_mark(sel),
+            _ => None,
+        };
+        let menu = (self.selected == Some(r.key))
+            .then(|| SharedString::from(word("explorer-row-menu", cx)));
+        let (inherited, overridden) = self.base_counts(r.key);
+        let subtotals = [
+            ("base-count-inherited", inherited),
+            ("base-count-overridden", overridden),
+        ]
+        .into_iter()
+        .filter(|&(_, count)| count > 0)
+        .filter_map(|(key, count)| {
+            let words = &self.workbench.upgrade()?.read(cx).catalog;
+            Some(words.tr_with(key, &[("count", &count.to_string())]))
+        })
+        .collect();
+        row(ix, r, menu, base, subtotals, t, &self.workbench)
     }
 
     fn base_folder(&self, cx: &Context<Self>) -> Option<Div> {
@@ -697,28 +738,13 @@ impl Render for ExplorerPanel {
         } else {
             &self.light
         };
-        let workbench = self.workbench.upgrade();
-        let catalog = workbench.as_ref().map(|w| &w.read(cx).catalog);
-        let menu_label =
-            catalog.map_or_else(SharedString::default, |c| c.tr("explorer-row-menu").into());
-        let rows = self.rows.iter().enumerate().map(|(ix, r)| {
-            let base = match r.key {
-                ExplorerKey::Element(_, _, sel) => self.base_mark(sel),
-                _ => None,
-            };
-            let menu = (self.selected == Some(r.key)).then(|| menu_label.clone());
-            let (inherited, overridden) = self.base_counts(r.key);
-            let subtotals = [
-                ("base-count-inherited", inherited),
-                ("base-count-overridden", overridden),
-            ]
-            .into_iter()
-            .filter(|&(_, count)| count > 0)
-            .filter_map(|(key, count)| {
-                Some(catalog?.tr_with(key, &[("count", &count.to_string())]))
-            })
-            .collect();
-            row(ix, r, menu, base, subtotals, t, &self.workbench)
+        let rows = cx.processor(|p, ix: usize, _, cx| {
+            let row = v_flex().w_full();
+            match p.rows.get(ix) {
+                Some(r) => row.child(p.line(ix, r, cx)),
+                None => row.children(p.base_folder(cx)),
+            }
+            .into_any_element()
         });
         let wb = self.workbench.clone();
         let filter_entity = self.filter.clone();
@@ -730,8 +756,6 @@ impl Render for ExplorerPanel {
             .holds_keyboard(&self.focus_handle)
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .py_1()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|p, _, window, cx| window.focus(&p.focus_handle, cx)),
@@ -748,8 +772,7 @@ impl Render for ExplorerPanel {
                     });
                 }
             })
-            .children(rows)
-            .children(self.base_folder(cx));
+            .child(list(self.list.clone(), rows).size_full().py_1());
         let is_dark = cx.theme().is_dark();
         let muted = color(&t.ink_muted);
         let hover_util = color(&t.raised);

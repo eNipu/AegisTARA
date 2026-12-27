@@ -95,9 +95,61 @@ impl StatusSnapshot {
         tree_zoom: Option<u32>,
         previous_risks: &[RiskPill],
     ) -> Self {
-        let project = workspace.project();
-        let methodology = project.methodology().label().to_owned();
-        let location = match folder_label {
+        Self::counted(workspace, catalog).with_window(
+            catalog,
+            folder_label,
+            unsaved,
+            read_only,
+            picked_hint,
+            table,
+            tree_zoom,
+            previous_risks,
+        )
+    }
+
+    /// What the project alone decides: the risks, the problems and the
+    /// attacker filter. Time O(project size), so the window keeps it for as
+    /// long as the project does not change.
+    pub(super) fn counted(workspace: &Workspace, catalog: &Catalog) -> Self {
+        let ov = overview_words(workspace, &SystemView::all(), catalog);
+        let ap = attacker_profile_view(workspace, catalog);
+        let pill = |c: aegis_client::pages::Count| RiskPill {
+            label: c.label,
+            count: c.count,
+            delta: 0,
+            tone: c.tone,
+        };
+        let shown = |c: &aegis_client::pages::Count| c.tone != Tone::Unrated || c.count > 0;
+        Self {
+            location: String::new(),
+            methodology: workspace.project().methodology().label().to_owned(),
+            unsaved: false,
+            read_only: None,
+            attacker_excluded: ap.excluded_total,
+            attacker_filtered: !ap.is_default,
+            picked_hint: None,
+            risk_pills: ov.residual.into_iter().filter(shown).map(pill).collect(),
+            errors: ov.errors,
+            warnings: ov.warnings,
+            table: None,
+            tree_zoom: None,
+        }
+    }
+
+    /// These counts in the window as it is now.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn with_window(
+        mut self,
+        catalog: &Catalog,
+        folder_label: Option<String>,
+        unsaved: bool,
+        read_only: Option<String>,
+        picked_hint: Option<String>,
+        table: Option<TableTelemetry>,
+        tree_zoom: Option<u32>,
+        previous_risks: &[RiskPill],
+    ) -> Self {
+        self.location = match folder_label {
             None => catalog.tr("workbench-status-unsaved"),
             Some(path) => {
                 let state = if unsaved {
@@ -108,42 +160,20 @@ impl StatusSnapshot {
                 format!("{path} · {}", catalog.tr(state))
             }
         };
-        let ov = overview_words(workspace, &SystemView::all(), catalog);
-        let ap = attacker_profile_view(workspace, catalog);
-        let risk_pills = ov
-            .residual
-            .into_iter()
-            .filter(|c| c.tone != Tone::Unrated || c.count > 0)
-            .map(|c| {
-                let prev = previous_risks
-                    .iter()
-                    .find(|p| p.label == c.label && p.tone == c.tone)
-                    .map_or(c.count, |p| p.count);
-                let delta = isize::try_from(c.count)
-                    .unwrap_or(isize::MAX)
-                    .saturating_sub(isize::try_from(prev).unwrap_or(isize::MAX));
-                RiskPill {
-                    label: c.label,
-                    count: c.count,
-                    delta,
-                    tone: c.tone,
-                }
-            })
-            .collect();
-
+        for pill in &mut self.risk_pills {
+            let same = |p: &&RiskPill| p.label == pill.label && p.tone == pill.tone;
+            if let Some(before) = previous_risks.iter().find(same) {
+                let count = |n| isize::try_from(n).unwrap_or(isize::MAX);
+                pill.delta = count(pill.count).saturating_sub(count(before.count));
+            }
+        }
         Self {
-            location,
-            methodology,
             unsaved,
             read_only,
-            attacker_excluded: ap.excluded_total,
-            attacker_filtered: !ap.is_default,
             picked_hint,
-            risk_pills,
-            errors: ov.errors,
-            warnings: ov.warnings,
             table,
             tree_zoom,
+            ..self
         }
     }
 }

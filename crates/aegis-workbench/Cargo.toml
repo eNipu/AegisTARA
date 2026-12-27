@@ -35,6 +35,7 @@ tracing-subscriber.workspace = true
 aegis-auth.workspace = true
 aegis-license = { workspace = true, features = ["issuer"] }
 tokio-stream.workspace = true
+uuid.workspace = true
 
 # GPUI runs on macOS and Windows only (job 182, ADR 0066).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]

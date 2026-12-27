@@ -19,6 +19,10 @@ changes are in [docs/adr](docs/adr).
   page and takes you into it, Tab reaches every button, and a ring shows where you are.
   VoiceOver, Narrator and others get the rows, the table cells with their column and the
   steps of an attack tree with their rating.
+- **Large projects feel like small ones.** With 2,000 threats, choosing an entry, an arrow key
+  or an edit answered after 0.2 to 0.6 seconds; now after less than 0.05. The header of a
+  table stays in place while you scroll, the arrow keys scroll along, and the Explorer shows
+  the row of the page you open.
 - The icons above and below the Explorer have names. Fixed: the keyboard icon did nothing;
   it now shows the shortcuts.
 - Fixed: choosing a step from the problems list or a link, while its attack tree was already

@@ -689,6 +689,7 @@ impl TableTab {
                 } else {
                     self.selection = Some(GridSelection::single(0, 0));
                 }
+                self.reveal_active();
                 self.sync_workbench_selection(cx);
                 cx.notify();
                 true

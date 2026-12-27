@@ -18,9 +18,9 @@ use aegis_model::SuggestionId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EntityId, FocusHandle,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Render, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
+    Hsla, InteractiveElement as _, IntoElement, ListState, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Render, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, list, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::tooltip::Tooltip;
@@ -35,7 +35,8 @@ use super::review_state::OpenTargets;
 use super::status_bar::TableTelemetry;
 use super::table_edit::ActiveEditor;
 use super::widgets::{
-    HoldsKeyboard as _, Pressable as _, breadcrumb_bar, pill_box, said, speaking, tone_pill_colors,
+    HoldsKeyboard as _, Pressable as _, ROW_HEIGHT, breadcrumb_bar, fit_rows, pill_box, reveal_row,
+    rows_in_view, said, speaking, tone_pill_colors,
 };
 use super::workbench::Workbench;
 use crate::theme::{Tokens, dark, light};
@@ -139,6 +140,8 @@ pub struct TableTab {
     pub(super) suggestion_branch: Option<SuggestionId>,
     pub(super) suggestion_rows: Vec<SuggestionRow>,
     pub(super) filtered_indices: Vec<usize>,
+    /// Which of them are in view.
+    list: ListState,
     pub(super) selection: Option<GridSelection>,
     pub(super) editor: Option<ActiveEditor>,
     pub(super) chooser_open: bool,
@@ -228,6 +231,7 @@ impl TableTab {
             suggestion_branch: None,
             suggestion_rows: Vec::new(),
             filtered_indices,
+            list: rows_in_view(),
             selection: None,
             editor: None,
             chooser_open: false,
@@ -500,7 +504,17 @@ impl TableTab {
     pub fn set_selection(&mut self, sel: Option<GridSelection>, cx: &mut Context<Self>) {
         self.selection = sel;
         self.clamp_selection();
+        self.reveal_active();
         cx.notify();
+    }
+
+    /// Scrolls to the active row.
+    pub(super) fn reveal_active(&self) {
+        if let Some(sel) = self.selection {
+            fit_rows(&self.list, self.filtered_indices.len());
+            // Links may take a second line.
+            reveal_row(&self.list, sel.active_row, ROW_HEIGHT * 1.75);
+        }
     }
 
     /// Selects the row of `target`, if it is among the visible ones.
@@ -769,6 +783,7 @@ impl TableTab {
             .is_some_and(|s| s.row_range().contains(&vis_row));
         h_flex()
             .id(("table-row", vis_row))
+            .debug_selector(|| format!("table-row-{vis_row}"))
             .role(Role::Row)
             .aria_row_index(vis_row + 1)
             .min_w_full()
@@ -939,18 +954,21 @@ impl Render for TableTab {
                 .child(said(self.catalog.tr("grid-no-matches")))
                 .into_any_element()
         } else {
-            let rows = self
-                .filtered_indices
-                .iter()
-                .enumerate()
-                .filter_map(|(r, &i)| {
-                    let row = self.rows.get(i)?;
-                    Some(self.render_row(r, row, t, cx))
-                });
-            v_flex()
-                .min_w_full()
-                .flex_shrink_0()
-                .children(rows)
+            fit_rows(&self.list, self.filtered_indices.len());
+            let row = cx.processor(|this, r: usize, _, cx| {
+                let t = if cx.theme().is_dark() {
+                    &this.dark
+                } else {
+                    &this.light
+                };
+                this.displayed_row(r).map_or_else(
+                    || div().into_any_element(),
+                    |row| this.render_row(r, row, t, cx).into_any_element(),
+                )
+            });
+            list(self.list.clone(), row)
+                .w_full()
+                .flex_1()
                 .into_any_element()
         };
 
@@ -1013,11 +1031,13 @@ impl Render for TableTab {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .overflow_scroll()
+                            .overflow_x_scroll()
+                            .restrict_scroll_to_axis()
                             .child(
                                 v_flex()
                                     .min_w_full()
                                     .w(table_width)
+                                    .h_full()
                                     .flex_shrink_0()
                                     .child(header)
                                     .child(body),

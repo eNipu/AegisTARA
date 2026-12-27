@@ -190,26 +190,23 @@ impl Terms {
         out
     }
 
-    fn set<'a>(&'a self, args: &mut FluentArgs<'a>) {
-        for (lower, capital, word) in [
-            ("pack-damage", "Pack-damage", &self.damage),
-            (
-                "pack-damage-scenario",
-                "Pack-damage-scenario",
-                &self.damage_scenario,
-            ),
-            (
-                "pack-damage-scenarios",
-                "Pack-damage-scenarios",
-                &self.damage_scenarios,
-            ),
-            ("pack-feasibility", "Pack-feasibility", &self.feasibility),
-            ("pack-goal", "Pack-goal", &self.goal),
-            ("pack-goals", "Pack-goals", &self.goals),
-        ] {
-            args.set(lower, word.as_str());
-            args.set(capital, first(word, str::to_uppercase));
-        }
+    /// The words by the name messages use, in the order `FluentArgs` keeps.
+    fn named(self) -> Vec<(&'static str, String)> {
+        let upper = |word: &str| first(word, str::to_uppercase);
+        vec![
+            ("Pack-damage", upper(&self.damage)),
+            ("Pack-damage-scenario", upper(&self.damage_scenario)),
+            ("Pack-damage-scenarios", upper(&self.damage_scenarios)),
+            ("Pack-feasibility", upper(&self.feasibility)),
+            ("Pack-goal", upper(&self.goal)),
+            ("Pack-goals", upper(&self.goals)),
+            ("pack-damage", self.damage),
+            ("pack-damage-scenario", self.damage_scenario),
+            ("pack-damage-scenarios", self.damage_scenarios),
+            ("pack-feasibility", self.feasibility),
+            ("pack-goal", self.goal),
+            ("pack-goals", self.goals),
+        ]
     }
 }
 
@@ -228,7 +225,7 @@ fn lower(word: &str) -> String {
 pub struct Catalog {
     language: Language,
     bundle: FluentBundle<FluentResource>,
-    terms: RefCell<Terms>,
+    terms: RefCell<Vec<(&'static str, String)>>,
 }
 
 impl Catalog {
@@ -253,14 +250,14 @@ impl Catalog {
         Catalog {
             language,
             bundle,
-            terms: RefCell::new(Terms::standard(language)),
+            terms: RefCell::new(Terms::standard(language).named()),
         }
     }
 
     /// Uses the words of `m` in every message from now on. Call it when a
     /// project is opened: the texts then match the names in its tables.
     pub fn speak(&self, m: &Methodology) {
-        self.terms.replace(Terms::of(m, self.language));
+        self.terms.replace(Terms::of(m, self.language).named());
     }
 
     /// The language this catalog was loaded for.
@@ -297,8 +294,10 @@ impl Catalog {
     fn format(&self, id: &str, args: &[(&str, &str)]) -> Option<String> {
         let pattern = self.bundle.get_message(id)?.value()?;
         let terms = self.terms.borrow();
-        let mut fluent_args = FluentArgs::new();
-        terms.set(&mut fluent_args);
+        let mut fluent_args = FluentArgs::with_capacity(terms.len() + args.len());
+        for (name, word) in terms.iter() {
+            fluent_args.set(*name, word.as_str());
+        }
         for (name, value) in args {
             fluent_args.set(*name, *value);
         }

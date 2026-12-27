@@ -17,7 +17,6 @@ use aegis_client::workspace::Workspace;
 use aegis_model::Project;
 use gpui::{Context, PathPromptOptions, PromptButton, PromptLevel, Window};
 
-use super::status_bar::StatusSnapshot;
 use super::workbench::{
     Body, OVERVIEW, Workbench, WorkbenchEvent, now_ms, remove, translated_labels,
 };
@@ -394,18 +393,7 @@ impl Workbench {
         self.workspace = ws;
         self.relabel();
         self.editor_dirty = false;
-        self.prev_risks = StatusSnapshot::build(
-            self.workspace(),
-            &self.catalog,
-            None,
-            false,
-            None,
-            None,
-            None,
-            None,
-            &[],
-        )
-        .risk_pills;
+        self.prev_risks = self.counted().risk_pills;
         self.name = name;
         self.folder = folder;
         self.hosted_reviews = Default::default();

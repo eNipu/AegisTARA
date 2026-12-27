@@ -13,8 +13,9 @@ use aegis_client::table::Tone;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationElement, AnimationExt as _, App, BoxShadow, Div, ElementId, FocusHandle,
-    Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement as _, Role, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Text, Window, div, px,
+    Hsla, InteractiveElement, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
+    ParentElement as _, Pixels, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    Text, Window, div, px,
 };
 use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, StyledExt as _, Theme, WindowExt as _, h_flex};
@@ -118,6 +119,42 @@ pub(super) fn said(text: impl Into<SharedString>) -> Text {
     match id {
         Some(id) => Text::new(id, text),
         None => Text::new_inaccessible(text),
+    }
+}
+
+/// The height of a row of one line, for the rows of a list not drawn yet.
+pub(super) const ROW_HEIGHT: Pixels = px(28.);
+
+/// The place in a list of `gpui::list`, which draws only the rows in view.
+pub(super) fn rows_in_view() -> ListState {
+    ListState::new(0, ListAlignment::Top, px(200.))
+}
+
+/// Tells `list` how many rows there are now. It stays where it is.
+pub(super) fn fit_rows(list: &ListState, count: usize) {
+    if list.item_count() != count {
+        let top = list.logical_scroll_top();
+        list.reset_with_uniform_height(count, ROW_HEIGHT);
+        list.scroll_to(top);
+    }
+}
+
+/// Scrolls `list` as little as needed to show row `ix`. No row is higher
+/// than `most`, as far as one can tell before it is drawn.
+pub(super) fn reveal_row(list: &ListState, ix: usize, most: Pixels) {
+    let top = list.logical_scroll_top().item_ix;
+    if ix <= top || list.bounds_for_item(ix).is_some() {
+        list.scroll_to_reveal_item(ix);
+        return;
+    }
+    // Not drawn since the rows changed, so its place is a guess.
+    if most * (ix - top + 1) > list.viewport_bounds().size.height {
+        let item_ix = ix.saturating_sub(2);
+        let offset_in_item = px(0.);
+        list.scroll_to(ListOffset {
+            item_ix,
+            offset_in_item,
+        });
     }
 }
 
