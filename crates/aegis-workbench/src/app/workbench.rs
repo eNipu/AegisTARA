@@ -2805,7 +2805,12 @@ impl Workbench {
             .collect();
         let stem = stem.trim_matches('-');
         let stem = if stem.is_empty() { "aegis-tara" } else { stem };
-        let filename = format!("{stem}.{}", kind.extension());
+        let plan = if kind == ExportKind::TestPlan {
+            "-test-plan"
+        } else {
+            ""
+        };
+        let filename = format!("{stem}{plan}.{}", kind.extension());
         let dir = self
             .folder()
             .map(Path::to_path_buf)

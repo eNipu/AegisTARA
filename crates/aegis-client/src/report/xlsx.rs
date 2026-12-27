@@ -118,12 +118,49 @@ fn unique_names(sheets: &mut [Sheet], reserved: &[String]) {
     }
 }
 
-fn worksheet_xml(rows: &[Vec<String>]) -> String {
+/// The width of each column in characters, from its longest line; a Japanese
+/// character is twice as wide. Long text wraps.
+fn column_widths(rows: &[Vec<String>]) -> Vec<usize> {
+    let wide = |c: char| if c >= '\u{1100}' { 2 } else { 1 };
+    let mut widths = Vec::new();
+    for row in rows {
+        widths.resize(widths.len().max(row.len()), 8);
+        for (width, cell) in widths.iter_mut().zip(row) {
+            let longest = cell.lines().map(|l| l.chars().map(wide).sum::<usize>());
+            *width = longest.max().unwrap_or(0).clamp(*width, 60);
+        }
+    }
+    widths
+}
+
+/// The words a cell of one column offers as a list; others can be typed.
+struct Choices {
+    column: usize,
+    words: String,
+}
+
+fn worksheet_xml(rows: &[Vec<String>], choices: Option<&Choices>) -> String {
     let mut out = String::new();
+    // The header row stays in view.
     out.push_str(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
-         <worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>\n",
+         <worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\
+         <sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" \
+         activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>",
     );
+    let widths = column_widths(rows);
+    if !widths.is_empty() {
+        out.push_str("<cols>");
+        for (n, width) in (1..).zip(widths) {
+            let width = width + 2;
+            let _ = write!(
+                out,
+                "<col min=\"{n}\" max=\"{n}\" width=\"{width}\" customWidth=\"1\"/>"
+            );
+        }
+        out.push_str("</cols>");
+    }
+    out.push_str("<sheetData>\n");
     for (r, row) in rows.iter().enumerate() {
         let _ = write!(out, "<row r=\"{}\">", r + 1);
         for (c, cell) in row.iter().enumerate() {
@@ -138,13 +175,24 @@ fn worksheet_xml(rows: &[Vec<String>]) -> String {
         }
         out.push_str("</row>\n");
     }
-    out.push_str("</sheetData></worksheet>\n");
+    out.push_str("</sheetData>");
+    if let Some(Choices { column, words }) = choices {
+        let (column, last) = (col_name(*column), rows.len().max(2));
+        let _ = write!(
+            out,
+            "<dataValidations count=\"1\"><dataValidation type=\"list\" allowBlank=\"1\" \
+             sqref=\"{column}2:{column}{last}\"><formula1>\"{}\"</formula1>\
+             </dataValidation></dataValidations>",
+            xml_escape(words)
+        );
+    }
+    out.push_str("</worksheet>\n");
     out
 }
 
-/// Builds the XLSX parts and zips them (stored, no compression: the cells
+/// Builds the XLSX parts, with `choices` on the first sheet, and zips them (stored, no compression: the cells
 /// are small and this keeps the writer dependency-free and deterministic).
-fn workbook_bytes(sheets: &[Sheet]) -> Vec<u8> {
+fn workbook_bytes(sheets: &[Sheet], choices: Option<&Choices>) -> Vec<u8> {
     let mut parts: Vec<(String, Vec<u8>)> = Vec::new();
 
     let mut content_types = String::from(
@@ -161,7 +209,7 @@ fn workbook_bytes(sheets: &[Sheet]) -> Vec<u8> {
     );
     let mut sheets_xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
-         <workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>\n",
+         <workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><bookViews><workbookView/></bookViews><sheets>\n",
     );
 
     for (i, sheet) in sheets.iter().enumerate() {
@@ -180,7 +228,7 @@ fn workbook_bytes(sheets: &[Sheet]) -> Vec<u8> {
         );
         parts.push((
             format!("xl/worksheets/sheet{n}.xml"),
-            worksheet_xml(&sheet.rows).into_bytes(),
+            worksheet_xml(&sheet.rows, choices.filter(|_| i == 0)).into_bytes(),
         ));
     }
     content_types.push_str("</Types>\n");
@@ -197,7 +245,10 @@ fn workbook_bytes(sheets: &[Sheet]) -> Vec<u8> {
         "xl/_rels/workbook.xml.rels".to_owned(),
         workbook_rels.into_bytes(),
     ));
-    parts.push(("xl/styles.xml".to_owned(), b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"2\"><font/><font><b/></font></fonts><fills count=\"1\"><fill/></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf/></cellStyleXfs><cellXfs count=\"2\"><xf/><xf fontId=\"1\"/></cellXfs></styleSheet>\n".to_vec()));
+    parts.push((
+        "xl/styles.xml".to_owned(),
+        include_bytes!("../../assets/xlsx/styles.xml").to_vec(),
+    ));
     parts.push(("[Content_Types].xml".to_owned(), content_types.into_bytes()));
 
     // Deterministic order: the XML parts, then the relationship parts, then
@@ -1370,14 +1421,36 @@ pub(super) fn workbook_xlsx(
             rows: inheritance,
         });
     }
-    if let Some(mut rows) = evidence {
-        rows.insert(0, vec![words.tr("field"), words.tr("value")]);
-        sheets.push(Sheet {
-            name: sheet_name(&words.tr("evidence")),
-            rows,
-        });
+    sheets.extend(evidence.map(|rows| evidence_sheet(rows, words)));
+    workbook_bytes(&sheets, None)
+}
+
+/// The test plan of what `view` shows; `evidence` is the revision it was
+/// made from. Time O(project).
+pub(super) fn test_plan_xlsx(
+    ws: &Workspace,
+    view: &crate::systems::SystemView,
+    words: &Catalog,
+    evidence: Option<Vec<Vec<String>>>,
+) -> Vec<u8> {
+    let mut sheets = vec![Sheet {
+        name: sheet_name(&words.tr("report-export-test-plan")),
+        rows: super::test_plan::rows(ws, view, words),
+    }];
+    sheets.extend(evidence.map(|rows| evidence_sheet(rows, words)));
+    let choices = Choices {
+        column: super::test_plan::STATUS,
+        words: words.tr("test-plan-status-words"),
+    };
+    workbook_bytes(&sheets, Some(&choices))
+}
+
+fn evidence_sheet(mut rows: Vec<Vec<String>>, words: &Catalog) -> Sheet {
+    rows.insert(0, vec![words.tr("field"), words.tr("value")]);
+    Sheet {
+        name: sheet_name(&words.tr("evidence")),
+        rows,
     }
-    workbook_bytes(&sheets)
 }
 
 /// The risk register alone, one sheet. Time O(threats log threats).
@@ -1385,7 +1458,7 @@ pub(super) fn workbook_xlsx(
 pub fn risk_register_xlsx(ws: &Workspace, _ctx: &ReportContext) -> Vec<u8> {
     let words = crate::i18n::english();
     let all = Rows::new(ws.project(), &crate::systems::SystemView::all(), &words);
-    workbook_bytes(&[risk_register_sheet(ws, &all)])
+    workbook_bytes(&[risk_register_sheet(ws, &all)], None)
 }
 
 #[cfg(test)]

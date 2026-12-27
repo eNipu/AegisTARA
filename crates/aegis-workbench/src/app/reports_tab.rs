@@ -51,12 +51,13 @@ const CLASSIFICATIONS: [(&str, &str, Classification); 4] = [
     ("Secret", "classification-secret", Classification::Secret),
 ];
 
-const EXPORTS: [(&str, ExportKind); 5] = [
+const EXPORTS: [(&str, ExportKind); 6] = [
     ("HTML", ExportKind::Report),
     ("PDF", ExportKind::ReportPdf),
     ("DOCX", ExportKind::ReportDocx),
     ("XLSX", ExportKind::ReportXlsx),
     ("CSV", ExportKind::RiskRegister),
+    ("report-export-test-plan", ExportKind::TestPlan),
 ];
 
 /// The report profile form with a live summary.
@@ -317,7 +318,10 @@ impl Render for ReportsTab {
             let kind = *kind;
             Button::new(format!("report-export-{label}"))
                 .xsmall()
-                .label(*label)
+                .label(match kind {
+                    ExportKind::TestPlan => self.catalog.tr(label),
+                    _ => (*label).to_owned(),
+                })
                 .disabled(invalid_scope || self.source_status.is_some())
                 .on_click(cx.listener(move |this, _, window, cx| this.export(kind, window, cx)))
         });

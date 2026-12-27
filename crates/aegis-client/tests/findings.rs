@@ -362,3 +362,78 @@ fn a_finding_of_another_tester_with_the_same_number_is_told_apart() {
     };
     assert_eq!(other_title.as_deref(), Some("Old command works"));
 }
+
+/// The plan comes back with two answers; the rest was not tested.
+#[test]
+fn the_testers_answers_in_a_test_plan_find_their_threats() {
+    use aegis_client::report::{
+        ExportKind, ReportContext, ReportLanguage, ReportOptions, export_report_bytes,
+    };
+    for (language, report, worked, held) in [
+        (
+            Language::En,
+            ReportLanguage::English,
+            "Vulnerable",
+            "Passed",
+        ),
+        (
+            Language::Ja,
+            ReportLanguage::Japanese,
+            "再現する",
+            "再現しない",
+        ),
+    ] {
+        let words = Catalog::load(language);
+        let ws = demo_workspace(language);
+        let mut options = ReportOptions::default();
+        options.profile.language = report;
+        let context = ReportContext {
+            project: "Museum".to_owned(),
+            user: "mira".to_owned(),
+            now_ms: REPORT_MS,
+            seq: 0,
+            unsaved: false,
+            community: false,
+        };
+        let kind = ExportKind::TestPlan;
+        let plan = export_report_bytes(&ws, kind, &context, &options, None, false).expect("a plan");
+
+        if let Some(dir) = std::env::var_os("AEGIS_KEEP_REPORTS") {
+            let name = format!("test-plan-{}.xlsx", language.code());
+            std::fs::write(std::path::Path::new(&dir).join(name), &plan).expect("kept");
+        }
+
+        // Untouched, it holds no findings.
+        let file = read_findings("plan.xlsx", &plan).expect("reads");
+        assert_eq!(file.findings, []);
+        let all = file.left_out;
+        let requirements = ws
+            .project()
+            .elements(aegis_model::ElementKind::Requirement)
+            .count();
+        assert!(all > requirements, "threats and requirements");
+
+        let not_tested = words.tr("test-plan-not-tested");
+        let mut parts = crate::zip::unzip(&plan);
+        for (name, bytes) in &mut parts {
+            if name == "xl/worksheets/sheet1.xml" {
+                let text = String::from_utf8(std::mem::take(bytes)).expect("text");
+                let cell = |word: &str| format!("<t>{word}</t>");
+                assert_eq!(text.matches(&cell(&not_tested)).count(), all);
+                let text = text.replacen(&cell(&not_tested), &cell(worked), 1);
+                *bytes = text
+                    .replacen(&cell(&not_tested), &cell(held), 1)
+                    .into_bytes();
+            }
+        }
+        let back = screen(&ws, "plan.xlsx", &crate::zip::zip(&parts));
+        assert_eq!(back.file().left_out, all - 2);
+        let rows: Vec<_> = back.rows().collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0.status, FindingStatus::StillThere);
+        assert_eq!(rows[1].0.status, FindingStatus::Fixed);
+        // Each is linked to its threat and the control that should stop it.
+        let about = |ix: usize| labels(&ws, rows[ix].1.targets.iter().copied()).join(" ");
+        assert_eq!([about(0), about(1)], ["T00 SC08", "T03 SC06 SC07"]);
+    }
+}
