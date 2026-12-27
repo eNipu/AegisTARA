@@ -11,8 +11,8 @@ not legal advice.
   (APPI).
 - The vendor receives no personal data through the product. Nothing is sent to
   the vendor, there is no telemetry and there is no license server (chapter 1).
-- The vendor would handle personal data only if the customer hands some over
-  for support. That is covered by the contract, not by the product.
+- The vendor offers no support service that takes customer data, and asks
+  customers to send none.
 - The product is made to analyse vehicles and parts, not people. Project
   content should hold no personal data. Free-text fields hold whatever a user
   types, so keeping personal data out of them is `Customer`.
@@ -99,7 +99,7 @@ in the product.
 | 15 to 17 (access, correction, deletion) | See 5.4 and the limit in 5.3 | `Customer` answers the person |
 | 33 and 34 (breach) | The event log and the project history show what happened and when. The vendor's handling of reported vulnerabilities is in `SECURITY.md` | `Customer` decides on and makes any notice |
 | 44 (transfers) | The product sends no data outside the customer's deployment | `Customer` chooses where the server and database run |
-| 28 (processor) | The vendor is not a processor, unless the customer hands over support data | `Customer` signs a contract if it does |
+| 28 (processor) | The vendor is not a processor: it receives no customer data and offers no support service that would need any | `Customer` sends the vendor no project data |
 
 ## 5.6 APPI mapping
 

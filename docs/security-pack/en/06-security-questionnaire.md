@@ -108,7 +108,7 @@ These are ready answers to the questions a buyer's security team usually asks be
 | Q-55 | Is personal data sent to the vendor or a third party? | No | Nothing is sent to the vendor or to any third party. Company login contacts the customer's own identity provider. | 5.1, 5.5 |
 | Q-56 | Is data moved across borders? | Customer | The product sends no data out of the deployment. Where the server and database run is the customer's choice. | 5.5, 5.6 |
 | Q-57 | Can a person's data be deleted? | Partly | An administrator deletes the account and its sessions. The name stays in the project history until the project is deleted and in the event log until retention removes it, because the logs are hash chains. | 5.3, 5.4 |
-| Q-58 | Do we need a data processing agreement? | Vendor | Only if the customer hands support data to the vendor. The vendor answers this in the contract papers for each customer. | 5.1, 5.5 |
+| Q-58 | Do we need a data processing agreement? | No | The vendor receives no customer data and offers no support service that would need any. | 5.1, 5.5 |
 
 ## 6.10 Availability and recovery
 
