@@ -226,6 +226,7 @@ pub fn requirement_rows(
                     requirement.name()
                 ),
                 crate::report::doc::description_of(ws, ElementRef::Element(id), lang)
+                    .map(|text| crate::report::markdown::plain(&text))
                     .unwrap_or_default(),
                 goals.join(", "),
                 controls.join(", "),

@@ -2,18 +2,19 @@
 //!
 //! The blocks become Weavon's document tree directly, not Markdown text: a
 //! name like `CAN_RX_Buffer` stays as it is, and nothing somebody typed into
-//! a project can turn into a link or formatting.
+//! a project can turn into a link. Only descriptions have formatting.
 
 use aegis_canvas::{Size, SvgOptions, to_svg};
 use weavon::ast::{
-    Alignment, Attr, Block as Node, Cell, ColSpec, ColWidth, Inline, Pandoc, Row, Table, TableBody,
-    TableHead, Target, Text,
+    Alignment, Attr, Block as Node, Cell, ColSpec, ColWidth, Inline, ListAttributes,
+    ListNumberDelim, ListNumberStyle, Pandoc, Row, Table, TableBody, TableHead, Target, Text,
 };
 
-use super::doc::{Block, ReportDoc, Style};
+use super::doc::{Block, ReportDoc, Run, Style};
 use super::pdf::{CONTENT_W, Fonts, PdfError, column_widths};
 use super::picture::Picture;
 use super::xlsx::{xml_allows, xml_escape, zip};
+use crate::i18n::Catalog;
 use crate::phrase::Phrase;
 
 /// The look of the document: landscape A4, because the risk tables have up
@@ -40,6 +41,23 @@ fn inlines(text: &str) -> Vec<Inline> {
 
 fn muted(text: &str) -> Node {
     Node::Para(vec![Inline::Emph(inlines(text))])
+}
+
+fn formatted(runs: &[Run]) -> Node {
+    let run = |run: &Run| {
+        let mut text = inlines(&run.text);
+        for (on, wrap) in [
+            (run.look.struck, Inline::Strikeout as fn(_) -> _),
+            (run.look.italic, Inline::Emph),
+            (run.look.bold, Inline::Strong),
+        ] {
+            if on {
+                text = vec![wrap(text)];
+            }
+        }
+        text
+    };
+    Node::Para(runs.iter().flat_map(run).collect())
 }
 
 fn row<'a>(cells: impl Iterator<Item = &'a str>) -> Row {
@@ -114,12 +132,17 @@ fn picture(
     )))])
 }
 
-/// The report as Weavon's document tree, its pictures in `media`.
-fn document(doc: &ReportDoc, fonts: &mut Fonts, media: &mut weavon::MediaBag) -> Pandoc {
-    let words = doc.words();
-    let mut n = 0;
+/// Blocks as nodes of Weavon's document tree, their pictures in `media`; `n`
+/// counts the pictures.
+fn nodes(
+    blocks: &[Block],
+    fonts: &mut Fonts,
+    media: &mut weavon::MediaBag,
+    n: &mut usize,
+    words: &Catalog,
+) -> Vec<Node> {
     let mut out = Vec::new();
-    for block in &doc.blocks {
+    for block in blocks {
         match block {
             Block::Heading(level, text) => out.push(Node::Header(Box::new((
                 i64::from((*level).clamp(1, 6)),
@@ -133,6 +156,22 @@ fn document(doc: &ReportDoc, fonts: &mut Fonts, media: &mut weavon::MediaBag) ->
             }
             Block::Paragraph(text, Style::Muted) => out.push(muted(text)),
             Block::Paragraph(text, Style::Normal) => out.push(Node::Para(inlines(text))),
+            Block::Text(runs) => out.push(formatted(runs)),
+            Block::List { start, items } => {
+                let items = items.iter().map(|item| nodes(item, fonts, media, n, words));
+                let items = items.collect();
+                out.push(match start {
+                    None => Node::BulletList(items),
+                    Some(start) => {
+                        let attributes = ListAttributes {
+                            start: i64::try_from(*start).unwrap_or(1),
+                            style: ListNumberStyle::Decimal,
+                            delim: ListNumberDelim::Period,
+                        };
+                        Node::OrderedList(Box::new((attributes, items)))
+                    }
+                });
+            }
             Block::Table { headers, rows } if headers.is_empty() => {}
             Block::Table { headers, rows } => out.push(table(fonts, headers, rows)),
             Block::Preformatted(text) => {
@@ -150,7 +189,7 @@ fn document(doc: &ReportDoc, fonts: &mut Fonts, media: &mut weavon::MediaBag) ->
                     // A panel is measured in points, an SVG in pixels.
                     drawing.size = panel.size;
                     out.push(muted(&panel.caption));
-                    out.push(picture(media, &mut n, drawing, &panel.caption, MAX_PICTURE));
+                    out.push(picture(media, n, drawing, &panel.caption, MAX_PICTURE));
                 }
                 if figure.omitted > 0 {
                     let omitted = figure.omitted.to_string();
@@ -161,19 +200,16 @@ fn document(doc: &ReportDoc, fonts: &mut Fonts, media: &mut weavon::MediaBag) ->
             }
             Block::Image(image) => {
                 let drawing = Picture::read(&image.bytes);
-                let caption = image.caption(drawing.is_some(), &words);
+                let caption = image.caption(drawing.is_some(), words);
                 if let Some(drawing) = drawing {
                     let max = if image.logo { MAX_LOGO } else { MAX_PICTURE };
-                    out.push(picture(media, &mut n, drawing, &image.alt, max));
+                    out.push(picture(media, n, drawing, &image.alt, max));
                 }
                 out.extend(caption.as_deref().map(muted));
             }
         }
     }
-    Pandoc {
-        blocks: out,
-        ..Pandoc::default()
-    }
+    out
 }
 
 /// The empty Word file whose page, styles and footer the report takes over.
@@ -228,7 +264,16 @@ pub fn report_docx(doc: &ReportDoc) -> Result<Vec<u8>, Phrase> {
     host.files.insert(TEMPLATE.into(), template(doc));
     let mut ctx = weavon::Context::new(Box::new(host)).with_compat(weavon::CompatMode::Native);
     let mut fonts = Fonts::new().map_err(|e: PdfError| failed(&e))?;
-    let tree = document(doc, &mut fonts, &mut ctx.media);
+    let tree = Pandoc {
+        blocks: nodes(
+            &doc.blocks,
+            &mut fonts,
+            &mut ctx.media,
+            &mut 0,
+            &doc.words(),
+        ),
+        ..Pandoc::default()
+    };
     let mut options = weavon::WriterOptions::default();
     options.reference_doc = Some(TEMPLATE.into());
     writer

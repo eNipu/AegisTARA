@@ -154,7 +154,7 @@ fn plain_rows(rows: &mut [Row], columns: usize) {
 /// Markdown tables have one line per row and no merged cells. The writer puts
 /// `[TABLE]` in place of any other table, and nearly every table made in Word
 /// is such a table, so they are made plain first.
-fn plain_tables(doc: &mut Pandoc) {
+pub(crate) fn plain_tables(doc: &mut Pandoc) {
     walk_blocks_mut(doc, |block| {
         let Block::Table(table) = block else {
             return;

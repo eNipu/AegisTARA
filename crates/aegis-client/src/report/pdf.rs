@@ -30,20 +30,23 @@ use std::sync::Arc;
 
 use krilla::Document;
 use krilla::color::rgb;
+use krilla::destination::XyzDestination;
 use krilla::geom::{PathBuilder, Point, Rect, Size, Transform};
 use krilla::image::Image as PdfImage;
 use krilla::metadata::{DateTime, Metadata};
 use krilla::num::NormalizedF32;
+use krilla::outline::{Outline, OutlineNode};
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, FillRule, Stroke as PdfStroke, StrokeDash};
-use krilla::text::{Font, GlyphId, KrillaGlyph};
-use skrifa::instance::{LocationRef, Size as FontSize};
+use krilla::text::{Font, GlyphId, KrillaGlyph, Tag};
+use skrifa::instance::{Location, LocationRef, Size as FontSize};
 use skrifa::{FontRef, MetadataProvider};
+use unicode_linebreak::{BreakOpportunity, linebreaks};
 
 use aegis_canvas::{Align, DisplayList, Item as CanvasItem, Paint, SvgTheme};
 
 use super::ReportContext;
-use super::doc::{Block, Figure, Image, ReportDoc, Style};
+use super::doc::{Block, Figure, Image, Look, ReportDoc, Run, Style};
 use super::picture::Picture;
 use super::profile::ReportOptions;
 use crate::i18n::Catalog;
@@ -66,15 +69,20 @@ struct Face {
     font: Font,
     parsed: FontRef<'static>,
     units_per_em: f32,
+    /// The weight, for the face that has them all in one file.
+    location: Location,
     /// char -> glyph and advance in em, or `None` when the face lacks the
     /// character. Lookup only, never iterated (P4).
     cache: HashMap<char, Option<(u32, f32)>>,
 }
 
 impl Face {
-    fn new(bytes: &'static [u8]) -> Result<Face, PdfError> {
-        let font = Font::new(Arc::new(bytes.to_vec()).into(), 0).ok_or(PdfError::Font)?;
+    /// A face; `weight` picks one from a file with many.
+    fn new(bytes: &'static [u8], weight: Option<f32>) -> Result<Face, PdfError> {
+        let weights: Vec<_> = weight.map(|w| (Tag::new(b"wght"), w)).into_iter().collect();
+        let font = Font::new_variable(bytes.into(), 0, &weights).ok_or(PdfError::Font)?;
         let parsed = FontRef::new(bytes).map_err(|_| PdfError::Font)?;
+        let location = parsed.axes().location(weight.map(|w| ("wght", w)));
         let units_per_em = f32::from(
             parsed
                 .metrics(FontSize::unscaled(), LocationRef::default())
@@ -84,6 +92,7 @@ impl Face {
             font,
             parsed,
             units_per_em,
+            location,
             cache: HashMap::new(),
         })
     }
@@ -102,7 +111,7 @@ impl Face {
             .map(|gid| {
                 let advance = self
                     .parsed
-                    .glyph_metrics(FontSize::unscaled(), LocationRef::default())
+                    .glyph_metrics(FontSize::unscaled(), &self.location)
                     .advance_width(gid)
                     .unwrap_or(0.0);
                 (gid.to_u32(), advance / self.units_per_em)
@@ -116,14 +125,17 @@ pub(super) struct Fonts {
     regular: Face,
     bold: Face,
     cjk: Face,
+    cjk_bold: Face,
 }
 
 impl Fonts {
     pub(super) fn new() -> Result<Fonts, PdfError> {
         Ok(Fonts {
-            regular: Face::new(REGULAR)?,
-            bold: Face::new(BOLD)?,
-            cjk: Face::new(CJK)?,
+            regular: Face::new(REGULAR, None)?,
+            bold: Face::new(BOLD, None)?,
+            // Its default weight is the thinnest.
+            cjk: Face::new(CJK, Some(400.0))?,
+            cjk_bold: Face::new(CJK, Some(700.0))?,
         })
     }
 
@@ -131,15 +143,15 @@ impl Fonts {
     /// in the primary face. The bool says whether the glyph comes from the
     /// CJK face, so a run can be split by font.
     fn glyph(&mut self, bold: bool, c: char) -> (bool, u32, f32) {
-        let primary = if bold {
-            &mut self.bold
+        let (primary, cjk) = if bold {
+            (&mut self.bold, &mut self.cjk_bold)
         } else {
-            &mut self.regular
+            (&mut self.regular, &mut self.cjk)
         };
         if let Some(g) = primary.glyph(c) {
             return (false, g.0, g.1);
         }
-        if let Some(g) = self.cjk.glyph(c) {
+        if let Some(g) = cjk.glyph(c) {
             return (true, g.0, g.1);
         }
         let q = primary.glyph('?').unwrap_or((0, 0.5));
@@ -171,21 +183,29 @@ enum Ink {
     Red,
 }
 
-/// How a run of text looks.
+/// How a run of text is printed.
 #[derive(Clone, Copy)]
-struct Look {
+struct Print {
     size: f32,
-    bold: bool,
+    look: Look,
     ink: Ink,
+}
+
+impl Print {
+    fn new(size: f32, bold: bool, ink: Ink) -> Print {
+        let look = Look {
+            bold,
+            ..Look::default()
+        };
+        Print { size, look, ink }
+    }
 }
 
 enum Item {
     Text {
         x: f32,
         y: f32,
-        size: f32,
-        bold: bool,
-        ink: Ink,
+        print: Print,
         text: String,
     },
     /// A filled rectangle (header rows).
@@ -212,6 +232,8 @@ enum Item {
 
 struct Pages {
     pages: Vec<Vec<Item>>,
+    /// Level, text, page and height of each heading, for the bookmarks.
+    headings: Vec<(u8, String, usize, f32)>,
     y: f32,
     truncated: bool,
 }
@@ -220,6 +242,7 @@ impl Pages {
     fn new() -> Pages {
         Pages {
             pages: vec![Vec::new()],
+            headings: Vec::new(),
             y: MARGIN,
             truncated: false,
         }
@@ -247,50 +270,88 @@ impl Pages {
     }
 }
 
-/// Splits `text` into lines no wider than `width`. Words are kept whole and
-/// a word wider than the line is broken at the edge. O(chars).
+/// As [`wrap_runs`], for a text with one look.
 fn wrap(fonts: &mut Fonts, bold: bool, text: &str, size: f32, width: f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        let mut used = 0.0;
-        let space = fonts.width(bold, " ", size);
-        for word in paragraph.split_whitespace() {
-            let w = fonts.width(bold, word, size);
-            if w > width {
-                // Flush the line, then cut the word where it no longer fits.
-                if !line.is_empty() {
-                    lines.push(std::mem::take(&mut line));
-                }
-                let mut piece = String::new();
-                let mut piece_w = 0.0;
-                for c in word.chars() {
-                    let cw = fonts.glyph(bold, c).2 * size;
-                    if piece_w + cw > width && !piece.is_empty() {
-                        lines.push(std::mem::take(&mut piece));
-                        piece_w = 0.0;
-                    }
-                    piece.push(c);
-                    piece_w += cw;
-                }
-                line = piece;
-                used = piece_w;
+    let run = Run {
+        text: text.to_owned(),
+        look: Look {
+            bold,
+            ..Look::default()
+        },
+    };
+    wrap_runs(fonts, &[run], size, width)
+        .into_iter()
+        .map(|line| line.into_iter().map(|run| run.text).collect())
+        .collect()
+}
+
+/// Splits a text into lines no wider than `width` where Unicode allows it:
+/// at spaces, and between Japanese characters except before a `。` and the
+/// like. What is wider than a line on its own is cut at the edge. Several
+/// spaces count as one. O(chars).
+fn wrap_runs(fonts: &mut Fonts, runs: &[Run], size: f32, width: f32) -> Vec<Vec<Run>> {
+    let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+    let mut chars = runs
+        .iter()
+        .flat_map(|run| run.text.chars().map(|c| (c, run.look)));
+    let mut lines: Vec<Vec<Run>> = vec![Vec::new()];
+    let mut used = 0.0;
+    let mut from = 0;
+    for (to, kind) in linebreaks(&text) {
+        let len = text.get(from..to).map_or(0, |part| part.chars().count());
+        from = to;
+        // The part up to the next possible break, and its width without the
+        // space that ends it.
+        let part: Vec<(char, Look, f32)> = chars
+            .by_ref()
+            .take(len)
+            .map(|(c, look)| (c, look, fonts.glyph(look.bold, c).2 * size))
+            .collect();
+        let end = part.iter().rposition(|(c, ..)| !c.is_whitespace());
+        let solid: f32 = part
+            .iter()
+            .take(end.map_or(0, |e| e + 1))
+            .map(|p| p.2)
+            .sum();
+        if used > 0.0 && used + solid > width {
+            lines.push(Vec::new());
+            used = 0.0;
+        }
+        for (c, look, w) in part {
+            let last = lines.last().and_then(|line| line.last());
+            let space = c.is_whitespace();
+            if space && last.is_none_or(|run| run.text.ends_with(' ')) {
                 continue;
             }
-            let extra = if line.is_empty() { w } else { space + w };
-            if used + extra > width && !line.is_empty() {
-                lines.push(std::mem::take(&mut line));
-                line = word.to_owned();
-                used = w;
-            } else {
-                if !line.is_empty() {
-                    line.push(' ');
-                }
-                line.push_str(word);
-                used += extra;
+            if !space && used > 0.0 && used + w > width {
+                lines.push(Vec::new());
+                used = 0.0;
             }
+            let c = if space { ' ' } else { c };
+            if let Some(line) = lines.last_mut() {
+                match line.last_mut() {
+                    Some(run) if run.look == look => run.text.push(c),
+                    _ => line.push(Run {
+                        text: c.into(),
+                        look,
+                    }),
+                }
+            }
+            used += if space {
+                fonts.glyph(look.bold, ' ').2 * size
+            } else {
+                w
+            };
         }
-        lines.push(line);
+        if kind == BreakOpportunity::Mandatory && to < text.len() {
+            lines.push(Vec::new());
+            used = 0.0;
+        }
+    }
+    for line in &mut lines {
+        if let Some(run) = line.last_mut() {
+            run.text.truncate(run.text.trim_end().len());
+        }
     }
     lines
 }
@@ -299,22 +360,69 @@ fn leading(size: f32) -> f32 {
     size * 1.4
 }
 
-fn text_block(p: &mut Pages, fonts: &mut Fonts, text: &str, look: Look, x: f32, width: f32) {
-    let Look { size, bold, ink } = look;
-    for line in wrap(fonts, bold, text, size, width) {
+fn text_block(p: &mut Pages, fonts: &mut Fonts, text: &str, print: Print, x: f32, width: f32) {
+    let size = print.size;
+    for text in wrap(fonts, print.look.bold, text, size, width) {
         if p.room() < leading(size) {
             p.new_page();
         }
         let y = p.y + size;
-        p.push(Item::Text {
-            x,
-            y,
-            size,
-            bold,
-            ink,
-            text: line,
-        });
+        p.push(Item::Text { x, y, print, text });
         p.y += leading(size);
+    }
+}
+
+/// A paragraph with formatting, from `x` to the right margin.
+fn formatted(p: &mut Pages, fonts: &mut Fonts, runs: &[Run], x: f32) {
+    for line in wrap_runs(fonts, runs, BODY, MARGIN + CONTENT_W - x) {
+        if p.room() < leading(BODY) {
+            p.new_page();
+        }
+        let (mut at, y) = (x, p.y + BODY);
+        for Run { text, look } in line {
+            let print = Print {
+                size: BODY,
+                look,
+                ink: Ink::Black,
+            };
+            let x = at;
+            at += fonts.width(look.bold, &text, BODY);
+            p.push(Item::Text { x, y, print, text });
+        }
+        p.y += leading(BODY);
+    }
+    p.y += 4.0;
+}
+
+/// A list whose marks begin at `x`. The items have one indent, so that
+/// their text lines up.
+fn list(
+    p: &mut Pages,
+    fonts: &mut Fonts,
+    (start, items): (Option<usize>, &[Vec<Block>]),
+    x: f32,
+    words: &Catalog,
+) {
+    let mark = |ix| Block::mark(start, ix);
+    let widest = fonts.width(false, &mark(items.len().saturating_sub(1)), BODY);
+    // Very deep lists stop moving to the right; half the page stays for text.
+    let inner = (x + widest + 6.0).min(MARGIN + CONTENT_W / 2.0);
+    for (ix, item) in items.iter().enumerate() {
+        if p.room() < leading(BODY) {
+            p.new_page();
+        }
+        p.push(Item::Text {
+            x: inner - 6.0 - fonts.width(false, &mark(ix), BODY),
+            y: p.y + BODY,
+            print: Print::new(BODY, false, Ink::Black),
+            text: mark(ix),
+        });
+        if item.is_empty() {
+            p.y += leading(BODY);
+        }
+        for block in item {
+            place(p, fonts, block, inner, words);
+        }
     }
 }
 
@@ -330,12 +438,10 @@ fn heading(p: &mut Pages, fonts: &mut Fonts, level: u8, text: &str) {
     } else if p.y > MARGIN {
         p.y += before;
     }
-    let look = Look {
-        size,
-        bold: true,
-        ink: Ink::Black,
-    };
-    text_block(p, fonts, text, look, MARGIN, CONTENT_W);
+    let page = p.pages.len() - 1;
+    p.headings.push((level, text.to_owned(), page, p.y));
+    let print = Print::new(size, true, Ink::Black);
+    text_block(p, fonts, text, print, MARGIN, CONTENT_W);
     p.y += after;
 }
 
@@ -410,9 +516,7 @@ fn table_header(p: &mut Pages, fonts: &mut Fonts, headers: &[String], widths: &[
             p.push(Item::Text {
                 x: x + CELL_PAD,
                 y,
-                size: TABLE,
-                bold: true,
-                ink: Ink::Black,
+                print: Print::new(TABLE, true, Ink::Black),
                 text: line.clone(),
             });
         }
@@ -429,12 +533,8 @@ fn table_block(
     words: &Catalog,
 ) {
     if rows.is_empty() {
-        let look = Look {
-            size: BODY,
-            bold: false,
-            ink: Ink::Grey,
-        };
-        text_block(p, fonts, &words.tr("none"), look, MARGIN, CONTENT_W);
+        let print = Print::new(BODY, false, Ink::Grey);
+        text_block(p, fonts, &words.tr("none"), print, MARGIN, CONTENT_W);
         return;
     }
     let widths = column_widths(fonts, headers, rows);
@@ -480,9 +580,7 @@ fn table_block(
                     p.push(Item::Text {
                         x: x + CELL_PAD,
                         y,
-                        size: TABLE,
-                        bold: false,
-                        ink: Ink::Black,
+                        print: Print::new(TABLE, false, Ink::Black),
                         text: line,
                     });
                 }
@@ -506,12 +604,8 @@ fn preformatted(p: &mut Pages, fonts: &mut Fonts, text: &str) {
         #[allow(clippy::cast_precision_loss)]
         let x = MARGIN + 6.0 + spaces as f32 * INDENT;
         let width = (CONTENT_W - (x - MARGIN)).max(60.0);
-        let look = Look {
-            size: TABLE + 1.0,
-            bold: false,
-            ink: Ink::Black,
-        };
-        text_block(p, fonts, line.trim_start(), look, x, width);
+        let print = Print::new(TABLE + 1.0, false, Ink::Black);
+        text_block(p, fonts, line.trim_start(), print, x, width);
     }
     p.y += 6.0;
 }
@@ -519,11 +613,7 @@ fn preformatted(p: &mut Pages, fonts: &mut Fonts, text: &str) {
 /// Places the panels of a figure: a caption, then the frame. A panel never
 /// splits across pages; it moves to the next page when it does not fit.
 fn figure_block(p: &mut Pages, fonts: &mut Fonts, figure: &Figure, words: &Catalog) {
-    let caption = Look {
-        size: TABLE + 1.0,
-        bold: false,
-        ink: Ink::Grey,
-    };
+    let caption = Print::new(TABLE + 1.0, false, Ink::Grey);
     for panel in &figure.panels {
         let (w, h) = (
             panel.size.0.min(CONTENT_W),
@@ -573,44 +663,55 @@ fn image_block(p: &mut Pages, fonts: &mut Fonts, image: &Image, words: &Catalog)
         p.y += h + 4.0;
     }
     if let Some(caption) = image.caption(picture.is_some(), words) {
-        let look = Look {
-            size: BODY,
-            bold: false,
-            ink: Ink::Grey,
-        };
-        text_block(p, fonts, &caption, look, MARGIN, CONTENT_W);
+        let print = Print::new(BODY, false, Ink::Grey);
+        text_block(p, fonts, &caption, print, MARGIN, CONTENT_W);
     }
     p.y += 4.0;
+}
+
+/// Prints one block. Text and lists begin at `x`, everything else takes the
+/// full width.
+fn place(p: &mut Pages, fonts: &mut Fonts, block: &Block, x: f32, words: &Catalog) {
+    match block {
+        Block::Heading(level, text) => heading(p, fonts, *level, text),
+        Block::Paragraph(text, style) => {
+            let (bold, ink) = match style {
+                Style::Normal => (false, Ink::Black),
+                Style::Muted => (false, Ink::Grey),
+                Style::Draft => (true, Ink::Red),
+            };
+            // A grey line often names what follows; keep them together.
+            if *style == Style::Muted && p.room() < 2.0 * leading(BODY) + 4.0 {
+                p.new_page();
+            }
+            let print = Print::new(BODY, bold, ink);
+            text_block(p, fonts, text, print, x, MARGIN + CONTENT_W - x);
+            p.y += 4.0;
+        }
+        Block::Text(runs) => formatted(p, fonts, runs, x),
+        Block::List { start, items } => list(p, fonts, (*start, items), x, words),
+        Block::Table { headers, rows } => table_block(p, fonts, headers, rows, words),
+        Block::Preformatted(text) => preformatted(p, fonts, text),
+        Block::Figure(figure) => figure_block(p, fonts, figure, words),
+        Block::Image(image) => image_block(p, fonts, image, words),
+    }
 }
 
 fn layout(doc: &ReportDoc, fonts: &mut Fonts) -> Pages {
     let words = doc.words();
     let mut p = Pages::new();
-    for block in &doc.blocks {
+    for (n, block) in doc.blocks.iter().enumerate() {
         if p.truncated {
             break;
         }
-        match block {
-            Block::Heading(level, text) => heading(&mut p, fonts, *level, text),
-            Block::Paragraph(text, style) => {
-                let (bold, ink) = match style {
-                    Style::Normal => (false, Ink::Black),
-                    Style::Muted => (false, Ink::Grey),
-                    Style::Draft => (true, Ink::Red),
-                };
-                let look = Look {
-                    size: BODY,
-                    bold,
-                    ink,
-                };
-                text_block(&mut p, fonts, text, look, MARGIN, CONTENT_W);
-                p.y += 4.0;
+        // A heading moves to the next page together with its drawing.
+        if let (Block::Heading(..), Some(Block::Figure(figure))) = (block, doc.blocks.get(n + 1)) {
+            let tall = figure.panels.first().map_or(0.0, |panel| panel.size.1) + 60.0;
+            if p.room() < tall && tall < BOTTOM - MARGIN {
+                p.new_page();
             }
-            Block::Table { headers, rows } => table_block(&mut p, fonts, headers, rows, &words),
-            Block::Preformatted(text) => preformatted(&mut p, fonts, text),
-            Block::Figure(figure) => figure_block(&mut p, fonts, figure, &words),
-            Block::Image(image) => image_block(&mut p, fonts, image, &words),
         }
+        place(&mut p, fonts, block, MARGIN, &words);
     }
     if p.truncated {
         p.pages.truncate(MAX_PAGES);
@@ -618,9 +719,7 @@ fn layout(doc: &ReportDoc, fonts: &mut Fonts) -> Pages {
             last.push(Item::Text {
                 x: MARGIN,
                 y: BOTTOM,
-                size: BODY,
-                bold: true,
-                ink: Ink::Red,
+                print: Print::new(BODY, true, Ink::Red),
                 text: words.tr("report-cut-off"),
             });
         }
@@ -704,13 +803,13 @@ fn draw_text(
     surface.set_fill(Some(fill(color)));
     let mut cx = x;
     for run in &runs {
-        let font = if run.cjk {
-            fonts.cjk.font.clone()
-        } else if bold {
-            fonts.bold.font.clone()
-        } else {
-            fonts.regular.font.clone()
+        let face = match (run.cjk, bold) {
+            (true, true) => &fonts.cjk_bold,
+            (true, false) => &fonts.cjk,
+            (false, true) => &fonts.bold,
+            (false, false) => &fonts.regular,
         };
+        let font = face.font.clone();
         surface.draw_glyphs(Point::from_xy(cx, y), &run.glyphs, font, text, size, false);
         cx += run.width;
     }
@@ -912,6 +1011,29 @@ fn metadata(doc: &ReportDoc, ctx: &ReportContext) -> Metadata {
         .creation_date(date)
 }
 
+/// The bookmarks: the sections, and in each what it consists of.
+fn bookmarks(headings: &[(u8, String, usize, f32)]) -> Outline {
+    let mut out = Outline::new();
+    let mut section: Option<OutlineNode> = None;
+    for (level, text, page, y) in headings {
+        let place = XyzDestination::new(*page, Point::from_xy(MARGIN, *y));
+        let node = OutlineNode::new(text.clone(), place);
+        match (&mut section, level) {
+            (_, 1) => {}
+            (Some(section), 3..) => section.push_child(node),
+            _ => {
+                if let Some(done) = section.replace(node) {
+                    out.push_child(done);
+                }
+            }
+        }
+    }
+    if let Some(last) = section {
+        out.push_child(last);
+    }
+    out
+}
+
 fn render(
     doc: &ReportDoc,
     ctx: &ReportContext,
@@ -920,6 +1042,7 @@ fn render(
 ) -> Result<Vec<u8>, PdfError> {
     let mut document = Document::new();
     document.set_metadata(metadata(doc, ctx));
+    document.set_outline(bookmarks(&pages.headings));
     let total = pages.pages.len();
     let words = doc.words();
     for (n, items) in pages.pages.iter().enumerate() {
@@ -951,15 +1074,18 @@ fn render(
                         surface.pop();
                     }
                 }
-                Item::Text {
-                    x,
-                    y,
-                    size,
-                    bold,
-                    ink: i,
-                    text,
-                } => {
-                    draw_text(&mut surface, fonts, *bold, *x, *y, *size, ink(*i), text);
+                Item::Text { x, y, print, text } => {
+                    let Print { size, look, ink: i } = *print;
+                    let color = ink(i);
+                    // There is no slanted face, so the upright one leans.
+                    let lean = if look.italic { -0.2 } else { 0.0 };
+                    surface.push_transform(&Transform::from_row(1.0, 0.0, lean, 1.0, *x, *y));
+                    draw_text(&mut surface, fonts, look.bold, 0.0, 0.0, size, color, text);
+                    surface.pop();
+                    if look.struck {
+                        let w = fonts.width(look.bold, text, size);
+                        rectangle(&mut surface, *x, y - 0.3 * size, w, 0.6, color);
+                    }
                 }
             }
         }
@@ -1075,6 +1201,35 @@ mod tests {
                 "missing PDF text: {expected}"
             );
         }
+    }
+
+    #[test]
+    fn a_heading_goes_to_the_next_page_with_its_drawing() {
+        let panel = super::super::doc::Panel {
+            caption: "Drawing".into(),
+            size: (300.0, super::super::doc::FIGURE_H),
+            list: Arc::default(),
+        };
+        let mut blocks = vec![Block::Paragraph("Text".into(), Style::Normal); 20];
+        blocks.push(Block::Heading(2, "Title".into()));
+        blocks.push(Block::Figure(Figure {
+            panels: vec![panel],
+            omitted: 0,
+        }));
+        let doc = ReportDoc {
+            title: String::new(),
+            watermark: String::new(),
+            language: "en".into(),
+            blocks,
+        };
+        let pages = layout(&doc, &mut Fonts::new().expect("fonts load"));
+        let on = |wanted: &str| {
+            pages.pages.iter().position(|page| {
+                page.iter()
+                    .any(|i| matches!(i, Item::Text { text, .. } if text == wanted))
+            })
+        };
+        assert_eq!((on("Title"), on("Drawing")), (Some(1), Some(1)));
     }
 
     #[test]

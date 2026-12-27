@@ -400,6 +400,50 @@ fn the_pdf_report_has_the_same_notes_and_descriptions() {
 }
 
 #[test]
+fn every_report_shows_the_formatting_of_a_description() {
+    use aegis_client::doc_import::{ImportFormat, import_document_bytes};
+    use aegis_client::report;
+    let mut ws = workspace();
+    edit(
+        &mut ws,
+        &Edit::SetDescription {
+            target: ElementRef::Project,
+            text: "The **crown** is *old*, ~~new~~.\n\n1. Glass\n2. Lock\n   - Key\n\n\
+                   | Part | Count |\n|---|---|\n| Case | 10 |\n\n[Site](https://a.example)"
+                .into(),
+        },
+    );
+    let html = report::report_html(&ws, &context());
+    for part in [
+        "<p>The <strong>crown</strong> is <em>old</em>, <s>new</s>.</p>",
+        "<ol start=\"1\"><li><p>Glass</p>",
+        "<ul><li><p>Key</p>",
+        "<th>Part</th>",
+        "<p>Site (https://a.example)</p>",
+    ] {
+        assert!(html.contains(part), "{part}");
+    }
+    let word = report::report_docx(&report::report_doc(&ws, &context())).expect("Word");
+    let word = import_document_bytes(ImportFormat::Docx, &word).expect("reads back");
+    for part in [
+        "The **crown** is *old*, ~~new~~.",
+        "1.  Glass",
+        "    - Key",
+        "| Case |",
+    ] {
+        assert!(word.markdown.contains(part), "{part}: {}", word.markdown);
+    }
+    let pdf = report::report_pdf(&ws, &context()).expect("PDF");
+    let bookmarks = b"/Outlines";
+    assert!(pdf.windows(bookmarks.len()).any(|w| w == bookmarks));
+    let pdf = import_document_bytes(ImportFormat::Pdf, &pdf).expect("reads back");
+    let text = pdf.markdown.replace(['*', '\\'], "");
+    for part in ["The crown is old, new.", "Glass", "Key", "a.example"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[test]
 fn project_languages_are_set_trimmed_and_undone() {
     let mut ws = workspace();
     let before = ws.project().clone();

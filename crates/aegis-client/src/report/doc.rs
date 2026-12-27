@@ -27,8 +27,8 @@ use crate::time::format_ms_lang;
 use crate::view::{Selection, tree_scene_in};
 use crate::workspace::Workspace;
 
-use super::ReportContext;
 use super::profile::{Classification, FigureAttachment, ReportFilters, ReportOptions};
+use super::{ReportContext, markdown};
 
 /// How a paragraph looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +41,26 @@ pub enum Style {
     Draft,
 }
 
+/// How a part of a formatted text looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// Bold.
+    pub bold: bool,
+    /// Slanted.
+    pub italic: bool,
+    /// With a line through it.
+    pub struck: bool,
+}
+
+/// A part of a formatted text with one look.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// The text.
+    pub text: String,
+    /// Its look.
+    pub look: Look,
+}
+
 /// One block of the report.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
@@ -48,6 +68,15 @@ pub enum Block {
     Heading(u8, String),
     /// A paragraph.
     Paragraph(String, Style),
+    /// A paragraph with formatting, from a description.
+    Text(Vec<Run>),
+    /// A list, from a description.
+    List {
+        /// The number of the first item; `None` for a list without numbers.
+        start: Option<usize>,
+        /// The blocks of each item.
+        items: Vec<Vec<Block>>,
+    },
     /// A table. No rows means "None.".
     Table {
         /// Column titles.
@@ -61,6 +90,13 @@ pub enum Block {
     Figure(Figure),
     /// The logo or an attached figure.
     Image(Image),
+}
+
+impl Block {
+    /// What stands before item `ix` of a list that begins with `start`.
+    pub(super) fn mark(start: Option<usize>, ix: usize) -> String {
+        start.map_or_else(|| "•".to_owned(), |n| format!("{}.", n.saturating_add(ix)))
+    }
 }
 
 /// A PNG, JPEG or SVG picture: the logo or an attached figure.
@@ -183,13 +219,6 @@ fn tree_figure(ws: &Workspace, tree: TreeId, catalog: &Catalog) -> Option<Figure
     })
 }
 
-/// Description text as paragraphs, one per line, so line breaks survive.
-fn desc_blocks(b: &mut Vec<Block>, text: &str) {
-    for line in text.lines() {
-        b.push(Block::Paragraph(line.to_owned(), Style::Normal));
-    }
-}
-
 /// The descriptions of a section, if any element has one.
 fn desc_list(b: &mut Vec<Block>, items: &[(String, String)], catalog: &Catalog) {
     if items.is_empty() {
@@ -198,7 +227,7 @@ fn desc_list(b: &mut Vec<Block>, items: &[(String, String)], catalog: &Catalog) 
     b.push(Block::Heading(3, catalog.tr("descriptions")));
     for (name, text) in items {
         b.push(Block::Paragraph(name.clone(), Style::Muted));
-        desc_blocks(b, text);
+        b.extend(markdown::blocks(text));
     }
 }
 
@@ -996,7 +1025,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         && let Some(notes) = description_of(ws, ElementRef::Project, lang)
     {
         b.push(Heading(2, catalog.tr("project-notes")));
-        desc_blocks(&mut b, &notes);
+        b.extend(markdown::blocks(&notes));
     }
 
     if sections.notes {
@@ -1143,7 +1172,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         ] {
             if let Some(text) = text {
                 b.push(Heading(3, catalog.tr(key)));
-                desc_blocks(&mut b, text);
+                b.extend(markdown::blocks(text));
             }
         }
     }
@@ -1417,7 +1446,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
             };
             b.push(Heading(3, format!("{} · {}", t.visual_id, t.name)));
             if let Some(text) = description_of(ws, ElementRef::Threat(id), lang) {
-                desc_blocks(&mut b, &text);
+                b.extend(markdown::blocks(&text));
             }
             let damages: Vec<String> = t
                 .damages
@@ -1519,7 +1548,7 @@ fn build(ws: &Workspace, ctx: &ReportContext, opts: &ReportOptions, lang: Langua
         for row in trees {
             b.push(Heading(3, format!("{} · {}", row.visual_id, row.title)));
             if let Some(text) = description_of(ws, ElementRef::Tree(row.id), lang) {
-                desc_blocks(&mut b, &text);
+                b.extend(markdown::blocks(&text));
             }
             let nodes = row.nodes.to_string();
             let threats_name = if row.threats.is_empty() {

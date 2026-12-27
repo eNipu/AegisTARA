@@ -13,7 +13,7 @@ use aegis_canvas::{Size as CanvasSize, SvgOptions, to_svg};
 use crate::i18n::Catalog;
 use crate::workspace::Workspace;
 
-use super::doc::{Block, Figure, Image, ReportDoc, Style};
+use super::doc::{Block, Figure, Image, ReportDoc, Run, Style};
 use super::profile::ReportOptions;
 use super::{ReportContext, esc};
 
@@ -30,6 +30,7 @@ nav.toc ul{list-style:none;margin:0;padding:0}nav.toc li{margin:2px 0}
 .svg{border:1px solid #C3CBD3;margin:8px 0;overflow:auto}.svg svg{max-width:100%;height:auto}
 pre{background:#F3F5F7;padding:8px;font-size:12px;white-space:pre-wrap}
 figure.img{margin:8px 0}.img img{max-width:100%}.img img.logo{max-height:80px}
+ul,ol{margin:4px 0 12px;padding-left:24px}nav.toc ul{padding:0}li p{margin:2px 0}
 @media print{h2{page-break-before:always}.svg{border:none}nav.toc{page-break-after:always}}
 ";
 
@@ -45,6 +46,49 @@ fn paragraph_html(text: &str, style: Style) -> String {
         Style::Draft => " class=\"draft\"",
     };
     format!("<p{class}>{}</p>\n", esc(text))
+}
+
+fn text_html(runs: &[Run]) -> String {
+    let mut out = String::from("<p>");
+    for run in runs {
+        let tags = [
+            (run.look.bold, "strong"),
+            (run.look.italic, "em"),
+            (run.look.struck, "s"),
+        ];
+        let on = || tags.iter().filter(|(on, _)| *on).map(|(_, tag)| tag);
+        on().for_each(|tag| out.push_str(&format!("<{tag}>")));
+        out.push_str(&esc(&run.text));
+        on().rev()
+            .for_each(|tag| out.push_str(&format!("</{tag}>")));
+    }
+    out + "</p>\n"
+}
+
+fn list_html(start: Option<usize>, items: &[Vec<Block>], words: &Catalog) -> String {
+    let (open, close) = match start {
+        Some(start) => (format!("<ol start=\"{start}\">"), "</ol>\n"),
+        None => ("<ul>".to_owned(), "</ul>\n"),
+    };
+    let mut out = open;
+    for item in items {
+        let inner: String = item.iter().map(|b| block_html(b, None, words)).collect();
+        let _ = writeln!(out, "<li>{inner}</li>");
+    }
+    out + close
+}
+
+fn block_html(block: &Block, anchor: Option<&str>, words: &Catalog) -> String {
+    match block {
+        Block::Heading(level, text) => heading_html(*level, text, anchor),
+        Block::Paragraph(text, style) => paragraph_html(text, *style),
+        Block::Text(runs) => text_html(runs),
+        Block::List { start, items } => list_html(*start, items, words),
+        Block::Table { headers, rows } => table_html(headers, rows),
+        Block::Preformatted(text) => format!("<pre>{}</pre>\n", esc(text)),
+        Block::Figure(figure) => figure_html(figure, words),
+        Block::Image(image) => image_html(image, words),
+    }
 }
 
 fn table_html(headers: &[String], rows: &[Vec<String>]) -> String {
@@ -146,19 +190,8 @@ pub(super) fn render_html(doc: &ReportDoc) -> String {
         out.push_str("</ul></nav>\n");
     }
 
-    for (i, block) in doc.blocks.iter().enumerate() {
-        match block {
-            Block::Heading(level, text) => {
-                out.push_str(&heading_html(*level, text, anchors[i].as_deref()));
-            }
-            Block::Paragraph(text, style) => out.push_str(&paragraph_html(text, *style)),
-            Block::Table { headers, rows } => out.push_str(&table_html(headers, rows)),
-            Block::Preformatted(text) => {
-                let _ = writeln!(out, "<pre>{}</pre>", esc(text));
-            }
-            Block::Figure(figure) => out.push_str(&figure_html(figure, &words)),
-            Block::Image(image) => out.push_str(&image_html(image, &words)),
-        }
+    for (block, anchor) in doc.blocks.iter().zip(&anchors) {
+        out.push_str(&block_html(block, anchor.as_deref(), &words));
     }
     let _ = writeln!(
         out,

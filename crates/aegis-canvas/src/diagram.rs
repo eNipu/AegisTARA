@@ -367,28 +367,61 @@ pub fn data_flow_diagram_with_positions(
             Point::new(x, y)
         };
         let mut bus = bottom + pad + BUS_STEP;
+        // The level pieces of all lines, and the names with the room each has
+        // to move along its line.
+        let (mut level, mut names) = (Vec::new(), Vec::new());
         for (n, (f, r)) in flows.iter().zip(&routes).enumerate() {
             let (a, b) = (end(f.from, r.from, n, true), end(f.to, r.to, n, false));
             let out_x = gap_x[r.out_gap] + lane_of[n].0 as f32 * c.lane_w;
             let in_x = gap_x[r.in_gap] + lane_of[n].1 as f32 * c.lane_w;
             let mut points = vec![a, Point::new(out_x, a.y)];
-            let label_y = if r.out_gap == r.in_gap && (a.y - b.y).abs() < 2.0 * c.font {
+            let (label_y, room) = if r.out_gap == r.in_gap && (a.y - b.y).abs() < 2.0 * c.font {
                 // Too short to write beside.
-                a.y.min(b.y) - 3.0
+                (a.y.min(b.y) - 3.0, 0.0)
             } else if r.out_gap == r.in_gap {
-                f32::midpoint(a.y, b.y) + c.font / 3.0
+                (
+                    f32::midpoint(a.y, b.y) + c.font / 3.0,
+                    (a.y - b.y).abs() / 2.0 - c.font,
+                )
             } else {
                 points.extend([Point::new(out_x, bus), Point::new(in_x, bus)]);
                 bus += BUS_STEP;
-                bus - BUS_STEP - 3.0
+                (bus - BUS_STEP - 3.0, 0.0)
             };
+            names.push((out_x + 2.0, label_y, room, &f.label));
             points.extend([Point::new(in_x, b.y), b]);
             for p in &points {
                 reach(p.x, p.y);
             }
             reach(out_x + c.lane_w - 4.0, label_y);
+            level.extend(
+                points
+                    .windows(2)
+                    .filter(|w| (w[0].y - w[1].y).abs() < 0.1)
+                    .map(|w| {
+                        let (left, right) = (w[0].x.min(w[1].x), w[0].x.max(w[1].x));
+                        (left, right, w[0].y)
+                    }),
+            );
             push_arrow(&mut items, points);
-            items.extend(label(out_x + 2.0, label_y, &f.label));
+        }
+        for (x, middle, room, name) in names {
+            let free = |y: &f32| {
+                !level.iter().any(|&(left, right, line)| {
+                    left < x + c.lane_w - 6.0
+                        && right > x
+                        && line > y - c.font
+                        && line < y + c.font / 3.0
+                })
+            };
+            // The nearest place to the middle that no line crosses.
+            let y = (0_u16..)
+                .map(|step| f32::from(step) * 2.0)
+                .take_while(|away| *away <= room)
+                .flat_map(|away| [middle + away, middle - away])
+                .find(free)
+                .unwrap_or(middle);
+            items.extend(label(x, y, name));
         }
     }
 
@@ -620,6 +653,32 @@ mod tests {
                 assert!(rect.bottom() <= size.h && rect.right() <= size.w);
             }
         }
+    }
+
+    #[test]
+    fn no_line_runs_through_the_name_of_a_flow() {
+        // One controller with a line to each of six others in its column.
+        let parts = ["a", "b", "c", "d", "e", "f", "g"].map(|l| part(l, &[0]));
+        let flows = [1, 2, 3, 4, 5, 6].map(|other| flow(0, other));
+        let c = DiagramConfig::default();
+        let (list, _) = data_flow_diagram(&parts, &zones(), &flows, c);
+        let mut names = 0;
+        for item in &list.items {
+            let Item::Text { at, text, .. } = item else {
+                continue;
+            };
+            if text != "DF00" {
+                continue;
+            }
+            names += 1;
+            for w in lines(&list).iter().flat_map(|l| l.windows(2)) {
+                let level = (w[0].y - w[1].y).abs() < 0.1;
+                let over = w[0].x.min(w[1].x) < at.x && w[0].x.max(w[1].x) > at.x;
+                let through = w[0].y > at.y - c.font * 0.8 && w[0].y < at.y + 1.0;
+                assert!(!(level && over && through), "{at:?} {w:?}");
+            }
+        }
+        assert_eq!(names, 6);
     }
 
     #[test]

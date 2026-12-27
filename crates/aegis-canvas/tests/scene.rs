@@ -382,8 +382,11 @@ fn a_capped_step_draws_a_shield_badge_and_says_who_capped_it() {
     });
     let view = Viewport::new(Size::new(800.0, 400.0));
     let list = render(&scene, &view, &RenderOptions::default());
-    let text = format!("{list:?}");
-    assert!(text.contains("Very low \u{1f6e1}"), "{text}");
+    let shields = list
+        .items
+        .iter()
+        .filter(|i| matches!(i, Item::Polyline { points, .. } if points.len() == 9));
+    assert_eq!(shields.count(), 1, "{list:?}");
     let a = aegis_canvas::access::describe(&scene, 0).expect("node");
     assert_eq!(a.capped.as_deref(), Some("JTAG disabled on ADAS ECU"));
 }
