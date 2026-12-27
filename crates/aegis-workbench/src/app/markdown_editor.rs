@@ -830,6 +830,42 @@ impl MarkdownEditor {
         &self.md_lints
     }
 
+    /// Goes to the place of lint finding `ix` and selects it.
+    pub fn show_lint(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Read again: a block mode draft can be spaced differently from the
+        // text the findings came from.
+        let Some(mut range) = self
+            .draft(cx)
+            .and_then(|draft| lint_markdown_text(&draft).get(ix)?.range.clone())
+        else {
+            return;
+        };
+        if !self.source {
+            let between = join_markdown_blocks(&[String::new(), String::new()]).len();
+            let mut target = 0;
+            self.store_active(cx);
+            while let Some(len) = self.blocks.get(target).map(String::len)
+                && range.start > len
+                && target + 1 < self.blocks.len()
+            {
+                range = range.start.saturating_sub(len + between)
+                    ..range.end.saturating_sub(len + between);
+                target += 1;
+            }
+            self.focus_block(target, true, window, cx);
+            range.end = range
+                .end
+                .min(self.blocks.get(target).map_or(0, String::len));
+        }
+        if let Some((input, _)) = &self.input {
+            input.update(cx, |s, cx| {
+                s.set_selected_range(range, cx);
+                s.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
     /// Replaces the draft value, as typing does. In block mode, places `text`
     /// into a single active block so byte offsets in `select` match directly.
     pub fn set_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -1746,19 +1782,17 @@ impl MarkdownEditor {
         }
 
         if !self.md_lints.is_empty() {
-            let summary = self
-                .md_lints
-                .iter()
-                .take(3)
-                .map(|d| format!("{}: {}", d.code, d.text_in(&self.catalog)))
-                .collect::<Vec<_>>()
-                .join(" · ");
-            col = col.child(
-                div()
-                    .text_xs()
+            let findings = self.md_lints.iter().take(3).enumerate().map(|(ix, lint)| {
+                Button::new(SharedString::from(format!("md-lint-{ix}-{id}")))
+                    .ghost()
+                    .xsmall()
+                    .icon(lucide_icon("triangle-alert"))
                     .text_color(color(&t.warning))
-                    .child(said(summary)),
-            );
+                    .label(lint.text_in(&self.catalog))
+                    .tooltip(self.catalog.tr("md-lint-show"))
+                    .on_click(cx.listener(move |s, _, window, cx| s.show_lint(ix, window, cx)))
+            });
+            col = col.child(div().flex().flex_wrap().gap_1().children(findings));
         }
 
         col.when_some(self.error.clone(), |d, e| {

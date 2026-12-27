@@ -277,7 +277,9 @@ pub fn import_document_bytes(
         }
         ImportFormat::Markdown => {
             let text = std::str::from_utf8(bytes).map_err(|e| invalid("Markdown", &e))?;
-            let formatted = format_markdown_text(text).map_err(|e| invalid("Markdown", &e))?;
+            // Tidying is a courtesy: where it could change the meaning, the
+            // text comes in as it is.
+            let formatted = format_markdown_text(text).unwrap_or_else(|_| text.to_owned());
             let reader = weavon::formats::text_reader("markdown").ok_or(NO_CONVERTER)?;
             let doc = reader
                 .read(
