@@ -962,9 +962,7 @@ impl<H: HttpClient> AiGateway<H> {
             }
             let _ = audit(Some(&provider), &why.join("; "), AiDecision::Failed);
             let why = why.join("\n");
-            user = format!(
-                "{base}\n\nThese texts of your last answer were refused. Write only them again:\n{why}"
-            );
+            user = format!("{base}\n\n{}\n{why}", prompt::AGAIN);
         }
         if prompt.feature == AiFeature::ThreatSuggestions && !texts.is_empty() {
             return deliver(&texts);

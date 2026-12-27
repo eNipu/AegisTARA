@@ -42,8 +42,9 @@ use std::time::Duration;
 
 use aegis_auth::layer::CredentialProvider;
 use aegis_model::{
-    AssetId, ClaimId, ComponentId, ControlId, DamageId, DataFlowId, ElementId, GoalId, InterfaceId,
-    Methodology, OpCodec, Project, ThreatId, TreeId, TrustBoundaryId,
+    AssetId, ClaimId, ComponentId, ControlId, DamageId, DataFlowId, ElementId, GhostPreview,
+    GoalId, InterfaceId, Methodology, OpCodec, Project, SuggestionId, SuggestionItem, ThreatId,
+    TreeId, TrustBoundaryId,
 };
 use aegis_proto as pb;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -475,9 +476,12 @@ struct Open {
     /// Cached laid-out scene for `(tree_id, show_residual)`, invalidated on
     /// workspace edits/undo/redo.
     cached_scene: Option<(aegis_model::TreeId, bool, Arc<aegis_canvas::Scene>)>,
-    /// The suggestions that are the model's answer, and its audit entry, until
-    /// the person has decided.
-    asked_model: Option<(aegis_model::SuggestionId, u64)>,
+    /// The answers of the model the person has not decided about yet: the audit
+    /// entry and the ideas of it that are still pending.
+    asked_model: Vec<(u64, Vec<SuggestionId>)>,
+    /// Titles of the ideas the model has shown so far, so that it looks for
+    /// others when it is asked again.
+    ideas_seen: Vec<(SuggestionPlace, String)>,
     /// Cached problem counts (blocking, warnings) for the sidebar badge and
     /// the status bar, invalidated on workspace edits/undo/redo.
     cached_lint_count: Option<(usize, usize)>,
@@ -2058,7 +2062,8 @@ impl<P: CredentialProvider> Actor<P> {
                     risks_pending: false,
                     risks_again: false,
                     cached_scene: None,
-                    asked_model: None,
+                    asked_model: Vec::new(),
+                    ideas_seen: Vec::new(),
                     cached_lint_count: None,
                     find: None,
                     saved_ms: None,
@@ -3319,6 +3324,12 @@ impl<P: CredentialProvider> Actor<P> {
             }
         };
         let (epoch, id) = (open.epoch, open.id.clone());
+        let seen = open
+            .ideas_seen
+            .iter()
+            .filter(|(at, _)| *at == place && !explain)
+            .map(|(_, title)| title.clone())
+            .collect();
         self.notice(Severity::Info, looking);
         self.spawn(move |conn| async move {
             Internal::Missed {
@@ -3328,15 +3339,16 @@ impl<P: CredentialProvider> Actor<P> {
                 // A project has no classification yet, so the strictest one:
                 // its data only goes to a model inside the company.
                 result: conn
-                    .propose_ai_missed(&id, "restricted", kind, &threat)
+                    .propose_ai_missed(&id, "restricted", kind, &threat, seen)
                     .await,
             }
         });
         true
     }
 
-    /// Shows the model's ideas. Without them a tree gets the steps of the
-    /// local table; for threats and damage there is no other source.
+    /// Shows the model's ideas above those that still wait here. Without any a
+    /// tree gets the steps of the local table; for threats and damage there is
+    /// no other source.
     fn show_missed(
         &mut self,
         place: SuggestionPlace,
@@ -3349,20 +3361,56 @@ impl<P: CredentialProvider> Actor<P> {
         let Some(open) = self.open.as_mut() else {
             return;
         };
+        // A reason is not kept: it can be asked for again, and two for the same
+        // entry would overwrite each other.
+        let is_new = |i: &SuggestionItem| !matches!(i.preview(), GhostPreview::Modification { .. });
+        let old = open.ws.suggestions().map_or(&[][..], |b| b.items());
+        // The steps of the local table make room for the model's ideas.
+        let by_model = |i: &SuggestionItem| {
+            let mut answers = open.asked_model.iter();
+            answers.any(|(_, ideas)| ideas.contains(&i.id()))
+        };
+        let (waiting, dropped): (Vec<_>, Vec<_>) = old
+            .iter()
+            .cloned()
+            .partition(|i| place.has(i) && is_new(i) && by_model(i));
+        let nothing_waits = waiting.is_empty();
         let shown = result.map_err(|e| e.phrase()).and_then(|answer| {
-            let branch = crate::suggest::branch_of(&answer, open.ws.project())?;
-            let asked = (branch.id(), answer.audit_id);
+            let mut branch = crate::suggest::branch_of(&answer, open.ws.project())?;
+            let ideas: Vec<_> = branch.items().iter().map(SuggestionItem::id).collect();
+            let titles: Vec<_> = branch
+                .items()
+                .iter()
+                .filter(|i| is_new(i))
+                .map(|i| (place, i.title().to_owned()))
+                .collect();
+            let mut both = branch.clone();
+            if waiting.into_iter().try_for_each(|i| both.push(i)).is_ok()
+                && both.validate(open.ws.project()).is_ok()
+            {
+                branch = both;
+            }
             open.ws
                 .set_suggestions(Some(branch))
                 .map_err(|e| e.phrase())?;
-            Ok(asked)
+            Ok((answer.audit_id, ideas, titles))
         });
         match shown {
-            Ok(asked) => {
-                open.asked_model = Some(asked);
+            Ok((audit, ideas, titles)) => {
+                // Nobody has decided about what had to make room, so it may
+                // come back.
+                open.ideas_seen
+                    .retain(|(_, title)| !dropped.iter().any(|i| i.title() == title));
+                open.ideas_seen.extend(titles);
+                let pending = open.ws.suggestions();
+                open.asked_model.retain(|(_, of)| {
+                    of.iter()
+                        .any(|i| pending.is_some_and(|b| b.get(*i).is_some()))
+                });
+                open.asked_model.push((audit, ideas));
                 open.cached_scene = None;
             }
-            Err(reason) if matches!(place, SuggestionPlace::Tree(_)) => {
+            Err(reason) if matches!(place, SuggestionPlace::Tree(_)) && nothing_waits => {
                 self.notice(
                     Severity::Info,
                     Phrase::new("session-suggest-built-in").with_phrase("error", reason),
@@ -3382,24 +3430,23 @@ impl<P: CredentialProvider> Actor<P> {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let branch = open.ws.suggestions().map(|b| (b.id(), b.len()));
         match crate::suggest::review(&mut open.ws, place, action, user, now) {
             Ok(queued) => {
                 // The first one accepted, or the last one rejected, is the
-                // person's decision on the model's answer.
-                let accepted = match action {
-                    Accept(_) | AcceptAll(_) => Some(true),
-                    RejectAll(_) => Some(false),
-                    Reject(_) => branch.is_some_and(|(_, len)| len == 1).then_some(false),
-                    Generate { .. } | Explain => None,
-                };
-                let decided = accepted.and_then(|accepted| {
-                    let (_, audit) = open
-                        .asked_model
-                        .take_if(|(id, _)| branch.is_some_and(|(b, _)| b == *id))?;
-                    Some((audit, accepted))
+                // person's decision on an answer of the model.
+                let accepted = matches!(action, Accept(_) | AcceptAll(_));
+                let decided = open.asked_model.extract_if(.., |(_, ideas)| match action {
+                    Accept(id) => ideas.contains(&id),
+                    Reject(id) => {
+                        let before = ideas.len();
+                        ideas.retain(|i| *i != id);
+                        ideas.is_empty() && before == 1
+                    }
+                    AcceptAll(_) | RejectAll(_) => true,
+                    Generate { .. } | Explain => false,
                 });
-                if let Some((audit, accepted)) = decided {
+                let decided: Vec<_> = decided.map(|(audit, _)| audit).collect();
+                for audit in decided {
                     self.spawn(move |conn| async move {
                         Internal::AiDecision(conn.record_ai_decision(audit, accepted).await)
                     });

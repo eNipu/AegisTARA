@@ -68,7 +68,7 @@ const REASONS: Thresholds = Thresholds {
 };
 
 /// Most entries one request writes reasons for.
-const MOST_REASONS: usize = aegis_server::ai_gateway::missed::Missed::ThreatReasons.most();
+const MOST_REASONS: usize = aegis_server::ai_gateway::missed::Missed::ThreatReasons.most(false);
 
 /// Most threats one request drafts.
 const MOST_THREATS: usize = aegis_server::ai_gateway::wave1::MAX_DRAFTED_THREATS;

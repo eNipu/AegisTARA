@@ -74,8 +74,8 @@ reasons** says why an entry belongs there.
 - **People decide, rules calculate.** Every proposal is accepted or rejected by a
   person. The model never rates a risk; that stays with the rule set.
 - **It is a second pair of eyes, not an analyst.** We hid entries from finished
-  analyses: the model brought back 38% of them. A model judged that, not yet a
-  security analyst. [How it was measured](docs/ai-model-history.md)
+  analyses: the model brought back 38% of them when asked once, 48% when asked
+  twice. A model judged that, not yet a security analyst. [How it was measured](docs/ai-model-history.md)
 - **It is off** until your administrator switches it on.
   [Set it up](docs/deployment.md#local-language-model-optional-d12)
 

@@ -289,7 +289,10 @@ data leaves it.
 3. **Accept** adds the idea to the analysis, **Reject** drops it. An accepted idea
    is not rated: rate it yourself, as you would your own. One Undo takes it out
    again.
-4. **Improve the reasons** proposes a reason for the entries that are there. It
+4. **Ask again** with the same button when you want more. The model then looks
+   elsewhere: ideas you have seen do not come back, and those you have not decided
+   on stay in the list. Expect more to reject than the first time.
+5. **Improve the reasons** proposes a reason for the entries that are there. It
    goes below your own words and changes none of them.
 
 The model is a second pair of eyes. It misses things and is sometimes wrong, so

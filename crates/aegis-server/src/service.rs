@@ -2152,6 +2152,7 @@ impl<S: ProjectStore> pb::aegis_server::Aegis for AegisService<S> {
                 now_ms: crate::config::system_clock_ms(),
             },
             what,
+            &req.seen,
         )
         .await
         .map_err(ai_status)?;

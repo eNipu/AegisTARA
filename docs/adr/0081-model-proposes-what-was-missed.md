@@ -2,7 +2,7 @@
 
 - Status: accepted (jobs 248, 249, 260 to 265, 270). The owner saw the figures and asked on 2026-12-26
   to merge this and to remove the weaker models.
-- Date: 2026-12-26
+- Date: 2026-12-26, decision 10 added 2026-12-27
 - Scope: `aegis-server` (`ai_gateway`, `golden*`, `bin/aegis-golden`), `aegis-proto`, `aegis-client` (`suggest.rs`), `aegis-workbench` (`suggestions.rs`), `deploy`, `tools/assist-model/missed`
 - Requirements: AI-04, AI-06, AI-07, AI-09, D12
 - Changes: ADR 0055, section 3 (the Gear 1 predictor in the app)
@@ -53,6 +53,13 @@ server never loaded one.
    built-in table.
 9. **One call limit** in `aegis-proto`: 5 minutes for calls that wait for a language model, 30
    seconds for all others, for server and client.
+
+10. **A second look asks differently** (2026-12-27). `ProposeAiMissedRequest.seen` carries the titles of the
+   ideas the session has shown. They are refused if they come back, and for attack paths the answer has
+   one place for each of CAPEC's six domains of attack instead of one list. The app keeps the titles while
+   the project is open, and keeps ideas that wait for a decision when new ones arrive. Measured: 126 of
+   260 hidden entries after two looks, 99 after one; `RESULTS.md` has the ways of asking that did not
+   help. The titles come from the client, so they allow no number and cannot leave the data block.
 
 ## What the gate does not say
 

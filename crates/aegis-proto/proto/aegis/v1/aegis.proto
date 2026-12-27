@@ -1121,6 +1121,9 @@ message ProposeAiMissedRequest {
   string kind = 3;
   // For "paths": hyphenated UUID of the threat scenario to attack.
   string threat_id = 4;
+  // Titles of ideas from earlier answers, accepted or not. They do not come
+  // back; the model looks for others.
+  repeated string seen = 5;
 }
 
 message AiIdea {

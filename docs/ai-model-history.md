@@ -14,6 +14,8 @@ Written 2026-12-26, to be read later by someone who was not there. The full tabl
 - **"99% right" holds for features that put known facts into words. It does not hold for finding what
   was missed.** There the 35B brings back 38% of the entries we hid, and 84% of its ideas were rated
   good. That is why a person decides about every idea.
+- **Asking twice helps more than any tuning did** (2026-12-27): a second look that knows the first one
+  brings back 48% instead of 38%. Its ideas are weaker, so there is more to reject.
 - No security analyst has rated the ideas yet. That is the most useful next measurement.
 
 ## What the model has to do
@@ -139,6 +141,31 @@ Apple M2 Max with 32 GB.
   entries that exist, and drops ideas that repeat something or state a number the project does not have.
 - **A high score can mean nothing.** 95% (Gear 1) came from test questions that resembled the training. Always
   hold back whole trees or whole products, and test on work written by people.
+
+## Asking differently instead of training (2026-12-27)
+
+After five rounds of tuning without a usable result we kept the model and changed the question. We compared
+nine ways of asking for attack paths on three analyses, and checked the chosen one on all eight.
+
+- **What we saw:** each way found 12 to 20 of 43 hidden paths, but not the same ones. Together they found 30.
+  The model knows more than one answer shows.
+- **What it forgets when asked once:** the plain tricks. It goes from connection to connection and leaves out
+  leaked passwords, a former owner who still has access, a missing check, a deceived operator.
+- **What we built:** the app remembers which ideas it has shown. Asked again, the model reads that list and, for
+  attack paths, has to look in six areas: communications, hardware, people, physical access, software, supply.
+  These are the domains of attack of the public catalog CAPEC. Ideas still waiting for a decision stay, and rejected
+  ones do not come back.
+- **What did not help:** checklists of all places or all attack patterns, the other attack trees as examples, and
+  letting the model think before it answers. Some took more than twice as long.
+- **What it costs:** the ideas of the second look are weaker. For attack paths 65% were rated good and 8% wrong,
+  against 82% and 4% for the first look.
+
+The full table is in [`RESULTS.md`](../tools/assist-model/RESULTS.md).
+
+**A fault we found on the way:** when a check refuses one text, the gateway asks for that text again. The question
+still listed all lines, so now and then the model wrote all of them into the one text it could give, and that was
+refused as too long. In a stress test this lost 3 of 128 threat texts. One sentence in the second question
+("nothing about the other lines") cured it: 128 of 128.
 
 ## Technical work around the model
 

@@ -65,7 +65,8 @@ small models than this reading. **An analyst has not rated any of this yet.**
 
 ### The built-in suite, which decides about the approval
 
-Suite 2.2.0, 117 questions, Qwen4-35B-A3B, one run on an Apple M2 Max with 32 GB in 11 minutes:
+Suite 2.2.0, 117 questions, Qwen4-35B-A3B, one run on an Apple M2 Max with 32 GB in 19 minutes
+(2026-12-27, with the prompts of the second look; the approval counts the first look only):
 
 | Feature | Questions | Delivered | Right | Approved from | Result |
 |---|---:|---:|---:|---|---|
@@ -74,20 +75,76 @@ Suite 2.2.0, 117 questions, Qwen4-35B-A3B, one run on an Apple M2 Max with 32 GB
 | Rating reasons | 11 | 23 of 23 | 23 of 23 | 99% | approved |
 | Report summary | 8 | 48 of 48 | 48 of 48 | 99% | approved |
 | Translation | 14 | 37 of 37 | 37 of 37 | 99% | approved |
-| Reasons for existing entries | 16 | 113 of 113 | 113 of 113 | 95% | approved |
+| Reasons for existing entries | 16 | 112 of 113 | 112 of 112 | 95% | approved |
 | Missed attack paths: a usable path | 16 | 16 of 16 | | 95% | approved |
-| Missed threats, same asset and category | 16 | 55 of 76 | | 65% | approved |
-| Missed damage scenarios, same asset | 16 | 37 of 49 | | 65% | approved |
+| Missed threats, same asset and category | 16 | 75 of 76 | | 65% | approved |
+| Missed damage scenarios, same asset | 16 | 36 of 49 | | 65% | approved |
 
 - "Right" compares facts (the asset, the category, the rating, counts, numbers and IDs), not how well
   a text reads.
 - **99% holds for the features that put known facts into words. It does not hold for finding what
   was missed**, and no figure here says it does.
-- The run before this one had 87 of 88 open threats and no approval for them: a check refused texts
+- **75 of 76 flatters**: the model gets the pairs of asset and category that no threat covers, and here
+  those are the hidden ones. It was 55 of 76 before it got them.
+- The run before this one, on the same day, had 87 of 88 open threats and no approval for them.
+  Asked to write one refused text again, the model wrote all of them into it, because the question
+  still listed every line. It is now told that the others are done. The affected question, asked 16
+  times among others, gave 125 of 128 texts before and 128 of 128 after.
+- On 2026-12-26 a run had 87 of 88 for another reason: a check refused texts
   that did not repeat every word of the asset's name ("Payment service availability"). It now asks
   for more than half of the words. Of 597 pairs of a text and another asset of the same project, 10
   would pass that check, none passed the old one.
 - One run is one sample. Rare misses show only over many runs.
+
+### Asking differently (2026-12-27)
+
+The same model, the same 260 hidden entries, the same judge; only the way of asking changed.
+
+**Result: a second look that knows the first one finds 126 of 260 instead of 99.** The app has it now:
+press the button again. Before, a second press asked the same question and brought the same ideas,
+rejected ones too.
+
+| | One look | Two looks | One look: rated good, wrong | What the second look adds: rated good, wrong |
+|---|---:|---:|---:|---:|
+| Threat scenarios, of 76 | 41 | **52** | 85%, 1% | 65%, 2% |
+| Damage scenarios, of 49 | 23 | **29** | 84%, 0% | 48%, 4% |
+| Attack paths, of 135 | 35 | **45** | 82%, 4% | 65%, 8% |
+| All, of 260 | 99 | **126 (48%)** | | |
+
+- The way to ask for attack paths was chosen on three of the analyses. On the other five, of whose misses
+  only a handful had been read, it holds as well: 22 of 92 paths after one look, 29 after two. The
+  questions for threats and damage scenarios were compared on all eight.
+- The second look costs more reading for each new find, and its ideas are weaker. Of its damage
+  scenarios 43% say what is there already in other words.
+- The model now gets the pairs of asset and kind of attack that no threat covers. It names the right
+  pair for 75 of 76 hidden threats, up from 56. **That flatters:** in these analyses every pair that is
+  allowed has exactly one threat, so the open pairs are the hidden ones. Whether the way in is the
+  same, which is what the table counts, did not improve.
+- One run differs from the next by about 3 of 43 paths, or 6 of 49 damage scenarios, with the same
+  question. Smaller differences mean nothing.
+
+What was tried on the attack paths of three analyses (43 hidden), before the choice was made:
+
+| Way of asking | Found | Ideas for each question | Words written, in tokens |
+|---|---:|---:|---:|
+| As before, up to 3 ideas (two runs) | 12 and 15 | 3 | 571 |
+| Up to 6 ideas | 18 | 6 | 1,055 |
+| With the other attack trees of the analysis as examples | 16 | 6 | 1,008 |
+| First one line for every place in the product, then choose | 12 | 6 | 1,409 |
+| With the 61 top patterns of CAPEC to choose from | 12 | 6 | 1,150 |
+| The same, told to prefer simple tricks | 15 | 6 | 1,121 |
+| First one line for every CAPEC pattern, then choose | 14 | 6 | 2,332 |
+| Two ideas for each of six areas (CAPEC's domains of attack) | 20 | 11 | 1,966 |
+| Up to 6 ideas, and the model may think first | 15 | 6 | 2,547 |
+| **All of these runs together** | **30** | | |
+
+- **The model knows about twice as much as it says when it is asked once.** No single question brings it
+  out; different questions together do. That is why the second look asks in another way instead of
+  asking for more.
+- Left alone it goes from connection to connection and forgets the plain tricks: leaked passwords, a
+  former owner, a missing check, a deceived operator.
+- Checklists and thinking first did not help. For the same number of ideas they took up to 2.6 times as
+  long.
 
 ### What tuning did
 
