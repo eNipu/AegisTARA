@@ -27,6 +27,11 @@ changes are in [docs/adr](docs/adr).
   because the part with the cell styles was incomplete.
 - A finding whose test did not get through is now called **Passed** in the import too, as in
   the reports.
+- The traceability matrix follows the chosen systems, as the graph already did.
+- The reasons for impact and feasibility can be shown as a column of the damage and threat
+  tables (**Columns**) and edited there.
+- A figure can be attached to the item description or the scope.
+- Report settings name damage scenarios and goals in the words of your method.
 - The Japanese text of a description, printed in Japanese reports, can be typed in the
   inspector.
 - **AI suggestions: ask again and get new ideas.** The model knows which ideas you have

@@ -497,6 +497,18 @@ fn figures_are_added_captioned_and_deleted(cx: &mut TestAppContext) {
             .is_some_and(|r| r.caption == "Gateway architecture" && r.target_label == "Asset A00")
     });
     assert!(!w.save(), "nothing changed");
+    // The texts about the item are always on offer.
+    for (wire, label) in [
+        ("item_description", "Description of the item"),
+        ("item_scope", "Scope of the analysis"),
+        (format!("asset:{id}").as_str(), "Asset A00"),
+    ] {
+        tab.update(w.cx, |t, cx| t.choose_target(wire, cx));
+        assert!(w.save(), "{wire}");
+        w.until("figure moved", |w| {
+            w.rows().first().is_some_and(|r| r.target_label == label)
+        });
+    }
 
     w.run("end-edit");
     w.until("read-only", |w| w.read_only().is_some());

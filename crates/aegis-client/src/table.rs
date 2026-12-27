@@ -571,6 +571,7 @@ pub fn table_rows_for_owner(
     catalog: &Catalog,
 ) -> Vec<TableRow> {
     let unrated = || catalog.tr("not-rated");
+    let project = ws.project();
     let mut rows = match table {
         TableId::Assets => build(
             table,
@@ -603,6 +604,12 @@ pub fn table_rows_for_owner(
                 "id" => text(&r.visual_id),
                 "name" => text(&r.name),
                 "impact" => text(&r.impacts_text),
+                "rationale" => text(
+                    project
+                        .damage_scenario_idx(&r.id)
+                        .and_then(|i| project.damage_scenario(i))
+                        .map_or("", |d| d.impact_rationale()),
+                ),
                 "threats" => count(r.threats),
                 _ => None,
             },
@@ -623,6 +630,12 @@ pub fn table_rows_for_owner(
                 "before" => risk(r.inherent.as_ref(), unrated()),
                 "after" => risk(r.residual.as_ref(), unrated()),
                 "conditions" | "misuse-cases" => text(String::new()),
+                "rationale" => text(
+                    project
+                        .threat_scenario_idx(&r.id)
+                        .and_then(|i| project.threat_scenario(i))
+                        .map_or("", |t| t.feasibility_rationale()),
+                ),
                 _ => None,
             },
         ),

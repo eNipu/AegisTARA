@@ -63,8 +63,9 @@ fn cells(row: &TraceRow) -> [&str; 7] {
     ]
 }
 
-/// The graph and its system filter for the current project.
-pub(super) struct TraceGraphView {
+/// The matrix, the graph and their system filter for the current project.
+pub(super) struct TraceView {
+    pub(super) matrix: Traceability,
     pub(super) graph: ScreenGraph,
     pub(super) view: SystemView,
     pub(super) choices: Vec<Choice<ElementId>>,
@@ -85,9 +86,8 @@ pub struct TraceTab {
     focus_handle: FocusHandle,
     title: SharedString,
     project_name: SharedString,
-    matrix: Traceability,
     selected: Option<usize>,
-    graph_view: TraceGraphView,
+    view: TraceView,
     requirements_editor: Entity<RequirementsEditor>,
     mode: TraceMode,
     external_refs: Option<Entity<ExternalRefsEditor>>,
@@ -106,12 +106,11 @@ pub struct TraceTab {
 dock_panel!(TraceTab, "TraceTab");
 
 impl TraceTab {
-    /// Builds the tab showing `matrix`.
+    /// Builds the tab showing `view`.
     pub(super) fn new(
         title: SharedString,
         project_name: SharedString,
-        matrix: Traceability,
-        graph_view: TraceGraphView,
+        view: TraceView,
         catalog: Rc<Catalog>,
         workbench: WeakEntity<Workbench>,
         cx: &mut Context<Self>,
@@ -122,9 +121,8 @@ impl TraceTab {
             focus_handle: cx.focus_handle(),
             title,
             project_name,
-            matrix,
             selected: None,
-            graph_view,
+            view,
             requirements_editor,
             mode: TraceMode::Matrix,
             external_refs: None,
@@ -200,24 +198,21 @@ impl TraceTab {
     }
 
     /// Replaces the matrix and the graph after the project changed.
-    pub(super) fn set_matrix(
+    pub(super) fn set_view(
         &mut self,
         project_name: SharedString,
-        matrix: Traceability,
-        graph_view: TraceGraphView,
+        view: TraceView,
         cx: &mut Context<Self>,
     ) {
-        self.replace_graph(graph_view);
+        self.replace_view(view);
         self.project_name = project_name;
-        self.selected = self.selected.filter(|&r| r < matrix.rows.len());
-        self.matrix = matrix;
         cx.notify();
     }
 
     /// The matrix shown.
     #[must_use]
     pub fn matrix(&self) -> &Traceability {
-        &self.matrix
+        &self.view.matrix
     }
 
     /// The highlighted row.
@@ -229,29 +224,33 @@ impl TraceTab {
     /// The graph drawn in graph mode.
     #[must_use]
     pub fn graph(&self) -> &ScreenGraph {
-        &self.graph_view.graph
+        &self.view.graph
     }
 
-    /// The current graph system filter.
+    /// The current system filter.
     #[must_use]
     pub fn system_view(&self) -> &SystemView {
-        &self.graph_view.view
+        &self.view.view
     }
 
-    /// Changes the graph system filter for this tab.
+    /// Changes the system filter for this tab.
     pub fn set_system_view(&mut self, view: SystemView, cx: &mut Context<Self>) {
         if view == *self.system_view() {
             return;
         }
         if let Some(wb) = self.workbench.upgrade() {
-            let graph_view = wb.read(cx).trace_graph_view(&view);
-            self.replace_graph(graph_view);
+            let view = wb.read(cx).trace_view(&view);
+            self.replace_view(view);
             cx.notify();
         }
     }
 
-    fn replace_graph(&mut self, graph_view: TraceGraphView) {
-        self.graph_view = graph_view;
+    fn replace_view(&mut self, view: TraceView) {
+        let row = self.selected.and_then(|r| self.view.matrix.rows.get(r));
+        let threat = row.map(|r| r.target);
+        self.view = view;
+        let mut rows = self.view.matrix.rows.iter();
+        self.selected = threat.and_then(|t| rows.position(|r| r.target == t));
         if self.lit_box().is_none() {
             self.lit = None;
         }
@@ -359,12 +358,7 @@ impl TraceTab {
     pub fn column_counts(&self) -> Vec<(usize, usize)> {
         let graph = self.graph();
         let on = self.lit_box().map(|at| graph.graph.chain(at));
-        let mut counts: Vec<_> = self
-            .graph_view
-            .totals
-            .iter()
-            .map(|&total| (0, total))
-            .collect();
+        let mut counts: Vec<_> = self.view.totals.iter().map(|&total| (0, total)).collect();
         for (i, (column, _, _)) in graph.boxes.iter().enumerate() {
             if on.as_ref().is_none_or(|on| on.get(i) == Some(&true)) {
                 counts[*column].0 += 1;
@@ -422,7 +416,7 @@ impl TraceTab {
 
     /// Opens the threat of row `row` in its table.
     pub fn open_row(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(target) = self.matrix.rows.get(row).map(|r| r.target) else {
+        let Some(target) = self.view.matrix.rows.get(row).map(|r| r.target) else {
             return;
         };
         self.selected = Some(row);
@@ -438,7 +432,7 @@ impl TraceTab {
             .selected(view.is_all())
             .toggled(view.is_all())
             .on_click(cx.listener(|this, _, _, cx| this.set_system_view(SystemView::all(), cx)));
-        let systems = self.graph_view.choices.iter().map(|choice| {
+        let systems = self.view.choices.iter().map(|choice| {
             let id = choice.id;
             let checked = view.contains(id);
             Button::new(format!("trace-system-{id}"))
@@ -607,7 +601,7 @@ impl TraceTab {
             }
             return;
         }
-        let last = self.matrix.rows.len().checked_sub(1);
+        let last = self.view.matrix.rows.len().checked_sub(1);
         match ev.keystroke.key.as_str() {
             "down" => self.selected = last.map(|l| self.selected.map_or(0, |r| (r + 1).min(l))),
             "up" => self.selected = last.map(|_| self.selected.map_or(0, |r| r.saturating_sub(1))),
@@ -654,7 +648,7 @@ impl Render for TraceTab {
             &self.light
         }
         .clone();
-        let coverage = self.matrix.coverage.iter().map(|c| {
+        let coverage = self.view.matrix.coverage.iter().map(|c| {
             styled_chip(color(&t.surface), color(&t.line)).child(format!(
                 "{}: {}/{}",
                 self.catalog.tr(c.label),
@@ -685,7 +679,7 @@ impl Render for TraceTab {
             .text_color(color(&t.ink_muted))
             .border_b_1()
             .border_color(color(&t.line_strong));
-        let rows = self.matrix.rows.iter().enumerate().map(|(i, row)| {
+        let rows = self.view.matrix.rows.iter().enumerate().map(|(i, row)| {
             line(cells(row).map(str::to_owned))
                 .id(("trace-row", i))
                 .cursor_pointer()
@@ -786,7 +780,9 @@ impl Render for TraceTab {
             .child(breadcrumb_bar(&crumbs, None, &t))
             // Attached after `rows` is consumed so the closure can borrow `cx` mutably.
             .child(modes.when(graph, |d| d.child(self.export_button(cx))))
-            .when(graph, |d| d.child(self.system_picker(cx)))
+            .when(graph || self.mode == TraceMode::Matrix, |d| {
+                d.child(self.system_picker(cx))
+            })
             .when(graph, |d| {
                 d.children(self.baseline_name().map(|name| {
                     div().px_3().pt_2().text_xs().child(

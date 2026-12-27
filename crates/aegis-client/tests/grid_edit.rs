@@ -4072,3 +4072,34 @@ fn paste_tsv_format_tsv_multi_column_roundtrip() {
     ws.undo().expect("single undo restores multi-column append");
     assert_eq!(save_bytes(&ws), before);
 }
+
+#[test]
+fn rationale_columns_show_and_edit_the_reason_for_a_rating() {
+    let mut ws = empty_workspace();
+    let damage = add_damage(&mut ws, "Loss of braking");
+    add_asset(&mut ws, "Brake request", vec![0]);
+    let threat = add_threat(&mut ws, "Spoofed brake request");
+    let cat = Catalog::load(Language::En);
+    let vocab = vocabulary(ws.project().methodology());
+    for (table, sel, text) in [
+        (TableId::Damage, damage, "Driver cannot stop"),
+        (TableId::Threats, threat, "Tools are public"),
+    ] {
+        let col = col_by_key(table, "rationale");
+        let edit = edit_cell(ws.project(), table, sel, col, &CellInput::Text(text.into()))
+            .expect("rationale is editable");
+        apply_edit(&mut ws, &edit);
+        let at = (table.columns().iter())
+            .position(|c| c.key == "rationale")
+            .expect("column");
+        let rows = table_rows(&ws, table, &vocab, &cat);
+        let row = rows.iter().find(|r| r.target == Some(sel)).expect("row");
+        assert_eq!(row.cells[at].text, text);
+        assert_eq!(
+            cell_editor(ws.project(), table, Some(sel), col, &vocab, &cat),
+            CellEditorKind::Text {
+                current: text.into()
+            }
+        );
+    }
+}

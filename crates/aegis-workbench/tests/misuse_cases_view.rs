@@ -268,3 +268,40 @@ fn hidden_grid_cannot_open_and_threat_picker_edits_existing_link(cx: &mut TestAp
         );
     });
 }
+
+#[gpui::test]
+fn opening_a_rationale_cell_keeps_its_lines(cx: &mut TestAppContext) {
+    let (project, _, threat) = fixture(false);
+    let (wb, vcx) = workbench(project, cx);
+    let text = "First line.\nSecond line.";
+    wb.update_in(vcx, |w, window, cx| {
+        let text = text.into();
+        assert!(w.apply_edit(&Edit::SetFeasibilityRationale { threat, text }, cx));
+        w.open(THREATS, window, cx);
+    });
+    let tab = vcx
+        .read_entity(&wb, |w, _| w.table_tab(THREATS))
+        .expect("grid");
+    tab.update_in(vcx, |t, window, cx| {
+        t.toggle_column("rationale", cx);
+        let col = column(t, "rationale");
+        t.set_selection(Some(GridSelection::single(0, col)), cx);
+        assert!(!t.start_edit(window, cx), "one line cannot hold this text");
+    });
+    let note = vcx.read_entity(&wb, |w, _| w.note().unwrap_or_default().to_string());
+    assert_eq!(
+        note,
+        "This text has several lines. Edit it in the inspector."
+    );
+    tab.update_in(vcx, |t, window, cx| {
+        assert!(t.commit_input(CellInput::Text("One line.".into()), window, cx));
+        assert!(t.start_edit(window, cx));
+    });
+    wb.update_in(vcx, |w, window, cx| w.run("undo", window, cx));
+    vcx.read_entity(&wb, |w, _| {
+        let p = w.workspace().project();
+        let at = p.threat_scenario_idx(&threat).expect("threat");
+        let threat = p.threat_scenario(at).expect("threat");
+        assert_eq!(threat.feasibility_rationale(), text);
+    });
+}

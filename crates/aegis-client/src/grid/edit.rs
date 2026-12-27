@@ -218,22 +218,27 @@ pub fn cell_editor(
     }
 }
 
+/// The text of an [`ColumnKind::EditableText`] cell.
 pub(crate) fn description_value<'a>(
     project: &'a Project,
     table: TableId,
     target: Selection,
     col: &ColumnSpec,
 ) -> Option<&'a str> {
-    match (table, target, col.kind, col.key) {
-        (
-            TableId::MisuseCases,
-            Selection::MisuseCase(id),
-            ColumnKind::EditableText,
-            "description",
-        ) => project
+    if col.kind != ColumnKind::EditableText {
+        return None;
+    }
+    match (table, target, col.key) {
+        (TableId::MisuseCases, Selection::MisuseCase(id), "description") => project
             .element(id)
             .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
             .map(misuse_description),
+        (TableId::Damage, Selection::Damage(id), "rationale") => project
+            .damage_scenario(project.damage_scenario_idx(&id)?)
+            .map(aegis_model::DamageScenario::impact_rationale),
+        (TableId::Threats, Selection::Threat(id), "rationale") => project
+            .threat_scenario(project.threat_scenario_idx(&id)?)
+            .map(aegis_model::ThreatScenario::feasibility_rationale),
         _ => None,
     }
 }
@@ -412,13 +417,16 @@ pub fn edit_cell(
             if description_value(project, table, target, col).is_none() {
                 return Err(GridError::ReadOnlyColumn);
             }
-            let (Selection::MisuseCase(id), CellInput::Text(text)) = (target, input) else {
+            let CellInput::Text(text) = input else {
                 return Err(unknown_rating(col.key, ""));
             };
-            Ok(Edit::SetMisuseCaseDescription {
-                id,
-                text: text.clone(),
-            })
+            let text = text.clone();
+            match target {
+                Selection::MisuseCase(id) => Ok(Edit::SetMisuseCaseDescription { id, text }),
+                Selection::Damage(damage) => Ok(Edit::SetImpactRationale { damage, text }),
+                Selection::Threat(threat) => Ok(Edit::SetFeasibilityRationale { threat, text }),
+                _ => Err(GridError::ReadOnlyColumn),
+            }
         }
         ColumnKind::Rating => edit_rating_cell(project, table, target, col.key, input),
     }

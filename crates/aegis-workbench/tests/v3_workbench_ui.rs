@@ -2451,7 +2451,7 @@ fn traceability_graph_filters_systems_and_refreshes_counts(cx: &mut TestAppConte
         .expect("tab");
     tab.update(vcx, |t, cx| t.set_graph_mode(true, cx));
 
-    let check = |vcx: &mut VisualTestContext, visible: &[ThreatId], matrix: &[ThreatId]| {
+    let check = |vcx: &mut VisualTestContext, visible: &[ThreatId], project: &[ThreatId]| {
         vcx.read_entity(&tab, |t, _| {
             let targets = |ids: &[ThreatId]| {
                 let mut ids = ids.to_vec();
@@ -2477,14 +2477,14 @@ fn traceability_graph_filters_systems_and_refreshes_counts(cx: &mut TestAppConte
                 Selection::Threat(id) => *id,
                 _ => panic!("unexpected matrix target"),
             });
-            assert_eq!(rows, targets(matrix));
+            assert_eq!(rows, targets(visible));
             let count = (
                 if t.lit_box().is_some() {
                     1
                 } else {
                     visible.len()
                 },
-                matrix.len(),
+                project.len(),
             );
             assert_eq!(t.column_counts(), [(0, 0), count, count, (0, 0), (0, 0)]);
         });
