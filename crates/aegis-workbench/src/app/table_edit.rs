@@ -176,6 +176,13 @@ impl TableTab {
         use CellEditorKind as K;
         let editor = match kind {
             K::ReadOnly => return false,
+            // The cell editor has one line and would join the lines of this text.
+            K::Text { current } if current.contains('\n') => {
+                let _ = self.workbench.update(cx, |w, cx| {
+                    w.set_note(Some(w.catalog.tr("grid-edit-in-inspector")), cx);
+                });
+                return false;
+            }
             K::Text { current } => {
                 let initial = current.clone();
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(current));

@@ -536,6 +536,7 @@ impl TableId {
                     ID,
                     name(E::DamageScenario),
                     col("impact", Rating, msg("impact"), 200),
+                    hidden("rationale", ColumnKind::EditableText, msg("rationale"), 320),
                     THREATS,
                 ];
                 C
@@ -564,6 +565,12 @@ impl TableId {
                         Links(RelationKey::THREAT_MISUSE_CASES),
                         msg("misuse-cases"),
                         180,
+                    ),
+                    hidden(
+                        "rationale",
+                        ColumnKind::EditableText,
+                        msg("feasibility-rationale"),
+                        320,
                     ),
                 ];
                 C

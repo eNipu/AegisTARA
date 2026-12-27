@@ -1180,13 +1180,12 @@ impl Render for TreeTab {
                         .text_color(color(&t.ink))
                         .child(label)
                 };
-                let active = l.filter_text(&self.catalog);
                 let facets =
                     l.facet_choices(&self.catalog)
                         .into_iter()
                         .enumerate()
                         .map(|(i, name)| {
-                            let on = active.contains(&name);
+                            let on = name.starts_with('✓');
                             chip(format!("library-facet-{i}").into(), name, on).on_click(
                                 cx.listener(move |this, _, _, cx| this.library_toggle_facet(i, cx)),
                             )

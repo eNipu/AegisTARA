@@ -71,12 +71,12 @@ fn traceability_frame_2000(cx: &mut TestAppContext) {
                 .count(),
             2_000
         );
-        t.graph_view.graph = ScreenGraph {
+        t.view.graph = ScreenGraph {
             graph,
             titles,
             boxes,
         };
-        t.graph_view.totals = vec![ROWS; COLUMNS];
+        t.view.totals = vec![ROWS; COLUMNS];
         t.set_graph_mode(true, cx);
         t.graph_scroll.clone()
     });

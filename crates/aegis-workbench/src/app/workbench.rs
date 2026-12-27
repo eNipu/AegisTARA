@@ -83,7 +83,7 @@ use super::status_bar::{
 };
 use super::summary_tab::SummaryTab;
 use super::table_tab::TableTab;
-use super::trace_tab::{TraceGraphView, TraceTab};
+use super::trace_tab::{TraceTab, TraceView};
 use super::tree_folder_tab::{TreeFolderTab, TreeFolderView};
 use super::tree_tab::TreeTab;
 use super::versions_tab::VersionsTab;
@@ -1742,10 +1742,9 @@ impl Workbench {
         self.refresh_excel_import(cx);
         self.refresh_findings(cx);
         if let Some(tab) = self.trace.clone() {
-            let matrix = self.trace_matrix();
-            let graph = self.trace_graph_view(tab.read(cx).system_view());
+            let view = self.trace_view(tab.read(cx).system_view());
             let name = project_name.clone();
-            tab.update(cx, |t, cx| t.set_matrix(name, matrix, graph, cx));
+            tab.update(cx, |t, cx| t.set_view(name, view, cx));
         }
         self.refresh_summary(cx);
         self.refresh_glossary_documents(skip, cx);
@@ -3360,13 +3359,9 @@ impl Workbench {
         self.show_tab(panel_handle(entity), window, cx);
     }
 
-    /// The traceability matrix of the whole project.
-    fn trace_matrix(&self) -> aegis_client::traceability::Traceability {
-        aegis_client::traceability::traceability(self.workspace(), &|_| true)
-    }
-
-    /// The traceability graph and project-wide counts for a system view.
-    pub(super) fn trace_graph_view(&self, view: &SystemView) -> TraceGraphView {
+    /// The traceability matrix and graph of a system view, and the counts of
+    /// the whole project.
+    pub(super) fn trace_view(&self, view: &SystemView) -> TraceView {
         let project = self.workspace().project();
         let view = view.normalized(project);
         let names = project
@@ -3380,14 +3375,11 @@ impl Workbench {
         for (column, _, _) in &all.boxes {
             totals[*column] += 1;
         }
-        let graph = if view.is_all() {
-            all
-        } else {
-            let scope = Scope::new(project, &view);
-            build(&|s| scope.shows(|u| selection_systems(project, u, s)))
-        };
-        TraceGraphView {
-            graph,
+        let scope = Scope::new(project, &view);
+        let shows = |s| scope.shows(|u| selection_systems(project, u, s));
+        TraceView {
+            matrix: aegis_client::traceability::traceability(self.workspace(), &shows),
+            graph: if view.is_all() { all } else { build(&shows) },
             view,
             choices: system_choices(project),
             totals,
@@ -3418,14 +3410,12 @@ impl Workbench {
         let entity = match &self.trace {
             Some(e) => e.clone(),
             None => {
-                let matrix = self.trace_matrix();
-                let graph = self.trace_graph_view(&SystemView::all());
+                let view = self.trace_view(&SystemView::all());
                 let title = self.catalog.tr("cmd-show-traceability").into();
                 let project_name = SharedString::from(self.name.clone());
                 let catalog = Rc::clone(&self.catalog);
                 let wb = cx.weak_entity();
-                let e =
-                    cx.new(|cx| TraceTab::new(title, project_name, matrix, graph, catalog, wb, cx));
+                let e = cx.new(|cx| TraceTab::new(title, project_name, view, catalog, wb, cx));
                 self.trace = Some(e.clone());
                 self.refresh_trace_comparison(cx);
                 e

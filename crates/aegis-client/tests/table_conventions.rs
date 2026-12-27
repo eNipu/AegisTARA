@@ -356,10 +356,17 @@ fn only_inputs_are_editable() {
         editable(TableId::Assets),
         ["name", "component", "properties", "conditions"]
     );
-    assert_eq!(editable(TableId::Damage), ["name", "impact"]);
+    assert_eq!(editable(TableId::Damage), ["name", "impact", "rationale"]);
     assert_eq!(
         editable(TableId::Threats),
-        ["name", "asset", "scales", "conditions", "misuse-cases"]
+        [
+            "name",
+            "asset",
+            "scales",
+            "conditions",
+            "misuse-cases",
+            "rationale"
+        ]
     );
     assert_eq!(editable(TableId::MisuseCases), ["name", "description"]);
     assert_eq!(editable(TableId::Risks), ["name", "asset", "treatment"]);

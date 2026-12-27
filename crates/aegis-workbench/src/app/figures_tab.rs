@@ -262,6 +262,20 @@ impl Render for FiguresTab {
             list = list.children(rows);
         }
 
+        // What is always there to attach a figure to.
+        let fixed = [
+            (
+                "figure-target-project",
+                "figures-target-project",
+                PROJECT_TARGET,
+            ),
+            (
+                "figure-target-description",
+                "item-description",
+                "item_description",
+            ),
+            ("figure-target-scope", "item-scope", "item_scope"),
+        ];
         let chip = |id: &'static str, label: String, wire: String| {
             let on = self.target == wire;
             let base = if on {
@@ -278,15 +292,12 @@ impl Render for FiguresTab {
         let element_wire = self.element.as_ref().map(|(w, _)| w.as_str());
         let current = self
             .selected()
-            .filter(|r| r.target != PROJECT_TARGET && Some(r.target.as_str()) != element_wire);
+            .filter(|r| fixed.iter().all(|(_, _, wire)| r.target != *wire))
+            .filter(|r| Some(r.target.as_str()) != element_wire);
         let chips = h_flex()
             .flex_wrap()
             .gap_1()
-            .child(chip(
-                "figure-target-project",
-                tr("figures-target-project"),
-                PROJECT_TARGET.to_owned(),
-            ))
+            .children(fixed.map(|(id, label, wire)| chip(id, tr(label), wire.to_owned())))
             .children(current.map(|r| {
                 chip(
                     "figure-target-current",
