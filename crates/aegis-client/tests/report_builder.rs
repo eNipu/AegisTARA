@@ -446,6 +446,10 @@ fn figures_render_as_real_images_in_pdf_html_and_xlsx() {
     assert!(html.contains("data:image/svg+xml;base64,"));
     assert!(html.contains("System context PNG"));
     assert!(html.contains("CAN topology SVG"));
+    // What a figure belongs to has a name, not a key.
+    assert!(html.contains("<td>Project</td><td>PNG</td>"));
+    assert!(html.contains("<td>Asset A00</td><td>SVG</td>"));
+    assert!(!html.contains(&format!("asset:{asset_id}")));
 
     let pdf_with =
         aegis_client::report::report_pdf_with_options(&ws, &ctx, &opts).expect("pdf with figures");

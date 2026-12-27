@@ -40,6 +40,8 @@ changes are in [docs/adr](docs/adr).
   inside the boxes of attack trees and diagrams, in the app too.
 - Fixed: the shield of a control was printed as "?" in attack trees of reports, and lines
   ran through the names of data flows.
+- The list of figures in a report names the element a figure belongs to; it printed an
+  internal key.
 - Fixed: closing a server project with **Don't save** while the network was down could still
   save the change, if the network came back within seconds.
 - The server takes up the result of a new check of the language model without a restart.
