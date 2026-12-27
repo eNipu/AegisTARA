@@ -130,10 +130,11 @@ pub fn entries(ws: Option<&Workspace>, catalog: &Catalog, mac: bool) -> Vec<Pale
         };
         PaletteEntry {
             title: e.name,
-            // The pack names the other kinds; these two are the app's own.
+            // The pack names the other kinds; these are the app's own.
             detail: match e.target {
                 Selection::MisuseCase(_) => catalog.tr("misuse-case"),
                 Selection::SharedStep(_) => catalog.tr("shared-step"),
+                Selection::System(_) => catalog.tr("system"),
                 _ => e.kind,
             },
             visual_id: e.visual_id,

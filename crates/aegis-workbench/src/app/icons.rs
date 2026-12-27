@@ -105,6 +105,7 @@ pub fn explorer_row_icon(row: &ExplorerRow) -> Icon {
             Selection::Condition(_) => "sliders-horizontal",
             Selection::Party(_) => "user",
             Selection::Assumption(_) => "file-text",
+            Selection::System(_) => "cpu",
         },
     };
     lucide_icon(name)

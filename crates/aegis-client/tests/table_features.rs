@@ -521,7 +521,8 @@ fn independent_system_set(p: &Project, u: &SystemUse, s: Selection) -> Option<Sy
         Selection::Party(_)
         | Selection::Condition(_)
         | Selection::Assumption(_)
-        | Selection::MisuseCase(_) => None,
+        | Selection::MisuseCase(_)
+        | Selection::System(_) => None,
     }
 }
 

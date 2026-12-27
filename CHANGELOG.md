@@ -5,12 +5,24 @@ changes are in [docs/adr](docs/adr).
 
 ## Not released yet
 
+- **Build systems by hand.** Add, name, mark as external and remove a system without a
+  template; put a component into a system or take it out; say which systems use a damage
+  scenario, control, goal or claim.
+- **A menu on every row of the Explorer** (right-click, or the **…** button of the selected
+  row): open, add, duplicate, remove.
+- A control can limit one single attack step. A new limit, also one for an attack type,
+  starts where it changes nothing, so no risk drops before you have chosen a level.
+- The Japanese text of a description, printed in Japanese reports, can be typed in the
+  inspector.
 - **AI suggestions: ask again and get new ideas.** The model knows which ideas you have
   seen and looks elsewhere, for attack paths also at people, physical access and
   suppliers. Rejected ideas do not come back; ideas you have not decided on stay in the
   list. In our test two looks brought back 48% of the hidden entries, one look 38%.
 - The search for missing threats starts with the assets and kinds of attack that no threat
   covers yet.
+- Fixed: in the inspector, a name or text being edited had no room and could not be read;
+  **Add** for a CWE or CAPEC reference showed no field at all; after Enter the keyboard
+  shortcuts did nothing until the next click. Escape now cancels.
 - Fixed: now and then a threat text was missing from the AI's answer. Asked to write one
   text again, the model wrote all of them into it, and the check refused that.
 

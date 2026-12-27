@@ -205,6 +205,10 @@ pub fn selection_label(p: &Project, sel: Selection) -> String {
             .element(id)
             .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
             .map(aegis_model::Element::name),
+        S::System(id) => p
+            .element(id)
+            .filter(|e| e.kind() == aegis_model::ElementKind::System)
+            .map(aegis_model::Element::name),
         S::Tree(id) => p
             .attack_tree_idx(&id)
             .and_then(|i| p.attack_tree(i))
@@ -237,7 +241,7 @@ pub(crate) fn selection_element_ref(sel: Selection) -> Option<ElementRef> {
         S::Interface(id) => E::Interface(id),
         S::DataFlow(id) => E::DataFlow(id),
         S::TrustBoundary(id) => E::TrustBoundary(id),
-        S::MisuseCase(id) => E::Element(id),
+        S::MisuseCase(id) | S::System(id) => E::Element(id),
         S::TreeNode(_, _) | S::Party(_) | S::Condition(_) => return None,
     })
 }
@@ -294,7 +298,7 @@ pub(crate) fn selection_system_set(
         S::Goal(id) => p.cybersecurity_goal_idx(&id).map(|i| u.goal(i)),
         S::Claim(id) => p.cybersecurity_claim_idx(&id).map(|i| u.claim(i)),
         S::SharedStep(id) => p.shared_step_idx(&id).map(|i| u.shared_step(i)),
-        S::Party(_) | S::Condition(_) | S::Assumption(_) | S::MisuseCase(_) => None,
+        S::Party(_) | S::Condition(_) | S::Assumption(_) | S::MisuseCase(_) | S::System(_) => None,
     }
 }
 

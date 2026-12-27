@@ -437,6 +437,7 @@ pub fn selection_exists(project: &aegis_model::Project, sel: Selection) -> bool 
         S::MisuseCase(id) => project
             .element(id)
             .is_some_and(|e| e.kind() == aegis_model::ElementKind::MisuseCase),
+        S::System(id) => crate::systems::is_system(project, id),
     }
 }
 

@@ -20,6 +20,7 @@ use aegis_client::license_file::LocalLicense;
 use aegis_client::pages::{ProjectListKind, problems_in, selection_visual_id};
 use aegis_client::palette::{PaletteEntry, PaletteTarget, entries, search, template_entries};
 use aegis_client::phrase::{Explain as _, Phrase};
+use aegis_client::properties::{self, TextField};
 use aegis_client::report::preview::ReportPreview;
 use aegis_client::report::{
     EvidenceRevision, ExportKind, ReportContext, ReportLanguage, ReportOptions, ReportProfile,
@@ -37,7 +38,7 @@ use aegis_client::table::{table_for_folder, tree_table_columns, tree_table_rows}
 use aegis_client::view::{ColumnKind, ColumnSpec, ExpandedColumnSpec, Page, Selection, TableId};
 use aegis_client::workspace::Workspace;
 use aegis_model::library::{LibraryError, LibraryPack};
-use aegis_model::{ElementId, ElementKind, ElementNamesDef, Methodology};
+use aegis_model::{ElementId, ElementNamesDef, Methodology};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
@@ -313,7 +314,8 @@ fn kind(names: &ElementNamesDef, sel: Selection) -> Option<String> {
         | Selection::Condition(_)
         | Selection::Assumption(_)
         | Selection::SharedStep(_)
-        | Selection::MisuseCase(_) => return None,
+        | Selection::MisuseCase(_)
+        | Selection::System(_) => return None,
     };
     Some(n.singular.to_string())
 }
@@ -1218,8 +1220,37 @@ impl Workbench {
     pub fn select(&mut self, key: ExplorerKey, cx: &mut Context<Self>) {
         self.state.select(key);
         self.show_rows(cx);
-        if let ExplorerKey::Element(_, _, sel) = key {
-            self.select_element(Some(sel), cx);
+        let sel = match key {
+            ExplorerKey::Element(_, _, sel) => sel,
+            ExplorerKey::System(id) => Selection::System(id),
+            _ => return,
+        };
+        self.select_element(Some(sel), cx);
+    }
+
+    /// Runs a command of a row and shows what it made; a new system is
+    /// ready to be named.
+    pub fn run_command(
+        &mut self,
+        c: &properties::Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.apply_edit(&c.edit, cx) {
+            return;
+        }
+        let Some(target) = c.then else { return };
+        self.open_target(target, window, cx);
+        if let aegis_client::commands::Edit::AddSystem { name, .. } = &c.edit {
+            self.open_dock(DockPlacement::Right, window, cx);
+            let inspector = self.inspector.clone();
+            let name = name.clone();
+            // The inspector reads the workbench, so it waits for this to end.
+            window.defer(cx, move |window, cx| {
+                inspector.update(cx, |i, cx| {
+                    i.begin_text_edit("property-name", TextField::Name, &name, window, cx);
+                });
+            });
         }
     }
 
@@ -1908,6 +1939,10 @@ impl Workbench {
                 }
             }
             "pick-up" => self.pick_up(cx),
+            "new-system" => {
+                let c = properties::new_system(self.workspace().project(), &self.catalog);
+                self.run_command(&c, window, cx);
+            }
             "toggle-system-kind" => {
                 if let Some(ExplorerKey::System(system)) = self.state.selected {
                     let external =
@@ -2771,18 +2806,7 @@ impl Workbench {
             return None;
         }
         let base = self.library.items().get(item)?.name.clone();
-        let project = self.workspace.project();
-        let taken = |n: &str| {
-            project
-                .elements(ElementKind::System)
-                .any(|(_, e)| e.name() == n)
-        };
-        let mut name = base.clone();
-        let mut n = 2;
-        while taken(&name) {
-            name = format!("{base} ({n})");
-            n += 1;
-        }
+        let name = aegis_client::systems::free_system_name(self.workspace.project(), &base);
         let id = ElementId::new_v7();
         let edit = aegis_client::commands::Edit::DeriveSystem {
             pack: Arc::clone(&self.library),

@@ -46,6 +46,7 @@ impl Sel {
             Selection::Assumption(_) => 14,
             Selection::SharedStep(_) => 15,
             Selection::MisuseCase(_) => 16,
+            Selection::System(_) => 17,
         };
         let s = self.0;
         (rank, format!("{s:?}"))

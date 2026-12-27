@@ -89,6 +89,7 @@ impl Label {
             Selection::MisuseCase(id) => project
                 .element(id)
                 .is_some_and(|e| e.kind() == aegis_model::ElementKind::MisuseCase),
+            Selection::System(id) => crate::systems::is_system(project, id),
         };
         exists.then_some(sel)
     }
@@ -318,6 +319,11 @@ fn target_of(op: &Op) -> Option<Selection> {
             kind: aegis_model::ElementKind::MisuseCase,
             ..
         } => Selection::MisuseCase(*id),
+        Op::AddElement {
+            id,
+            kind: aegis_model::ElementKind::System,
+            ..
+        } => Selection::System(*id),
         Op::AddAsset { id, .. }
         | Op::RenameAsset { id, .. }
         | Op::SetAssetProperties { id, .. }

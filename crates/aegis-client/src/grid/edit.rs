@@ -110,6 +110,7 @@ pub(crate) fn target_exists(project: &Project, target: Selection) -> bool {
         Selection::MisuseCase(id) => p
             .element(id)
             .is_some_and(|e| e.kind() == aegis_model::ElementKind::MisuseCase),
+        Selection::System(id) => crate::systems::is_system(p, id),
     }
 }
 

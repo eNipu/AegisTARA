@@ -169,7 +169,8 @@ fn exclusion_targets(project: &Project, sel: Selection) -> Vec<Selection> {
         Selection::SharedStep(_)
         | Selection::Party(_)
         | Selection::Condition(_)
-        | Selection::MisuseCase(_) => {
+        | Selection::MisuseCase(_)
+        | Selection::System(_) => {
             return Vec::new();
         }
         Selection::Asset(id) => app.reasons(ElementRef::Asset(id)),
@@ -1194,6 +1195,22 @@ pub fn inspector_view(ws: &Workspace, sel: Selection, catalog: &Catalog) -> Opti
             (
                 catalog.tr("misuse-case"),
                 pages::changed_text_in(m.provenance(), catalog),
+            )
+        }
+        Selection::System(id) => {
+            let s = project
+                .element(id)
+                .filter(|e| e.kind() == aegis_model::ElementKind::System)?;
+            let parts = project
+                .components()
+                .filter(|(_, _, c)| c.system() == Some(id))
+                .count();
+            let names = project.methodology().element_names();
+            let label = names.component.plural.to_string();
+            fields.push(field(label, parts.to_string(), None));
+            (
+                catalog.tr("system"),
+                pages::changed_text_in(s.provenance(), catalog),
             )
         }
     };

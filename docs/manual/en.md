@@ -182,6 +182,36 @@ of the analysis:
 
 *Figure 3 — The built-in "Sample project"'s attack tree linked to its threat: a single OR root with one rated child step, content visible.*
 
+### Systems, and the menu of a row
+
+A right-click on a row of the Explorer, or the **…** button of the selected row,
+shows what can be done there: open it, add an element to a folder, duplicate or
+remove an element.
+
+- **New system** on the project or on **Systems** adds an empty system. Type its
+  name in the inspector and press Enter.
+- Select a system to rename it, to add a component, or to mark it as external:
+  an external system is only context and gets no full analysis.
+- Select a component to choose its **System**, or *Not set* to take it out. A
+  component inside another one follows it.
+- Damage scenarios, controls, goals and claims belong to the whole project.
+  **Used by systems** in the inspector says which systems need them.
+- Removing a system keeps its components; they are then in no system.
+
+### A control for one attack step
+
+Usually a control limits every step with a certain kind of attack on the
+component it protects. When it helps against one step only, select the step and
+choose **Limit this step with a control**. The limit starts at the highest
+feasibility, where it changes nothing; set how far the control brings the step
+down.
+
+### The Japanese text of a description
+
+In a Japanese window, the inspector shows **Description in Japanese reports**
+under a description. Japanese reports print this text; without it they print the
+description as it is.
+
 ## 5. Reading the computed risk
 
 The **Risks** page lists every threat with its worst computed risk. The risk is

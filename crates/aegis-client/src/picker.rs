@@ -387,11 +387,13 @@ impl MultiLinkPicker {
                 |i| project.shared_step(i),
                 |e| e.name().to_owned()
             ),
-            Selection::MisuseCase(id) => {
-                let Some(e) = project
-                    .element(id)
-                    .filter(|e| e.kind() == aegis_model::ElementKind::MisuseCase)
-                else {
+            Selection::MisuseCase(id) | Selection::System(id) => {
+                let kind = if matches!(selection, Selection::System(_)) {
+                    aegis_model::ElementKind::System
+                } else {
+                    aegis_model::ElementKind::MisuseCase
+                };
+                let Some(e) = project.element(id).filter(|e| e.kind() == kind) else {
                     return (String::new(), String::new());
                 };
                 (
