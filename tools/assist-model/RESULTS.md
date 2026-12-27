@@ -65,7 +65,8 @@ small models than this reading. **An analyst has not rated any of this yet.**
 
 ### The built-in suite, which decides about the approval
 
-Suite 2.2.0, 117 questions, Qwen4-35B-A3B, one run on an Apple M2 Max with 32 GB in 11 minutes:
+Suite 2.2.0, 117 questions, Qwen4-35B-A3B, one run on an Apple M2 Max with 32 GB in 19 minutes
+(2026-12-27, with the prompts of the second look; the approval counts the first look only):
 
 | Feature | Questions | Delivered | Right | Approved from | Result |
 |---|---:|---:|---:|---|---|
@@ -74,16 +75,22 @@ Suite 2.2.0, 117 questions, Qwen4-35B-A3B, one run on an Apple M2 Max with 32 GB
 | Rating reasons | 11 | 23 of 23 | 23 of 23 | 99% | approved |
 | Report summary | 8 | 48 of 48 | 48 of 48 | 99% | approved |
 | Translation | 14 | 37 of 37 | 37 of 37 | 99% | approved |
-| Reasons for existing entries | 16 | 113 of 113 | 113 of 113 | 95% | approved |
+| Reasons for existing entries | 16 | 112 of 113 | 112 of 112 | 95% | approved |
 | Missed attack paths: a usable path | 16 | 16 of 16 | | 95% | approved |
-| Missed threats, same asset and category | 16 | 55 of 76 | | 65% | approved |
-| Missed damage scenarios, same asset | 16 | 37 of 49 | | 65% | approved |
+| Missed threats, same asset and category | 16 | 75 of 76 | | 65% | approved |
+| Missed damage scenarios, same asset | 16 | 36 of 49 | | 65% | approved |
 
 - "Right" compares facts (the asset, the category, the rating, counts, numbers and IDs), not how well
   a text reads.
 - **99% holds for the features that put known facts into words. It does not hold for finding what
   was missed**, and no figure here says it does.
-- The run before this one had 87 of 88 open threats and no approval for them: a check refused texts
+- **75 of 76 flatters**: the model gets the pairs of asset and category that no threat covers, and here
+  those are the hidden ones. It was 55 of 76 before it got them.
+- The run before this one, on the same day, had 87 of 88 open threats and no approval for them.
+  Asked to write one refused text again, the model wrote all of them into it, because the question
+  still listed every line. It is now told that the others are done. The affected question, asked 16
+  times among others, gave 125 of 128 texts before and 128 of 128 after.
+- On 2026-12-26 a run had 87 of 88 for another reason: a check refused texts
   that did not repeat every word of the asset's name ("Payment service availability"). It now asks
   for more than half of the words. Of 597 pairs of a text and another asset of the same project, 10
   would pass that check, none passed the old one.
