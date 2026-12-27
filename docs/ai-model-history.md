@@ -162,6 +162,11 @@ nine ways of asking for attack paths on three analyses, and checked the chosen o
 
 The full table is in [`RESULTS.md`](../tools/assist-model/RESULTS.md).
 
+**A fault we found on the way:** when a check refuses one text, the gateway asks for that text again. The question
+still listed all lines, so now and then the model wrote all of them into the one text it could give, and that was
+refused as too long. In a stress test this lost 3 of 128 threat texts. One sentence in the second question
+("nothing about the other lines") cured it: 128 of 128.
+
 ## Technical work around the model
 
 | Part | What it does | Where |

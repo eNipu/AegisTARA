@@ -178,6 +178,12 @@ pub(super) fn sealed(data: &str) -> String {
     data.replace("</data", "< /data")
 }
 
+/// What a refused answer is asked again with, before the reasons. The question
+/// above it still lists every line: without the last words a model writes all
+/// of them into the one text it may give.
+pub(super) const AGAIN: &str = "These texts of your last answer were refused, the others are done. \
+     Write only these again, each as short as asked above, and nothing about the other lines:";
+
 /// Raise this when the project data is laid out differently for the model
 /// (`wave1`, `translate`, `context`): the layout is part of what the golden
 /// run approved. `tests/golden_live.rs` notices a change.
@@ -189,8 +195,11 @@ const LAYOUT: &str = "1";
 pub fn version(feature: AiFeature) -> String {
     let mut text = format!("{LAYOUT}\n{}", system(feature));
     text.push_str(task(feature));
-    if feature == AiFeature::MissedPaths {
-        text.push_str(&area_by_area());
+    match feature {
+        AiFeature::MissedPaths => text.push_str(&area_by_area()),
+        // These are asked again in the same words, without reasons.
+        AiFeature::MissedThreats | AiFeature::MissedDamages | AiFeature::MissedReasons => {}
+        _ => text.push_str(AGAIN),
     }
     let mut out = String::with_capacity(16);
     for byte in &digest(&SHA256, text.as_bytes()).as_ref()[..8] {

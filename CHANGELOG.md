@@ -11,6 +11,8 @@ changes are in [docs/adr](docs/adr).
   list. In our test two looks brought back 48% of the hidden entries, one look 38%.
 - The search for missing threats starts with the assets and kinds of attack that no threat
   covers yet.
+- Fixed: now and then a threat text was missing from the AI's answer. Asked to write one
+  text again, the model wrote all of them into it, and the check refused that.
 
 ## 1.0.0 (2026-12-26): the first release
 

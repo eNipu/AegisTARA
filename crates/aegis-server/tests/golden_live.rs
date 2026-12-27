@@ -288,7 +288,7 @@ async fn what_the_model_reads_changes_only_with_its_version() {
     );
 }
 
-const VERSIONS: &str = "30104ae2ff719382";
+const VERSIONS: &str = "68aa44a56e01d35f";
 const REQUESTS: &str = "d119dc121c6a343e";
 
 fn hex(bytes: &[u8]) -> String {
