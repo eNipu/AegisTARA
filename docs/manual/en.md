@@ -315,10 +315,11 @@ which systems the report covers, and a classification mark.
 
 The export buttons write the report as **HTML**, **PDF**, **DOCX** (Word) or
 **XLSX** (Excel), the risk register as **CSV**, or a **Test plan** for the tester
-(see section 6). Each asks where to save the
-file. PDF, Word and HTML show the logo, the attached figures and the attack
-trees as pictures; the classification mark is on every page. For a project on a company server, each export is recorded in the
-server's event log.
+(see section 6). Each asks where to save the file. PDF, Word and HTML show the
+logo, the attached figures and the attack trees as pictures, and descriptions
+with their bold text, lists and tables; a link is followed by its address. The
+classification mark is on every page. For a project on a company server, each
+export is recorded in the server's event log.
 
 ## 8. Working on a company server
 

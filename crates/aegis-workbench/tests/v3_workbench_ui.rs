@@ -2157,8 +2157,8 @@ fn policy_sources_have_localized_scales_and_matching_catalogue_versions(cx: &mut
         assert!(cells.iter().all(|(risk, _)| risks.contains(&risk.as_str())));
     }
     let ja_cover = ja_rows("レポートの既定値");
-    assert_eq!(ja_cover[0], "組み込みプロファイル：Default");
-    assert!(ja_cover.contains(&"ロゴ：未記録".to_owned()));
+    assert_eq!(ja_cover[0], "組み込みプロファイル: Default");
+    assert!(ja_cover.contains(&"ロゴ: 未記録".to_owned()));
 }
 
 /// A Japanese window shows the pack's Japanese labels, follows every edit and
