@@ -23,7 +23,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use super::audit::AiDecision;
-use super::prompt::{self, Language};
+use super::prompt::{self, AREAS, Language};
 use super::{
     AiFeature, AiGateway, AiGatewayError, AiRequest, AiResponse, Message, OnDrop, ProviderSummary,
 };
@@ -45,6 +45,13 @@ const MAX_REASON_CHARS: usize = 1_200;
 /// ponytail: a project with more pairs of asset and category gets ideas about
 /// its first assets only; ask per system when a customer has one that large.
 const MAX_CHOICES: usize = 200;
+
+/// Most ideas from earlier answers that are sent along. A question says no more
+/// than what fits next to the project.
+///
+/// ponytail: with more, the oldest are forgotten and may come back; the app
+/// keeps them for as long as the project is open, which is rarely this many.
+const MAX_SEEN: usize = 60;
 
 /// How often the model is asked while no idea of it can be used.
 const MAX_ATTEMPTS: usize = 2;
@@ -76,12 +83,14 @@ impl Missed {
         }
     }
 
-    /// Most ideas in one answer.
+    /// Most ideas in one answer; `again` is a second look.
     #[must_use]
-    pub const fn most(self) -> usize {
+    pub const fn most(self, again: bool) -> usize {
         match self {
             Self::Threats | Self::ThreatReasons | Self::DamageReasons => 8,
             Self::Damages => 5,
+            // One for each area.
+            Self::Paths(_) if again => AREAS.len(),
             Self::Paths(_) => 3,
         }
     }
@@ -227,7 +236,6 @@ struct Bare<'a> {
 /// first. A text a model has worked on before is not asked about again until
 /// a person edits it.
 fn bare(project: &Project, what: Missed) -> Vec<Bare<'_>> {
-    let m = project.methodology();
     let mut out: Vec<Bare<'_>> = match what {
         Missed::ThreatReasons => project
             .threat_scenarios()
@@ -237,11 +245,7 @@ fn bare(project: &Project, what: Missed) -> Vec<Bare<'_>> {
                     .description_provenance(ElementRef::Threat(id))
                     .is_some_and(|p| p.source() == ProvenanceSource::Ai),
                 name: t.name(),
-                about: format!(
-                    "{} / {}",
-                    project.asset(t.asset()).map_or("", |a| a.name()),
-                    m.threat_category_key(t.category()).unwrap_or_default()
-                ),
+                about: target(project, t),
                 text: project
                     .description(ElementRef::Threat(id))
                     .unwrap_or_default(),
@@ -269,14 +273,14 @@ fn bare(project: &Project, what: Missed) -> Vec<Bare<'_>> {
     // The answer names an entry by its title.
     let mut seen = BTreeSet::new();
     out.retain(|b| seen.insert(b.name));
-    out.truncate(what.most());
+    out.truncate(what.most(false));
     out
 }
 
 /// The answer's shape, with the project's own names as the only choices. The
 /// model writes the fields in the order of their names (the gateway sorts
 /// them), so the reason comes last.
-fn shape(project: &Project, what: Missed) -> Result<Value, AiGatewayError> {
+fn shape(project: &Project, what: Missed, again: bool) -> Result<Value, AiGatewayError> {
     let text = json!({ "type": "string" });
     let nothing = |choices: &[String], why| {
         if choices.is_empty() {
@@ -342,8 +346,12 @@ fn shape(project: &Project, what: Missed) -> Result<Value, AiGatewayError> {
             object(&[("key", one_of(names)), ("why", text)])
         }
     };
+    if again && matches!(what, Missed::Paths(_)) {
+        let one = json!({ "type": "array", "items": item, "maxItems": 1 });
+        return Ok(object(&AREAS.map(|(area, _)| (area, one.clone()))));
+    }
     let list = json!({
-        "type": "array", "items": item, "minItems": least, "maxItems": what.most(),
+        "type": "array", "items": item, "minItems": least, "maxItems": what.most(again),
     });
     Ok(object(&[(what.list(), list)]))
 }
@@ -386,17 +394,21 @@ fn about(project: &Project, target: ElementRef, most: usize) -> String {
         .map_or(String::new(), |t| format!(": {}", short(t, most)))
 }
 
-/// A threat scenario on one line.
-fn threat_line(project: &Project, t: &aegis_model::ThreatScenario) -> String {
+/// The `asset / category` of a threat scenario, as in [`targets`].
+fn target(project: &Project, t: &aegis_model::ThreatScenario) -> String {
     format!(
-        "{} [{} / {}]",
-        t.name(),
+        "{} / {}",
         project.asset(t.asset()).map_or("", |a| a.name()),
         project
             .methodology()
             .threat_category_key(t.category())
             .unwrap_or_default()
     )
+}
+
+/// A threat scenario on one line.
+fn threat_line(project: &Project, t: &aegis_model::ThreatScenario) -> String {
+    format!("{} [{}]", t.name(), target(project, t))
 }
 
 /// The part of the analysis the question is about: the entries that need a
@@ -430,6 +442,20 @@ fn subject(project: &Project, what: Missed) -> String {
             })
             .collect(),
     );
+    if what == Missed::Threats {
+        let used: BTreeSet<_> = project
+            .threat_scenarios()
+            .map(|(_, _, t)| target(project, t))
+            .collect();
+        let mut open = targets(project);
+        open.retain(|t| !used.contains(t));
+        section(
+            &mut out,
+            room,
+            "Assets and kinds of attack without a threat scenario so far",
+            open,
+        );
+    }
     if let Missed::Paths(id) = what
         && let Some((_, _, threat)) = project.threat_scenarios().find(|(_, i, _)| *i == id)
     {
@@ -654,6 +680,8 @@ struct Reader<'a> {
     what: Missed,
     language: Language,
     known: BTreeSet<String>,
+    /// Titles of ideas the analyst has seen already.
+    seen: &'a [String],
     provenance: Provenance,
 }
 
@@ -978,8 +1006,18 @@ impl Reader<'_> {
         }
         let (mut out, mut refused) = (Vec::new(), Vec::new());
         let mut taken = self.taken();
-        let items = answer.get(self.what.list()).and_then(Value::as_array);
-        for item in items.into_iter().flatten().take(self.what.most()) {
+        taken.extend(self.seen.iter().map(|title| plain(title)));
+        let again = !self.seen.is_empty();
+        let lists = match self.what {
+            // The areas are only there to spread the search.
+            Missed::Paths(_) if again => AREAS.map(|(area, _)| area).to_vec(),
+            what => vec![what.list()],
+        };
+        let items = lists
+            .into_iter()
+            .filter_map(|list| answer.get(list)?.as_array());
+        let most = self.what.most(again);
+        for item in items.flatten().take(most) {
             let proposal = match (self.what, place) {
                 (Missed::Threats, _) => parsed(item).and_then(|idea| self.threat(&idea)),
                 (Missed::Damages, _) => parsed(item).and_then(|idea| self.damage(&idea)),
@@ -1022,6 +1060,10 @@ impl Reader<'_> {
 /// Ideas that cannot be used are left out; asked again only when none is
 /// left. Every attempt and every refusal is audited.
 ///
+/// `seen` are the titles of ideas from earlier answers, accepted or not. They
+/// do not come back, and a second look for attack paths searches area by
+/// area: the same question again only brings the same answer.
+///
 /// # Errors
 ///
 /// [`AiGatewayError::NothingToDraft`] when the project has nothing to build
@@ -1030,6 +1072,7 @@ pub async fn propose_missed<H: HttpClient>(
     gateway: &AiGateway<H>,
     request: AiRequest<'_>,
     what: Missed,
+    seen: &[String],
 ) -> Result<AiResponse<Proposals>, AiGatewayError> {
     let project = request.project;
     let feature = what.feature();
@@ -1055,11 +1098,16 @@ pub async fn propose_missed<H: HttpClient>(
 
     let language = Language::of_project(project);
     // The data cannot close its own block and pose as an instruction.
-    let data = describe(project, what).replace("</data>", "");
+    let mut data = prompt::sealed(&describe(project, what));
+    let seen = &seen[seen.len().saturating_sub(MAX_SEEN)..];
+    let again = !seen.is_empty();
     let reader = Reader {
         project,
         what,
+        // Before the earlier ideas: those come from the caller, not from the
+        // project, so they allow no number.
         known: prompt::quotable(&data),
+        seen,
         language,
         provenance: Provenance::ai(Arc::clone(&request.principal.subject), request.now_ms),
     };
@@ -1067,15 +1115,25 @@ pub async fn propose_missed<H: HttpClient>(
         Missed::Paths(threat) => Some(reader.place(threat)?),
         _ => None,
     };
+    if again {
+        data.push_str("\n\nAlready proposed, do not propose them again:");
+        for title in seen {
+            let _ = write!(data, "\n- {}", short(title, MAX_TITLE_CHARS));
+        }
+        data = prompt::sealed(&data);
+    }
+    let mut task = prompt::task(feature).to_owned();
+    if again && matches!(what, Missed::Paths(_)) {
+        task.push_str(&prompt::area_by_area());
+    }
     let message = Message {
         system: prompt::system(feature),
         user: format!(
-            "{}\nWrite in {}.\n\n<data>\n{data}\n</data>",
-            prompt::task(feature),
+            "{task}\nWrite in {}.\n\n<data>\n{data}\n</data>",
             reader.language.name,
         ),
-        schema: shape(project, what)?,
-        tokens: 512 + 450 * what.most(),
+        schema: shape(project, what, again)?,
+        tokens: 512 + 450 * what.most(again),
     };
     let mut last = AiGatewayError::SchemaViolation("no answer");
     for _ in 0..MAX_ATTEMPTS {

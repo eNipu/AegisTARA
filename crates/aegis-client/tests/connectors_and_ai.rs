@@ -9,12 +9,12 @@ use aegis_client::commands::Command;
 use aegis_client::connection::{Connection, DevLogin};
 use aegis_client::sample::sample_ops;
 use aegis_client::session::{Session, SessionConfig};
-use aegis_client::state::{ConnectionView, Mode, SyncView, ViewModel};
+use aegis_client::state::{ConnectionView, Mode, Severity, SyncView, ViewModel};
 use aegis_client::suggest::{SuggestionAction, SuggestionPlace};
 use aegis_model::{AssetId, ComponentId, ElementRef, Methodology, Op, OpCodec, Provenance};
 use aegis_proto as pb;
 use aegis_server::accounts::service::{AccountsService, LoginOptions};
-use aegis_server::ai_gateway::audit::{AiAuditRetention, AiDecision};
+use aegis_server::ai_gateway::audit::{AiAuditEntry, AiAuditRetention, AiDecision};
 use aegis_server::ai_gateway::{AiFeature, AiGateway, GatewayKey, prompt};
 use aegis_server::auth_layer::{AuthLayer, DevAuthn, WithServiceTokens};
 use aegis_server::config::ServerConfig;
@@ -72,6 +72,12 @@ impl MockLlm {
                             "goal": "Clone a stolen key",
                             "steps": [{ "do": "Borrow the key", "via": "Main board" }, { "do": "Copy it", "via": "Main board" }],
                             "why": "Nobody notices a copy."
+                        }],
+                        // What a second look adds, area by area.
+                        "people": [{
+                            "goal": "Pose as a service engineer",
+                            "steps": [{ "do": "Ask for the board", "via": "Main board" }],
+                            "why": "Boards are swapped every week."
                         }]
                     });
                     let body = json!({
@@ -288,7 +294,7 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
     assert!(!tr.encoded_op.is_empty());
 
     let missed = author
-        .propose_ai_missed(&proj.project_id, "internal", "threats", "")
+        .propose_ai_missed(&proj.project_id, "internal", "threats", "", Vec::new())
         .await
         .expect("propose_ai_missed");
     let [idea] = &missed.ideas[..] else {
@@ -302,7 +308,7 @@ async fn client_connection_drives_connectors_service_tokens_and_ai_gateway() {
         .expect("the idea can be submitted as it is");
     for (kind, threat) in [("everything", ""), ("paths", "no-id")] {
         let refused = author
-            .propose_ai_missed(&proj.project_id, "internal", kind, threat)
+            .propose_ai_missed(&proj.project_id, "internal", kind, threat, Vec::new())
             .await;
         assert!(refused.is_err(), "{kind}");
     }
@@ -425,13 +431,39 @@ async fn an_open_tree_gets_the_paths_of_the_model_or_the_built_in_steps() {
     assert_eq!(row.kind, "Sequential AND gate");
     assert!(row.detail.contains("Borrow the key"), "{}", row.detail);
     assert_eq!(row.reason, "Nobody notices a copy.");
+    let review = |action| {
+        let place = SuggestionPlace::Tree(tree);
+        session
+            .send(Command::ReviewSuggestions { place, action })
+            .expect("sent");
+    };
 
-    session
-        .send(Command::ReviewSuggestions {
-            place: SuggestionPlace::Tree(tree),
-            action: SuggestionAction::Accept(row.id),
-        })
-        .expect("sent");
+    // Asked again, the model looks elsewhere, and what waits stays.
+    generate();
+    let vm = until(&session, |vm| rows(vm).len() == 2).await;
+    let both = rows(&vm);
+    assert_eq!(both[0].label, "Pose as a service engineer");
+    assert_eq!(both[1].id, row.id);
+    // Rejected, it does not come back, and nothing else takes its place.
+    review(SuggestionAction::Reject(both[0].id));
+    until(&session, |vm| rows(vm).len() == 1).await;
+    let refused = |log: &[AiAuditEntry]| {
+        let failed = log.iter().filter(|e| e.decision == AiDecision::Failed);
+        failed.count()
+    };
+    let before = refused(&gateway.audit_log().recent(20));
+    generate();
+    while refused(&gateway.audit_log().recent(20)) < before + 2 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let vm = until(&session, |vm| {
+        let last = vm.notices.last();
+        last.is_some_and(|n| n.severity == Severity::Warning)
+    })
+    .await;
+    assert_eq!(rows(&vm).len(), 1);
+
+    review(SuggestionAction::Accept(row.id));
     until(&session, |vm| {
         let project = vm.project.as_ref().expect("open");
         project.suggestions.is_empty() && project.sync == SyncView::Synced
@@ -439,8 +471,9 @@ async fn an_open_tree_gets_the_paths_of_the_model_or_the_built_in_steps() {
     .await;
     // The decision is on its way in a call of its own.
     for _ in 0..50 {
-        let log = gateway.audit_log().recent(5);
-        if log.iter().any(|e| e.decision == AiDecision::Accepted) {
+        let log = gateway.audit_log().recent(20);
+        let has = |decision| log.iter().any(|e| e.decision == decision);
+        if has(AiDecision::Accepted) && has(AiDecision::Rejected) {
             server_handle.abort();
             return;
         }

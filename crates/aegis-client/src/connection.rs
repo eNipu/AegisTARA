@@ -1398,7 +1398,8 @@ impl<P: CredentialProvider> Connection<P> {
 
     /// Proposes what the analysis may have missed: `"threats"`, `"damages"`,
     /// the reasons of those that are there (`"threat_reasons"`, `"damage_reasons"`),
-    /// or `"paths"` through the attack tree of `threat_id`.
+    /// or `"paths"` through the attack tree of `threat_id`. Ideas titled as in
+    /// `seen` do not come back.
     ///
     /// # Errors
     ///
@@ -1409,6 +1410,7 @@ impl<P: CredentialProvider> Connection<P> {
         classification: &str,
         kind: &str,
         threat_id: &str,
+        seen: Vec<String>,
     ) -> Result<pb::ProposeAiMissedResponse, ClientError> {
         Ok(self
             .client
@@ -1418,6 +1420,7 @@ impl<P: CredentialProvider> Connection<P> {
                 classification: classification.to_owned(),
                 kind: kind.to_owned(),
                 threat_id: threat_id.to_owned(),
+                seen,
             })
             .await?
             .into_inner())

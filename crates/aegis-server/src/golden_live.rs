@@ -651,40 +651,60 @@ pub fn project_of(suite: &GoldenSuite, case: &GoldenCase) -> Result<Project, Str
 }
 
 /// The ideas of one missed ask as `(items, citations, draft)`, each applied to
-/// `project` the way an accepted one would be.
+/// `project` the way an accepted one would be. For what is new in an analysis
+/// the draft goes on with a second look, asked after the first one was
+/// accepted; the approval counts the first look only.
 async fn run_missed<H: HttpClient>(
     gateway: &AiGateway<H>,
     request: AiRequest<'_>,
     what: Missed,
     project: &mut Project,
 ) -> Result<Result<(Vec<Item>, Vec<String>, String), String>, AiGatewayError> {
-    let r = propose_missed(gateway, request, what).await?;
-    if !r.value.ideas.is_empty()
-        && let Err(e) = apply(project, r.value.setup)
-    {
-        return Ok(Err(e));
-    }
-    let (mut items, mut draft) = (Vec::new(), String::new());
-    for (i, idea) in r.value.ideas.into_iter().enumerate() {
-        if let Err(e) = apply(project, idea.ops) {
+    let (mut items, mut draft, mut seen) = (Vec::new(), String::new(), Vec::new());
+    loop {
+        let now = project.clone();
+        let request = AiRequest {
+            project: &now,
+            ..request
+        };
+        let first = seen.is_empty();
+        let r = match propose_missed(gateway, request, what, &seen).await {
+            // Nothing more to find is a fine end.
+            Err(e) if !first && e.is_bad_answer() => break,
+            r => r?,
+        };
+        if !r.value.ideas.is_empty()
+            && let Err(e) = apply(project, r.value.setup)
+        {
             return Ok(Err(e));
         }
-        let story = idea.story.replace('\n', "; ");
-        let _ = writeln!(
-            draft,
-            "{}. [{}] {}: {story} Why: {}",
-            i + 1,
-            idea.about,
-            idea.title,
-            idea.reason
-        );
-        // How good a path is, only a reader can say.
-        let key = match what {
-            Missed::Threats | Missed::Damages => idea.about,
-            Missed::Paths(_) => USABLE_PATH.to_owned(),
-            Missed::ThreatReasons | Missed::DamageReasons => idea.title,
-        };
-        items.push(Item { key, rating: None });
+        for idea in r.value.ideas {
+            if let Err(e) = apply(project, idea.ops) {
+                return Ok(Err(e));
+            }
+            let story = idea.story.replace('\n', "; ");
+            seen.push(idea.title.clone());
+            let _ = writeln!(
+                draft,
+                "{}. [{}] {}: {story} Why: {}",
+                seen.len(),
+                idea.about,
+                idea.title,
+                idea.reason
+            );
+            // How good a path is, only a reader can say.
+            let key = match what {
+                Missed::Threats | Missed::Damages => idea.about,
+                Missed::Paths(_) => USABLE_PATH.to_owned(),
+                Missed::ThreatReasons | Missed::DamageReasons => idea.title,
+            };
+            if first {
+                items.push(Item { key, rating: None });
+            }
+        }
+        if !first || matches!(what, Missed::ThreatReasons | Missed::DamageReasons) {
+            break;
+        }
     }
     Ok(Ok((items, Vec::new(), draft)))
 }

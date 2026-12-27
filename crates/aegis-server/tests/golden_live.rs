@@ -28,10 +28,13 @@ impl HttpClient for Writer {
             .as_object()
             .expect("fields");
         let japanese = user.contains("Write in Japanese.");
+        // A second look has to bring something else, in every area it asks for.
+        let again = user.contains("Already proposed");
         let mut answer = Map::new();
-        for (name, shape) in fields {
+        for (place, (name, shape)) in fields.iter().enumerate() {
             if shape["type"] == "array" {
-                answer.insert(name.clone(), ideas(shape, japanese));
+                let from = if again { 3 + place } else { 0 };
+                answer.insert(name.clone(), ideas(shape, japanese, from));
                 continue;
             }
             // `T1: "Unlock command" of ...`, or the text to translate.
@@ -70,8 +73,19 @@ impl HttpClient for Writer {
 }
 
 /// Three different ideas in the shape of `list`, about whatever it offers
-/// first, or as many as it must have.
-fn ideas(list: &Value, japanese: bool) -> Value {
+/// first, or as many as it must or may have. `from` is the first one's word.
+fn ideas(list: &Value, japanese: bool, from: usize) -> Value {
+    const WORDS: [(&str, &str); 9] = [
+        ("red", "赤"),
+        ("green", "緑"),
+        ("blue", "青"),
+        ("black", "黒"),
+        ("white", "白"),
+        ("yellow", "黄"),
+        ("brown", "茶"),
+        ("purple", "紫"),
+        ("grey", "灰"),
+    ];
     fn fill(shape: &Value, n: usize, japanese: bool) -> Value {
         if let Some(choices) = shape["enum"].as_array() {
             return choices[n % choices.len()].clone();
@@ -84,13 +98,14 @@ fn ideas(list: &Value, japanese: bool) -> Value {
             return json!([fill(&shape["items"], n, japanese)]);
         }
         json!(if japanese {
-            format!("これは{}です", ["赤", "緑", "青"][n % 3])
+            format!("これは{}です", WORDS[n % 9].1)
         } else {
-            format!("This is {} here", ["red", "green", "blue"][n % 3])
+            format!("This is {} here", WORDS[n % 9].0)
         })
     }
-    let least = list["minItems"].as_u64().expect("minItems") as usize;
-    (0..least.max(3))
+    let limit = |name: &str| list[name].as_u64().map(|n| n as usize);
+    let count = limit("minItems").unwrap_or(0).max(3);
+    (from..from + count.min(limit("maxItems").expect("maxItems")))
         .map(|n| fill(&list["items"], n, japanese))
         .collect()
 }
@@ -172,7 +187,8 @@ async fn a_live_run_scores_what_an_answers_file_with_the_same_answers_scores() {
     }
 }
 
-/// A model that gives the recorded answer with the list it is asked for.
+/// A model that gives the recorded answer with the list it is asked for, and
+/// has nothing to add at a second look.
 #[derive(Clone)]
 struct Recorded(BTreeMap<String, Value>);
 
@@ -180,12 +196,13 @@ impl HttpClient for Recorded {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, AuthError> {
         let body: Value = serde_json::from_slice(&request.body).expect("json");
         let list = &body["response_format"]["json_schema"]["schema"]["required"][0];
-        let answer = self
-            .0
-            .values()
-            .find(|a| a.get(list.as_str().expect("list")).is_some())
-            .expect("recorded");
-        let content = answer.to_string();
+        let content = if body.to_string().contains("Already proposed") {
+            "{}".to_owned()
+        } else {
+            let list = list.as_str().expect("list");
+            let answer = self.0.values().find(|a| a.get(list).is_some());
+            answer.expect("recorded").to_string()
+        };
         Ok(HttpResponse {
             status: 200,
             headers: Vec::new(),
@@ -205,9 +222,12 @@ async fn a_recorded_answer_of_a_tuned_model_passes_every_check() {
     let mut suite = builtin_suite().expect("suite").clone();
     suite.cases.retain(|c| recorded.contains_key(&c.id));
     assert_eq!(suite.cases.len(), 3);
-    let run = run_suite(&suite, Recorded(recorded.clone()), &provider(), 1)
+    let mut run = run_suite(&suite, Recorded(recorded.clone()), &provider(), 1)
         .await
         .expect("run");
+    // The end of a second look. An empty first one fails the count below.
+    run.refused_answers
+        .retain(|r| !r.ends_with("no idea in the answer"));
     assert_eq!(run.refused_answers, Vec::<String>::new());
     for (id, case) in &run.cases {
         let list = recorded[id].as_object().and_then(|o| o.values().next());
@@ -268,8 +288,8 @@ async fn what_the_model_reads_changes_only_with_its_version() {
     );
 }
 
-const VERSIONS: &str = "8e6aa943ee529cca";
-const REQUESTS: &str = "663127c7fcaf5b5d";
+const VERSIONS: &str = "30104ae2ff719382";
+const REQUESTS: &str = "d119dc121c6a343e";
 
 fn hex(bytes: &[u8]) -> String {
     digest(&SHA256, bytes).as_ref()[..8]

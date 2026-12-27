@@ -3,6 +3,15 @@
 What changed for the people who use AegisTARA, newest first. Decisions behind the
 changes are in [docs/adr](docs/adr).
 
+## Not released yet
+
+- **AI suggestions: ask again and get new ideas.** The model knows which ideas you have
+  seen and looks elsewhere, for attack paths also at people, physical access and
+  suppliers. Rejected ideas do not come back; ideas you have not decided on stay in the
+  list. In our test two looks brought back 48% of the hidden entries, one look 38%.
+- The search for missing threats starts with the assets and kinds of attack that no threat
+  covers yet.
+
 ## 1.0.0 (2026-12-26): the first release
 
 ### The analysis
