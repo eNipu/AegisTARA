@@ -17,8 +17,8 @@ changes are in [docs/adr](docs/adr).
 - **Back and forward** to the pages and entries you were at (⌘[ and ⌘], or Alt+← and Alt+→).
 - **The whole app without a mouse, and with a screen reader.** Enter in the Explorer opens a
   page and takes you into it, Tab reaches every button, and a ring shows where you are.
-  VoiceOver, Narrator and others get the rows, the table cells with their column and the
-  steps of an attack tree with their rating.
+  VoiceOver, Narrator and others get the rows with their place ("2 of 6"), the table cells
+  with their column and the steps of an attack tree with their rating.
 - **Large projects feel like small ones.** With 2,000 threats, choosing an entry, an arrow key
   or an edit answered after 0.2 to 0.6 seconds; now after less than 0.05. The header of a
   table stays in place while you scroll, the arrow keys scroll along, and the Explorer shows
