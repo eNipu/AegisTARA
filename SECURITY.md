@@ -17,11 +17,13 @@ Please include:
 
 ## What happens next
 
-| When | What we do |
-|---|---|
-| 3 working days | We confirm we received the report. |
-| 10 working days | We tell you whether we accept it, and how severe we think it is. |
-| 90 days at most | We release a fix, or agree a later date with you. |
+1. We confirm we received the report.
+2. We tell you whether we accept it, and how severe we think it is.
+3. We release a fix, and tell you when it is out.
+
+We do each of these as soon as we can, the most serious reports first. We do not
+promise fixed times. Please keep the flaw private until a fix is out, or until
+we have agreed a date with you.
 
 We credit you in the release notes unless you ask us not to.
 
