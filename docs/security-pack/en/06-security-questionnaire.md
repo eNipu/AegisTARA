@@ -83,7 +83,7 @@ These are ready answers to the questions a buyer's security team usually asks be
 | ID | Question | Status | Answer | Reference |
 |---|---|---|---|---|
 | Q-42 | How do we report a vulnerability? | Yes | Privately through GitHub private vulnerability reporting on the repository. Public issues are not used. | `SECURITY.md` |
-| Q-43 | How fast does the vendor respond? | Yes | Receipt is confirmed in 3 working days. Acceptance and severity follow in 10 working days. A fix, or an agreed date, comes within 90 days at most. | `SECURITY.md` |
+| Q-43 | How fast does the vendor respond? | Partly | As soon as possible, the most serious reports first. No fixed times are promised. | `SECURITY.md` |
 | Q-44 | How long does a release get security updates? | Yes | Five years from release, or until the next major version plus one year, whichever is later. The release notes give the end date. | `SECURITY.md` |
 | Q-45 | Has an independent penetration test been done? | Vendor | No record of a penetration test is kept in the repository. The vendor answers this in the contract papers for each customer. | `SECURITY.md` |
 | Q-46 | Does the vendor follow Cyber Resilience Act reporting? | Yes | An exploited flaw is reported to the CSIRT and ENISA within 24 hours, 72 hours and 14 days after a fix, as the Act requires. | `SECURITY.md` |
